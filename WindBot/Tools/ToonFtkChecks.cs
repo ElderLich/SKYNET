@@ -115,6 +115,53 @@ internal static class ToonFtkChecks
                 f.Card(id, CardLocation.Hand);
             return (bool)f.Call("Ftk");
         });
+        Check("319 going second retains burn route", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            f.Card(C.Rabbit, CardLocation.Hand); f.Card(C.Cat, CardLocation.Hand);
+            return (bool)f.Call("Ftk");
+        });
+        Check("318 first World finds Cat when Blue is in hand", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.Rabbit, CardLocation.MonsterZone); f.Card(C.Blue, CardLocation.Hand);
+            return f.Search(C.World, C.Cat, C.Blue, C.Table) == C.Cat;
+        });
+        Check("324 Cat cannot consume itself before Rabbit and World", () =>
+        {
+            var f = new Fixture(); f.Route();
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone);
+            f.Card(C.Rabbit, CardLocation.Hand);
+            return !f.Handler("CatEffect", cat, C.Cat * 16 + 1);
+        });
+        Check("320 first Magician search takes Bookmark when Table is held", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Card(C.Table, CardLocation.Hand);
+            return f.Search(C.Magician, C.Table, C.Bookmark, C.Terror) == C.Bookmark;
+        });
+        Check("320/321 first Table finds missing Blue if Bookmark held", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            f.Card(C.Blue, CardLocation.Grave); f.Card(C.Bookmark, CardLocation.Hand);
+            return f.Search(C.Table, C.Blue, C.Bookmark, C.Table) == C.Blue;
+        });
+        Check("322 Bookmark finds missing Blue when Box held", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            f.Card(C.Blue, CardLocation.Grave); f.Card(C.Box, CardLocation.Hand);
+            return f.Search(C.Bookmark, C.Blue, C.Box, C.Terror) == C.Blue;
+        });
+        Check("No premature Ultimate before Box", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            f.Card(C.Blue, CardLocation.Grave); f.Card(C.Blue, CardLocation.Grave);
+            f.Card(C.Table, CardLocation.Grave);
+            return !f.Handler("SummonUltimate", f.Card(C.Ultimate, CardLocation.Extra), -1, ExecutorType.SpSummon);
+        });
         Check("Rabbit chooses place despite shifted label", () =>
         {
             var f = new Fixture(); f.Route();
@@ -143,7 +190,7 @@ internal static class ToonFtkChecks
         Check("Magician selects search first even with shifted options", () =>
         {
             var f = new Fixture(); f.Route();
-            f.Set("_rabbitPlacements", 2);
+            f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
             f.Card(C.Blue, CardLocation.Hand);
             f.Card(C.Blue, CardLocation.Hand);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone);
