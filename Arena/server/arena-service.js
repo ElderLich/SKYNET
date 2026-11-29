@@ -151,6 +151,17 @@ function sanitizeEnvironment() {
     return result;
 }
 
+// Keep log components filesystem-safe and bounded.
+function arenaLogDirectory(runId, players, password, seat) {
+    const slug = (value, limit) => String(value).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, limit) || 'unknown';
+    if (!/^[MT]#[0-9]{9}$/.test(password) || !Number.isInteger(seat) || seat < 0 || seat >= players.length || seat >= 4) {
+        throw new Error('Invalid Arena log room or seat');
+    }
+    const matchup = [...players].sort((a, b) => a.slot - b.slot)
+        .map((player) => slug(player.deck, 20)).join('-');
+    return `run-${slug(runId, 80)}/vs-${matchup}/room-${password}/seat-${seat + 1}-${slug(players[seat].deck, 24)}`;
+}
+
 function getRoomLaunchRate(context) {
     const configuredRate = context.settings.srvpro.roomsPerSecond ?? 1;
     return context.kind === 'tag' ? configuredRate / 2 : configuredRate;
@@ -710,6 +721,7 @@ class ArenaService {
             'ServerMode=True',
             `ServerPort=${instance.port}`,
             'Chat=False',
+            `ArenaLogRoot=${path.resolve(__dirname, '..', 'Logs')}`,
         ], {
             cwd: instance.runtimeDir,
             env: sanitizeEnvironment(),
@@ -1041,7 +1053,7 @@ class ArenaService {
         return `${context.kind === 'tag' ? 'T' : 'M'}#${roomNumber}`;
     }
 
-    async addBot(context, competitor, password) {
+    async addBot(context, competitor, password, logDirectory) {
         if (competitor.executionMode === 'skynet') {
             return this.skynetRuntime.launch(context, competitor, password);
         }
@@ -1053,6 +1065,10 @@ class ArenaService {
         url.searchParams.set('password', password);
         url.searchParams.set('deck', competitor.deck);
         url.searchParams.set('chat', 'false');
+        if (competitor.executionMode === 'local' && logDirectory) {
+            url.searchParams.set('arenalog', logDirectory);
+            url.searchParams.set('debug', 'true');
+        }
         if (competitor.dialog) {
             url.searchParams.set('dialog', competitor.dialog);
         }
@@ -1114,8 +1130,11 @@ class ArenaService {
             const password = this.nextDuelPassword(context);
             try {
                 await this.skynetRuntime.reserveRoom(context, players, password);
-                for (const player of players) {
-                    await this.addBot(context, player, password);
+                for (let seat = 0; seat < players.length; seat++) {
+                    const player = players[seat];
+                    const logDirectory = player.executionMode === 'local'
+                        ? arenaLogDirectory(context.id, players, password, seat) : undefined;
+                    await this.addBot(context, player, password, logDirectory);
                     await sleep(joinDelayMs, context.abortController.signal);
                 }
                 return;
@@ -1543,6 +1562,7 @@ class ArenaService {
 module.exports = {
     ArenaService,
     getRoomLaunchRate,
+    arenaLogDirectory,
     SCORE_POLL_MS,
     requestError,
 };
