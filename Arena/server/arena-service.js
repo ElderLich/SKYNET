@@ -151,6 +151,15 @@ function sanitizeEnvironment() {
     return result;
 }
 
+function arenaRunLogName(id, kind, targetDeck, createdAt) {
+    const date = new Date(createdAt);
+    const pad = (value) => String(value).padStart(2, '0');
+    const timestamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+    const mode = kind[0].toUpperCase() + kind.slice(1);
+    const deck = targetDeck ? '-' + targetDeck.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24) : '';
+    return `${timestamp}-${mode}${deck}-${id.replace(/-/g, '').slice(0, 12)}`;
+}
+
 // Keep log components filesystem-safe and bounded.
 function arenaLogDirectory(runId, players, password, seat) {
     const slug = (value, limit) => String(value).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, limit) || 'unknown';
@@ -557,6 +566,7 @@ class ArenaService {
             throw requestError(error.message);
         }
         const id = crypto.randomUUID();
+        const createdAt = new Date().toISOString();
         const stored = this.database.createRun({
             config: {
                 ...(kind === 'challenge' ? { challengerVersion } : {}),
@@ -574,7 +584,7 @@ class ArenaService {
                 selection: input.decks?.length ? 'selected' : 'all',
                 targetDeck: normalizedTargetDeck,
             },
-            createdAt: new Date().toISOString(),
+            createdAt,
             gamesPerMatchup,
             id,
             kind,
@@ -593,6 +603,7 @@ class ArenaService {
             id,
             kind,
             latestObserved: new Map(),
+            logRunName: arenaRunLogName(id, kind, normalizedTargetDeck, createdAt),
             // Schedule from the creation snapshot so refreshed catalogs cannot alter active run parameters.
             matchups: matchups.map((matchup) => ({
                 ...matchup,
@@ -1133,7 +1144,7 @@ class ArenaService {
                 for (let seat = 0; seat < players.length; seat++) {
                     const player = players[seat];
                     const logDirectory = player.executionMode === 'local'
-                        ? arenaLogDirectory(context.id, players, password, seat) : undefined;
+                        ? arenaLogDirectory(context.logRunName || context.id, players, password, seat) : undefined;
                     await this.addBot(context, player, password, logDirectory);
                     await sleep(joinDelayMs, context.abortController.signal);
                 }
@@ -1563,6 +1574,7 @@ module.exports = {
     ArenaService,
     getRoomLaunchRate,
     arenaLogDirectory,
+    arenaRunLogName,
     SCORE_POLL_MS,
     requestError,
 };

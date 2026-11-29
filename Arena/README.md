@@ -117,14 +117,17 @@ updating both projects. Arena enables action logging for its **Local WindBot**
 clients and writes UTF-8 files under:
 
 ```text
-Arena/Logs/run-<run-id>/vs-<decks>/room-M#<number>/seat-<n>-<deck>/
+Arena/Logs/run-20261129-210900-Challenge-Toon-defc302db928/vs-<decks>/room-M#<number>/seat-<n>-<deck>/
   Match.log
   Duel-0001.log
   Duel-0002.log
   Duel-0003.log
 ```
 
-The run ID matches the experiment's stored ID. Match.log captures the client
+Run folder names use the Arena machine's local creation time (YYYYMMDD-HHMMSS),
+experiment mode, challenger deck when applicable, and the first 12 hexadecimal
+characters of the run ID. Older UUID-only log folders remain unchanged.
+Match.log captures the client
 session including lobby, failures and sideboarding. Each Duel file starts at
 the actual game-start message and ends at the game-win message (or disconnect
 or next game). Each seat is isolated even in parallel rooms. Files survive Arena
