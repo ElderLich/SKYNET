@@ -1072,8 +1072,10 @@ namespace WindBot.Game.AI.Decks
                 !Live(CardId.Warlock) && (HasMonster(CardId.Cat) || HasHand(CardId.Cat)) ||
                 !Available(CardId.Cat) || !Bot.Hand.Any(c => c.IsCode(CardId.Ash, CardId.Ogre,
                     CardId.Fuwalos, CardId.Maxx, CardId.Droll))) return false;
-            // Keep this Normal Spell for Warlock if the starter already has
-            // Rabbit plus Cat access and does not need the extra body now.
+            // #43 does not need One for One if Rabbit's extra Normal Summon
+            // can summon Cat. Keep One for One as Warlock fuel.
+            if (!Live(CardId.Warlock) && PureResources() && HasHand(CardId.Rabbit) &&
+                (Available(CardId.Cat) || HasMonster(CardId.Cat))) return false;
             if (!Live(CardId.Warlock) && StarterReachable() &&
                 (HasHand(CardId.Cat) || HasMonster(CardId.Cat) || HasHand(CardId.Blue))) return false;
             Ftk();
@@ -1092,6 +1094,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location != CardLocation.MonsterZone || !Usable() ||
                 AI.SelectingEffectYn || !DescriptionOf(ActivateDescription, CardId.Box)) return false;
+            // #43 recycles on the idle menu, not as an unsolicited chain to
+            // its own search or other effects. Preserve the reset window.
+            if (_pureLine && OwnMain() && Live(CardId.Warlock) &&
+                Duel.CurrentChain.Count != 0 && Duel.LastChainPlayer == 0) return false;
             // On our turn only recycle a spent Table when none remains accessible.
             if (OwnMain() && Live(CardId.Warlock) && HandCount(CardId.Table) == 0 &&
                 DeckCount(CardId.Table) == 0 && GraveCount(CardId.Table) > 0 &&
