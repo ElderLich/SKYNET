@@ -43,6 +43,7 @@ namespace WindBot.Game.AI.Decks
         private int _burnStartLp;
         private int _guideRoute;
         private bool _boxSummoned;
+        private bool _catLethal;
         private bool _magicianSearched, _magicianPending, _myCardScripts;
         private int _magicianFuelBefore;
 
@@ -147,6 +148,8 @@ namespace WindBot.Game.AI.Decks
 
             // The observed route is re-evaluated at each legal offer.
             AddExecutor(ExecutorType.Activate, CardId.Cannon, CannonLethal);
+            AddExecutor(ExecutorType.Summon, CardId.Cannon, SummonCannonLethal);
+            AddExecutor(ExecutorType.Activate, CardId.Cat, CatCannonLethal);
             AddExecutor(ExecutorType.SpSummon, CardId.Warlock, SummonWarlock);
             AddExecutor(ExecutorType.SpSummon, CardId.Destruction, SummonDestruction);
             AddExecutor(ExecutorType.Activate, CardId.Bookmark, BurnSpell);
@@ -269,7 +272,8 @@ namespace WindBot.Game.AI.Decks
                 DefaultCheckWhetherBotCanSearch();
             _routeChosen = true;
             Logger.DebugWriteLine("Toon route: " + (_ftk ? "guide #" + _guideRoute +
-                (Duel.Turn == 1 ? " FTK" : " burn OTK") : "control"));
+                (Duel.Turn == 1 ? " FTK" : " burn OTK") : "control; guide=" + _guideRoute +
+                " Cannon deck=" + DeckCount(CardId.Cannon) + " hand=" + HandCount(CardId.Cannon)));
             return _ftk;
         }
 
@@ -547,6 +551,25 @@ namespace WindBot.Game.AI.Decks
             return Accept(CardId.Bifrost);
         }
 
+        private bool SummonCannonLethal()
+        {
+            // The core supplies the legal summon offer, including remaining
+            // Normal Summons. Cannon can tribute itself for the last 500.
+            return OwnMain() && !HasMonster(CardId.Cannon) &&
+                Enemy.LifePoints > 0 && Enemy.LifePoints <= 500 * (Bot.GetMonsterCount() + 1);
+        }
+
+        private bool CatCannonLethal()
+        {
+            if (!OwnMain() || !WorldUp() || !Usable() ||
+                Card.Location != CardLocation.MonsterZone || HasMonster(CardId.Cannon) ||
+                !Available(CardId.Cannon) || Enemy.LifePoints <= 0 ||
+                Enemy.LifePoints > 500 * Bot.GetMonsterCount()) return false;
+            // Conservatively assume one of our monsters must be tributed.
+            _catLethal = true;
+            return Accept(CardId.Cat);
+        }
+
         private bool CannonLethal()
         {
             // Never commit on a model's future damage or an expected resurrection.
@@ -614,7 +637,7 @@ namespace WindBot.Game.AI.Decks
                 (HasHand(CardId.Bookmark) && !_bookmarkUsed || Live(CardId.Ultimate)))
                 return false; // recovery is preferable; do not remove its target.
             if (OwnMain() && !OnBurnRoute() && GraveCount(CardId.World) > 0 &&
-                (HasSpell(CardId.Mind) || HasMonster(CardId.Box)))
+                DeckCount(CardId.World) == 0 && HasMonster(CardId.Rabbit) && _worldSearches < 3)
                 return Accept(CardId.Box);
             ClientCard last = Duel.GetCurrentChainCard();
             return Duel.LastChainPlayer == 1 && last != null && last.Controller == 1 &&
@@ -675,6 +698,12 @@ namespace WindBot.Game.AI.Decks
                 return AcceptSummon(CardId.Ultimate);
             }
             if (HasMonster(CardId.Ultimate) || BlueMaterials() == 0) return false;
+            // Control is not an unconditional fusion route. Only contact
+            // fuse with expendable resources, never consume the established
+            // Rabbit/Cat/Box interaction engine just to produce a 4500 body.
+            var safe = Bot.Hand.Concat(Bot.Graveyard).Concat(Bot.GetMonsters())
+                .Where(ControlFusionMaterial).ToList();
+            if (safe.Count < 3 || !safe.Any(c => c.IsCode(CardId.Blue))) return false;
             return AcceptSummon(CardId.Ultimate);
         }
 
@@ -726,7 +755,7 @@ namespace WindBot.Game.AI.Decks
         private bool MindEffect()
         {
             if (Card.Location == CardLocation.Hand || !Card.IsFaceup() || !Usable() ||
-                ActivateDescription != Util.GetStringId(CardId.Mind, 0)) return false;
+                ActivateDescription != Util.GetStringId(CardId.Mind, _myCardScripts ? 1 : 0)) return false;
             int id = RevealedThreat();
             if (id == 0) return false;
             _mindName = id;
@@ -901,9 +930,21 @@ namespace WindBot.Game.AI.Decks
             return 1000 - c.Attack;
         }
 
+        private bool ControlFusionMaterial(ClientCard c)
+        {
+            if (c.IsCode(CardId.Cannon, CardId.Warlock, CardId.Cat)) return false;
+            if (c.Location == CardLocation.MonsterZone &&
+                c.IsCode(CardId.Rabbit, CardId.Box, CardId.Magician, CardId.Ultimate)) return false;
+            // Rabbit/Box/Cat are Toon monsters only while face-up on field.
+            return c.HasType(CardType.Toon);
+        }
+
         private int MaterialScore(ClientCard c)
         {
+            if (!Live(CardId.Warlock) && !ControlFusionMaterial(c)) return -10000;
             if (c.IsCode(CardId.Cannon, CardId.Warlock, CardId.Cat)) return -10000;
+            if (!Live(CardId.Warlock) && c.Location != CardLocation.MonsterZone)
+                return c.IsCode(CardId.Blue) ? 10000 : 9500;
             if (c.IsCode(CardId.Blue))
                 return !_materialPicks.Any(x => x.IsCode(CardId.Blue)) ? 10000 : 9000;
             if (c.IsCode(CardId.Ultimate)) return 9500;
@@ -916,7 +957,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (min == 0 && cancelable && _materialPicks.Count >= 3) return new List<ClientCard>();
             var ordered = cards.Where(c => c.Controller == 0 && !_materialPicks.Contains(c) &&
-                (!Live(CardId.Warlock) || !c.IsCode(CardId.Cannon, CardId.Warlock, CardId.Cat)))
+                (Live(CardId.Warlock) ? !c.IsCode(CardId.Cannon, CardId.Warlock, CardId.Cat) :
+                    ControlFusionMaterial(c)))
                 .OrderByDescending(MaterialScore).ToList();
             if (ordered.Count < min) return null;
             int remaining = Math.Max(0, 3 - _materialPicks.Count);
@@ -973,11 +1015,16 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, min, max, CannonTributeScore);
             if (source == CardId.Magician && hint == HintMsg.Discard)
                 return Pick(cards, min, max, DiscardScore);
+            if (source == CardId.Cat && hint == HintMsg.Release && _catLethal)
+                return Pick(cards, min, max, c => c.Controller == 1 ? 30000 + c.Attack :
+                    c.IsCode(CardId.Cat) ? 1000 : 2000 - c.Attack);
             if (source == CardId.Cat && hint == HintMsg.Release)
                 return Pick(cards, min, max, c => Ftk() && c.Controller == 0 && c.IsCode(CardId.Cat) ? 30000 :
                     c.Controller == 1 ? 20000 + c.Attack :
                     !Ftk() && WorldUp() && c.IsCode(CardId.Rabbit) ? 1500 :
                     c.IsCode(CardId.Cat) ? 1000 : -c.Attack);
+            if (source == CardId.Cat && hint == HintMsg.SpSummon && _catLethal)
+                return Pick(cards, min, max, c => c.IsCode(CardId.Cannon) ? 10000 : 0);
             if (source == CardId.Cat && hint == HintMsg.SpSummon)
                 return Pick(cards, min, max, c => Ftk() && !HasMonster(CardId.Magician) && c.IsCode(CardId.Magician) ? 1000 :
                     !HasMonster(CardId.Rabbit) && c.IsCode(CardId.Rabbit) ? 900 :
@@ -1164,6 +1211,7 @@ namespace WindBot.Game.AI.Decks
             if (_magicianPending && HandCount(CardId.Table) + HandCount(CardId.Bookmark) > _magicianFuelBefore)
                 _magicianSearched = true;
             _magicianPending = false;
+            _catLethal = false;
             _acceptedSource = _resetTarget = _magicianMode = _eyesMode = _mindName = 0;
             base.OnChainEnd();
         }
@@ -1190,7 +1238,7 @@ namespace WindBot.Game.AI.Decks
             _routeChosen = _ftk = _interrupted = _bookmarkUsed = _normalUsed = _awaitingChain = false;
             _acceptedSource = _summonSource = _resetTarget = _magicianMode = _eyesMode = _mindName = 0;
             _rabbitPlacements = _worldSearches = _magicianUses = _ultimateRecoveries = _ultimateSummons = 0;
-            _ftkReported = _boxSummoned = _magicianSearched = _magicianPending = false;
+            _ftkReported = _boxSummoned = _magicianSearched = _magicianPending = _catLethal = false;
             _magicianFuelBefore = 0;
             _guideRoute = _burnStartLp = 0;
             _lastStage = null;
