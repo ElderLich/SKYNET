@@ -32,6 +32,7 @@ namespace WindBot.Game.AI.Decks
         private const int OriginalWorld = 15259703;
         private bool _routeChosen, _ftk, _interrupted, _bookmarkUsed, _normalUsed;
         private int _acceptedSource, _summonSource, _resetTarget, _magicianMode, _eyesMode;
+        private bool _awaitingChain;
         private readonly HashSet<int> _resetNames = new HashSet<int>();
         private readonly HashSet<ClientCard> _materialPicks = new HashSet<ClientCard>();
         private int _rabbitPlacements, _magicianUses, _ultimateRecoveries;
@@ -53,7 +54,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Box, BoxGraveEffect);
             AddExecutor(ExecutorType.Activate, CardId.Ultimate, UltimateBattleEffect);
             AddExecutor(ExecutorType.Activate, CardId.Cat, OpponentCat);
-            AddExecutor(ExecutorType.Activate, CardId.Destruction, () => Usable() && WantWarlock() && DeckCount(CardId.Warlock) > 0);
+            AddExecutor(ExecutorType.Activate, CardId.Destruction, () => Usable() && WantWarlock() &&
+                DefaultCheckWhetherBotCanSearch() && DeckCount(CardId.Warlock) > 0 && Accept(CardId.Destruction));
 
             // The observed route is re-evaluated at each legal offer.
             AddExecutor(ExecutorType.Activate, CardId.Cannon, CannonLethal);
@@ -92,7 +94,7 @@ namespace WindBot.Game.AI.Decks
         private int GraveCount(int id) { return Bot.Graveyard.Count(c => c.IsCode(id)); }
         private bool HasHand(int id) { return HandCount(id) > 0; }
         private bool HasMonster(int id) { return Bot.GetMonsters().Any(c => c.IsCode(id) && c.IsFaceup()); }
-        private bool Live(int id) { return Bot.GetMonsters().Any(c => c.IsCode(id) && c.IsFaceup() && !c.IsDisabled()); }
+        private bool Live(int id) { return Bot.GetMonsters().Any(c => c.IsCode(id) && c.IsFaceup() && !DefaultCheckWhetherCardIsNegated(c)); }
         private bool HasSpell(int id) { return Bot.GetSpells().Any(c => c.IsCode(id) && c.IsFaceup()); }
         private bool WorldUp() { return HasSpell(CardId.World) || HasSpell(OriginalWorld); }
         private bool Available(int id) { return HasHand(id) || DeckCount(id) > 0; }
@@ -102,7 +104,19 @@ namespace WindBot.Game.AI.Decks
                 && c.IsCode(CardId.Rabbit, CardId.Cat, CardId.Box));
         }
 
-        private bool Usable() { return !DefaultCheckWhetherCardIsNegated(Card); }
+        private bool Usable()
+        {
+            if (DefaultCheckWhetherCardIsNegated(Card)) return false;
+            if (Card.IsSpell() && Card.Location != CardLocation.Grave &&
+                Card.Location != CardLocation.Removed)
+            {
+                if (DefaultSpellWillBeNegated(Card)) return false;
+                // Field spells do not occupy an Impermanence column.
+                if (!Card.HasType(CardType.Field) &&
+                    DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            }
+            return true;
+        }
         private bool OwnMain()
         {
             return Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2);
@@ -154,7 +168,8 @@ namespace WindBot.Game.AI.Decks
                     && ObserveBurn(4, 4).PotentialLethal();
                 Logger.DebugWriteLine("Toon opening route: " + (_ftk ? "FTK candidate" : "control"));
             }
-            return _ftk && !_interrupted && Duel.Turn == 1 && OwnMain();
+            return _ftk && !_interrupted && Duel.Turn == 1 && OwnMain() &&
+                (Live(CardId.Warlock) || DefaultCheckWhetherBotCanSearch());
         }
 
         private bool WantWarlock()
@@ -166,12 +181,16 @@ namespace WindBot.Game.AI.Decks
         private bool Accept(int id)
         {
             _acceptedSource = id;
+            _awaitingChain = true;
+            _summonSource = 0;
             return true;
         }
 
         private bool AcceptSummon(int id)
         {
             _summonSource = id;
+            _acceptedSource = 0;
+            _awaitingChain = false;
             _materialPicks.Clear();
             return true;
         }
@@ -196,7 +215,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
                 return !WorldUp() || (Ftk() && _rabbitPlacements >= 2 && !Live(CardId.Magician)) ?
                     Accept(CardId.World) : false;
-            if (ActivateDescription != Util.GetStringId(CardId.World, 0)) return false;
+            if (ActivateDescription != Util.GetStringId(CardId.World, 0) || !DefaultCheckWhetherBotCanSearch()) return false;
             return Accept(CardId.World);
         }
 
@@ -268,13 +287,14 @@ namespace WindBot.Game.AI.Decks
         {
             if (!OwnMain() || !Usable() || Card.Location != CardLocation.MonsterZone ||
                 !Bot.Hand.Any(c => c.HasSetcode(ToonSet))) return false;
+            // The Special Summon branch remains possible under Droll; the search branch does not.
             bool ftk = Ftk();
             if (ftk)
             {
                 if (!HasMonster(CardId.Cannon) && Available(CardId.Cannon) &&
                     (_magicianUses > 0 || HasHand(CardId.Table) || DeckCount(CardId.Table) == 0))
                     _magicianMode = 1;
-                else if (DeckCount(CardId.Table) > 0 || (!_bookmarkUsed && DeckCount(CardId.Bookmark) > 0))
+                else if (DefaultCheckWhetherBotCanSearch() && (DeckCount(CardId.Table) > 0 || (!_bookmarkUsed && DeckCount(CardId.Bookmark) > 0)))
                     _magicianMode = 2;
                 else if (Available(CardId.Cannon) && !HasMonster(CardId.Cannon)) _magicianMode = 1;
                 else return false;
@@ -282,7 +302,7 @@ namespace WindBot.Game.AI.Decks
             else
             {
                 if (!HasMonster(CardId.Blue) && DeckCount(CardId.Blue) > 0) _magicianMode = 1;
-                else if (!HasHand(CardId.Terror) && !HasSpell(CardId.Terror) && DeckCount(CardId.Terror) > 0)
+                else if (DefaultCheckWhetherBotCanSearch() && !HasHand(CardId.Terror) && !HasSpell(CardId.Terror) && DeckCount(CardId.Terror) > 0)
                     _magicianMode = 2;
                 else return false;
             }
@@ -304,7 +324,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool BurnSpell()
         {
-            if (!OwnMain() || !Live(CardId.Warlock) || !Usable() ||
+            if (!OwnMain() || !Live(CardId.Warlock) || !Usable() || !DefaultCheckWhetherBotCanSearch() ||
                 Card.Location == CardLocation.Grave) return false;
             if (Card.IsCode(CardId.Bookmark))
             {
@@ -324,7 +344,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool StarterSearch()
         {
-            if (!OwnMain() || !Usable() || Card.Location == CardLocation.Grave) return false;
+            if (!OwnMain() || !Usable() || !DefaultCheckWhetherBotCanSearch() || Card.Location == CardLocation.Grave) return false;
             bool book = Card.IsCode(CardId.Bookmark);
             if (book && _bookmarkUsed) return false;
             bool needRabbit = !HasHand(CardId.Rabbit) && !HasMonster(CardId.Rabbit) &&
@@ -344,7 +364,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool FieldSearch()
         {
-            if (!OwnMain() || !Usable() || WorldUp() || HasHand(CardId.World) ||
+            if (!OwnMain() || !Usable() || !DefaultCheckWhetherBotCanSearch() || WorldUp() || HasHand(CardId.World) ||
                 DeckCount(CardId.World) == 0 || HasHand(CardId.Rabbit)) return false;
             if (Card.IsCode(CardId.Bifrost) && (!Bot.ExtraDeck.Any(c => c.IsCode(CardId.Odin)) ||
                 !Bot.ExtraDeck.Any(c => c.IsCode(CardId.ChaosAngel)) ||
@@ -354,7 +374,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool OneForOne()
         {
-            if (!OwnMain() || !Usable() || HasMonster(CardId.Cat) || HasHand(CardId.Cat) ||
+            if (!OwnMain() || !Usable() || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand) ||
+                HasMonster(CardId.Cat) || HasHand(CardId.Cat) ||
                 DeckCount(CardId.Cat) == 0 || !Bot.Hand.Any(c => c.IsCode(CardId.Ash, CardId.Ogre,
                     CardId.Fuwalos, CardId.Maxx, CardId.Droll))) return false;
             return Accept(CardId.OneForOne);
@@ -474,11 +495,24 @@ namespace WindBot.Game.AI.Decks
         // costs/procedures where the protocol has not created a link yet.
         private int PromptSource()
         {
+            // Cost/target prompts may precede MSG_CHAINING, even when another
+            // player already has a link on the chain. Never use that older link.
+            if (_awaitingChain) return _acceptedSource;
             ChainInfo info = Duel.GetCurrentSolvingChainInfo();
             if (info != null) return info.ActivatePlayer == 0 ? info.ActivateId : 0;
             ClientCard current = Duel.GetCurrentChainCard();
             if (current != null) return current.Controller == 0 ? current.Id : 0;
-            return _acceptedSource;
+            return 0;
+        }
+
+        public override void OnChaining(int player, ClientCard card)
+        {
+            // The current main core calls this before appending ChainInfo.
+            _awaitingChain = false;
+            _acceptedSource = 0;
+            _summonSource = 0;
+            _materialPicks.Clear();
+            base.OnChaining(player, card);
         }
 
         private int SearchScore(ClientCard c, int source)
@@ -645,7 +679,14 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectTribute(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
             if (_summonSource == CardId.Warlock || PromptSource() == CardId.Cannon)
-                return OnSelectCard(cards, min, max, HintMsg.Release, cancelable);
+            {
+                bool warlock = _summonSource == CardId.Warlock;
+                var ordered = cards.OrderByDescending(c => warlock
+                    ? (c.IsCode(CardId.Destruction) ? 10000 : 0)
+                    : (c.IsCode(CardId.Cannon) ? -10000 : c.IsCode(CardId.Warlock) ? -1000 : 1000 - c.Attack)).ToList();
+                // Tribute prompts use tribute-value sums, not ordinary card counts.
+                return AI.FindTributeSelection(ordered, min, max);
+            }
             return base.OnSelectTribute(cards, min, max, hint, cancelable);
         }
 
@@ -686,6 +727,17 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectAttackTarget(attacker, defenders);
         }
 
+        public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
+        {
+            if (player == 0 && location == CardLocation.SpellZone)
+            {
+                for (int i = 0; i < 5; i++)
+                    if ((available & (1 << i)) != 0 && !infiniteImpermanenceNegatedColumns.Contains(i))
+                        return 1 << i;
+            }
+            return base.OnSelectPlace(cardId, player, location, available);
+        }
+
         public override void OnSummoning()
         {
             if (Duel.LastSummonPlayer == 0) _normalUsed = true;
@@ -704,8 +756,6 @@ namespace WindBot.Game.AI.Decks
             ChainInfo info = Duel.GetCurrentSolvingChainInfo();
             if (info != null && Duel.Player == 0 && Duel.Turn == 1)
             {
-                if (info.ActivatePlayer == 1 && info.IsActivateCode(CardId.Droll) &&
-                    !Duel.IsCurrentSolvingChainNegated()) _interrupted = true;
                 if (info.ActivatePlayer == 0 && Duel.IsCurrentSolvingChainNegated() &&
                     info.IsActivateCode(CardId.Rabbit, CardId.Cat, CardId.Magician, CardId.Destruction, CardId.World))
                 {
@@ -718,12 +768,14 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
+            _awaitingChain = false;
             _acceptedSource = _resetTarget = _magicianMode = _eyesMode = _mindName = 0;
             base.OnChainEnd();
         }
 
         public override void OnNewPhase()
         {
+            _awaitingChain = false;
             _acceptedSource = _summonSource = _resetTarget = 0;
             _materialPicks.Clear();
             base.OnNewPhase();
@@ -731,7 +783,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
-            _routeChosen = _ftk = _interrupted = _bookmarkUsed = _normalUsed = false;
+            _routeChosen = _ftk = _interrupted = _bookmarkUsed = _normalUsed = _awaitingChain = false;
             _acceptedSource = _summonSource = _resetTarget = _magicianMode = _eyesMode = _mindName = 0;
             _rabbitPlacements = _magicianUses = _ultimateRecoveries = 0;
             _resetNames.Clear();
