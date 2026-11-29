@@ -151,7 +151,9 @@ namespace WindBot.Game.AI.Decks
             MainPhase main = Duel.MainPhase;
             return main != null && Enumerable.Range(0, main.ActivableCards.Count).Any(i =>
                 main.ActivableCards[i].IsCode(id) && main.ActivableCards[i].Location == location &&
-                (description < 0 || main.ActivableDescs[i] == description));
+                (description < 0 || main.ActivableDescs[i] == description) &&
+                !DefaultCheckWhetherCardIsNegated(main.ActivableCards[i]) &&
+                (!main.ActivableCards[i].IsSpell() || !DefaultSpellWillBeNegated(main.ActivableCards[i])));
         }
 
         private BP.State ObserveBurnState()
@@ -164,7 +166,7 @@ namespace WindBot.Game.AI.Decks
                 state.Add(BP.D, i, DeckCount(id));
                 state.Add(BP.G, i, GraveCount(id));
                 state.Add(BP.F, i, id == CardId.World ? (WorldUp() ? 1 : 0) :
-                    Bot.GetMonsters().Count(c => c.IsCode(id)));
+                    Bot.GetMonsters().Count(c => c.IsCode(id) && c.IsFaceup()));
             }
             state.OtherBodies = Math.Max(0, Bot.GetMonsterCount() - state.Bodies);
             state.Life = Enemy.LifePoints;
@@ -187,8 +189,9 @@ namespace WindBot.Game.AI.Decks
             state.SearchAllowed = DefaultCheckWhetherBotCanSearch();
             state.GraveAllowed = !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c =>
                 c.IsFaceup() && c.IsCode(47355498) && !DefaultCheckWhetherCardIsNegated(c)); // Necrovalley
-            state.SpareMonsterCost = Bot.Hand.Count(c => c.IsCode(CardId.Ash, CardId.Ogre,
-                CardId.Fuwalos, CardId.Maxx, CardId.Droll));
+            state.SpareMonsterCost = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand) ?
+                0 : Bot.Hand.Count(c => c.IsCode(CardId.Ash, CardId.Ogre,
+                    CardId.Fuwalos, CardId.Maxx, CardId.Droll));
             state.NormalAvailable = !_normalUsed || (Duel.MainPhase != null &&
                 Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Cannon)));
             return state;
@@ -347,7 +350,7 @@ namespace WindBot.Game.AI.Decks
             if (HasMonster(CardId.Magician))
                 return _rabbitPlacements < 2 ? "second Rabbit placement" :
                     _worldSearches < 2 ? "second World search" :
-                    !_magicianSearched ? "Magician search" : "Magician summon Cannon";
+                    !_magicianSearched ? "Magician search" : "optional extension / Warlock setup";
             if (HasMonster(CardId.Cat) && HasMonster(CardId.Rabbit) && WorldUp()) return "Cat resets Rabbit";
             if (!HasMonster(CardId.Rabbit)) return "summon Rabbit";
             return _worldSearches == 0 ? "first World placement/search" : "summon Cat";
@@ -390,7 +393,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, OriginalWorld, ProtectWorld);
             AddExecutor(ExecutorType.Activate, CardId.Bookmark, ProtectBookmark);
             AddExecutor(ExecutorType.Activate, CardId.Mind, MindEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Box, BoxGraveEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Box, () =>
+                (!OwnMain() || Duel.CurrentChain.Count != 0) && BoxGraveEffect());
             AddExecutor(ExecutorType.Activate, CardId.Ultimate, UltimateBattleEffect);
             AddExecutor(ExecutorType.Activate, CardId.Cat, OpponentCat);
             AddExecutor(ExecutorType.Activate, CardId.Destruction, () => Usable() && WantWarlock() &&
@@ -406,6 +410,7 @@ namespace WindBot.Game.AI.Decks
                 AddExecutor(ExecutorType.Activate, id, TryBurnPlan);
             AddExecutor(ExecutorType.SpSummon, CardId.Ultimate, TryBurnPlan);
             AddExecutor(ExecutorType.Summon, CardId.Cannon, TryBurnPlan);
+            AddExecutor(ExecutorType.Activate, CardId.Box, BoxGraveEffect);
             AddExecutor(ExecutorType.Summon, CardId.Cannon, SummonCannonLethal);
             AddExecutor(ExecutorType.Activate, CardId.Cat, CatCannonLethal);
             AddExecutor(ExecutorType.SpSummon, CardId.Warlock, SummonWarlock);
@@ -907,6 +912,8 @@ namespace WindBot.Game.AI.Decks
                     !HasHand(CardId.Blue) && BlueMaterials() == 0 && Available(CardId.Blue) &&
                     (Live(CardId.Cat) || HasMonster(CardId.Magician));
                 if (!(needBox || needMind || needTerror || needAttack)) return false;
+                if (!book && !(needTerror || needAttack) &&
+                    (_bookmarkUsed || DeckCount(CardId.Bookmark) == 0 || HasHand(CardId.Bookmark))) return false;
                 if (!book && !_bookmarkUsed && HasHand(CardId.Bookmark) && !needTerror) return false;
             }
             // Reserve Normal Spells for Warlock if the route already has access.
@@ -922,7 +929,8 @@ namespace WindBot.Game.AI.Decks
         private bool FieldSearch()
         {
             if (!OwnMain() || !Usable() || !DefaultCheckWhetherBotCanSearch() || WorldUp() || HasHand(CardId.World) ||
-                DeckCount(CardId.World) == 0 || HasHand(CardId.Rabbit)) return false;
+                DeckCount(CardId.World) == 0 || HasHand(CardId.Rabbit) || HasMonster(CardId.Rabbit) &&
+                MainOffer(CardId.Rabbit, CardLocation.MonsterZone)) return false;
             if (Card.IsCode(CardId.Bifrost))
             {
                 if (_bifrostUsed || !BifrostCostAvailable()) return false;
@@ -1382,6 +1390,9 @@ namespace WindBot.Game.AI.Decks
                 {
                     ClientCard selected = cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(target));
                     if (selected != null) return new List<ClientCard> { selected };
+                    Logger.DebugWriteLine("Toon prediction diverged: target " + target +
+                        " not offered for source " + source + "; using legal fallback");
+                    _burnKey = null;
                 }
                 if (source == CardId.Cat && hint == HintMsg.Release && _burnStep.Action == BP.Kind.CatSummon)
                     return Pick(cards, min, max, c => _burnStep.Tribute < 0 && c.Controller == 1 ? 30000 + c.Attack :
@@ -1628,7 +1639,8 @@ namespace WindBot.Game.AI.Decks
                 Duel.Phase == DuelPhase.End && !_ftkReported)
             {
                 _ftkReported = true;
-                Logger.DebugWriteLine("Toon FTK INCOMPLETE: enemy LP=" + Enemy.LifePoints +
+                Logger.DebugWriteLine("Toon " + (Duel.Turn == 1 ? "FTK" : "OTK") +
+                    " INCOMPLETE: enemy LP=" + Enemy.LifePoints +
                     " world searches=" + _worldSearches + " magician uses=" + _magicianUses +
                     " ultimate summons=" + _ultimateSummons + " recoveries=" + _ultimateRecoveries +
                     " hand Table=" + HandCount(CardId.Table) + " grave Table=" + GraveCount(CardId.Table));
