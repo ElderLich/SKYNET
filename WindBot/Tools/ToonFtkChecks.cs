@@ -119,6 +119,64 @@ internal static class ToonFtkChecks
         // Toon-20261129-194048.log, lines 119-140: Warlock and Bifrost
         // are already held, but Rabbit has just returned and the third
         // World is still in Deck. Test the actual competing summon offer.
+        Check("195602: Veiler interruption permits Magician World bridge instead of waiting for Rabbit", () =>
+        {
+            var f = new Fixture();
+            f.Set("_interrupted", true); f.Set("_worldSearches", 1);
+            f.Set("_rabbitPlacements", 1); f.Set("_catUsed", true);
+            f.Set("_myCardScripts", true);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Cat, CardLocation.Grave);
+            f.Card(C.Table, CardLocation.Hand); f.Card(C.Table, CardLocation.Grave);
+            f.Card(C.Terror, CardLocation.Hand);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.ActivableCards.Add(magician);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16 + 1);
+            return !f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon) &&
+                f.Handler("MagicianEffect", magician, C.Magician * 16 + 1) &&
+                f.Search(C.Magician, C.Table, C.World, C.Bookmark) == C.World;
+        });
+        Check("195602: preserve second Magician activation for Cannon once Blue is available", () =>
+        {
+            var f = new Fixture();
+            f.Set("_interrupted", true); f.Set("_magicianWorldBridge", true);
+            f.Set("_magicianUses", 1); f.Set("_worldSearches", 2);
+            f.Set("_myCardScripts", true); f.Set("_catUsed", true);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Blue, CardLocation.Hand); f.Card(C.Table, CardLocation.Hand);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.ActivableCards.Add(magician);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16);
+            return !f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon) &&
+                f.Handler("MagicianEffect", magician, C.Magician * 16);
+        });
+        Check("195602: active Circle is not disrupted by returning another Circle from GY", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            var circle = f.Card(52155219, CardLocation.SpellZone, 0, false); circle.Controller = 1;
+            var old = f.Card(52155219, CardLocation.Grave, 0, false); old.Controller = 1;
+            f.Duel.Fields[1].Graveyard.Add(old);
+            f.Duel.CurrentChain.Add(circle);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(circle, 1, 0));
+            f.Duel.LastChainPlayer = 1; f.Duel.LastChainLocation = CardLocation.SpellZone;
+            return f.Call("FindBoxInterruptTarget") == null;
+        });
+        Check("195602: Box targets the actual Spinny reviving from GY, not higher ATK Wolf", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            var spinny = f.Card(52277807, CardLocation.Grave, 0, false); spinny.Controller = 1;
+            var wolf = f.Card(87871125, CardLocation.Grave, 1, false); wolf.Controller = 1;
+            f.Duel.Fields[1].Graveyard.Add(spinny); f.Duel.Fields[1].Graveyard.Add(wolf);
+            f.Duel.CurrentChain.Add(spinny);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(spinny, 1, 52277807 * 16 + 1));
+            f.Duel.LastChainPlayer = 1; f.Duel.LastChainLocation = CardLocation.Grave;
+            var box = f.Card(C.Box, CardLocation.MonsterZone);
+            if (!f.Handler("BoxGraveEffect", box, C.Box * 16 + 1)) return false;
+            var picked = f.Bot.OnSelectCard(new List<ClientCard> { wolf, spinny }, 1, 1, HintMsg.ToDeck, false);
+            return picked != null && picked.Count == 1 && picked[0] == spinny;
+        });
         Check("194048: do not banish Magician while returned Rabbit can place third World", () =>
         {
             var f = new Fixture(); f.Duel.Turn = 2;
