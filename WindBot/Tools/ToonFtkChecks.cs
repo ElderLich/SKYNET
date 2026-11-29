@@ -115,6 +115,65 @@ internal static class ToonFtkChecks
 
     private static void Run()
     {
+        Check("Published #43: Rabbit alone is a burn candidate with three Tables", () =>
+        {
+            var f = new Fixture(); f.Card(C.Rabbit, CardLocation.Hand);
+            return (bool)f.Call("Ftk") &&
+                (bool)typeof(ToonExecutor).GetField("_pureLine", Flags).GetValue(f.Bot);
+        });
+        Check("192522: Table opens World before Cat spends its hard OPT", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            f.Card(C.Warlock, CardLocation.Hand);
+            var table = f.Card(C.Table, CardLocation.Hand);
+            var cat = f.Card(C.Cat, CardLocation.Hand);
+            f.Card(C.Cat, CardLocation.Hand);
+            f.Card(C.Ash, CardLocation.Hand); f.Card(C.Magician, CardLocation.Hand);
+            return !f.Handler("SummonCat", cat, -1, ExecutorType.Summon) &&
+                f.Handler("OpeningWorldTutor", table, -1) &&
+                f.Search(C.Table, C.World, C.Bookmark, C.Table) == C.World;
+        });
+        Check("192522: first World searches Rabbit instead of another Cat or Blue", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Warlock, CardLocation.Hand); f.Card(C.Magician, CardLocation.Hand);
+            f.Card(C.Cat, CardLocation.Hand);
+            return f.Search(C.World, C.Rabbit, C.Blue, C.Cat) == C.Rabbit;
+        });
+        Check("Cat cannot consume its effect on own chain or after hard OPT", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone);
+            var world = f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            f.Chain(world, C.World * 16 + 1);
+            if (f.Handler("CatEffect", cat, C.Cat * 16 + 1)) return false;
+            f.ClearChain(); f.Set("_catUsed", true);
+            return !f.Handler("CatEffect", cat, C.Cat * 16 + 1);
+        });
+        Check("Published #43: one Blue in GY plus Rabbit and Box is enough for Ultimate", () =>
+        {
+            var f = new Fixture(); f.Set("_pureLine", true); f.Set("_pureBoxRecycles", 2);
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            f.Card(C.Box, CardLocation.MonsterZone, 2);
+            f.Card(C.Blue, CardLocation.Grave); f.Card(C.Table, CardLocation.Grave);
+            return f.Handler("PureBurn", f.Card(C.Ultimate, CardLocation.Extra), -1, ExecutorType.SpSummon);
+        });
+        Check("Published #43: 3 Tables plus Bookmark and Box twice, then Ultimate recovery twice", () =>
+        {
+            var b = BurnFixture(8000);
+            b.Extra = 3; b.Add(BP.F, BP.World, 1);
+            b.Add(BP.F, BP.Rabbit, 1); b.Add(BP.G, BP.Blue, 1);
+            b.Add(BP.H, BP.Table, 1); b.Add(BP.D, BP.Table, 2);
+            b.Add(BP.D, BP.Book, 1); b.Add(BP.D, BP.Box, 1);
+            b.Add(BP.D, BP.Blue, 1); b.Add(BP.D, BP.Terror, 1);
+            b.Add(BP.D, BP.World, 1);
+            var p = BP.Plan(b, x => true);
+            Console.WriteLine(p == null ? "no prediction" : p.Line);
+            return p != null && p.Lethal && !p.Line.Contains("CannonFinish");
+        });
         Check("Pure burn: three Table copies, Bookmark and four recoveries can reach 8000 without Cannon", () =>
         {
             var b = BurnFixture(8000);
