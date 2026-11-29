@@ -116,6 +116,113 @@ internal static class ToonFtkChecks
 
     private static void Run()
     {
+        // Toon-20261129-194048.log, lines 119-140: Warlock and Bifrost
+        // are already held, but Rabbit has just returned and the third
+        // World is still in Deck. Test the actual competing summon offer.
+        Check("194048: do not banish Magician while returned Rabbit can place third World", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            f.Set("_worldSearches", 2); f.Set("_rabbitPlacements", 1);
+            f.Set("_catUsed", true);
+            f.Card(C.World, CardLocation.Grave);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Warlock, CardLocation.Hand);
+            f.Card(C.Bifrost, CardLocation.Hand); f.Card(C.Bifrost, CardLocation.Hand);
+            f.Card(C.Imperm, CardLocation.Hand);
+            f.Card(C.Cat, CardLocation.Grave);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Magician, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.ActivableCards.Add(rabbit);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Rabbit * 16 + 2);
+            var destruction = f.Card(C.Destruction, CardLocation.Extra);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(destruction);
+            return !f.Handler("SummonDestruction", destruction, -1, ExecutorType.SpSummon) &&
+                f.Handler("RabbitEffect", rabbit, C.Rabbit * 16 + 2);
+        });
+        Check("194048: wait for third World search, obtain Blue before Destruction", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            f.Set("_worldSearches", 2); f.Set("_rabbitPlacements", 2);
+            f.Set("_catUsed", true);
+            f.Card(C.World, CardLocation.Grave); f.Card(C.World, CardLocation.Grave);
+            var world = f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Warlock, CardLocation.Hand); f.Card(C.Bifrost, CardLocation.Hand);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Magician, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.ActivableCards.Add(world);
+            f.Duel.MainPhase.ActivableDescs.Add(C.World * 16 + 1);
+            return !f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon) &&
+                f.Handler("WorldEffect", world, C.World * 16 + 1) &&
+                f.Search(C.World, C.Blue, C.Table, C.Box) == C.Blue;
+        });
+        Check("194048: Blue is discard for Magician before Warlock already in hand", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            f.Set("_worldSearches", 3); f.Set("_rabbitPlacements", 2);
+            f.Set("_catUsed", true); f.Set("_myCardScripts", true);
+            f.Card(C.Warlock, CardLocation.Hand); f.Card(C.Bifrost, CardLocation.Hand);
+            f.Card(C.Blue, CardLocation.Hand);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.ActivableCards.Add(magician);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16 + 1);
+            return !f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon) &&
+                f.Handler("MagicianEffect", magician, C.Magician * 16 + 1) &&
+                f.Search(C.Magician, C.Table, C.Bookmark, C.Terror) == C.Table;
+        });
+        Check("194048: Destruction allowed after setup and actual search complete", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            f.Set("_worldSearches", 3); f.Set("_rabbitPlacements", 2);
+            f.Set("_catUsed", true); f.Set("_magicianSearched", true);
+            f.Set("_magicianUses", 1);
+            f.Card(C.Warlock, CardLocation.Hand); f.Card(C.Bifrost, CardLocation.Hand);
+            f.Card(C.Blue, CardLocation.Grave); f.Card(C.Table, CardLocation.Hand);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Magician, CardLocation.MonsterZone, 1);
+            return f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon);
+        });
+        Check("194048: no Bifrost cost while free Rabbit search is offered", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            f.Set("_worldSearches", 2); f.Set("_rabbitPlacements", 1);
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            var bifrost = f.Card(C.Bifrost, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(rabbit);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Rabbit * 16 + 2);
+            f.Duel.MainPhase.ActivableCards.Add(bifrost);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Bifrost * 16);
+            return !(bool)f.Call("BurnOffered", new BP.Step { Action = BP.Kind.Bifrost }) &&
+                !f.Handler("BurnFieldSpell", bifrost, C.Bifrost * 16);
+        });
+        Check("194048: Box cannot blindly recycle Table without fusion or search access", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            f.Set("_pureLine", true); f.Set("_worldSearches", 3);
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            var box = f.Card(C.Box, CardLocation.MonsterZone, 2);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            for (int i = 0; i < 3; i++) f.Card(C.Table, CardLocation.Grave);
+            return !f.Handler("PureBurn", box, C.Box * 16 + 1) &&
+                !f.Handler("BoxGraveEffect", box, C.Box * 16 + 1);
+        });
+        Check("194048: Box may recycle when Blue, Rabbit and Box enable recovery", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            f.Set("_pureLine", true); f.Set("_worldSearches", 3);
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            var box = f.Card(C.Box, CardLocation.MonsterZone, 2);
+            f.Card(C.Blue, CardLocation.Grave);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            for (int i = 0; i < 3; i++) f.Card(C.Table, CardLocation.Grave);
+            return f.Handler("PureBurn", box, C.Box * 16 + 1);
+        });
         Check("Published #43: Rabbit alone is a burn candidate with three Tables", () =>
         {
             var f = new Fixture(); f.Card(C.Rabbit, CardLocation.Hand);
