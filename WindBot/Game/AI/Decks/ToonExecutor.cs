@@ -49,6 +49,96 @@ namespace WindBot.Game.AI.Decks
         private BP.Step _burnStep;
         private BP.Result _burnPlan;
         private string _burnKey;
+        private readonly HashSet<ClientCard> _summonedThisTurn = new HashSet<ClientCard>();
+        private List<ClientCard> _battleFusionRecipe;
+
+        // Own Extra Deck may still contain protocol placeholders on the first
+        // idle packet. Use the fixed AI_Toon list less OBSERVED departures.
+        private int ExtraCopies(int id, int initial)
+        {
+            int known = Bot.ExtraDeck.Count(c => c.IsCode(id));
+            int unknown = Bot.ExtraDeck.Count(c => c.Id == 0);
+            if (unknown == 0) return known;
+            int outside = Bot.Hand.Concat(Bot.Graveyard).Concat(Bot.Banished)
+                .Concat(Bot.GetMonsters()).Concat(Bot.GetSpells()).Count(c => c.IsCode(id));
+            return Math.Min(known + unknown, Math.Max(known, initial - outside));
+        }
+
+        private bool BifrostCostAvailable()
+        {
+            return ExtraCopies(CardId.Odin, 1) > 0 && ExtraCopies(CardId.ChaosAngel, 1) > 0 &&
+                ExtraCopies(CardId.Ultimate, 3) > 0;
+        }
+
+        private bool BattleAvailable()
+        {
+            return OwnMain() && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase;
+        }
+
+        private bool ReadyAttack(ClientCard c)
+        {
+            return c.IsFaceup() && c.IsAttack() && !c.Attacked && c.Attack > 0 &&
+                !(c.IsCode(CardId.Blue, CardId.Magician, CardId.Cannon) &&
+                    _summonedThisTurn.Contains(c));
+        }
+
+        private bool DirectAttackKnown(ClientCard c, bool ultimate)
+        {
+            if (Enemy.GetMonsterCount() == 0) return true;
+            if (ultimate && IsToon(c)) return true;
+            return WorldUp() && c.IsCode(CardId.Blue, CardId.Magician, CardId.Cannon) &&
+                !DefaultCheckWhetherCardIsNegated(c) &&
+                !Enemy.GetMonsters().Any(e => e.IsFacedown() || e.HasType(CardType.Toon));
+        }
+
+        private int DirectDamage()
+        {
+            bool ultimate = Live(CardId.Ultimate);
+            return Bot.GetMonsters().Where(c => ReadyAttack(c) && DirectAttackKnown(c, ultimate)).Sum(c => c.Attack);
+        }
+
+        private bool BattleLethal()
+        {
+            if (!BattleAvailable()) return false;
+            int damage = DirectDamage();
+            if (damage == 0) return false;
+            BP.Result plan = CurrentBurnPlan();
+            if (plan != null && plan.Lethal) return false;
+            if (damage >= Enemy.LifePoints) return true;
+            int bodies = Bot.GetMonsterCount();
+            if (Live(CardId.Cannon) && damage + 500 * bodies >= Enemy.LifePoints) return true;
+            bool normalCannon = Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Cannon));
+            if (normalCannon && damage + 500 * (bodies + 1) >= Enemy.LifePoints) return true;
+            return Live(CardId.Cat) && !_catUsed && WorldUp() && Available(CardId.Cannon) &&
+                damage + 500 * bodies >= Enemy.LifePoints;
+        }
+
+        private List<ClientCard> FindBattleFusion()
+        {
+            if (!BattleAvailable()) return null;
+            var pool = Bot.Hand.Concat(Bot.Graveyard).Concat(Bot.GetMonsters())
+                .Where(c => !c.IsCode(CardId.Cannon, CardId.Warlock) &&
+                    (c.HasType(CardType.Toon) || c.Location == CardLocation.MonsterZone && IsToon(c)))
+                .ToList();
+            List<ClientCard> best = null; int bestCost = int.MaxValue;
+            for (int i = 0; i < pool.Count; i++)
+                for (int j = i + 1; j < pool.Count; j++)
+                    for (int k = j + 1; k < pool.Count; k++)
+                    {
+                        var m = new List<ClientCard> { pool[i], pool[j], pool[k] };
+                        if (!m.Any(c => c.IsCode(CardId.Blue))) continue;
+                        if (Bot.GetMonstersInMainZone().Count >= 5 &&
+                            !m.Any(c => c.Location == CardLocation.MonsterZone)) continue;
+                        int damage = 4500 + Bot.GetMonsters().Where(c =>
+                            !m.Contains(c) && ReadyAttack(c) && DirectAttackKnown(c, true)).Sum(c => c.Attack);
+                        if (damage < Enemy.LifePoints) continue;
+                        int cost = m.Sum(c => c.Location == CardLocation.MonsterZone ?
+                            10 + (c.IsCode(CardId.Cat, CardId.Box) ? 20 : 0) : 1);
+                        if (cost < bestCost) { best = m; bestCost = cost; }
+                    }
+            return best;
+        }
         private static readonly int[] BurnIds = { CardId.Table, CardId.Bookmark,
             CardId.Blue, CardId.World, CardId.Box, CardId.Rabbit, CardId.Cat,
             CardId.Eyes, CardId.Cannon, CardId.Ultimate, CardId.Terraforming,
@@ -79,7 +169,7 @@ namespace WindBot.Game.AI.Decks
             state.OtherBodies = Math.Max(0, Bot.GetMonsterCount() - state.Bodies);
             state.Life = Enemy.LifePoints;
             state.EnemyBodies = Enemy.GetMonsterCount();
-            state.Extra = Bot.ExtraDeck.Count(c => c.IsCode(CardId.Ultimate));
+            state.Extra = ExtraCopies(CardId.Ultimate, 3);
             state.WorldSearches = _worldSearches;
             state.WorldUp = WorldUp();
             state.WorldReady = MainOffer(CardId.World, CardLocation.SpellZone);
@@ -91,8 +181,7 @@ namespace WindBot.Game.AI.Decks
             state.BoxResetUsed = _resetNames.Contains(CardId.Box);
             state.BookmarkUsed = _bookmarkUsed;
             state.BifrostUsed = _bifrostUsed;
-            state.BifrostCost = state.Extra > 0 && Bot.ExtraDeck.Any(c => c.IsCode(CardId.Odin)) &&
-                Bot.ExtraDeck.Any(c => c.IsCode(CardId.ChaosAngel));
+            state.BifrostCost = BifrostCostAvailable();
             state.EyesUsed = _eyesRevived;
             state.CatUsed = _catUsed;
             state.SearchAllowed = DefaultCheckWhetherBotCanSearch();
@@ -310,6 +399,7 @@ namespace WindBot.Game.AI.Decks
             // Actual lethal first, then the bounded burn planner. Fallback
             // handlers remain available if no modeled action is legal.
             AddExecutor(ExecutorType.Activate, CardId.Cannon, CannonLethal);
+            AddExecutor(ExecutorType.GoToBattlePhase, BattleLethal);
             foreach (int id in new[] { CardId.Table, CardId.Bookmark, CardId.Terraforming,
                 CardId.Bifrost, CardId.OneForOne, CardId.World, CardId.Rabbit, CardId.Box,
                 CardId.Ultimate, CardId.Eyes, CardId.Cat })
@@ -393,17 +483,18 @@ namespace WindBot.Game.AI.Decks
         {
             int tables = HandCount(CardId.Table) + DeckCount(CardId.Table);
             int book = !_bookmarkUsed && Available(CardId.Bookmark) ? 1 : 0;
-            int extra = Bot.ExtraDeck.Count(c => c.IsCode(CardId.Ultimate));
+            int extra = ExtraCopies(CardId.Ultimate, 3);
             int recycle = (tables + GraveCount(CardId.Table) > 0 && Available(CardId.Blue) ||
                 BlueMaterials() > 0 && GraveCount(CardId.Table) > 0)
                 ? Math.Min(4, extra + (_resetNames.Contains(CardId.Ultimate) ? 0 : 1)) : 0;
             int fields = (HandCount(CardId.Terraforming) > 0 ? 1 : 0) +
                 (!_bifrostUsed && HandCount(CardId.Bifrost) > 0 && extra > 0 &&
-                 Bot.ExtraDeck.Any(c => c.IsCode(CardId.Odin)) &&
-                 Bot.ExtraDeck.Any(c => c.IsCode(CardId.ChaosAngel)) ? 1 : 0);
+                 BifrostCostAvailable() ? 1 : 0);
             int one = HasHand(CardId.OneForOne) && Available(CardId.Cat) &&
                 Bot.Hand.Any(c => c.IsCode(CardId.Ash, CardId.Ogre, CardId.Fuwalos, CardId.Maxx, CardId.Droll)) ? 1 : 0;
-            return tables + book + recycle + fields + one;
+            int box = (Available(CardId.Box) || HasMonster(CardId.Box)) &&
+                tables + GraveCount(CardId.Table) > 0 ? 2 : 0;
+            return tables + book + recycle + fields + one + box;
         }
 
         private bool Ftk()
@@ -698,13 +789,16 @@ namespace WindBot.Game.AI.Decks
             bool fuel = HasHand(CardId.Table) || !_bookmarkUsed && HasHand(CardId.Bookmark) ||
                 HasHand(CardId.Terraforming) || HasHand(CardId.Bifrost) || HasHand(CardId.OneForOne);
             if (!fuel && !_magicianSearched && DeckCount(CardId.Table) > 0 &&
-                DefaultCheckWhetherBotCanSearch()) return false;
+                DefaultCheckWhetherBotCanSearch() && _magicianUses < 2 &&
+                MainOffer(CardId.Magician, CardLocation.MonsterZone)) return false;
             // One more useful Magician activation is optional, not a Cannon
             // requirement. Only wait for it if the engine actually offers it.
             if (_magicianUses < 2 && HasSpareToonCost() &&
                 MainOffer(CardId.Magician, CardLocation.MonsterZone) &&
                 (!_magicianSearched || !HasMonster(CardId.Cannon) && DeckCount(CardId.Cannon) > 0 ||
-                 BlueMaterials() < 2 && DeckCount(CardId.Blue) > 0)) return false;
+                 BlueMaterials() < 2 && DeckCount(CardId.Blue) > 0 ||
+                 !HasMonster(CardId.Cannon) && DeckCount(CardId.Cannon) == 0 &&
+                 DeckCount(CardId.Table) > 0 && HandCount(CardId.Table) < 2)) return false;
             return (fuel || _magicianSearched || GraveCount(CardId.Table) > 0 ||
                 DeckCount(CardId.Table) > 0 && _worldSearches < 3) && AcceptSummon(CardId.Destruction);
         }
@@ -748,9 +842,7 @@ namespace WindBot.Game.AI.Decks
             if (!OwnMain() || !Live(CardId.Warlock) || !Usable() || _bifrostUsed ||
                 !DefaultCheckWhetherBotCanSearch() || DeckCount(CardId.World) == 0) return false;
             // Bifrost is a Normal Spell but must leave two Ultimates available.
-            if (!Bot.ExtraDeck.Any(c => c.IsCode(CardId.Odin)) ||
-                !Bot.ExtraDeck.Any(c => c.IsCode(CardId.ChaosAngel)) ||
-                Bot.ExtraDeck.Count(c => c.IsCode(CardId.Ultimate)) < 3) return false;
+            if (!BifrostCostAvailable()) return false;
             _bifrostUsed = true;
             _materialPicks.Clear();
             return Accept(CardId.Bifrost);
@@ -808,9 +900,12 @@ namespace WindBot.Game.AI.Decks
         {
             if (!OwnMain() || !Usable() || !DefaultCheckWhetherBotCanSearch() || WorldUp() || HasHand(CardId.World) ||
                 DeckCount(CardId.World) == 0 || HasHand(CardId.Rabbit)) return false;
-            if (Card.IsCode(CardId.Bifrost) && (!Bot.ExtraDeck.Any(c => c.IsCode(CardId.Odin)) ||
-                !Bot.ExtraDeck.Any(c => c.IsCode(CardId.ChaosAngel)) ||
-                Bot.ExtraDeck.Count(c => c.IsCode(CardId.Ultimate)) < 3)) return false;
+            if (Card.IsCode(CardId.Bifrost))
+            {
+                if (_bifrostUsed || !BifrostCostAvailable()) return false;
+                _bifrostUsed = true;
+                _materialPicks.Clear();
+            }
             return Accept(Card.Id);
         }
 
@@ -908,7 +1003,14 @@ namespace WindBot.Game.AI.Decks
                     " LP=" + Enemy.LifePoints + " blue=" + BlueMaterials());
                 return AcceptSummon(CardId.Ultimate);
             }
-            if (HasMonster(CardId.Ultimate) || BlueMaterials() == 0) return false;
+            if (BlueMaterials() == 0) return false;
+            _battleFusionRecipe = FindBattleFusion();
+            if (_battleFusionRecipe != null)
+            {
+                Logger.DebugWriteLine("Toon projected battle lethal: contact fusion");
+                return AcceptSummon(CardId.Ultimate);
+            }
+            if (HasMonster(CardId.Ultimate)) return false;
             // Control is not an unconditional fusion route. Only contact
             // fuse with expendable resources, never consume the established
             // Rabbit/Cat/Box interaction engine just to produce a 4500 body.
@@ -1004,6 +1106,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChaining(int player, ClientCard card)
         {
+            if (player == 0 && card.IsCode(CardId.Cat)) _catUsed = true;
             // The current main core calls this before appending ChainInfo.
             _awaitingChain = false;
             _acceptedSource = 0;
@@ -1178,6 +1281,7 @@ namespace WindBot.Game.AI.Decks
 
         private int PlannedMaterialScore(ClientCard c)
         {
+            if (_battleFusionRecipe != null && _battleFusionRecipe.Contains(c)) return 50000;
             if (_burnStep == null || _burnStep.Action != BP.Kind.Fusion ||
                 _burnStep.Materials == null) return MaterialScore(c);
             int zone = c.Location == CardLocation.Hand ? BP.H : c.Location == CardLocation.Grave ? BP.G : BP.F;
@@ -1192,7 +1296,7 @@ namespace WindBot.Game.AI.Decks
             if (min == 0 && cancelable && _materialPicks.Count >= 3) return new List<ClientCard>();
             var ordered = cards.Where(c => c.Controller == 0 && !_materialPicks.Contains(c) &&
                 (Live(CardId.Warlock) ? !c.IsCode(CardId.Cannon, CardId.Warlock) :
-                    ControlFusionMaterial(c)))
+                    ControlFusionMaterial(c) || _battleFusionRecipe != null && _battleFusionRecipe.Contains(c)))
                 .OrderByDescending(c => PlannedMaterialScore(c)).ToList();
             if (ordered.Count < min) return null;
             int remaining = Math.Max(0, 3 - _materialPicks.Count);
@@ -1430,6 +1534,7 @@ namespace WindBot.Game.AI.Decks
         {
             _summonSource = 0;
             _materialPicks.Clear();
+            _battleFusionRecipe = null;
             ClearBurnPlan();
             base.OnSpSummoned();
         }
@@ -1437,6 +1542,9 @@ namespace WindBot.Game.AI.Decks
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
             int currentControler, int currentLocation)
         {
+            if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone &&
+                previousLocation != (int)CardLocation.MonsterZone && previousLocation != (int)CardLocation.Removed)
+                _summonedThisTurn.Add(card);
             if (_magicianPending && PromptSource() == CardId.Magician &&
                 previousControler == 0 && currentControler == 0 &&
                 previousLocation == (int)CardLocation.Deck && currentLocation == (int)CardLocation.Hand &&
@@ -1502,6 +1610,8 @@ namespace WindBot.Game.AI.Decks
             _ftkReported = _boxSummoned = _magicianSearched = _magicianPending = _catLethal = false;
             _magicianFuelBefore = 0;
             _bifrostUsed = _eyesRevived = _catUsed = false;
+            _battleFusionRecipe = null;
+            _summonedThisTurn.Clear();
             ClearBurnPlan();
             _guideRoute = _burnStartLp = 0;
             _lastStage = null;
