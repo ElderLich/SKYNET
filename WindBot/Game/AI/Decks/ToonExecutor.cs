@@ -46,6 +46,8 @@ namespace WindBot.Game.AI.Decks
         private bool _boxSummoned;
         private bool _catLethal;
         private bool _pureLine;
+        private bool _magicianWorldBridge;
+        private ClientCard _boxInterruptTarget;
         private int _catTarget;
         private int _pureBoxRecycles;
 
@@ -752,7 +754,7 @@ namespace WindBot.Game.AI.Decks
                 bool finish = Live(CardId.Warlock) && !HasHand(CardId.Eyes) &&
                     GraveCount(CardId.Cat) > 0 && !HasMonster(CardId.Cat) && _worldSearches < 3 &&
                     Enemy.LifePoints <= 3500;
-                return (!WorldUp() && !HasHand(CardId.Rabbit) || finish) ?
+                return (!WorldUp() && !HasHand(CardId.Rabbit) || finish || RecoveryWorldInHand()) ?
                     Accept(CardId.World) : false;
             }
             // The original field spell has only one idle ignition effect.
@@ -778,7 +780,7 @@ namespace WindBot.Game.AI.Decks
                 if (info.IsActivateCode(CardId.Cat) && Live(CardId.Rabbit) &&
                     !HasMonster(CardId.Magician) && DeckCount(CardId.World) > 0 &&
                     !_resetNames.Contains(CardId.Rabbit)) return CardId.Rabbit;
-                if (!_pureLine && info.IsActivateCode(CardId.Magician) && _magicianUses == 1 &&
+                if ((!_pureLine || _magicianWorldBridge) && info.IsActivateCode(CardId.Magician) && _magicianUses == 1 &&
                     !_resetNames.Contains(CardId.Magician) && Live(CardId.Magician))
                     return CardId.Magician;
                 if (info.IsActivateCode(CardId.Ultimate) && !_resetNames.Contains(CardId.Ultimate) &&
@@ -888,10 +890,17 @@ namespace WindBot.Game.AI.Decks
             int mode;
             if (Ftk())
             {
-                if (_pureLine && (_magicianSearched || PureSetupPending())) return false;
-                if (_magicianUses >= 2 || _worldSearches < 2 && DeckCount(CardId.World) > 0 &&
-                    HasMonster(CardId.Rabbit) && _rabbitPlacements < 2) return false;
-                if (!_magicianSearched && DefaultCheckWhetherBotCanSearch() &&
+                if (_magicianUses >= 2 || FreeWorldSearchPending() ||
+                    RecoveryWorldInHand()) return false;
+                bool bridge = NeedsRecoveryWorld();
+                if (_pureLine && _magicianSearched && !(_magicianWorldBridge &&
+                    HasHand(CardId.Blue) && DeckCount(CardId.Cannon) > 0 && !HasMonster(CardId.Cannon))) return false;
+                if (bridge)
+                    mode = 2;
+                else if (_magicianWorldBridge && HasHand(CardId.Blue) &&
+                    DeckCount(CardId.Cannon) > 0 && !HasMonster(CardId.Cannon) && HasHand(CardId.Table))
+                    mode = 1;
+                else if (!_magicianSearched && DefaultCheckWhetherBotCanSearch() &&
                     (DeckCount(CardId.Table) > 0 || (!_bookmarkUsed && DeckCount(CardId.Bookmark) > 0)))
                     mode = 2;
                 else if (!HasMonster(CardId.Cannon) && DeckCount(CardId.Cannon) > 0 &&
@@ -914,6 +923,7 @@ namespace WindBot.Game.AI.Decks
             bool split = IsSplitMagician();
             if (split && ActivateDescription != Util.GetStringId(CardId.Magician, mode == 2 ? 1 : 0))
                 return false;
+            if (mode == 2 && Ftk() && NeedsRecoveryWorld()) _magicianWorldBridge = true;
             _magicianMode = mode;
             _magicianPending = true;
             _magicianFuelBefore = HandCount(CardId.Table) + HandCount(CardId.Bookmark);
@@ -940,9 +950,24 @@ namespace WindBot.Game.AI.Decks
                 Live(CardId.Rabbit) && MainOffer(CardId.Rabbit, CardLocation.MonsterZone);
         }
 
+        private bool RecoveryWorldInHand()
+        {
+            return _interrupted && _magicianWorldBridge && _worldSearches < 3 &&
+                BlueMaterials() == 0 && HasHand(CardId.World) && DefaultCheckWhetherBotCanSearch();
+        }
+
+        private bool NeedsRecoveryWorld()
+        {
+            return _interrupted && !_magicianWorldBridge && _worldSearches < 3 &&
+                BlueMaterials() == 0 && DeckCount(CardId.World) > 0 &&
+                DeckCount(CardId.Blue) > 0 && DefaultCheckWhetherBotCanSearch() &&
+                !FreeWorldSearchPending() && HasSpareToonCost();
+        }
+
         private bool PureSetupPending()
         {
-            return _pureLine && !_magicianSearched && FreeWorldSearchPending();
+            return _pureLine && !_magicianSearched && FreeWorldSearchPending() ||
+                RecoveryWorldInHand();
         }
 
         private bool PureContactReady()
@@ -965,6 +990,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (!OwnMain() || !WantWarlock() || !Live(CardId.Magician)) return false;
             if (PureSetupPending()) return false;
+            if (_magicianUses < 2 && HasSpareToonCost() &&
+                MainOffer(CardId.Magician, CardLocation.MonsterZone) &&
+                (NeedsRecoveryWorld() || _magicianWorldBridge && HasHand(CardId.Blue) &&
+                 HasHand(CardId.Table) && DeckCount(CardId.Cannon) > 0 && !HasMonster(CardId.Cannon))) return false;
             bool fuel = HasHand(CardId.Table) || !_bookmarkUsed && HasHand(CardId.Bookmark) ||
                 HasHand(CardId.Terraforming) || HasHand(CardId.Bifrost) || HasHand(CardId.OneForOne);
             if (!fuel && !_magicianSearched && DeckCount(CardId.Table) > 0 &&
@@ -1132,6 +1161,27 @@ namespace WindBot.Game.AI.Decks
             return Accept(CardId.Box);
         }
 
+        private ClientCard FindBoxInterruptTarget()
+        {
+            if (Duel.LastChainPlayer != 1) return null;
+            ClientCard last = Duel.GetCurrentChainCard();
+            if (last == null || last.Controller != 1) return null;
+            // The activating copy, not another card with the same name.
+            // Moving a Normal/Quick-Play Spell in GY cannot stop an active
+            // copy in the S/T zone. A self-reviving monster must remain in GY.
+            if (Duel.LastChainLocation == CardLocation.Grave &&
+                last.Location == CardLocation.Grave && last.IsMonster() &&
+                Enemy.Graveyard.Contains(last))
+                return last;
+            // Target-dependent GY effects (revival/recovery etc.). Only
+            // consider the most recent link's actual target, never an older link.
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            if (link != null && link.ActivatePlayer == 1)
+                return link.Targets.FirstOrDefault(c => c.Controller == 1 &&
+                    c.Location == CardLocation.Grave && Enemy.Graveyard.Contains(c));
+            return null;
+        }
+
         private bool BoxGraveEffect()
         {
             if (Card.Location != CardLocation.MonsterZone || !Usable() ||
@@ -1151,9 +1201,8 @@ namespace WindBot.Game.AI.Decks
             if (OwnMain() && !OnBurnRoute() && GraveCount(CardId.World) > 0 &&
                 DeckCount(CardId.World) == 0 && HasMonster(CardId.Rabbit) && _worldSearches < 3)
                 return Accept(CardId.Box);
-            ClientCard last = Duel.GetCurrentChainCard();
-            return Duel.LastChainPlayer == 1 && last != null && last.Controller == 1 &&
-                Enemy.Graveyard.Any(c => c.IsCode(last.Id) && c.Id != 0) && Accept(CardId.Box);
+            _boxInterruptTarget = FindBoxInterruptTarget();
+            return _boxInterruptTarget != null && Accept(CardId.Box);
         }
 
         private bool RecoverUltimate()
@@ -1345,6 +1394,10 @@ namespace WindBot.Game.AI.Decks
             if (_pureLine && !warlock && source == CardId.World &&
                 HasMonster(CardId.Magician) && BlueMaterials() == 0 && id == CardId.Blue)
                 return 49000;
+            if (source == CardId.Magician && _magicianWorldBridge && _magicianUses == 1 &&
+                id == CardId.World) return 60000;
+            if (_magicianWorldBridge && !warlock && source == CardId.World &&
+                BlueMaterials() == 0 && id == CardId.Blue) return 60000;
             if (_pureLine && source == CardId.Magician && id == CardId.Table) return 40000;
             if (_pureLine && warlock && _burnStep == null && BlueMaterials() > 0)
             {
@@ -1662,6 +1715,16 @@ namespace WindBot.Game.AI.Decks
                 foreach (ClientCard c in choices) _materialPicks.Add(c);
                 return choices;
             }
+            if (source == CardId.Box && hint == HintMsg.ToDeck && _boxInterruptTarget != null)
+            {
+                ClientCard target = cards.FirstOrDefault(c => c == _boxInterruptTarget);
+                if (target != null && min <= 1 && max >= 1)
+                {
+                    _boxInterruptTarget = null;
+                    return new List<ClientCard> { target };
+                }
+                _boxInterruptTarget = null;
+            }
             if (source == CardId.Box && hint == HintMsg.ToDeck)
                 return Pick(cards, min, max, c => OwnMain() && Live(CardId.Warlock) &&
                     c.Controller == 0 && c.IsCode(CardId.Table) ? 20000 :
@@ -1845,6 +1908,7 @@ namespace WindBot.Game.AI.Decks
             _magicianPending = false;
             _catLethal = false;
             _catTarget = 0;
+            _boxInterruptTarget = null;
             ClearBurnPlan();
             _acceptedSource = _resetTarget = _magicianMode = _eyesMode = _mindName = 0;
             base.OnChainEnd();
@@ -1878,6 +1942,8 @@ namespace WindBot.Game.AI.Decks
             _magicianFuelBefore = 0;
             _bifrostUsed = _eyesRevived = _catUsed = _pureLine = false;
             _catTarget = _pureBoxRecycles = 0;
+            _magicianWorldBridge = false;
+            _boxInterruptTarget = null;
             _battleFusionRecipe = null;
             _summonedThisTurn.Clear();
             ClearBurnPlan();
