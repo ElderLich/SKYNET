@@ -313,6 +313,43 @@ internal static class ToonFtkChecks
             f.Card(C.Warlock, CardLocation.MonsterZone); f.Card(C.Cat, CardLocation.Grave);
             return f.Search(C.Table, C.World, C.Table, C.Blue, C.Terror) == C.World;
         });
+        Check("180506 drawn Cannon has no documented deck-Cannon FTK", () =>
+        {
+            var f = new Fixture();
+            foreach (int id in new[] { C.World, C.Bookmark, C.Rabbit, C.Cannon, C.Box })
+                f.Card(id, CardLocation.Hand);
+            return !(bool)f.Call("Ftk");
+        });
+        Check("180506 control must keep Rabbit and Box instead of fusing", () =>
+        {
+            var f = new Fixture();
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Blue, CardLocation.Hand);
+            f.Card(C.Cannon, CardLocation.Hand);
+            f.Card(C.Rabbit, CardLocation.MonsterZone, 0);
+            f.Card(C.Cat, CardLocation.MonsterZone, 1);
+            f.Card(C.Box, CardLocation.MonsterZone, 2);
+            return !f.Handler("SummonUltimate", f.Card(C.Ultimate, CardLocation.Extra), -1, ExecutorType.SpSummon);
+        });
+        Check("180506 Main2 at 100 LP: Normal Summon Cannon", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.Phase = DuelPhase.Main2;
+            f.Duel.Fields[1].LifePoints = 100;
+            var cannon = f.Card(C.Cannon, CardLocation.Hand);
+            return f.Handler("SummonCannonLethal", cannon, -1, ExecutorType.Summon);
+        });
+        Check("180506 alternative lethal: Cat summons drawn Cannon", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.Phase = DuelPhase.Main2;
+            f.Duel.Fields[1].LifePoints = 100;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone);
+            var cannon = f.Card(C.Cannon, CardLocation.Hand);
+            var blue = f.Card(C.Blue, CardLocation.Hand);
+            if (!f.Handler("CatCannonLethal", cat, C.Cat * 16 + 1)) return false;
+            var choice = f.Bot.OnSelectCard(new List<ClientCard> { blue, cannon }, 1, 1, HintMsg.SpSummon, false);
+            return choice != null && choice.Count == 1 && choice[0] == cannon;
+        });
         Check("Cannon waits for lethal then can use four bodies", () =>
         {
             var f = new Fixture(); f.Route();
