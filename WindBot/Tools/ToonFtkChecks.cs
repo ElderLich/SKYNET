@@ -119,6 +119,65 @@ internal static class ToonFtkChecks
         // Toon-20261129-194048.log, lines 119-140: Warlock and Bifrost
         // are already held, but Rabbit has just returned and the third
         // World is still in Deck. Test the actual competing summon offer.
+        Check("200913: Droll must not cancel two active Fuwalos draw effects", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            f.Set("_fuwalosResolved", 2);
+            var droll = f.Card(C.Droll, CardLocation.Hand);
+            return !f.Handler("DrollOpponent", droll, C.Droll * 16);
+        });
+        Check("200913: negated Fuwalos does not prevent Droll", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            var fu = f.Card(C.Fuwalos, CardLocation.Grave);
+            f.Chain(fu, C.Fuwalos * 16);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Bot.OnChainSolved(1);
+            f.ClearChain();
+            return f.Handler("DrollOpponent", f.Card(C.Droll, CardLocation.Hand), C.Droll * 16);
+        });
+        Check("200614: World searches Eyes to recover Rabbit after Judgment", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2;
+            f.Set("_normalUsed", true); f.Set("_worldSearches", 1);
+            f.Card(C.Rabbit, CardLocation.Grave);
+            f.Card(C.Cat, CardLocation.Hand); f.Card(C.Blue, CardLocation.Hand);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            return f.Search(C.World, C.Blue, C.Eyes, C.Box) == C.Eyes;
+        });
+        Check("200614: Eyes recovers Rabbit despite burn candidate flag", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2; f.Route();
+            f.Set("_normalUsed", true);
+            var rabbit = f.Card(C.Rabbit, CardLocation.Grave);
+            var blue = f.Card(C.Blue, CardLocation.Grave);
+            var eyes = f.Card(C.Eyes, CardLocation.Hand);
+            f.Card(C.Cat, CardLocation.Hand);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            if (!f.Handler("EyesEffect", eyes, C.Eyes * 16)) return false;
+            var picked = f.Bot.OnSelectCard(new List<ClientCard> { blue, rabbit }, 1, 1, HintMsg.AddToHand, false);
+            return picked != null && picked.Count == 1 && picked[0] == rabbit;
+        });
+        Check("200614: One for One may summon drawn Cat with Blue discard when Rabbit is unavailable", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2; f.Set("_normalUsed", true);
+            f.Card(C.Rabbit, CardLocation.Grave);
+            f.Card(C.Cat, CardLocation.Hand);
+            var blue = f.Card(C.Blue, CardLocation.Hand);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            return f.Handler("OneForOne", f.Card(C.OneForOne, CardLocation.Hand), -1) &&
+                (int)f.Call("OneForOneCostScore", blue) > 0;
+        });
+        Check("200614: Cat can establish Rabbit without an existing Rabbit on field", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 2; f.Route();
+            f.Set("_normalUsed", true); f.Set("_worldSearches", 1);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.Grave);
+            f.Card(C.Blue, CardLocation.Hand);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone);
+            return f.Handler("CatEffect", cat, C.Cat * 16 + 1);
+        });
         Check("195602: Veiler interruption permits Magician World bridge instead of waiting for Rabbit", () =>
         {
             var f = new Fixture();
