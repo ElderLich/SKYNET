@@ -142,7 +142,7 @@ namespace WindBot.Game.AI.Decks
         private static readonly int[] BurnIds = { CardId.Table, CardId.Bookmark,
             CardId.Blue, CardId.World, CardId.Box, CardId.Rabbit, CardId.Cat,
             CardId.Eyes, CardId.Cannon, CardId.Ultimate, CardId.Terraforming,
-            CardId.Bifrost, CardId.OneForOne, CardId.Magician };
+            CardId.Bifrost, CardId.OneForOne, CardId.Magician, CardId.Terror };
 
         private int BurnId(int index) { return index >= 0 && index < BurnIds.Length ? BurnIds[index] : 0; }
 
@@ -533,6 +533,16 @@ namespace WindBot.Game.AI.Decks
                 (destruction || magician || search && worldAccess &&
                 (continuation || rabbit && (guide != 0 || extraStarter) &&
                  (cat || Available(CardId.Cat))) && (magician || Available(CardId.Magician)));
+            if (_interrupted && Duel.CurrentChain.Count == 0 && !magician && !destruction)
+            {
+                bool reachableWorld = WorldUp() || HasHand(CardId.World) ||
+                    MainOffer(CardId.Rabbit, CardLocation.MonsterZone) || HasHand(CardId.Rabbit) ||
+                    HasHand(CardId.Terraforming) || HasHand(CardId.Bifrost) ||
+                    HasHand(CardId.Table) || !_bookmarkUsed && HasHand(CardId.Bookmark);
+                // Cat is a hard OPT; a negated Cat cannot be reset into
+                // another tribute that turn. Do not lock into a dead route.
+                if (!reachableWorld || _catUsed) next = false;
+            }
             if (next != _ftk || !_routeChosen && (rabbit || magician || destruction))
             {
                 _routeChosen = true;
@@ -886,6 +896,19 @@ namespace WindBot.Game.AI.Decks
             bool needCat = !HasHand(CardId.Cat) && !HasMonster(CardId.Cat) &&
                 !HasMonster(CardId.Magician) && !Live(CardId.Warlock) && DeckCount(CardId.Cat) > 0;
             bool needWorld = !WorldUp() && !HasHand(CardId.World) && DeckCount(CardId.World) > 0;
+            if (!Ftk() && !needRabbit && !needCat && !needWorld)
+            {
+                bool needBox = !HasMonster(CardId.Box) && !HasHand(CardId.Box) && Available(CardId.Box);
+                bool needMind = !HasSpell(CardId.Mind) && !HasHand(CardId.Mind) &&
+                    !HasHand(CardId.Eyes) && Available(CardId.Eyes);
+                bool needTerror = !HasSpell(CardId.Terror) && !HasHand(CardId.Terror) &&
+                    DeckCount(CardId.Terror) > 0 && !HasMonster(CardId.Box) && !HasHand(CardId.Box);
+                bool needAttack = BattleAvailable() && DirectDamage() < Enemy.LifePoints &&
+                    !HasHand(CardId.Blue) && BlueMaterials() == 0 && Available(CardId.Blue) &&
+                    (Live(CardId.Cat) || HasMonster(CardId.Magician));
+                if (!(needBox || needMind || needTerror || needAttack)) return false;
+                if (!book && !_bookmarkUsed && HasHand(CardId.Bookmark) && !needTerror) return false;
+            }
             // Reserve Normal Spells for Warlock if the route already has access.
             if (Ftk() && (HasMonster(CardId.Magician) || HasMonster(CardId.Destruction) ||
                 HasMonster(CardId.Cannon))) return false;
@@ -917,8 +940,8 @@ namespace WindBot.Game.AI.Decks
                     CardId.Fuwalos, CardId.Maxx, CardId.Droll))) return false;
             // Keep this Normal Spell for Warlock if the starter already has
             // Rabbit plus Cat access and does not need the extra body now.
-            if (!Live(CardId.Warlock) && Ftk() && HasHand(CardId.Rabbit) &&
-                (HasHand(CardId.Cat) || HasHand(CardId.Blue))) return false;
+            if (!Live(CardId.Warlock) && StarterReachable() &&
+                (HasHand(CardId.Cat) || HasMonster(CardId.Cat) || HasHand(CardId.Blue))) return false;
             Ftk();
             return Accept(CardId.OneForOne);
         }
@@ -940,6 +963,9 @@ namespace WindBot.Game.AI.Decks
                 DeckCount(CardId.Table) == 0 && GraveCount(CardId.Table) > 0 &&
                 (HasHand(CardId.Bookmark) && !_bookmarkUsed || Live(CardId.Ultimate)))
                 return false; // recovery is preferable; do not remove its target.
+            if (OwnMain() && Live(CardId.Warlock) && GraveCount(CardId.Table) > 0 &&
+                HandCount(CardId.Table) == 0 && DeckCount(CardId.Table) == 0 &&
+                !Live(CardId.Ultimate)) return Accept(CardId.Box);
             if (OwnMain() && !OnBurnRoute() && GraveCount(CardId.World) > 0 &&
                 DeckCount(CardId.World) == 0 && HasMonster(CardId.Rabbit) && _worldSearches < 3)
                 return Accept(CardId.Box);
@@ -1302,8 +1328,15 @@ namespace WindBot.Game.AI.Decks
             int remaining = Math.Max(0, 3 - _materialPicks.Count);
             int count = Math.Min(max, Math.Min(ordered.Count, Math.Max(min, remaining)));
             if (count == 0) return min == 0 && cancelable ? new List<ClientCard>() : null;
-            var picked = ordered.Take(count).ToList();
-            foreach (ClientCard c in picked) _materialPicks.Add(c);
+            var picked = new List<ClientCard>();
+            for (int i = 0; i < count; i++)
+            {
+                ClientCard chosen = ordered.Where(c => !_materialPicks.Contains(c))
+                    .OrderByDescending(PlannedMaterialScore).FirstOrDefault();
+                if (chosen == null) break;
+                _materialPicks.Add(chosen);
+                picked.Add(chosen);
+            }
             Logger.DebugWriteLine("Toon contact material: " + string.Join(", ", picked.Select(c => c.Name)));
             return picked;
         }
@@ -1387,7 +1420,8 @@ namespace WindBot.Game.AI.Decks
                     c.IsCode(CardId.Box) && !HasMonster(CardId.Box) ? 800 :
                     c.IsCode(CardId.Blue) ? 700 : 0);
             if (source == CardId.Magician && hint == HintMsg.SpSummon)
-                return Pick(cards, min, max, c => Ftk() && c.IsCode(CardId.Cannon) ? 1000 : c.IsCode(CardId.Blue) ? 800 : 0);
+                return Pick(cards, min, max, c => Ftk() && !HasMonster(CardId.Cannon) &&
+                    c.IsCode(CardId.Cannon) ? 1000 : c.IsCode(CardId.Blue) ? 800 : 0);
             if (source == CardId.OneForOne && hint == HintMsg.ToGrave)
                 return Pick(cards, min, max, c => c.IsCode(CardId.Fuwalos, CardId.Maxx, CardId.Droll, CardId.Ogre, CardId.Ash) ? 1000 : -1000);
             if (source == CardId.OneForOne && hint == HintMsg.SpSummon)
@@ -1404,14 +1438,18 @@ namespace WindBot.Game.AI.Decks
                 return choices;
             }
             if (source == CardId.Box && hint == HintMsg.ToDeck)
-                return Pick(cards, min, max, c => OwnMain() && !Ftk() && c.Controller == 0 && c.IsCode(CardId.World) ? 10000 :
+                return Pick(cards, min, max, c => OwnMain() && Live(CardId.Warlock) &&
+                    c.Controller == 0 && c.IsCode(CardId.Table) ? 20000 :
+                    OwnMain() && !Ftk() && c.Controller == 0 && c.IsCode(CardId.World) ? 10000 :
                     c.Controller == 1 ? 1000 + c.Attack : -1000);
             if (source == CardId.Box && (DescriptionOf(hint, CardId.Box) || hint == HintMsg.AddToHand || hint == HintMsg.Set))
                 return Pick(cards, min, max, c => c.IsCode(CardId.Terror) ? 1000 : 0);
             if (source == CardId.Eyes && hint == HintMsg.ToField)
                 return Pick(cards, min, max, c => c.IsCode(CardId.Mind) ? 1000 : 0);
             if (source == CardId.Eyes && hint == HintMsg.AddToHand)
-                return Pick(cards, min, max, c => c.IsCode(CardId.Cat) ? 1000 :
+                return Pick(cards, min, max, c => Live(CardId.Warlock) &&
+                    !HasMonster(CardId.Cannon) && c.IsCode(CardId.Cannon) ? 2000 :
+                    c.IsCode(CardId.Cat) ? 1000 :
                     c.IsCode(CardId.Rabbit) ? 900 : c.IsCode(CardId.Box) ? 800 : c.Attack / 10);
             if (source == CardId.Rabbit && (DescriptionOf(hint, CardId.Rabbit) || hint == HintMsg.AddToHand ||
                 cards.All(c => c.Controller == 0 && c.Location == CardLocation.Deck && c.IsSpell())))
