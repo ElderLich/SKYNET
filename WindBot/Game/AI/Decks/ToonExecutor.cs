@@ -33,6 +33,7 @@ namespace WindBot.Game.AI.Decks
         private bool _routeChosen, _ftk, _interrupted, _bookmarkUsed, _normalUsed;
         private int _acceptedSource, _summonSource, _resetTarget, _magicianMode, _eyesMode;
         private bool _awaitingChain;
+        private readonly HashSet<string> _loggedOffers = new HashSet<string>();
         private readonly HashSet<int> _resetNames = new HashSet<int>();
         private readonly HashSet<ClientCard> _materialPicks = new HashSet<ClientCard>();
         private int _rabbitPlacements, _magicianUses, _ultimateRecoveries;
@@ -49,6 +50,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Fuwalos, () => Duel.Player == 1 && Bot.GetMonsterCount() == 0 && Usable());
             AddExecutor(ExecutorType.Activate, CardId.Droll, () => Duel.Player == 1 && Usable());
             AddExecutor(ExecutorType.Activate, CardId.World, ProtectWorld);
+            AddExecutor(ExecutorType.Activate, OriginalWorld, ProtectWorld);
             AddExecutor(ExecutorType.Activate, CardId.Bookmark, ProtectBookmark);
             AddExecutor(ExecutorType.Activate, CardId.Mind, MindEffect);
             AddExecutor(ExecutorType.Activate, CardId.Box, BoxGraveEffect);
@@ -63,16 +65,17 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Destruction, SummonDestruction);
             AddExecutor(ExecutorType.Activate, CardId.Table, BurnSpell);
             AddExecutor(ExecutorType.Activate, CardId.Bookmark, BurnSpell);
-            AddExecutor(ExecutorType.Activate, CardId.Rabbit, RabbitEffect);
             AddExecutor(ExecutorType.Activate, CardId.World, WorldEffect);
-            AddExecutor(ExecutorType.Summon, CardId.Rabbit, () => OwnMain() && !HasMonster(CardId.Rabbit));
+            AddExecutor(ExecutorType.Activate, OriginalWorld, WorldEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Eyes, EyesEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Rabbit, RabbitEffect);
+            AddExecutor(ExecutorType.Summon, CardId.Rabbit, SummonRabbit);
             AddExecutor(ExecutorType.Activate, CardId.Cat, CatEffect);
             AddExecutor(ExecutorType.Summon, CardId.Cat, () => OwnMain() && !HasMonster(CardId.Cat));
             AddExecutor(ExecutorType.Activate, CardId.Magician, MagicianEffect);
             AddExecutor(ExecutorType.Activate, CardId.Box, BoxSummon);
             AddExecutor(ExecutorType.Activate, CardId.Ultimate, RecoverUltimate);
             AddExecutor(ExecutorType.SpSummon, CardId.Ultimate, SummonUltimate);
-            AddExecutor(ExecutorType.Activate, CardId.Eyes, EyesEffect);
             AddExecutor(ExecutorType.Activate, CardId.OneForOne, OneForOne);
             AddExecutor(ExecutorType.Activate, CardId.Table, StarterSearch);
             AddExecutor(ExecutorType.Activate, CardId.Bookmark, StarterSearch);
@@ -153,23 +156,34 @@ namespace WindBot.Game.AI.Decks
             return new BurnState(Enemy.LifePoints, bodyLimit, tables, bookmark, recovery);
         }
 
+        // Route selection is based on actual guide-compatible starters, not
+        // an optimistic count of arbitrary Toon cards. The exact supplied
+        // deck has extra Tables/Bookmarks; they are burn resources, not proof of lethal.
         private bool Ftk()
         {
-            if (!_routeChosen && OwnMain())
+            if (Duel.Turn != 1 || !OwnMain() || _interrupted) return false;
+            if (!_routeChosen)
             {
                 _routeChosen = true;
-                bool rabbitAccess = HasHand(CardId.Rabbit) || HasHand(CardId.Bookmark) ||
-                    HasHand(CardId.Table) || HasHand(CardId.Cat) || HasHand(CardId.OneForOne);
-                bool partner = Bot.Hand.Count(c => c.IsCode(CardId.Rabbit, CardId.Cat, CardId.Blue,
-                    CardId.World, CardId.Table, CardId.Bookmark, CardId.Box, CardId.Bifrost,
-                    CardId.Terraforming, CardId.OneForOne, CardId.Terror)) >= 2;
-                _ftk = Duel.Turn == 1 && rabbitAccess && partner &&
-                    Available(CardId.Warlock) && Available(CardId.Magician) && Available(CardId.Cannon)
-                    && ObserveBurn(4, 4).PotentialLethal();
-                Logger.DebugWriteLine("Toon opening route: " + (_ftk ? "FTK candidate" : "control"));
+                bool rabbit = HasHand(CardId.Rabbit);
+                bool discard = HasHand(CardId.Terror) || HandCount(CardId.Blue) > 0 ||
+                    HandCount(CardId.Table) + HandCount(CardId.Bookmark) > 1;
+                bool one = HasHand(CardId.OneForOne) && Bot.Hand.Any(c =>
+                    c.IsCode(CardId.Ash, CardId.Ogre, CardId.Fuwalos, CardId.Maxx, CardId.Droll));
+                bool partner = HasHand(CardId.Blue) || HasHand(CardId.Cat) || one ||
+                    (discard && (HasHand(CardId.Table) || HasHand(CardId.Bookmark) || HasHand(CardId.Box)));
+                _ftk = rabbit && partner && Available(CardId.Warlock) && Available(CardId.Magician) &&
+                    Available(CardId.Cannon) && DefaultCheckWhetherBotCanSearch();
+                Logger.DebugWriteLine("Toon route: " + (_ftk ? "guide FTK candidate" : "guide control"));
             }
-            return _ftk && !_interrupted && Duel.Turn == 1 && OwnMain() &&
-                (Live(CardId.Warlock) || DefaultCheckWhetherBotCanSearch());
+            return _ftk && (Live(CardId.Warlock) || DefaultCheckWhetherBotCanSearch());
+        }
+
+        private bool SummonRabbit()
+        {
+            if (!OwnMain() || HasMonster(CardId.Rabbit)) return false;
+            Ftk();
+            return true;
         }
 
         private bool WantWarlock()
@@ -195,16 +209,28 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        public override bool OnPreActivate(ClientCard card)
+        {
+            bool allowed = base.OnPreActivate(card);
+            if (card.IsCode(CardId.World, OriginalWorld, CardId.Rabbit, CardId.Cat))
+            {
+                string offer = card.Id + " desc=" + ActivateDescription + " loc=" + card.Location +
+                    " pos=" + card.Position + " yn=" + AI.SelectingEffectYn + " pre=" + allowed;
+                if (_loggedOffers.Add(offer)) Logger.DebugWriteLine("Toon engine offer: " + offer);
+            }
+            return allowed;
+        }
+
         private bool RabbitEffect()
         {
-            if (!OwnMain() || !Usable() || AI.SelectingEffectYn || DeckCount(CardId.World) == 0)
+            if (!OwnMain() || !Usable() || AI.SelectingEffectYn || Card.Location != CardLocation.MonsterZone)
                 return false;
-            // Do not replace an unspent World before taking its search.
-            if (WorldUp() && Duel.MainPhase != null &&
-                Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.World) && c.IsFaceup()) &&
-                _rabbitPlacements > 0)
-                return false;
-            if (WorldUp() && !Ftk()) return false;
+            Ftk();
+            if (DeckCount(CardId.World) == 0) return false;
+            // After the control board is complete, keep the recycled field spells
+            // for next turn rather than replacing them for no additional search.
+            if (!Ftk() && _rabbitPlacements >= 2 && HasSpell(CardId.Mind) &&
+                (HasMonster(CardId.Box) || HasHand(CardId.Box))) return false;
             _rabbitPlacements++;
             return Accept(CardId.Rabbit);
         }
@@ -212,10 +238,16 @@ namespace WindBot.Game.AI.Decks
         private bool WorldEffect()
         {
             if (!OwnMain() || !Usable() || AI.SelectingEffectYn) return false;
+            Ftk();
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
-                return !WorldUp() || (Ftk() && _rabbitPlacements >= 2 && !Live(CardId.Magician)) ?
-                    Accept(CardId.World) : false;
-            if (ActivateDescription != Util.GetStringId(CardId.World, 0) || !DefaultCheckWhetherBotCanSearch()) return false;
+                return !WorldUp() && !HasHand(CardId.Rabbit) ? Accept(CardId.World) : false;
+            // The original field spell has only one idle ignition effect.
+            // The banish effect is a separate optional resolution prompt.
+            if (Card.Location != CardLocation.SpellZone || !Card.IsFaceup() ||
+                !DefaultCheckWhetherBotCanSearch() || Duel.CurrentChain.Count != 0) return false;
+            if (!Card.IsCode(CardId.World) &&
+                ActivateDescription != Util.GetStringId(CardId.World, 0)) return false;
+            Logger.DebugWriteLine("Toon: Perfect World search");
             return Accept(CardId.World);
         }
 
@@ -236,6 +268,19 @@ namespace WindBot.Game.AI.Decks
                     return CardId.Ultimate;
                 // Especially do not reset Rabbit on Rabbit's second placement.
                 return 0;
+            }
+            if (info.ActivatePlayer == 0 && !Ftk())
+            {
+                // #254: reset Rabbit while replacing an already active World.
+                // #256: reset Rabbit while Dark-Eyes places Mind Scan.
+                if (info.IsActivateCode(CardId.Rabbit, CardId.Eyes) &&
+                    Live(CardId.Rabbit) && DeckCount(CardId.World) > 0 &&
+                    !_resetNames.Contains(CardId.Rabbit) &&
+                    (!HasSpell(CardId.Mind) || _rabbitPlacements < 2))
+                    return CardId.Rabbit;
+                if (info.IsActivateCode(CardId.Box) && Live(CardId.Box) &&
+                    !_resetNames.Contains(CardId.Box) && GraveCount(CardId.World) > 1)
+                    return CardId.Box;
             }
             if (info.ActivatePlayer == 1)
             {
@@ -268,9 +313,15 @@ namespace WindBot.Game.AI.Decks
             if (Ftk() && Available(CardId.Magician) && !HasMonster(CardId.Magician) &&
                 !Live(CardId.Warlock) && !HasMonster(CardId.Destruction))
                 return Accept(CardId.Cat);
-            if (!HasMonster(CardId.Rabbit) && Available(CardId.Rabbit) && !WorldUp())
+            if (!WorldUp() && Available(CardId.Rabbit)) return Accept(CardId.Cat);
+            if (WorldUp() && Enemy.GetMonsterCount() > 0 &&
+                (Available(CardId.Box) || Available(CardId.Blue) || Available(CardId.Rabbit)))
                 return Accept(CardId.Cat);
-            if (WorldUp() && Enemy.GetMonsterCount() > 0 && Available(CardId.Box))
+            // #256: trade a spent Rabbit for a fresh copy, keeping Cat as an
+            // interruption. Do not sacrifice Cat to build a worse control board.
+            if (WorldUp() && HasMonster(CardId.Rabbit) && _rabbitPlacements >= 2 &&
+                DeckCount(CardId.World) > 0 && DeckCount(CardId.Rabbit) > 0 &&
+                !HasMonster(CardId.Box) && !HasHand(CardId.Box))
                 return Accept(CardId.Cat);
             return false;
         }
@@ -291,11 +342,11 @@ namespace WindBot.Game.AI.Decks
             bool ftk = Ftk();
             if (ftk)
             {
-                if (!HasMonster(CardId.Cannon) && Available(CardId.Cannon) &&
-                    (_magicianUses > 0 || HasHand(CardId.Table) || DeckCount(CardId.Table) == 0))
-                    _magicianMode = 1;
-                else if (DefaultCheckWhetherBotCanSearch() && (DeckCount(CardId.Table) > 0 || (!_bookmarkUsed && DeckCount(CardId.Bookmark) > 0)))
+                if (_magicianUses == 0 && DefaultCheckWhetherBotCanSearch() &&
+                    (DeckCount(CardId.Table) > 0 || (!_bookmarkUsed && DeckCount(CardId.Bookmark) > 0)))
                     _magicianMode = 2;
+                else if (!HasMonster(CardId.Cannon) && DeckCount(CardId.Cannon) > 0)
+                    _magicianMode = 1;
                 else if (Available(CardId.Cannon) && !HasMonster(CardId.Cannon)) _magicianMode = 1;
                 else return false;
             }
@@ -345,6 +396,7 @@ namespace WindBot.Game.AI.Decks
         private bool StarterSearch()
         {
             if (!OwnMain() || !Usable() || !DefaultCheckWhetherBotCanSearch() || Card.Location == CardLocation.Grave) return false;
+            if (Ftk() && !Live(CardId.Warlock) && (HasHand(CardId.Rabbit) || HasMonster(CardId.Rabbit))) return false;
             bool book = Card.IsCode(CardId.Bookmark);
             if (book && _bookmarkUsed) return false;
             bool needRabbit = !HasHand(CardId.Rabbit) && !HasMonster(CardId.Rabbit) &&
@@ -396,6 +448,9 @@ namespace WindBot.Game.AI.Decks
                 DeckCount(CardId.Table) == 0 && GraveCount(CardId.Table) > 0 &&
                 (HasHand(CardId.Bookmark) && !_bookmarkUsed || Live(CardId.Ultimate)))
                 return false; // recovery is preferable; do not remove its target.
+            if (OwnMain() && !Ftk() && GraveCount(CardId.World) > 0 &&
+                (HasSpell(CardId.Mind) || HasMonster(CardId.Box)))
+                return Accept(CardId.Box);
             ClientCard last = Duel.GetCurrentChainCard();
             return Duel.LastChainPlayer == 1 && last != null && last.Controller == 1 &&
                 Enemy.Graveyard.Any(c => c.IsCode(last.Id) && c.Id != 0) && Accept(CardId.Box);
@@ -499,7 +554,12 @@ namespace WindBot.Game.AI.Decks
             // player already has a link on the chain. Never use that older link.
             if (_awaitingChain) return _acceptedSource;
             ChainInfo info = Duel.GetCurrentSolvingChainInfo();
-            if (info != null) return info.ActivatePlayer == 0 ? info.ActivateId : 0;
+            if (info != null)
+            {
+                if (info.ActivatePlayer != 0) return 0;
+                if (info.ActivateDescription == Util.GetStringId(CardId.World, 0)) return CardId.World;
+                return info.ActivateId;
+            }
             ClientCard current = Duel.GetCurrentChainCard();
             if (current != null) return current.Controller == 0 ? current.Id : 0;
             return 0;
@@ -522,44 +582,68 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Destruction) return id == CardId.Warlock ? 1000 : 0;
             if (source == CardId.Terraforming || source == CardId.Bifrost || source == CardId.Rabbit)
                 return id == CardId.World ? 1000 : 0;
-            if (source == CardId.Ultimate && warlock && id == CardId.Table) return 1000;
+            if (source == CardId.Ultimate && warlock && id == CardId.Table) return 2000;
             if (warlock)
             {
-                int needed = ObserveBurn(Bot.GetMonsterCount(), 0).MinimumSpells();
-                if (id == CardId.Bookmark && !_bookmarkUsed && !HasHand(id)) return 850;
-                if (id == CardId.Table && needed > HandCount(CardId.Table)) return 800;
-                if (id == CardId.Box && !HasHand(id) && !HasMonster(id)) return 780;
-                if (id == CardId.Blue && HandCount(id) < 2 && needed > 0) return 740;
-                if (id == CardId.Eyes && !HasHand(id) && GraveCount(CardId.Cat) > 0) return 730;
-                if (id == CardId.World && !HasHand(id) && DeckCount(CardId.Eyes) > 0) return 720;
-                if (id == CardId.Terror && !HasHand(id)) return 600;
+                int need = ObserveBurn(Bot.GetMonsterCount(), 0).MinimumSpells();
+                if (source == CardId.World && id == CardId.Eyes && !HasHand(id) &&
+                    GraveCount(CardId.Cat) > 0 && !HasMonster(CardId.Cat)) return 2000;
+                if (id == CardId.Bookmark && !_bookmarkUsed && !HasHand(id)) return 1900;
+                if (id == CardId.Box && !HasHand(id) && !HasMonster(id) &&
+                    (source == CardId.Bookmark || Bot.GetMonsterCount() < 4)) return 1800;
+                if (id == CardId.Table && need > HandCount(id)) return 1700;
+                if (id == CardId.Blue && HandCount(id) + GraveCount(id) < 2 && need > 0) return 1600;
+                if (id == CardId.World && !HasHand(id) && !HasHand(CardId.Eyes) && GraveCount(CardId.Cat) > 0) return 1500;
+                if (id == CardId.Eyes && !HasHand(id) && GraveCount(CardId.Cat) > 0) return 1450;
+                if (id == CardId.Blue) return 1000 - HandCount(id) * 100;
             }
             if (ftk)
             {
-                if (id == CardId.Rabbit && !HasHand(id) && !HasMonster(id) && !_normalUsed) return 1000;
-                if (id == CardId.Cat && !HasHand(id) && !HasMonster(id) && !HasMonster(CardId.Magician)) return 990;
-                if (id == CardId.Blue && HandCount(id) < 2 && !HasMonster(CardId.Cannon)) return 970;
-                if (id == CardId.Table && source == CardId.Magician) return 1000;
-                if (id == CardId.World && !WorldUp() && !HasHand(id)) return 960;
-                if (id == CardId.Bookmark && !HasHand(id) && !_bookmarkUsed) return 940;
-                if (id == CardId.Table && !HasHand(id)) return 900;
-                if (id == CardId.Box && !HasHand(id) && !HasMonster(id)) return 870;
+                if (source == CardId.Magician)
+                {
+                    if (id == CardId.Table && !HasHand(id)) return 2000;
+                    if (id == CardId.Bookmark && !HasHand(id) && !_bookmarkUsed) return 1950;
+                    if (id == CardId.Table) return 1900;
+                }
+                if (id == CardId.Cat && !HasHand(id) && !HasMonster(id) &&
+                    !HasMonster(CardId.Magician) && !HasMonster(CardId.Destruction)) return 1900;
+                if (id == CardId.Blue && HandCount(id) < 2 && !HasMonster(CardId.Cannon)) return 1800;
+                if (id == CardId.Table && !HasHand(id)) return 1700;
             }
-            if (id == CardId.Rabbit && !HasHand(id) && !HasMonster(id) && !_normalUsed) return 880;
-            if (id == CardId.World && !HasHand(id) && !WorldUp()) return 870;
-            if (id == CardId.Cat && !HasHand(id) && !HasMonster(id)) return 840;
-            if (id == CardId.Box && !HasHand(id) && !HasMonster(id)) return 820;
-            if (id == CardId.Eyes && !HasHand(id) && !HasSpell(CardId.Mind)) return 800;
-            if (id == CardId.Terror && !HasHand(id) && !Bot.GetSpells().Any(x => x.IsCode(id))) return 790;
-            if (id == CardId.Bookmark && !_bookmarkUsed && !HasHand(id)) return 780;
+            // Standard field line #254 and Rabbit line #256. Table cannot add
+            // Rabbit/Cat directly; Bookmark bridges the archetype restriction.
+            bool rabbit = HasHand(CardId.Rabbit) || HasMonster(CardId.Rabbit);
+            bool cat = HasHand(CardId.Cat) || HasMonster(CardId.Cat);
+            bool box = HasHand(CardId.Box) || HasMonster(CardId.Box);
+            bool mind = HasSpell(CardId.Mind) || HasHand(CardId.Mind) || HasHand(CardId.Eyes);
+            if (!rabbit && !_normalUsed)
+            {
+                if (id == CardId.Rabbit) return 1600;
+                if (id == CardId.Bookmark && !_bookmarkUsed && !HasHand(id) && DeckCount(CardId.Rabbit) > 0) return 1550;
+            }
+            if (id == CardId.World && !WorldUp() && !HasHand(id)) return 1500;
+            if (rabbit && !mind && id == CardId.Eyes) return 1480;
+            if (rabbit && !mind && id == CardId.Mind) return 1470;
+            if (rabbit && mind && !cat && !box && _rabbitPlacements < 2 && id == CardId.Cat) return 1450;
+            if (!box && WorldUp() && id == CardId.Box) return 1430;
+            if (!cat && rabbit && id == CardId.Cat && DeckCount(CardId.World) > 0) return 1420;
+            if (id == CardId.Bookmark && !_bookmarkUsed && !HasHand(id) &&
+                (!cat || !rabbit || !box)) return 1410;
+            if (id == CardId.Eyes && !mind) return 1350;
+            if (id == CardId.Mind && !mind) return 1340;
+            if (id == CardId.Cat && !cat) return 1300;
+            if (id == CardId.Box && !box) return 1250;
+            if (id == CardId.Terror && !HasHand(id) && !Bot.GetSpells().Any(x => x.IsCode(id)) &&
+                (box || Bot.GetMonsters().Any(x => x.IsFaceup() && IsToon(x)))) return 1200;
             if (id == CardId.Blue) return 400 - HandCount(id) * 50;
             if (id == CardId.Table) return 300;
-            if (id == CardId.Warlock || id == CardId.Cannon) return -100;
+            if (id == CardId.Warlock || id == CardId.Cannon || id == CardId.Terror) return -100;
             return 10;
         }
 
         private int DiscardScore(ClientCard c)
         {
+            if (c.IsCode(CardId.Terror) && Ftk()) return 1100;
             if (c.IsCode(CardId.Blue)) return 1000;
             if (c.IsCode(CardId.Bookmark) && (_bookmarkUsed || HandCount(c.Id) > 1)) return 800;
             if (c.IsCode(CardId.Table) && HandCount(c.Id) > 1) return 600;
@@ -601,7 +685,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (cards.Count < min) return null;
             int count = Math.Min(max, Math.Max(min, 1));
-            return cards.OrderByDescending(score).Take(count).ToList();
+            var picked = cards.OrderByDescending(score).Take(count).ToList();
+            if (picked.Count > 0)
+                Logger.DebugWriteLine("Toon selection: " + string.Join(", ", picked.Select(c => c.Name + " (" + c.Id + ")")));
+            return picked;
         }
 
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
@@ -640,6 +727,7 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, min, max, DiscardScore);
             if (source == CardId.Cat && hint == HintMsg.Release)
                 return Pick(cards, min, max, c => c.Controller == 1 ? 20000 + c.Attack :
+                    !Ftk() && WorldUp() && c.IsCode(CardId.Rabbit) ? 1500 :
                     c.IsCode(CardId.Cat) ? 1000 : -c.Attack);
             if (source == CardId.Cat && hint == HintMsg.SpSummon)
                 return Pick(cards, min, max, c => Ftk() && !HasMonster(CardId.Magician) && c.IsCode(CardId.Magician) ? 1000 :
@@ -659,7 +747,8 @@ namespace WindBot.Game.AI.Decks
                     c.IsCode(CardId.ChaosAngel) ? 900 : c.IsCode(CardId.Ultimate) ? 800 : -1000);
             }
             if (source == CardId.Box && hint == HintMsg.ToDeck)
-                return Pick(cards, min, max, c => c.Controller == 1 ? 1000 + c.Attack : -1000);
+                return Pick(cards, min, max, c => OwnMain() && !Ftk() && c.Controller == 0 && c.IsCode(CardId.World) ? 10000 :
+                    c.Controller == 1 ? 1000 + c.Attack : -1000);
             if (source == CardId.Box && (hint == Util.GetStringId(CardId.Box, 3) || hint == HintMsg.AddToHand || hint == HintMsg.Set))
                 return Pick(cards, min, max, c => c.IsCode(CardId.Terror) ? 1000 : 0);
             if (source == CardId.Eyes && hint == HintMsg.ToField)
@@ -700,10 +789,10 @@ namespace WindBot.Game.AI.Decks
         {
             int source = PromptSource();
             int preferred = -1;
-            if (source == CardId.Rabbit) preferred = Util.GetStringId(CardId.Rabbit, 4);
+            if (source == CardId.Rabbit || options.Contains(Util.GetStringId(CardId.Rabbit, 4))) preferred = Util.GetStringId(CardId.Rabbit, 4);
             if (source == CardId.Box) preferred = Ftk() ? 1190 : Util.GetStringId(CardId.Box, 4);
-            if (source == CardId.Magician && _magicianMode != 0) preferred = Util.GetStringId(CardId.Magician, _magicianMode);
-            if (source == CardId.Eyes && _eyesMode != 0) preferred = Util.GetStringId(CardId.Eyes, _eyesMode);
+            if (_magicianMode != 0 && (source == CardId.Magician || options.Contains(Util.GetStringId(CardId.Magician, _magicianMode)))) preferred = Util.GetStringId(CardId.Magician, _magicianMode);
+            if (_eyesMode != 0 && (source == CardId.Eyes || options.Contains(Util.GetStringId(CardId.Eyes, _eyesMode)))) preferred = Util.GetStringId(CardId.Eyes, _eyesMode);
             int idx = options.IndexOf(preferred);
             return idx >= 0 ? idx : base.OnSelectOption(options);
         }
@@ -787,6 +876,7 @@ namespace WindBot.Game.AI.Decks
             _acceptedSource = _summonSource = _resetTarget = _magicianMode = _eyesMode = _mindName = 0;
             _rabbitPlacements = _magicianUses = _ultimateRecoveries = 0;
             _resetNames.Clear();
+            _loggedOffers.Clear();
             _materialPicks.Clear();
             base.OnNewTurn();
         }
