@@ -1513,22 +1513,29 @@ The [WindBot template generator](https://mercury233.me/windbot/gen.html) creates
 
 ## Toon FTK (experimental)
 
-The user-supplied 40 Main / 15 Extra `Decks/AI_Toon.ydk` is paired with
-`[Deck("Toon", "AI_Toon", "Test")]`. It includes cards that may be prohibited
-in competitive formats; use a compatible custom/offline duel room and matching
-card database/scripts. The normal executor uses only legal engine offers.
+The exact user-supplied `Decks/AI_Toon.ydk` uses
+`[Deck("Toon", "AI_Toon", "Test")]`. Use a compatible custom/offline room and
+matching card database/scripts. Only legal engine offers are executed.
 
 Reference: [YgoCombo Toon FTK](https://www.ygocombo.com/guides/toon-ftk/),
-combo #318–324; card scripts reviewed at ProjectIgnis/CardScripts
-`5890be8c9e5cc8571d25daecdce690c3e504dc0c`. Unlike the reference limited
-list, this supplied deck has three Table and three Bookmark (Bookmark remains
-once per turn). The executor separates an opening-route/resource projection,
-observed-state decisions, and actual card/option prompt handling. This is a
-bounded first implementation, not a complete RDA simulation of all card effects.
-It uses the Warlock spell-burn route, World resets, Ultimate recovery, a lethal-only
-Cannon policy and a basic Toon control fallback. Rank-up, generic Link/Xyz toolbox,
-full interruption recovery and precise native prompt sequences remain unverified.
-No claim of FTK completion, win rate or successful compilation is made yet.
+#318–322 and #324; card scripts reviewed at ProjectIgnis/CardScripts
+`5890be8c9e5cc8571d25daecdce690c3e504dc0c`. The user's list has three Table
+and three Bookmark instead of one each; Bookmark remains once per turn.
+The user's Comic Cat is the guide's Animimicat (same card ID).
+
+FTK dispatch follows the guide's dependency order: first World placement,
+Cat/Rabbit reset, second World placement, Magician search/reset/summon,
+Destruction/Warlock, Normal Spell burns, Ultimate recovery and lethal-only
+Cannon. The extra Tables can substitute for some recovery actions. Actual
+LP and legal offers control the finish. The full generalized RDA search is
+not implemented; alternative lines and interruption recovery remain unverified.
+
+Replay `Toon-20261129-173226.log` exposed a runtime description mismatch:
+World search 116699153; optional reset 116699155. The reference script's
+string indexes differ from the user's installed scripts. Reset confirmations,
+ordered options and custom selection hints now use prompt context and source
+card IDs instead of assuming those indexes. The trace logs offered options,
+reset decisions, contact materials and incomplete FTK checkpoints.
 
 Build Debug/Release using the commands above. From the Debug output directory:
 
@@ -1536,10 +1543,22 @@ Build Debug/Release using the commands above. From the Debug output directory:
 WindBot.exe Deck=Toon Name=Toon Dialog=Universal.EN Debug=True DbPath="PATH_TO_CARDS.CDB" Host=127.0.0.1 Port=7911
 ```
 
-Test fixed hands Rabbit + Blue, Rabbit + Cat, Rabbit + Table + Terror,
-Rabbit + Bookmark + Terror, Rabbit + Box + Terror, and Rabbit + One for One +
-spare hand trap. Record actual LP after each spell, the three reset targets,
-contact material choices, the four-tribute finish, and a Droll/negated-starter
-fallback. Verify that no tribute starts without observed lethal damage. Test both
-play orders and preserve the baseline executable. Build and native tests need the
-matching host and local database; neither is bundled.
+Observed-state regression harness (after Debug build, run from WindBot root):
+
+```bat
+Tools\Test-ToonFTK.bat "PATH_TO_CARDS.CDB"
+```
+
+The harness exercises the actual executor decisions using reconstructed states,
+including the exact #319 opening and the live reset description. It is not a
+native Lua duel. Run the same fixed opening hand/deck order in the native
+engine: Rabbit + Cat + Imperm + Fuwalos + Ogre. Then test Rabbit + Blue,
+Rabbit + Table + Terror, Rabbit + Bookmark + Terror, Rabbit + Box + Terror,
+and Rabbit + One for One + spare hand trap. A successful FTK requires
+opponent LP 0 in our first Main Phase without an opponent turn, not merely
+summoning the two burn monsters. Record the reset targets, option selections,
+contact materials and actual LP changes.
+
+No compilation, harness execution, native FTK or win-rate claim has been
+made for this revision: the matching Windows build/runtime/database is
+required to verify those results.
