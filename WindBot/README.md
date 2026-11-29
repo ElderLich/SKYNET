@@ -1511,31 +1511,43 @@ The [WindBot template generator](https://mercury233.me/windbot/gen.html) creates
 
 [WindBot Arena](https://github.com/mercury233/windbot-arena) is a self-hosted automated duel experimentation console for running regression tests, deck challenges, smoke tests, and win-rate rankings with WindBot.
 
-## Toon FTK (experimental)
+## Toon FTK / OTK (experimental)
 
 The exact user-supplied `Decks/AI_Toon.ydk` uses
-`[Deck("Toon", "AI_Toon", "Test")]`. Use a compatible custom/offline room and
-matching card database/scripts. Only legal engine offers are executed.
+`[Deck("Toon", "AI_Toon", "Test")]`. Only engine-offered legal actions are
+executed. Use a matching custom/offline room, database and scripts.
 
-Reference: [YgoCombo Toon FTK](https://www.ygocombo.com/guides/toon-ftk/),
-#318–322 and #324; card scripts reviewed at ProjectIgnis/CardScripts
-`5890be8c9e5cc8571d25daecdce690c3e504dc0c`. The user's list has three Table
-and three Bookmark instead of one each; Bookmark remains once per turn.
-The user's Comic Cat is the guide's Animimicat (same card ID).
+References: [YgoCombo Toon FTK](https://www.ygocombo.com/guides/toon-ftk/),
+#318–322 and #324; [MyCard scripts](https://github.com/mycard/ygopro-scripts)
+and ProjectIgnis/CardScripts at `5890be8c9e5cc8571d25daecdce690c3e504dc0c`.
+The live replay's World search 116699153, optional reset 116699155 and
+Magician's split ignition offers match MyCard. Project Ignis's Magician
+instead uses a combined activation and option prompt.
 
-FTK dispatch follows the guide's dependency order: first World placement,
-Cat/Rabbit reset, second World placement, Magician search/reset/summon,
-Destruction/Warlock, Normal Spell burns, Ultimate recovery and lethal-only
-Cannon. The extra Tables can substitute for some recovery actions. Actual
-LP and legal offers control the finish. The full generalized RDA search is
-not implemented; alternative lines and interruption recovery remain unverified.
+The supplied deck contains three Tables, three Bookmarks, three Bifrost,
+Terraforming and One for One. Bookmark and Bifrost remain hard OPT.
+Cannon in hand is not an automatic control-route decision. The setup
+dispatch uses an observed reachability upper bound, not a proof of lethal;
+it can establish Warlock without Cannon on the field and reconsider after
+searches or interruption. It still has deck-specific setup heuristics.
 
-Replay `Toon-20261129-173226.log` exposed a runtime description mismatch:
-World search 116699153; optional reset 116699155. The reference script's
-string indexes differ from the user's installed scripts. Reset confirmations,
-ordered options and custom selection hints now use prompt context and source
-card IDs instead of assuming those indexes. The trace logs offered options,
-reset decisions, contact materials and incomplete FTK checkpoints.
+`ToonBurnPlanner.cs` searches a bounded deck-local resource model after
+Warlock is live, using actual hand/Deck/GY/field counts, available Extra
+Deck resources, OPT flags, World searches, reset names, and legal root
+offers. It models search targets, Normal Spell damage, Ultimate contact
+recipes and recovery, Box recycling, Eyes recovery, Cat tribute/summon,
+and Cannon finishing. Pure burn is searched before mixed burn, with a
+7,000-node shared bound; the best partial prediction can be used when
+lethal is not found. Actual LP, offered targets and resolution are the
+authority; predictions do not mutate Duel. Plan cache is discarded after
+chain or summon transitions. This is not a complete native-engine
+simulation or exhaustive search of every pre-Warlock setup.
+
+Going second and later turns can use burn, direct battle, and Main2
+Cannon lethal. Control fallback preserves Cat/Box/Rabbit interactions
+instead of gratuitous contact fusion, and only spends control bodies for
+a projected immediate battle lethal. Combat predictions do not guarantee
+that the opponent has no interaction.
 
 Build Debug/Release using the commands above. From the Debug output directory:
 
@@ -1543,22 +1555,24 @@ Build Debug/Release using the commands above. From the Debug output directory:
 WindBot.exe Deck=Toon Name=Toon Dialog=Universal.EN Debug=True DbPath="PATH_TO_CARDS.CDB" Host=127.0.0.1 Port=7911
 ```
 
-Observed-state regression harness (after Debug build, run from WindBot root):
+Run the observed-state and resource-model regression harness after Debug
+build, from WindBot root:
 
 ```bat
 Tools\Test-ToonFTK.bat "PATH_TO_CARDS.CDB"
 ```
 
-The harness exercises the actual executor decisions using reconstructed states,
-including the exact #319 opening and the live reset description. It is not a
-native Lua duel. Run the same fixed opening hand/deck order in the native
-engine: Rabbit + Cat + Imperm + Fuwalos + Ogre. Then test Rabbit + Blue,
-Rabbit + Table + Terror, Rabbit + Bookmark + Terror, Rabbit + Box + Terror,
-and Rabbit + One for One + spare hand trap. A successful FTK requires
-opponent LP 0 in our first Main Phase without an opponent turn, not merely
-summoning the two burn monsters. Record the reset targets, option selections,
-contact materials and actual LP changes.
+The harness defines 49 cases including six guide opening candidates,
+drawn Cannon, pure burn, OPT limits, Bifrost costs, One for One under Droll,
+legal root offers, and the 7900 battle damage + Main2 finish from
+`Toon-20261129-180506.log`. These are not native duels. Run fixed-hand
+native tests for #318–322 and #324 and the supplied replay hands, with
+identical deck order before/after, then repeat going second and with
+interruptions. FTK success means opponent LP zero in the bot's first turn
+before the opponent receives a turn; going-second victory during the
+bot's first turn is OTK. Track `Toon burn prediction`, `Toon burn action`,
+`Toon prediction diverged`, actual LP and incomplete-turn markers.
 
-No compilation, harness execution, native FTK or win-rate claim has been
-made for this revision: the matching Windows build/runtime/database is
-required to verify those results.
+The Windows compiler, matching CDB, Lua core and duel host were not
+available for this edit. Compilation, harness execution and native FTK/OTK
+success have not been verified.
