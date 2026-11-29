@@ -55,6 +55,7 @@ internal static class ToonFtkChecks
             else if (location == CardLocation.SpellZone) field.SpellZone[zone] = c;
             else if (location == CardLocation.Hand) field.Hand.Add(c);
             else if (location == CardLocation.Grave) field.Graveyard.Add(c);
+            else if (location == CardLocation.Removed) field.Banished.Add(c);
             if (Initial.Any(x => x.Id == id))
                 typeof(ClientField).GetMethod("TrackRemoveFromDeck", Flags).Invoke(field, new object[] { id });
             return c;
@@ -336,7 +337,8 @@ internal static class ToonFtkChecks
         });
         Check("320 first Magician search takes Bookmark when Table is held", () =>
         {
-            var f = new Fixture(); f.Route(); f.Card(C.Table, CardLocation.Hand);
+            var f = new Fixture(); f.Route();
+            f.Card(C.Table, CardLocation.Removed); f.Card(C.Table, CardLocation.Removed); // Limited-list fixture f.Card(C.Table, CardLocation.Hand);
             f.Card(C.Magician, CardLocation.MonsterZone);
             return f.Search(C.Magician, C.Table, C.Bookmark, C.Terror) == C.Bookmark;
         });
@@ -414,6 +416,7 @@ internal static class ToonFtkChecks
         Check("MyCard split ignition: after confirmed search select summon index 0", () =>
         {
             var f = new Fixture(); f.Route();
+            f.Card(C.Table, CardLocation.Removed); f.Card(C.Table, CardLocation.Removed); // Limited-list fixture
             f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
             f.Set("_myCardScripts", true); f.Set("_magicianUses", 1); f.Set("_magicianSearched", true);
             f.Card(C.Blue, CardLocation.Hand); f.Card(C.Table, CardLocation.Hand);
@@ -470,7 +473,8 @@ internal static class ToonFtkChecks
         });
         Check("second Magician selects Cannon mode, not another search", () =>
         {
-            var f = new Fixture(); f.Route(); f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
+            var f = new Fixture(); f.Route();
+            f.Card(C.Table, CardLocation.Removed); f.Card(C.Table, CardLocation.Removed); // Limited-list fixture f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
             f.Set("_magicianUses", 1); f.Set("_magicianSearched", true);
             f.Card(C.Blue, CardLocation.Hand); f.Card(C.Table, CardLocation.Hand);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone);
