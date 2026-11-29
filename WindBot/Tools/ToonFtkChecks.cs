@@ -10,6 +10,7 @@ using WindBot.Game.AI.Decks;
 using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
 using C = WindBot.Game.AI.Decks.ToonExecutor.CardId;
+using BP = WindBot.Game.AI.Decks.ToonBurnPlanner;
 
 // Reconstructed observed-state fixtures from Toon-20261129-173226.log.
 // These exercise the real executor's decisions, not Lua or a native duel.
@@ -29,7 +30,7 @@ internal static class ToonFtkChecks
         {
             for (int i = 0; i < 2; i++)
             {
-                Duel.Fields[i].Init(0, 0, i);
+                Duel.Fields[i].Init(0, i == 0 ? 15 : 0, i);
                 Duel.Fields[i].LifePoints = 8000;
             }
             Duel.Fields[0].SetInitialDeck(Initial);
@@ -106,8 +107,112 @@ internal static class ToonFtkChecks
         catch (Exception e) { Console.WriteLine("ERROR " + name + ": " + e.GetBaseException().Message); }
         Failures++;
     }
+    private static BP.State BurnFixture(int lp)
+    {
+        return new BP.State { Life = lp, OtherBodies = 1, SearchAllowed = true,
+            GraveAllowed = true, WorldUp = true, WorldSearches = 2 };
+    }
+
     private static void Run()
     {
+        Check("Pure burn: three Table copies, Bookmark and four recoveries can reach 8000 without Cannon", () =>
+        {
+            var b = BurnFixture(8000);
+            b.Extra = 3;
+            b.Add(BP.H, BP.Table, 1); b.Add(BP.D, BP.Table, 2);
+            b.Add(BP.D, BP.Book, 3); b.Add(BP.G, BP.Blue, 2);
+            b.Add(BP.F, BP.Rabbit, 1); b.Add(BP.D, BP.Box, 1);
+            b.Add(BP.G, BP.Cat, 1); b.Add(BP.D, BP.Eyes, 1);
+            b.Add(BP.F, BP.World, 1); b.Add(BP.D, BP.World, 1);
+            b.Add(BP.D, BP.Terror, 1); b.Add(BP.D, BP.Magician, 1);
+            var p = BP.Plan(b, x => true, 40000);
+            Console.WriteLine(p == null ? "no prediction" : p.Line);
+            return p != null && p.Lethal && p.Remaining == 0 && !p.Line.Contains("CannonFinish");
+        });
+        Check("Pure burn: recovered Table is useful even with LP below hypothetical tribute damage", () =>
+        {
+            var b = BurnFixture(1000);
+            b.Add(BP.F, BP.Ultimate, 1); b.Add(BP.G, BP.Table, 1);
+            b.Add(BP.D, BP.Terror, 1); b.UltimateReady = true;
+            var p = BP.Plan(b, x => true);
+            return p != null && p.Lethal && p.First.Action == BP.Kind.Recover;
+        });
+        Check("Table can fetch another Table and terminal Terror, both burn", () =>
+        {
+            var b = BurnFixture(2000);
+            b.Add(BP.H, BP.Table, 1); b.Add(BP.D, BP.Table, 1); b.Add(BP.D, BP.Terror, 1);
+            var p = BP.Plan(b, x => true);
+            return p != null && p.Lethal && p.First.Target == BP.Table;
+        });
+        Check("Bookmark hard OPT is honored even with two copies in hand", () =>
+        {
+            var b = BurnFixture(2000);
+            b.Add(BP.H, BP.Book, 2); b.Add(BP.D, BP.World, 2);
+            var p = BP.Plan(b, x => true);
+            return p != null && !p.Lethal && p.Remaining == 1000;
+        });
+        Check("Pure burn: Terraforming and Bifrost are both actual fuel", () =>
+        {
+            var b = BurnFixture(2000);
+            b.Add(BP.H, BP.Terra, 1); b.Add(BP.H, BP.Bifrost, 1);
+            b.Add(BP.D, BP.World, 2); b.Extra = 3; b.BifrostCost = true;
+            var p = BP.Plan(b, x => true);
+            return p != null && p.Lethal;
+        });
+        Check("Bifrost cannot be counted without the required Extra Deck cost", () =>
+        {
+            var b = BurnFixture(1000);
+            b.Add(BP.H, BP.Bifrost, 1); b.Add(BP.D, BP.World, 1);
+            b.Extra = 3;
+            var p = BP.Plan(b, x => true);
+            return p == null || !p.Lethal;
+        });
+        Check("One for One burns without deck search under Droll", () =>
+        {
+            var b = BurnFixture(1000); b.SearchAllowed = false; b.SpareMonsterCost = 1;
+            b.Add(BP.H, BP.One, 1); b.Add(BP.D, BP.Cat, 1);
+            var p = BP.Plan(b, x => true);
+            return p != null && p.Lethal && p.First.Action == BP.Kind.OneForOne;
+        });
+        Check("Drawn Cannon: normal summon then finish from actual two bodies", () =>
+        {
+            var b = BurnFixture(1000); b.NormalAvailable = true;
+            b.Add(BP.H, BP.Cannon, 1);
+            var p = BP.Plan(b, x => true);
+            return p != null && p.Lethal && p.First.Action == BP.Kind.CannonSummon;
+        });
+        Check("Root action must be offered by the duel", () =>
+        {
+            var b = BurnFixture(1000);
+            b.Add(BP.H, BP.Table, 1); b.Add(BP.D, BP.Terror, 1);
+            return BP.Plan(b, x => false) == null;
+        });
+        Check("Opponent body can become Cat tribute and preserve the bot's own body count", () =>
+        {
+            var b = BurnFixture(1500); b.EnemyBodies = 1;
+            b.Add(BP.F, BP.Cat, 1); b.Add(BP.H, BP.Cannon, 1);
+            var p = BP.Plan(b, x => true);
+            return p != null && p.Lethal && p.First.Action == BP.Kind.CatSummon &&
+                p.First.Target == BP.Cannon && p.First.Tribute == -1;
+        });
+        Check("Evil Box returns a spent Table and searches can burn it again", () =>
+        {
+            var b = BurnFixture(1000); b.BoxReady = true; b.WorldReady = true;
+            b.Add(BP.F, BP.Box, 1); b.Add(BP.F, BP.World, 1);
+            b.Add(BP.G, BP.Table, 1); b.Add(BP.D, BP.Terror, 1);
+            var p = BP.Plan(b, x => true);
+            return p != null && p.Lethal && p.First.Action == BP.Kind.BoxRecycle;
+        });
+        Check("Warlock establishment does not require Cannon on field", () =>
+        {
+            var f = new Fixture();
+            f.Card(C.Magician, CardLocation.MonsterZone);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Table, CardLocation.Hand);
+            f.Card(C.Cannon, CardLocation.Hand);
+            f.Set("_magicianSearched", true);
+            return f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon);
+        });
         Check("319 replay opening classifies FTK", () =>
         {
             var f = new Fixture();
@@ -137,6 +242,7 @@ internal static class ToonFtkChecks
         Check("320 first Magician search takes Bookmark when Table is held", () =>
         {
             var f = new Fixture(); f.Route(); f.Card(C.Table, CardLocation.Hand);
+            f.Card(C.Magician, CardLocation.MonsterZone);
             return f.Search(C.Magician, C.Table, C.Bookmark, C.Terror) == C.Bookmark;
         });
         Check("320/321 first Table finds missing Blue if Bookmark held", () =>
@@ -264,6 +370,7 @@ internal static class ToonFtkChecks
         Check("first Magician search takes Table", () =>
         {
             var f = new Fixture(); f.Route();
+            f.Card(C.Magician, CardLocation.MonsterZone);
             return f.Search(C.Magician, C.Table, C.Bookmark, C.Terror) == C.Table;
         });
         Check("second Magician selects Cannon mode, not another search", () =>
@@ -275,12 +382,14 @@ internal static class ToonFtkChecks
             return f.Handler("MagicianEffect", magician, C.Magician * 16) &&
                 f.Bot.OnSelectOption(new List<int> { C.Magician * 16 + 1, C.Magician * 16 + 2 }) == 0;
         });
-        Check("reject premature Destruction when only one Magician use", () =>
+        Check("Destruction waits for an offered Magician search, not arbitrary activation count", () =>
         {
             var f = new Fixture(); f.Route(); f.Set("_magicianUses", 1);
-            f.Card(C.Magician, CardLocation.MonsterZone);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone);
             f.Card(C.Cannon, CardLocation.MonsterZone, 1);
-            f.Card(C.Table, CardLocation.Hand);
+            f.Card(C.Table, CardLocation.Hand); f.Card(C.Blue, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(magician);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16 + 1);
             return !f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon);
         });
         Check("Warlock first Table takes Bookmark, not Terror", () =>
@@ -313,12 +422,12 @@ internal static class ToonFtkChecks
             f.Card(C.Warlock, CardLocation.MonsterZone); f.Card(C.Cat, CardLocation.Grave);
             return f.Search(C.Table, C.World, C.Table, C.Blue, C.Terror) == C.World;
         });
-        Check("180506 drawn Cannon has no documented deck-Cannon FTK", () =>
+        Check("180506 drawn Cannon does not disqualify a burn candidate", () =>
         {
             var f = new Fixture();
             foreach (int id in new[] { C.World, C.Bookmark, C.Rabbit, C.Cannon, C.Box })
                 f.Card(id, CardLocation.Hand);
-            return !(bool)f.Call("Ftk");
+            return (bool)f.Call("Ftk");
         });
         Check("180506 control must keep Rabbit and Box instead of fusing", () =>
         {
@@ -326,6 +435,7 @@ internal static class ToonFtkChecks
             f.Card(C.World, CardLocation.SpellZone, 5);
             f.Card(C.Blue, CardLocation.Hand);
             f.Card(C.Cannon, CardLocation.Hand);
+            f.Card(C.Warlock, CardLocation.Grave); // true control-only state
             f.Card(C.Rabbit, CardLocation.MonsterZone, 0);
             f.Card(C.Cat, CardLocation.MonsterZone, 1);
             f.Card(C.Box, CardLocation.MonsterZone, 2);
