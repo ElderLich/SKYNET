@@ -1510,3 +1510,36 @@ The [WindBot template generator](https://mercury233.me/windbot/gen.html) creates
 ### WindBot Arena
 
 [WindBot Arena](https://github.com/mercury233/windbot-arena) is a self-hosted automated duel experimentation console for running regression tests, deck challenges, smoke tests, and win-rate rankings with WindBot.
+
+## Toon FTK (experimental)
+
+The user-supplied 40 Main / 15 Extra `Decks/AI_Toon.ydk` is paired with
+`[Deck("Toon", "AI_Toon", "Test")]`. It includes cards that may be prohibited
+in competitive formats; use a compatible custom/offline duel room and matching
+card database/scripts. The normal executor uses only legal engine offers.
+
+Reference: [YgoCombo Toon FTK](https://www.ygocombo.com/guides/toon-ftk/),
+combo #318–324; card scripts reviewed at ProjectIgnis/CardScripts
+`5890be8c9e5cc8571d25daecdce690c3e504dc0c`. Unlike the reference limited
+list, this supplied deck has three Table and three Bookmark (Bookmark remains
+once per turn). The executor separates an opening-route/resource projection,
+observed-state decisions, and actual card/option prompt handling. This is a
+bounded first implementation, not a complete RDA simulation of all card effects.
+It uses the Warlock spell-burn route, World resets, Ultimate recovery, a lethal-only
+Cannon policy and a basic Toon control fallback. Rank-up, generic Link/Xyz toolbox,
+full interruption recovery and precise native prompt sequences remain unverified.
+No claim of FTK completion, win rate or successful compilation is made yet.
+
+Build Debug/Release using the commands above. From the Debug output directory:
+
+```bat
+WindBot.exe Deck=Toon Name=Toon Dialog=Universal.EN Debug=True DbPath="PATH_TO_CARDS.CDB" Host=127.0.0.1 Port=7911
+```
+
+Test fixed hands Rabbit + Blue, Rabbit + Cat, Rabbit + Table + Terror,
+Rabbit + Bookmark + Terror, Rabbit + Box + Terror, and Rabbit + One for One +
+spare hand trap. Record actual LP after each spell, the three reset targets,
+contact material choices, the four-tribute finish, and a Droll/negated-starter
+fallback. Verify that no tribute starts without observed lethal damage. Test both
+play orders and preserve the baseline executable. Build and native tests need the
+matching host and local database; neither is bundled.
