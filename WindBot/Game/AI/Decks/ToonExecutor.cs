@@ -47,6 +47,47 @@ namespace WindBot.Game.AI.Decks
         private bool _catLethal;
         private bool _pureLine;
         private bool _magicianWorldBridge;
+        private int _fuwalosResolved;
+        private bool _recoverRabbitWithEyes;
+
+        private bool DrollOpponent()
+        {
+            if (Duel.Player != 1 || !Usable()) return false;
+            // Droll stops BOTH players from drawing. Do not erase our
+            // already-resolved Fuwalos engine before it can replenish a
+            // starterless hand. A later turn resets this flag.
+            if (_fuwalosResolved > 0)
+            {
+                Logger.DebugWriteLine("Toon holds Droll: active Fuwalos=" + _fuwalosResolved);
+                return false;
+            }
+            return true;
+        }
+
+        private bool CanRecoverRabbit()
+        {
+            return OwnMain() && !Live(CardId.Rabbit) && GraveCount(CardId.Rabbit) > 0 &&
+                !_eyesRevived && (HasHand(CardId.Cat) || HasMonster(CardId.Cat) ||
+                    DeckCount(CardId.Cat) > 0);
+        }
+
+        private bool OneForOneRecovery()
+        {
+            return !Live(CardId.Warlock) && !HasMonster(CardId.Cat) &&
+                !Live(CardId.Rabbit) && (_normalUsed || !HasHand(CardId.Rabbit) &&
+                    !StarterReachable()) && Available(CardId.Cat);
+        }
+
+        private int OneForOneCostScore(ClientCard c)
+        {
+            if (c.IsCode(CardId.Fuwalos, CardId.Maxx, CardId.Droll, CardId.Ogre, CardId.Ash))
+                return 10000;
+            if (c.IsCode(CardId.Blue)) return 9000; // remains contact material in GY
+            if (c.IsCode(CardId.Cat) && HandCount(CardId.Cat) == 1 &&
+                DeckCount(CardId.Cat) == 0) return -10000;
+            if (c.IsCode(CardId.Warlock, CardId.Magician, CardId.Rabbit, CardId.Cat)) return -5000;
+            return 100;
+        }
         private ClientCard _boxInterruptTarget;
         private int _catTarget;
         private int _pureBoxRecycles;
@@ -490,7 +531,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Imperm, DefaultInfiniteImpermanence);
             AddExecutor(ExecutorType.Activate, CardId.Maxx, () => Duel.Player == 1 && DefaultMaxxC());
             AddExecutor(ExecutorType.Activate, CardId.Fuwalos, () => Duel.Player == 1 && Bot.GetMonsterCount() == 0 && Usable());
-            AddExecutor(ExecutorType.Activate, CardId.Droll, () => Duel.Player == 1 && Usable());
+            AddExecutor(ExecutorType.Activate, CardId.Droll, DrollOpponent);
             AddExecutor(ExecutorType.Activate, CardId.World, ProtectWorld);
             AddExecutor(ExecutorType.Activate, OriginalWorld, ProtectWorld);
             AddExecutor(ExecutorType.Activate, CardId.Bookmark, ProtectBookmark);
@@ -846,10 +887,26 @@ namespace WindBot.Game.AI.Decks
             {
                 // #324 can put Cat on the board before Rabbit. Wait until
                 // Rabbit and the first World are in place before tributing.
-                if (!WorldUp() || !HasMonster(CardId.Rabbit) || _worldSearches < 1 ||
-                    Live(CardId.Warlock) || HasMonster(CardId.Destruction) ||
-                    HasMonster(CardId.Magician) || !Available(CardId.Magician)) return false;
-                _catTarget = CardId.Magician;
+                if (!WorldUp() || Live(CardId.Warlock) || HasMonster(CardId.Destruction) ||
+                    HasMonster(CardId.Magician)) return false;
+                if (!Live(CardId.Rabbit))
+                {
+                    // Recover a Rabbit first when possible; its successful
+                    // Special Summon also grants the extra Normal Summon.
+                    if (CanRecoverRabbit() && HasHand(CardId.Eyes)) return false;
+                    if (Available(CardId.Rabbit) && (!HasMonster(CardId.Rabbit) ||
+                        Enemy.GetMonsterCount() > 0))
+                        _catTarget = CardId.Rabbit;
+                    else if (Available(CardId.Magician) &&
+                        Bot.Hand.Any(c => c.HasSetcode(ToonSet)))
+                        _catTarget = CardId.Magician;
+                    else return false;
+                }
+                else
+                {
+                    if (!Available(CardId.Magician)) return false;
+                    _catTarget = CardId.Magician;
+                }
                 _catUsed = true;
                 return Accept(CardId.Cat);
             }
@@ -1140,8 +1197,17 @@ namespace WindBot.Game.AI.Decks
         private bool OneForOne()
         {
             if (!OwnMain() || !Usable() || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand) ||
-                !Live(CardId.Warlock) && (HasMonster(CardId.Cat) || HasHand(CardId.Cat)) ||
-                !Available(CardId.Cat) || !Bot.Hand.Any(c => c.IsCode(CardId.Ash, CardId.Ogre,
+                HasMonster(CardId.Cat) || !Available(CardId.Cat)) return false;
+            // When the normal summon was stopped, One for One can summon
+            // Cat directly from hand as well as Deck. Blue is a useful GY
+            // material, not a prohibited cost. Prefer a free World/Eyes
+            // recovery if it is already available.
+            if (OneForOneRecovery() && Bot.Hand.Any(c => c.IsMonster() && OneForOneCostScore(c) > 0) &&
+                !(CanRecoverRabbit() && (HasHand(CardId.Eyes) ||
+                    WorldUp() && MainOffer(CardId.World, CardLocation.SpellZone))))
+                return Accept(CardId.OneForOne);
+            if (!Live(CardId.Warlock) && HasHand(CardId.Cat) ||
+                !Bot.Hand.Any(c => c.IsCode(CardId.Ash, CardId.Ogre,
                     CardId.Fuwalos, CardId.Maxx, CardId.Droll))) return false;
             // #43 does not need One for One if Rabbit's extra Normal Summon
             // can summon Cat. Keep One for One as Warlock fuel.
@@ -1280,6 +1346,14 @@ namespace WindBot.Game.AI.Decks
         private bool EyesEffect()
         {
             if (!OwnMain() || !Usable() || Card.Location != CardLocation.Hand) return false;
+            if (!Live(CardId.Warlock) && CanRecoverRabbit() && !HasMonster(CardId.Magician) &&
+                !HasMonster(CardId.Destruction))
+            {
+                _recoverRabbitWithEyes = true;
+                _eyesMode = 2;
+                _eyesRevived = true;
+                return Accept(CardId.Eyes);
+            }
             if (!Live(CardId.Warlock) && !_eyesRevived && GraveCount(CardId.Magician) > 0 &&
                 !HasMonster(CardId.Magician) && Available(CardId.Warlock))
             {
@@ -1389,6 +1463,10 @@ namespace WindBot.Game.AI.Decks
                 return 50000;
             if (!warlock && source == CardId.World && !HasHand(CardId.Rabbit) &&
                 !HasMonster(CardId.Rabbit) && !_normalUsed && id == CardId.Rabbit) return 50000;
+            if (!warlock && (source == CardId.World || source == CardId.Bookmark) &&
+                CanRecoverRabbit() && !HasHand(CardId.Eyes) && id == CardId.Eyes &&
+                (_normalUsed || HasHand(CardId.Cat) || HasMonster(CardId.Cat)))
+                return 55000;
             if (!warlock && source == CardId.World && GraveCount(CardId.Magician) > 0 &&
                 !HasHand(CardId.Eyes) && !_eyesRevived && id == CardId.Eyes) return 45000;
             if (_pureLine && !warlock && source == CardId.World &&
@@ -1701,7 +1779,7 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, min, max, c => Ftk() && !HasMonster(CardId.Cannon) &&
                     c.IsCode(CardId.Cannon) ? 1000 : c.IsCode(CardId.Blue) ? 800 : 0);
             if (source == CardId.OneForOne && hint == HintMsg.ToGrave)
-                return Pick(cards, min, max, c => c.IsCode(CardId.Fuwalos, CardId.Maxx, CardId.Droll, CardId.Ogre, CardId.Ash) ? 1000 : -1000);
+                return Pick(cards, min, max, OneForOneCostScore);
             if (source == CardId.OneForOne && hint == HintMsg.SpSummon)
                 return Pick(cards, min, max, c => c.IsCode(CardId.Cat) ? 1000 : 0);
             if (source == CardId.Bifrost && hint == HintMsg.Remove)
@@ -1735,7 +1813,8 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Eyes && hint == HintMsg.ToField)
                 return Pick(cards, min, max, c => c.IsCode(CardId.Mind) ? 1000 : 0);
             if (source == CardId.Eyes && hint == HintMsg.AddToHand)
-                return Pick(cards, min, max, c => !Live(CardId.Warlock) && !HasMonster(CardId.Magician) &&
+                return Pick(cards, min, max, c => _recoverRabbitWithEyes && c.IsCode(CardId.Rabbit) ? 50000 :
+                    !Live(CardId.Warlock) && !HasMonster(CardId.Magician) &&
                     Available(CardId.Warlock) && c.IsCode(CardId.Magician) ? 4000 :
                     Live(CardId.Warlock) &&
                     !HasMonster(CardId.Cannon) && c.IsCode(CardId.Cannon) ? 2000 :
@@ -1887,6 +1966,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             ChainInfo info = Duel.GetCurrentSolvingChainInfo();
+            if (info != null && info.ActivatePlayer == 0 && info.IsActivateCode(CardId.Fuwalos) &&
+                !Duel.IsCurrentSolvingChainNegated()) _fuwalosResolved++;
             if (info != null && Duel.Player == 0 && _ftk)
             {
                 if (info.ActivatePlayer == 0 && Duel.IsCurrentSolvingChainNegated() &&
@@ -1906,6 +1987,7 @@ namespace WindBot.Game.AI.Decks
             if (_magicianPending && HandCount(CardId.Table) + HandCount(CardId.Bookmark) > _magicianFuelBefore)
                 _magicianSearched = true;
             _magicianPending = false;
+            _recoverRabbitWithEyes = false;
             _catLethal = false;
             _catTarget = 0;
             _boxInterruptTarget = null;
@@ -1943,6 +2025,8 @@ namespace WindBot.Game.AI.Decks
             _bifrostUsed = _eyesRevived = _catUsed = _pureLine = false;
             _catTarget = _pureBoxRecycles = 0;
             _magicianWorldBridge = false;
+            _fuwalosResolved = 0;
+            _recoverRabbitWithEyes = false;
             _boxInterruptTarget = null;
             _battleFusionRecipe = null;
             _summonedThisTurn.Clear();
