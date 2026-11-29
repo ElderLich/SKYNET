@@ -97,13 +97,19 @@ namespace WindBot.Game.AI.Decks
                 Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || !Usable()) return false;
             if (Type == ExecutorType.Activate && Card.IsCode(CardId.Table) &&
                 Card.Location != CardLocation.Grave && DefaultCheckWhetherBotCanSearch())
+            {
+                // If the published setup was interrupted, do not force its
+                // search sequence: allow the adaptive planner to find Blue.
+                if (BlueMaterials() == 0 && Enemy.LifePoints > 1000) return false;
                 return Accept(CardId.Table);
+            }
             if (Type == ExecutorType.Activate && Card.IsCode(CardId.Bookmark) &&
                 Card.Location != CardLocation.Grave && !_bookmarkUsed &&
                 DefaultCheckWhetherBotCanSearch())
             {
                 // Three Tables first, then Bookmark to Box. If there is no
                 // Table left on hand this is the published next action.
+                if (BlueMaterials() == 0 && Enemy.LifePoints > 1000) return false;
                 if (HasHand(CardId.Table) && MainOffer(CardId.Table, CardLocation.Hand)) return false;
                 _bookmarkUsed = true;
                 return Accept(CardId.Bookmark);
@@ -112,6 +118,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (Card.Location == CardLocation.Hand) return BoxSummon();
                 if (Card.Location == CardLocation.MonsterZone && GraveCount(CardId.Table) >= 2 &&
+                    PureContactReady() && CanRetrieveRecycledTable() &&
                     _pureBoxRecycles < 2 && !HasMonster(CardId.Ultimate) &&
                     !HasHand(CardId.Table))
                 {
@@ -309,7 +316,8 @@ namespace WindBot.Game.AI.Decks
                 case BP.Kind.Table: return MainOffer(CardId.Table, CardLocation.Hand);
                 case BP.Kind.Bookmark: return MainOffer(CardId.Bookmark, CardLocation.Hand);
                 case BP.Kind.Terraforming: return MainOffer(CardId.Terraforming, CardLocation.Hand);
-                case BP.Kind.Bifrost: return MainOffer(CardId.Bifrost, CardLocation.Hand);
+                case BP.Kind.Bifrost: return MainOffer(CardId.Bifrost, CardLocation.Hand) &&
+                    (Enemy.LifePoints <= 1000 || !FreeWorldSearchPending());
                 case BP.Kind.OneForOne: return MainOffer(CardId.OneForOne, CardLocation.Hand);
                 default: return false;
             }
@@ -880,7 +888,7 @@ namespace WindBot.Game.AI.Decks
             int mode;
             if (Ftk())
             {
-                if (_pureLine && _magicianSearched) return false;
+                if (_pureLine && (_magicianSearched || PureSetupPending())) return false;
                 if (_magicianUses >= 2 || _worldSearches < 2 && DeckCount(CardId.World) > 0 &&
                     HasMonster(CardId.Rabbit) && _rabbitPlacements < 2) return false;
                 if (!_magicianSearched && DefaultCheckWhetherBotCanSearch() &&
@@ -921,9 +929,42 @@ namespace WindBot.Game.AI.Decks
                 HandCount(CardId.Table) + HandCount(CardId.Bookmark) > 1;
         }
 
+        // #43: the returned Rabbit and the unused World search are setup,
+        // not optional extensions. Check actual idle offers, not whether
+        // Warlock or a random Normal Spell happens to be in hand.
+        private bool FreeWorldSearchPending()
+        {
+            if (!DefaultCheckWhetherBotCanSearch() || _worldSearches >= 3) return false;
+            return WorldUp() && MainOffer(CardId.World, CardLocation.SpellZone) ||
+                DeckCount(CardId.World) > 0 && _rabbitPlacements < 2 &&
+                Live(CardId.Rabbit) && MainOffer(CardId.Rabbit, CardLocation.MonsterZone);
+        }
+
+        private bool PureSetupPending()
+        {
+            return _pureLine && !_magicianSearched && FreeWorldSearchPending();
+        }
+
+        private bool PureContactReady()
+        {
+            return BlueMaterials() > 0 && Live(CardId.Rabbit) && Live(CardId.Box) &&
+                ExtraCopies(CardId.Ultimate, 3) > 0;
+        }
+
+        private bool CanRetrieveRecycledTable()
+        {
+            // A card returned to Deck is not usable fuel without a way to
+            // access it. In #43 that access is the remaining GY Table via
+            // Ultimate; otherwise an already available Table/World can do it.
+            return HasHand(CardId.Table) || FreeWorldSearchPending() ||
+                Live(CardId.Ultimate) && MainOffer(CardId.Ultimate, CardLocation.MonsterZone) ||
+                PureContactReady() && GraveCount(CardId.Table) >= 2;
+        }
+
         private bool SummonDestruction()
         {
             if (!OwnMain() || !WantWarlock() || !Live(CardId.Magician)) return false;
+            if (PureSetupPending()) return false;
             bool fuel = HasHand(CardId.Table) || !_bookmarkUsed && HasHand(CardId.Bookmark) ||
                 HasHand(CardId.Terraforming) || HasHand(CardId.Bifrost) || HasHand(CardId.OneForOne);
             if (!fuel && !_magicianSearched && DeckCount(CardId.Table) > 0 &&
@@ -982,8 +1023,9 @@ namespace WindBot.Game.AI.Decks
         {
             if (!OwnMain() || !Live(CardId.Warlock) || !Usable() || _bifrostUsed ||
                 !DefaultCheckWhetherBotCanSearch() || DeckCount(CardId.World) == 0) return false;
-            // Bifrost is a Normal Spell but must leave two Ultimates available.
-            if (!BifrostCostAvailable()) return false;
+            // Do not pay three Extra Deck cards to replace a free World
+            // search. An immediate 1000-damage finish is the exception.
+            if (!BifrostCostAvailable() || Enemy.LifePoints > 1000 && FreeWorldSearchPending()) return false;
             _bifrostUsed = true;
             _materialPicks.Clear();
             return Accept(CardId.Bifrost);
@@ -1105,7 +1147,7 @@ namespace WindBot.Game.AI.Decks
                 return false; // recovery is preferable; do not remove its target.
             if (OwnMain() && Live(CardId.Warlock) && GraveCount(CardId.Table) > 0 &&
                 HandCount(CardId.Table) == 0 && DeckCount(CardId.Table) == 0 &&
-                !Live(CardId.Ultimate)) return Accept(CardId.Box);
+                !Live(CardId.Ultimate) && CanRetrieveRecycledTable()) return Accept(CardId.Box);
             if (OwnMain() && !OnBurnRoute() && GraveCount(CardId.World) > 0 &&
                 DeckCount(CardId.World) == 0 && HasMonster(CardId.Rabbit) && _worldSearches < 3)
                 return Accept(CardId.Box);
@@ -1300,8 +1342,11 @@ namespace WindBot.Game.AI.Decks
                 !HasMonster(CardId.Rabbit) && !_normalUsed && id == CardId.Rabbit) return 50000;
             if (!warlock && source == CardId.World && GraveCount(CardId.Magician) > 0 &&
                 !HasHand(CardId.Eyes) && !_eyesRevived && id == CardId.Eyes) return 45000;
+            if (_pureLine && !warlock && source == CardId.World &&
+                HasMonster(CardId.Magician) && BlueMaterials() == 0 && id == CardId.Blue)
+                return 49000;
             if (_pureLine && source == CardId.Magician && id == CardId.Table) return 40000;
-            if (_pureLine && warlock && _burnStep == null)
+            if (_pureLine && warlock && _burnStep == null && BlueMaterials() > 0)
             {
                 if (source == CardId.Table)
                 {
