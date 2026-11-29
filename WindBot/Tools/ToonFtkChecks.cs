@@ -187,15 +187,69 @@ internal static class ToonFtkChecks
             var pick = f.Bot.OnSelectCard(new List<ClientCard> { cat, rabbit }, 1, 1, HintMsg.Remove, false);
             return pick != null && pick.Count == 1 && pick[0] == rabbit;
         });
-        Check("Magician selects search first even with shifted options", () =>
+        Check("Project Ignis combined Magician chooses search", () =>
         {
             var f = new Fixture(); f.Route();
             f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
             f.Card(C.Blue, CardLocation.Hand);
             f.Card(C.Blue, CardLocation.Hand);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone);
-            return f.Handler("MagicianEffect", magician, C.Magician * 16 + 1) &&
-                f.Bot.OnSelectOption(new List<int> { C.Magician * 16 + 2, C.Magician * 16 + 3 }) == 1;
+            return f.Handler("MagicianEffect", magician, C.Magician * 16) &&
+                f.Bot.OnSelectOption(new List<int> { C.Magician * 16 + 1, C.Magician * 16 + 2 }) == 1;
+        });
+        Check("MyCard split ignition: reject summon first, accept search index 1", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
+            f.Card(C.Blue, CardLocation.Hand); f.Card(C.Blue, CardLocation.Hand);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone);
+            f.Duel.MainPhase.ActivableCards.Add(magician);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16);
+            f.Duel.MainPhase.ActivableCards.Add(magician);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16 + 1);
+            return !f.Handler("MagicianEffect", magician, C.Magician * 16) &&
+                f.Handler("MagicianEffect", magician, C.Magician * 16 + 1);
+        });
+        Check("MyCard split ignition: after confirmed search select summon index 0", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
+            f.Set("_myCardScripts", true); f.Set("_magicianUses", 1); f.Set("_magicianSearched", true);
+            f.Card(C.Blue, CardLocation.Hand); f.Card(C.Table, CardLocation.Hand);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone);
+            return !f.Handler("MagicianEffect", magician, C.Magician * 16 + 1) &&
+                f.Handler("MagicianEffect", magician, C.Magician * 16);
+        });
+        Check("175529 opening preserves Eyes and Bookmark for burn", () =>
+        {
+            var f = new Fixture();
+            f.Card(C.Blue, CardLocation.Hand);
+            var eyes = f.Card(C.Eyes, CardLocation.Hand);
+            f.Card(C.Table, CardLocation.Hand);
+            f.Card(C.Bookmark, CardLocation.Hand);
+            f.Card(C.Fuwalos, CardLocation.Hand);
+            return !f.Handler("EyesEffect", eyes, C.Eyes * 16) &&
+                f.Search(C.Table, C.World, C.Table, C.Bookmark) == C.World;
+        });
+        Check("175529 search-started route remains FTK with World already active", () =>
+        {
+            var f = new Fixture();
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.Hand);
+            f.Card(C.Blue, CardLocation.Hand);
+            f.Card(C.Eyes, CardLocation.Hand);
+            f.Card(C.Bookmark, CardLocation.Hand);
+            return (bool)f.Call("Ftk");
+        });
+        Check("actual Deck-to-Hand move confirms Magician search", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Set("_magicianPending", true);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone);
+            f.Chain(magician, C.Magician * 16 + 1);
+            var table = f.Card(C.Table, CardLocation.Hand);
+            f.Bot.OnMove(table, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            return (bool)typeof(ToonExecutor).GetField("_magicianSearched", Flags).GetValue(f.Bot);
         });
         Check("Magician reset accepts before first search resolves", () =>
         {
@@ -214,11 +268,12 @@ internal static class ToonFtkChecks
         });
         Check("second Magician selects Cannon mode, not another search", () =>
         {
-            var f = new Fixture(); f.Route(); f.Set("_rabbitPlacements", 2); f.Set("_magicianUses", 1);
+            var f = new Fixture(); f.Route(); f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
+            f.Set("_magicianUses", 1); f.Set("_magicianSearched", true);
             f.Card(C.Blue, CardLocation.Hand); f.Card(C.Table, CardLocation.Hand);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone);
-            return f.Handler("MagicianEffect", magician, C.Magician * 16 + 1) &&
-                f.Bot.OnSelectOption(new List<int> { C.Magician * 16 + 2, C.Magician * 16 + 3 }) == 0;
+            return f.Handler("MagicianEffect", magician, C.Magician * 16) &&
+                f.Bot.OnSelectOption(new List<int> { C.Magician * 16 + 1, C.Magician * 16 + 2 }) == 0;
         });
         Check("reject premature Destruction when only one Magician use", () =>
         {
