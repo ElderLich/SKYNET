@@ -125,7 +125,7 @@ internal static class ToonFtkChecks
             b.Add(BP.G, BP.Cat, 1); b.Add(BP.D, BP.Eyes, 1);
             b.Add(BP.F, BP.World, 1); b.Add(BP.D, BP.World, 1);
             b.Add(BP.D, BP.Terror, 1); b.Add(BP.D, BP.Magician, 1);
-            var p = BP.Plan(b, x => true, 40000);
+            var p = BP.Plan(b, x => true);
             Console.WriteLine(p == null ? "no prediction" : p.Line);
             return p != null && p.Lethal && p.Remaining == 0 && !p.Line.Contains("CannonFinish");
         });
@@ -212,6 +212,42 @@ internal static class ToonFtkChecks
             f.Card(C.Cannon, CardLocation.Hand);
             f.Set("_magicianSearched", true);
             return f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon);
+        });
+        foreach (int[] hand in new[]
+        {
+            new[] { C.Rabbit, C.Blue, C.Ash, C.Imperm, C.Ogre },
+            new[] { C.Rabbit, C.Table, C.Terror, C.Ash, C.Imperm },
+            new[] { C.Rabbit, C.Bookmark, C.Terror, C.Ash, C.Imperm },
+            new[] { C.Rabbit, C.Box, C.Terror, C.Ash, C.Imperm },
+            new[] { C.Rabbit, C.OneForOne, C.Ash, C.Imperm, C.Ogre }
+        })
+        {
+            Check("Guide opening candidate " + string.Join(",", hand), () =>
+            {
+                var f = new Fixture();
+                foreach (int id in hand) f.Card(id, CardLocation.Hand);
+                return (bool)f.Call("Ftk");
+            });
+        }
+        Check("180506 battle plus Main2 Cannon finish at 8000 LP", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Ultimate, CardLocation.MonsterZone, 0);
+            f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            f.Card(C.Box, CardLocation.MonsterZone, 2);
+            var cannon = f.Card(C.Cannon, CardLocation.Hand);
+            f.Duel.MainPhase.SummonableCards.Add(cannon);
+            return (int)f.Call("DirectDamage") == 7900 && (bool)f.Call("BattleLethal");
+        });
+        Check("First turn never enters battle", () =>
+        {
+            var f = new Fixture();
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 100;
+            f.Card(C.Ultimate, CardLocation.MonsterZone, 0);
+            return !(bool)f.Call("BattleLethal");
         });
         Check("319 replay opening classifies FTK", () =>
         {
