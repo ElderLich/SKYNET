@@ -134,9 +134,17 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // The published #43 burn loop needs Box. If Bookmark was spent on
+        // the opener and Box is not yet accessible, follow the observed-state
+        // planner instead of letting the fixed Table/Blue priorities override it.
+        private bool PureBurnRouteAvailable()
+        {
+            return _pureLine && (!_bookmarkUsed || HasHand(CardId.Box) || Live(CardId.Box));
+        }
+
         private bool PureBurn()
         {
-            if (!_pureLine || !OwnMain() || !Live(CardId.Warlock) ||
+            if (!PureBurnRouteAvailable() || !OwnMain() || !Live(CardId.Warlock) ||
                 Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || !Usable()) return false;
             if (Type == ExecutorType.Activate && Card.IsCode(CardId.Table) &&
                 Card.Location != CardLocation.Grave && DefaultCheckWhetherBotCanSearch())
@@ -1343,6 +1351,13 @@ namespace WindBot.Game.AI.Decks
             return AcceptSummon(CardId.Ultimate);
         }
 
+        private bool CanRestoreControlCat()
+        {
+            return OwnMain() && WorldUp() && _catUsed && !_eyesRevived &&
+                !HasMonster(CardId.Cat) && GraveCount(CardId.Cat) > 0 &&
+                Bot.GetMonstersInMainZone().Count < 5 && !Ftk();
+        }
+
         private bool EyesEffect()
         {
             if (!OwnMain() || !Usable() || Card.Location != CardLocation.Hand) return false;
@@ -1356,6 +1371,14 @@ namespace WindBot.Game.AI.Decks
             }
             if (!Live(CardId.Warlock) && !_eyesRevived && GraveCount(CardId.Magician) > 0 &&
                 !HasMonster(CardId.Magician) && Available(CardId.Warlock))
+            {
+                _eyesMode = 2;
+                _eyesRevived = true;
+                return Accept(CardId.Eyes);
+            }
+            // Cat was spent establishing Rabbit; restoring it now supplies
+            // an opponent-turn tribute interruption rather than passing on Rabbit alone.
+            if (CanRestoreControlCat())
             {
                 _eyesMode = 2;
                 _eyesRevived = true;
@@ -1477,7 +1500,7 @@ namespace WindBot.Game.AI.Decks
             if (_magicianWorldBridge && !warlock && source == CardId.World &&
                 BlueMaterials() == 0 && id == CardId.Blue) return 60000;
             if (_pureLine && source == CardId.Magician && id == CardId.Table) return 40000;
-            if (_pureLine && warlock && _burnStep == null && BlueMaterials() > 0)
+            if (PureBurnRouteAvailable() && warlock && _burnStep == null && BlueMaterials() > 0)
             {
                 if (source == CardId.Table)
                 {

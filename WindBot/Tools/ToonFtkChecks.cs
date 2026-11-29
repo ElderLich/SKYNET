@@ -119,6 +119,39 @@ internal static class ToonFtkChecks
         // Toon-20261129-194048.log, lines 119-140: Warlock and Bifrost
         // are already held, but Rabbit has just returned and the third
         // World is still in Deck. Test the actual competing summon offer.
+        Check("Arena 733195433: spent Bookmark without Box cannot force fixed burn route", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Set("_pureLine", true);
+            f.Set("_bookmarkUsed", true); f.Set("_worldSearches", 2);
+            f.Duel.Fields[1].LifePoints = 3000;
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            f.Card(C.Ultimate, CardLocation.MonsterZone, 1);
+            f.Card(C.Blue, CardLocation.Hand);
+            var table = f.Card(C.Table, CardLocation.Hand);
+            return !f.Handler("PureBurn", table, -1);
+        });
+        Check("Arena pure route remains available when Box is present", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Set("_pureLine", true);
+            f.Set("_bookmarkUsed", true);
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            f.Card(C.Box, CardLocation.MonsterZone, 1);
+            f.Card(C.Blue, CardLocation.Grave);
+            return f.Handler("PureBurn", f.Card(C.Table, CardLocation.Hand), -1);
+        });
+        Check("Arena 733195414: Eyes restores spent Cat for opponent-turn control", () =>
+        {
+            var f = new Fixture(); f.Set("_catUsed", true);
+            f.Set("_normalUsed", true); f.Set("_worldSearches", 1);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Blue, CardLocation.Hand); f.Card(C.Magician, CardLocation.Hand);
+            var cat = f.Card(C.Cat, CardLocation.Grave);
+            var eyes = f.Card(C.Eyes, CardLocation.Hand);
+            if (!f.Handler("EyesEffect", eyes, C.Eyes * 16)) return false;
+            var selected = f.Bot.OnSelectCard(new List<ClientCard> { cat }, 1, 1, HintMsg.AddToHand, false);
+            return selected != null && selected.Count == 1 && selected[0] == cat;
+        });
         Check("200913: Droll must not cancel two active Fuwalos draw effects", () =>
         {
             var f = new Fixture(); f.Duel.Player = 1;
