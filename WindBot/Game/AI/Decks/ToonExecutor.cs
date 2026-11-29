@@ -36,7 +36,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<string> _loggedOffers = new HashSet<string>();
         private readonly HashSet<int> _resetNames = new HashSet<int>();
         private readonly HashSet<ClientCard> _materialPicks = new HashSet<ClientCard>();
-        private int _rabbitPlacements, _magicianUses, _ultimateRecoveries;
+        private int _rabbitPlacements, _worldSearches, _magicianUses, _ultimateRecoveries;
         private int _mindName;
 
         public ToonExecutor(GameAI ai, Duel duel) : base(ai, duel)
@@ -65,6 +65,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Destruction, SummonDestruction);
             AddExecutor(ExecutorType.Activate, CardId.Table, BurnSpell);
             AddExecutor(ExecutorType.Activate, CardId.Bookmark, BurnSpell);
+            AddExecutor(ExecutorType.Activate, CardId.OneForOne, OneForOne);
             AddExecutor(ExecutorType.Activate, CardId.World, WorldEffect);
             AddExecutor(ExecutorType.Activate, OriginalWorld, WorldEffect);
             AddExecutor(ExecutorType.Activate, CardId.Eyes, EyesEffect);
@@ -76,7 +77,6 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Box, BoxSummon);
             AddExecutor(ExecutorType.Activate, CardId.Ultimate, RecoverUltimate);
             AddExecutor(ExecutorType.SpSummon, CardId.Ultimate, SummonUltimate);
-            AddExecutor(ExecutorType.Activate, CardId.OneForOne, OneForOne);
             AddExecutor(ExecutorType.Activate, CardId.Table, StarterSearch);
             AddExecutor(ExecutorType.Activate, CardId.Bookmark, StarterSearch);
             AddExecutor(ExecutorType.Activate, CardId.Terraforming, FieldSearch);
@@ -87,7 +87,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Terror, DefaultSpellSet);
             AddExecutor(ExecutorType.SpellSet, CardId.Imperm, DefaultSpellSet);
             AddExecutor(ExecutorType.MonsterSet, CardId.Eyes, () => OwnMain() && Bot.GetMonsterCount() == 0);
-            AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
+            AddExecutor(ExecutorType.Repos, () => Duel.Turn > 1 && DefaultMonsterRepos());
         }
 
         public override bool OnSelectHand() { return true; }
@@ -173,7 +173,7 @@ namespace WindBot.Game.AI.Decks
                 bool partner = HasHand(CardId.Blue) || HasHand(CardId.Cat) || one ||
                     (discard && (HasHand(CardId.Table) || HasHand(CardId.Bookmark) || HasHand(CardId.Box)));
                 _ftk = rabbit && partner && Available(CardId.Warlock) && Available(CardId.Magician) &&
-                    Available(CardId.Cannon) && DefaultCheckWhetherBotCanSearch();
+                    DeckCount(CardId.Cannon) > 0 && DefaultCheckWhetherBotCanSearch();
                 Logger.DebugWriteLine("Toon route: " + (_ftk ? "guide FTK candidate" : "guide control"));
             }
             return _ftk && (Live(CardId.Warlock) || DefaultCheckWhetherBotCanSearch());
@@ -240,14 +240,20 @@ namespace WindBot.Game.AI.Decks
             if (!OwnMain() || !Usable() || AI.SelectingEffectYn) return false;
             Ftk();
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
-                return !WorldUp() && !HasHand(CardId.Rabbit) ? Accept(CardId.World) : false;
+            {
+                bool finish = Live(CardId.Warlock) && !HasHand(CardId.Eyes) &&
+                    GraveCount(CardId.Cat) > 0 && !HasMonster(CardId.Cat) && _worldSearches < 3;
+                return (!WorldUp() && !HasHand(CardId.Rabbit) || finish) ?
+                    Accept(CardId.World) : false;
+            }
             // The original field spell has only one idle ignition effect.
             // The banish effect is a separate optional resolution prompt.
             if (Card.Location != CardLocation.SpellZone || !Card.IsFaceup() ||
                 !DefaultCheckWhetherBotCanSearch() || Duel.CurrentChain.Count != 0) return false;
             if (!Card.IsCode(CardId.World) &&
                 ActivateDescription != Util.GetStringId(CardId.World, 0)) return false;
-            Logger.DebugWriteLine("Toon: Perfect World search");
+            _worldSearches++;
+            Logger.DebugWriteLine("Toon: Perfect World search #" + _worldSearches);
             return Accept(CardId.World);
         }
 
@@ -430,6 +436,7 @@ namespace WindBot.Game.AI.Decks
                 HasMonster(CardId.Cat) || HasHand(CardId.Cat) ||
                 DeckCount(CardId.Cat) == 0 || !Bot.Hand.Any(c => c.IsCode(CardId.Ash, CardId.Ogre,
                     CardId.Fuwalos, CardId.Maxx, CardId.Droll))) return false;
+            Ftk(); // classify before paying the cost or losing the starter spell
             return Accept(CardId.OneForOne);
         }
 
@@ -491,7 +498,7 @@ namespace WindBot.Game.AI.Decks
         private bool EyesEffect()
         {
             if (!OwnMain() || !Usable() || Card.Location != CardLocation.Hand) return false;
-            if (Live(CardId.Warlock) && GraveCount(CardId.Cat) > 0 && !HasMonster(CardId.Cat))
+            if (Live(CardId.Warlock) && DefaultCheckWhetherBotCanSearch() && GraveCount(CardId.Cat) > 0 && !HasMonster(CardId.Cat))
                 _eyesMode = 2;
             else if (!HasSpell(CardId.Mind) && Available(CardId.Mind) && !Ftk()) _eyesMode = 1;
             else if (!Ftk() && Bot.Graveyard.Any(c => c.IsCode(CardId.Rabbit, CardId.Cat, CardId.Box, CardId.Blue, CardId.Magician)))
@@ -582,7 +589,7 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Destruction) return id == CardId.Warlock ? 1000 : 0;
             if (source == CardId.Terraforming || source == CardId.Bifrost || source == CardId.Rabbit)
                 return id == CardId.World ? 1000 : 0;
-            if (source == CardId.Ultimate && warlock && id == CardId.Table) return 2000;
+            if (source == CardId.Ultimate && warlock && id == CardId.Table) return 2500;
             if (warlock)
             {
                 int need = ObserveBurn(Bot.GetMonsterCount(), 0).MinimumSpells();
@@ -593,7 +600,9 @@ namespace WindBot.Game.AI.Decks
                     (source == CardId.Bookmark || Bot.GetMonsterCount() < 4)) return 1800;
                 if (id == CardId.Table && need > HandCount(id)) return 1700;
                 if (id == CardId.Blue && HandCount(id) + GraveCount(id) < 2 && need > 0) return 1600;
-                if (id == CardId.World && !HasHand(id) && !HasHand(CardId.Eyes) && GraveCount(CardId.Cat) > 0) return 1500;
+                if (id == CardId.World && !HasHand(id) && !HasHand(CardId.Eyes) &&
+                    GraveCount(CardId.Cat) > 0 && _worldSearches < 3 &&
+                    Enemy.LifePoints <= (Bot.GetMonsterCount() + 1) * 500 + 1000) return 1850;
                 if (id == CardId.Eyes && !HasHand(id) && GraveCount(CardId.Cat) > 0) return 1450;
                 if (id == CardId.Blue) return 1000 - HandCount(id) * 100;
             }
@@ -624,7 +633,8 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.World && !WorldUp() && !HasHand(id)) return 1500;
             if (rabbit && !mind && id == CardId.Eyes) return 1480;
             if (rabbit && !mind && id == CardId.Mind) return 1470;
-            if (rabbit && mind && !cat && !box && _rabbitPlacements < 2 && id == CardId.Cat) return 1450;
+            if (rabbit && mind && !cat && !box && _worldSearches < 3 &&
+                DeckCount(CardId.World) > 0 && id == CardId.Cat) return 1450;
             if (!box && WorldUp() && id == CardId.Box) return 1430;
             if (!cat && rabbit && id == CardId.Cat && DeckCount(CardId.World) > 0) return 1420;
             if (id == CardId.Bookmark && !_bookmarkUsed && !HasHand(id) &&
@@ -762,6 +772,17 @@ namespace WindBot.Game.AI.Decks
                 source == CardId.Bookmark || source == CardId.Magician || source == CardId.Ultimate ||
                 source == CardId.Destruction || source == CardId.Terraforming || source == CardId.Bifrost))
                 return Pick(cards, min, max, c => SearchScore(c, source));
+            // Some server builds report the changed World code or omit its
+            // source description. The actual offered own-deck search targets
+            // remain authoritative; never choose an arbitrary first candidate.
+            if (OwnMain() && hint == HintMsg.AddToHand &&
+                cards.All(c => c.Controller == 0 && c.Location == CardLocation.Deck) &&
+                cards.Any(c => c.IsCode(CardId.Rabbit, CardId.World, CardId.Bookmark, CardId.Box,
+                    CardId.Eyes, CardId.Cat, CardId.Table)))
+            {
+                Logger.DebugWriteLine("Toon search prompt fallback: source=" + source);
+                return Pick(cards, min, max, c => SearchScore(c, source));
+            }
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
 
@@ -790,7 +811,8 @@ namespace WindBot.Game.AI.Decks
             int source = PromptSource();
             int preferred = -1;
             if (source == CardId.Rabbit || options.Contains(Util.GetStringId(CardId.Rabbit, 4))) preferred = Util.GetStringId(CardId.Rabbit, 4);
-            if (source == CardId.Box) preferred = Ftk() ? 1190 : Util.GetStringId(CardId.Box, 4);
+            if (source == CardId.Box || options.Contains(Util.GetStringId(CardId.Box, 4)))
+                preferred = Ftk() ? 1190 : Util.GetStringId(CardId.Box, 4);
             if (_magicianMode != 0 && (source == CardId.Magician || options.Contains(Util.GetStringId(CardId.Magician, _magicianMode)))) preferred = Util.GetStringId(CardId.Magician, _magicianMode);
             if (_eyesMode != 0 && (source == CardId.Eyes || options.Contains(Util.GetStringId(CardId.Eyes, _eyesMode)))) preferred = Util.GetStringId(CardId.Eyes, _eyesMode);
             int idx = options.IndexOf(preferred);
@@ -807,6 +829,15 @@ namespace WindBot.Game.AI.Decks
             if (desc == Util.GetStringId(CardId.Box, 2) || desc == Util.GetStringId(CardId.Eyes, 3))
                 return true;
             return base.OnSelectYesNo(desc);
+        }
+
+        public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
+        {
+            if ((Duel.Turn == 1 || Duel.Player == 1) &&
+                (cardId == CardId.Rabbit || cardId == CardId.Cat || cardId == CardId.Box) &&
+                positions.Contains(CardPosition.FaceUpDefence))
+                return CardPosition.FaceUpDefence;
+            return base.OnSelectPosition(cardId, positions);
         }
 
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
@@ -874,7 +905,7 @@ namespace WindBot.Game.AI.Decks
         {
             _routeChosen = _ftk = _interrupted = _bookmarkUsed = _normalUsed = _awaitingChain = false;
             _acceptedSource = _summonSource = _resetTarget = _magicianMode = _eyesMode = _mindName = 0;
-            _rabbitPlacements = _magicianUses = _ultimateRecoveries = 0;
+            _rabbitPlacements = _worldSearches = _magicianUses = _ultimateRecoveries = 0;
             _resetNames.Clear();
             _loggedOffers.Clear();
             _materialPicks.Clear();
