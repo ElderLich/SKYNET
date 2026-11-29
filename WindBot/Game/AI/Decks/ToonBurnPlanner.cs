@@ -10,7 +10,7 @@ namespace WindBot.Game.AI.Decks
     {
         public const int Table = 0, Book = 1, Blue = 2, World = 3, Box = 4,
             Rabbit = 5, Cat = 6, Eyes = 7, Cannon = 8, Ultimate = 9,
-            Terra = 10, Bifrost = 11, One = 12, Magician = 13, Count = 14;
+            Terra = 10, Bifrost = 11, One = 12, Magician = 13, Terror = 14, Count = 15;
         public const int H = 0, D = 1, G = 2, F = 3;
         public enum Kind { Table, Bookmark, Terraforming, Bifrost, OneForOne,
             WorldSearch, WorldPlace, RabbitPlace, BoxSummon, BoxRecycle,
@@ -88,10 +88,10 @@ namespace WindBot.Game.AI.Decks
                 yield return p;
             }
         }
-        private static readonly int[] TableTargets = { Table, Book, Blue, World, Magician, Cannon };
-        private static readonly int[] BookTargets = { Box, Blue, Eyes, Cat, Rabbit, World, Cannon, Magician };
-        private static readonly int[] WorldTargets = { Table, Book, Box, Blue, Eyes, Cat, Rabbit, Cannon, Magician };
-        private static readonly int[] RecoveryTargets = { Table, Book, Eyes, World, Blue, Box, Cat, Rabbit, Cannon, Magician };
+        private static readonly int[] TableTargets = { Table, Book, Blue, World, Magician, Cannon, Terror };
+        private static readonly int[] BookTargets = { Box, Blue, Eyes, Cat, Rabbit, World, Cannon, Magician, Terror };
+        private static readonly int[] WorldTargets = { Table, Book, Box, Blue, Eyes, Cat, Rabbit, Cannon, Magician, Terror };
+        private static readonly int[] RecoveryTargets = { Table, Book, Eyes, World, Blue, Box, Cat, Rabbit, Cannon, Magician, Terror };
         private static IEnumerable<Step> Expand(State s, bool cannon)
         {
             if (s.Life <= 0) yield break;
@@ -207,11 +207,13 @@ namespace WindBot.Game.AI.Decks
                     if (id == Ultimate && z != F) continue;
                     for (int i = 0; i < s.At(z, id); i++) pool.Add(z * Count + id);
                 }
+            var recipes = new HashSet<string>();
             for (int i = 0; i < pool.Count; i++)
                 for (int j = i + 1; j < pool.Count; j++)
                     for (int k = j + 1; k < pool.Count; k++)
                     {
                         int[] m = { pool[i], pool[j], pool[k] };
+                        if (!recipes.Add(string.Join(",", m))) continue;
                         if (!m.Any(x => x % Count == Blue)) continue;
                         if (s.Bodies >= 5 && !m.Any(x => x / Count == F)) continue;
                         State n = s.Copy(); n.Extra--;
@@ -226,6 +228,35 @@ namespace WindBot.Game.AI.Decks
                         yield return new Step { Action = Kind.Fusion, Materials = m.Select(x => x % Count).ToArray(),
                             Zones = m.Select(x => x / Count).ToArray(), Next = n };
                     }
+        }
+
+        private static int TransitionPriority(State s, Step p, bool cannon)
+        {
+            if (p.Next.Life <= 0) return 1000000;
+            int score = (s.Life - p.Next.Life) * 2;
+            if (p.Action == Kind.CannonFinish) return 1000000;
+            if (p.Action == Kind.Recover && p.Target == Table) score += 2100;
+            if (p.Action == Kind.Recover && p.Target == Book) score += 1700;
+            if (p.Target == Table && p.Action != Kind.BoxRecycle) score += 1500;
+            if (p.Target == Book && !s.BookmarkUsed) score += 1000;
+            int blues = s.At(H, Blue) + s.At(G, Blue) + s.At(F, Blue);
+            if (p.Target == Blue && blues < 2) score += 1000;
+            if (p.Target == Box && s.At(F, Box) + s.At(H, Box) == 0) score += 1050;
+            if (p.Action == Kind.BoxSummon) score += 1200;
+            if (p.Action == Kind.Fusion)
+            {
+                score += 900;
+                if (s.At(G, Table) > 0 || !s.BookmarkUsed && s.At(G, Book) > 0) score += 1000;
+                if (s.UltimateReady) score -= 1800;
+                if (p.Materials.Contains(Cat)) score -= 200;
+                if (p.Materials.Contains(Box)) score -= 150;
+            }
+            if (p.Action == Kind.BoxRecycle && p.Target == Table &&
+                s.At(D, Table) == 0 && s.At(H, Table) == 0 && !s.UltimateReady) score += 1400;
+            if (p.Action == Kind.Bifrost) score -= 500; // extra deck is real fuel
+            if (cannon && p.Next.At(F, Cannon) > 0) score += 150;
+            if (cannon && p.Next.Bodies * 500 >= p.Next.Life && p.Next.At(F, Cannon) > 0) score += 10000;
+            return score;
         }
 
         // Bounded DFS; keep the best reachable remaining LP if no lethal is
@@ -250,7 +281,8 @@ namespace WindBot.Game.AI.Decks
                 string key = state.Key(); int old;
                 if (Seen.TryGetValue(key, out old) && old >= depth) return false;
                 Seen[key] = depth;
-                foreach (Step p in Expand(state, cannon))
+                foreach (Step p in Expand(state, cannon)
+                    .OrderByDescending(p => TransitionPriority(state, p, cannon)))
                 {
                     if (path.Count == 0 && offered != null && !offered(p)) continue;
                     path.Add(p);
