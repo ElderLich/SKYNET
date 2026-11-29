@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using WindBot;
+using WindBot.Game;
+using WindBot.Game.AI;
+using WindBot.Game.AI.Decks;
+using YGOSharp.OCGWrapper;
+using YGOSharp.OCGWrapper.Enums;
+using C = WindBot.Game.AI.Decks.ToonExecutor.CardId;
+
+// Reconstructed observed-state fixtures from Toon-20261129-173226.log.
+// These exercise the real executor's decisions, not Lua or a native duel.
+internal static class ToonFtkChecks
+{
+    private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    private static List<NamedCard> Initial;
+    private static int Failures;
+    private static int Checks;
+
+    private sealed class Fixture
+    {
+        public readonly Duel Duel = new Duel();
+        public readonly GameAI AI;
+        public readonly ToonExecutor Bot;
+        public Fixture()
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                Duel.Fields[i].Init(0, 0, i);
+                Duel.Fields[i].LifePoints = 8000;
+            }
+            Duel.Fields[0].SetInitialDeck(Initial);
+            Duel.Turn = 1;
+            Duel.Player = 0;
+            Duel.Phase = DuelPhase.Main1;
+            AI = new GameAI(new GameClient(new WindBotInfo { Name = "ToonQA", Dialog = "default", Chat = false }), Duel);
+            Bot = new ToonExecutor(AI, Duel);
+            AI.Executor = Bot;
+        }
+
+        public ClientCard Card(int id, CardLocation location, int zone = 0, bool add = true)
+        {
+            var c = new ClientCard(id, location, zone, (int)CardPosition.FaceUpAttack);
+            c.Controller = 0;
+            if (c.Data == null) throw new InvalidOperationException("Missing card " + id);
+            foreach (string p in new[] { "Type", "Attack", "Defense", "Attribute", "Race", "Level" })
+                typeof(ClientCard).GetProperty(p).SetValue(c, c.Data.GetType().GetProperty(p).GetValue(c.Data, null), null);
+            if (!add) return c;
+            var field = Duel.Fields[0];
+            if (location == CardLocation.MonsterZone) field.MonsterZone[zone] = c;
+            else if (location == CardLocation.SpellZone) field.SpellZone[zone] = c;
+            else if (location == CardLocation.Hand) field.Hand.Add(c);
+            else if (location == CardLocation.Grave) field.Graveyard.Add(c);
+            if (Initial.Any(x => x.Id == id))
+                typeof(ClientField).GetMethod("TrackRemoveFromDeck", Flags).Invoke(field, new object[] { id });
+            return c;
+        }
+
+        public void Route()
+        {
+            Set("_routeChosen", true);
+            Set("_ftk", true);
+        }
+        public void Set(string n, object v) { typeof(ToonExecutor).GetField(n, Flags).SetValue(Bot, v); }
+        public object Call(string n, params object[] args)
+        {
+            return typeof(ToonExecutor).GetMethod(n, Flags).Invoke(Bot, args);
+        }
+        public bool Handler(string name, ClientCard c, int desc, ExecutorType type = ExecutorType.Activate)
+        {
+            Bot.SetCard(type, c, desc);
+            return (bool)Call(name);
+        }
+        public void Chain(ClientCard c, int desc)
+        {
+            Duel.CurrentChain.Clear();
+            Duel.CurrentChainInfo.Clear();
+            Duel.CurrentChain.Add(c);
+            Duel.CurrentChainInfo.Add(new ChainInfo(c, 0, desc));
+            Duel.LastChainPlayer = 0;
+            Duel.SolvingChainIndex = 1;
+        }
+        public void ClearChain()
+        {
+            Duel.CurrentChain.Clear();
+            Duel.CurrentChainInfo.Clear();
+            Duel.SolvingChainIndex = 0;
+            Bot.OnChainEnd();
+        }
+        public int Search(int source, params int[] ids)
+        {
+            return ids.OrderByDescending(id => (int)Call("SearchScore", Card(id, CardLocation.Deck, 0, false), source)).First();
+        }
+    }
+    private static void Check(string name, Func<bool> run)
+    {
+        Checks++;
+        try
+        {
+            if (run()) { Console.WriteLine("PASS " + name); return; }
+            Console.WriteLine("FAIL " + name);
+        }
+        catch (Exception e) { Console.WriteLine("ERROR " + name + ": " + e.GetBaseException().Message); }
+        Failures++;
+    }
+    private static void Run()
+    {
+        Check("319 replay opening classifies FTK", () =>
+        {
+            var f = new Fixture();
+            foreach (int id in new[] { C.Imperm, C.Cat, C.Fuwalos, C.Rabbit, C.Ogre })
+                f.Card(id, CardLocation.Hand);
+            return (bool)f.Call("Ftk");
+        });
+        Check("Rabbit chooses place despite shifted label", () =>
+        {
+            var f = new Fixture(); f.Route();
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Chain(rabbit, C.Rabbit * 16 + 2);
+            return f.Bot.OnSelectOption(new List<int> { 573, C.Rabbit * 16 + 7 }) == 1;
+        });
+        Check("319 first World takes Blue when Cat is in hand", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Cat, CardLocation.Hand);
+            return f.Search(C.World, C.Blue, C.Cat, C.Eyes, C.Table, C.Terror) == C.Blue;
+        });
+        Check("live reset desc 116699155 accepts Rabbit on Cat chain", () =>
+        {
+            var f = new Fixture(); f.Route();
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone, 1);
+            var world = f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Chain(cat, 1166744577);
+            if (!f.AI.OnSelectEffectYn(world, 116699155)) return false;
+            var pick = f.Bot.OnSelectCard(new List<ClientCard> { cat, rabbit }, 1, 1, HintMsg.Remove, false);
+            return pick != null && pick.Count == 1 && pick[0] == rabbit;
+        });
+        Check("Magician selects search first even with shifted options", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Set("_rabbitPlacements", 2);
+            f.Card(C.Blue, CardLocation.Hand);
+            f.Card(C.Blue, CardLocation.Hand);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone);
+            return f.Handler("MagicianEffect", magician, C.Magician * 16 + 1) &&
+                f.Bot.OnSelectOption(new List<int> { C.Magician * 16 + 2, C.Magician * 16 + 3 }) == 1;
+        });
+        Check("Magician reset accepts before first search resolves", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Set("_magicianUses", 1);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone);
+            var world = f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Chain(magician, C.Magician * 16 + 1);
+            if (!f.AI.OnSelectEffectYn(world, 116699155)) return false;
+            var pick = f.Bot.OnSelectCard(new List<ClientCard> { magician }, 1, 1, HintMsg.Remove, false);
+            return pick != null && pick.Count == 1 && pick[0] == magician;
+        });
+        Check("first Magician search takes Table", () =>
+        {
+            var f = new Fixture(); f.Route();
+            return f.Search(C.Magician, C.Table, C.Bookmark, C.Terror) == C.Table;
+        });
+        Check("second Magician selects Cannon mode, not another search", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Set("_rabbitPlacements", 2); f.Set("_magicianUses", 1);
+            f.Card(C.Blue, CardLocation.Hand); f.Card(C.Table, CardLocation.Hand);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone);
+            return f.Handler("MagicianEffect", magician, C.Magician * 16 + 1) &&
+                f.Bot.OnSelectOption(new List<int> { C.Magician * 16 + 2, C.Magician * 16 + 3 }) == 0;
+        });
+        Check("reject premature Destruction when only one Magician use", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Set("_magicianUses", 1);
+            f.Card(C.Magician, CardLocation.MonsterZone);
+            f.Card(C.Cannon, CardLocation.MonsterZone, 1);
+            f.Card(C.Table, CardLocation.Hand);
+            return !f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon);
+        });
+        Check("Warlock first Table takes Bookmark, not Terror", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            f.Card(C.Blue, CardLocation.Grave); f.Card(C.Blue, CardLocation.Grave);
+            return f.Search(C.Table, C.Bookmark, C.Table, C.World, C.Terror) == C.Bookmark;
+        });
+        Check("Warlock Bookmark takes Box", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Card(C.Warlock, CardLocation.MonsterZone);
+            return f.Search(C.Bookmark, C.Box, C.Blue, C.Terror) == C.Box;
+        });
+        Check("first contact selects two Blue and Rabbit, keeps Box and Cannon", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Card(C.Warlock, CardLocation.MonsterZone);
+            var blue1 = f.Card(C.Blue, CardLocation.Grave); var blue2 = f.Card(C.Blue, CardLocation.Grave);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            var box = f.Card(C.Box, CardLocation.MonsterZone, 2);
+            var cannon = f.Card(C.Cannon, CardLocation.MonsterZone, 3);
+            var pick = (IList<ClientCard>)f.Call("ContactMaterials",
+                new List<ClientCard> { box, blue1, cannon, rabbit, blue2 }, 3, 3, false);
+            return pick.Count == 3 && pick.Contains(blue1) && pick.Contains(blue2) && pick.Contains(rabbit);
+        });
+        Check("last Table takes third World at 3000 LP", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Set("_worldSearches", 2);
+            f.Duel.Fields[1].LifePoints = 3000;
+            f.Card(C.Warlock, CardLocation.MonsterZone); f.Card(C.Cat, CardLocation.Grave);
+            return f.Search(C.Table, C.World, C.Table, C.Blue, C.Terror) == C.World;
+        });
+        Check("Cannon waits for lethal then can use four bodies", () =>
+        {
+            var f = new Fixture(); f.Route();
+            var cannon = f.Card(C.Cannon, CardLocation.MonsterZone);
+            f.Card(C.Warlock, CardLocation.MonsterZone, 1);
+            f.Card(C.Ultimate, CardLocation.MonsterZone, 2);
+            f.Card(C.Cat, CardLocation.MonsterZone, 3);
+            f.Duel.Fields[1].LifePoints = 3000;
+            if (f.Handler("CannonLethal", cannon, C.Cannon * 16)) return false;
+            f.Duel.Fields[1].LifePoints = 2000;
+            return f.Handler("CannonLethal", cannon, C.Cannon * 16);
+        });
+    }
+
+    public static int Main(string[] args)
+    {
+        if (args.Length != 2) { Console.Error.WriteLine("Usage: ToonFtkChecks cards.cdb AI_Toon.ydk"); return 2; }
+        NamedCardsManager.Init(Path.GetFullPath(args[0]));
+        Initial = new List<NamedCard>();
+        foreach (string raw in File.ReadAllLines(args[1]))
+        {
+            string line = raw.Trim();
+            if (line == "#extra" || line == "!side") break;
+            int id;
+            if (int.TryParse(line, out id))
+            {
+                NamedCard card = NamedCard.Get(id);
+                if (card == null) throw new InvalidOperationException("Missing deck card " + id);
+                Initial.Add(card);
+            }
+        }
+        Run();
+        Console.WriteLine("Observed-state checks: " + (Checks - Failures) + "/" + Checks + "; NOT a native duel");
+        return Failures == 0 ? 0 : 1;
+    }
+}
