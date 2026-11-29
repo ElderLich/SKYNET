@@ -1760,7 +1760,7 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, min, max, c => c.Controller == 1 ? 30000 + c.Attack :
                     c.IsCode(CardId.Cat) ? 1000 : 2000 - c.Attack);
             if (source == CardId.Cat && hint == HintMsg.Release)
-                return Pick(cards, min, max, c => _catTarget == CardId.Magician &&
+                return Pick(cards, min, max, c => _catTarget != 0 &&
                     c.Controller == 1 ? 40000 + c.Attack :
                     _catTarget == CardId.Magician && c.Controller == 0 && c.IsCode(CardId.Cat) ? 30000 :
                     Ftk() && c.Controller == 0 && c.IsCode(CardId.Cat) ? 30000 :
