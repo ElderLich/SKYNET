@@ -1980,6 +1980,7 @@ namespace WindBot.Game.AI.Decks
             LoadSkyChoices();
             ConfigureScriptReader();
             AddExecutor(ExecutorType.GoToBattlePhase, EvenlyMatchedToBattle);
+            AddExecutor(ExecutorType.Activate, CardId.UpstartGoblin, DrawForAttackGap);
             AddExecutor(ExecutorType.GoToBattlePhase, BattleLethalToBattle);
 
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, AshBlossomEffect);
@@ -4763,13 +4764,15 @@ namespace WindBot.Game.AI.Decks
                 destroyScore >= minimumDestroyScore);
         }
 
-        // Count only the unboosted attacks for this setup. Actual battle
-        // damage is recomputed after each summon, recovery and removal.
-        private bool HasReplacementPackage()
+        private bool HasReplacementPackage(bool usingPair = false)
         {
+            // Using both Aces as materials puts LIGHT and DARK in the GY
+            // before both Linkages. A fixed-target escape has no such promise.
+            int damage = 1500 + 1500 + 2000 + 1500 + 1500;
+            if (usingPair && Bot.HasInExtra(CardId.Azalea)) damage += 2 * 1000;
             return !GraveRedirectActive() && HasUsableLinkage() &&
                 Bot.HasInExtra(CardId.Kagari) && Bot.HasInExtra(CardId.Zero) &&
-                Enemy.LifePoints <= 1500 + 1500 + 2000 + 1500 + 1500;
+                Enemy.LifePoints <= damage;
         }
 
         private static int ReplacementHitsAffected(string target)
@@ -4830,7 +4833,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (Duel.Player != 1 || Duel.Phase != DuelPhase.End || Duel.CurrentChain.Count != 0 ||
                 ZeroEffectSpent || Bot.GetMonsterCount() != 1 || !CanPlanZeroExitClearance() ||
-                Enemy.GetMonsterCount() > 1 || !HasReplacementPackage() ||
+                Enemy.GetMonsterCount() > 1 || !HasReplacementPackage(true) ||
                 !Bot.HasInExtra(CardId.Azalea))
                 return null;
             // An equip tied to the departing monster leaves with it. Without
@@ -4857,7 +4860,7 @@ namespace WindBot.Game.AI.Decks
                 AzaleaSummoned || KagariSummoned || ZeroSummoned || ZeroEffectSpent ||
                 Bot.GetMonsterCount() != 2 || Bot.GetMonstersInMainZone().Count != 2 ||
                 !Bot.HasInMonstersZone(CardId.Raye) || !Bot.HasInMonstersZone(CardId.Roze) ||
-                !HasReplacementPackage() || GetBattleRoute().CanPress)
+                !HasReplacementPackage(true) || GetBattleRoute().CanPress)
                 return false;
             var obstacles = Enemy.GetMonsters().Concat(Enemy.GetSpells().Where(c =>
                 !CanLeaveFieldForPair(c))).ToList();
@@ -5160,6 +5163,22 @@ namespace WindBot.Game.AI.Decks
                 {
                     BattleSummonTarget = next.Summon;
                     LinkageOtkSendTarget = next.Source;
+                    return true;
+                }
+                // Zero may have used its search already. With no defender,
+                // recover this very Linkage even when a stat field prevents
+                // an exact lethal projection. No second Zero is required.
+                if (next == null && Duel.CurrentChain.Count == 0 && Enemy.GetMonsterCount() == 0 &&
+                    !KagariSummoned && Bot.HasInExtra(CardId.Kagari) &&
+                    Enemy.GetSpells().All(c => c.IsFacedown() || IsOnlyStatChange(c)) &&
+                    Bot.GetMonsters().Any(c => c.IsCode(CardId.Zero) && c.Attacked) &&
+                    (!HayateSummoned && Bot.HasInExtra(CardId.Hayate) ||
+                        !ShizukuSummoned && Bot.HasInExtra(CardId.Shizuku) ||
+                        !KainaSummoned && Bot.HasInExtra(CardId.Kaina)))
+                {
+                    BattleSummonTarget = CardId.Kagari;
+                    LinkageOtkSendTarget = Bot.GetMonsters().First(c => c.IsCode(CardId.Zero) && c.Attacked);
+                    Audit("continue after spent Zero via Kagari");
                     return true;
                 }
                 if (next == null && CanContinueThroughKagari())
@@ -5976,8 +5995,17 @@ namespace WindBot.Game.AI.Decks
 
         private bool SavePairMaterial()
         {
-            if (Duel.Turn != 1 || NormalSummoned || Bot.GetMonsterCount() != 0 ||
-                !CanBuildRecoveryPair() || HasNextAttackAccess() ||
+            // A missed first turn is not a reason to keep passing with
+            // two hand traps. At four spells, route through Hayate instead
+            // of relying on Camellia's unavailable send.
+            bool rebuild = Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.MainPhase != null && Duel.CurrentChain.Count == 0 &&
+                !GraveRedirectActive() && !CamelliaSummoned && Bot.HasInExtra(CardId.Camellia) &&
+                Bot.HasInExtra(CardId.Hayate) && Bot.HasInExtra(CardId.Kagari) &&
+                Bot.HasInDeck(CardId.Engage) && !Bot.HasInGraveyard(CardId.Engage) &&
+                Bot.GetSpellCountWithoutField() < 5;
+            if (NormalSummoned || Bot.GetMonsterCount() != 0 ||
+                !(CanBuildRecoveryPair() || rebuild) || HasNextAttackAccess() ||
                 CanReserveRefill() && Bot.HasInHandOrInSpellZone(CardId.PowerOfTheDuelist) &&
                 !CanReservePairInsteadOfDraw())
                 return false;
@@ -5985,7 +6013,7 @@ namespace WindBot.Game.AI.Decks
             if (choices.Count == 0) return false;
             // A lone set closes the Main Monster Zone to topdecked spells.
             // Keep the hand effect live until a second material is known.
-            if (choices.Count < 2) return false;
+            if (choices.Count < 2 || choices.Any(IsSkyStrikerAce)) return false;
             ClientCard keep = choices.OrderByDescending(c => c.Defense)
                 .ThenBy(c => GetHandResourceValue(c)).First();
             if (Card != keep) return false;
@@ -6317,6 +6345,52 @@ namespace WindBot.Game.AI.Decks
                 return Bot.Hand.Count <= 2 && !aceSecured;
 
             return Bot.Hand.Count <= 3 || Duel.Turn >= 5 && Bot.Hand.Count <= 4;
+        }
+
+        private bool DrawForAttackGap()
+        {
+            // A starter is not a finish. Compare the same attack sequence
+            // before summoning and again when the actual battle offer arrives.
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
+                InReactionWindow || Duel.CurrentChain.Count != 0 || Duel.MainPhase == null ||
+                !Duel.MainPhase.CanBattlePhase || Bot.Deck.Count < 2 || !DefaultCheckWhetherBotCanDraw() ||
+                !Duel.MainPhase.ActivableCards.Contains(Card) || DefaultCheckWhetherCardIsNegated(Card) ||
+                HasLowerCostDraw() || HasUsableLinkage() || !CanSearchBattleLinkage() ||
+                RayeTagSpent || ZeroSummoned || KagariSummoned || ZeroEffectSpent ||
+                !Bot.HasInExtra(CardId.Kagari) || !Bot.HasInExtra(CardId.Zero) ||
+                Enemy.GetMonsterCount() != 1 || !Enemy.GetSpells().All(c => IsOnlyStatChange(c)) ||
+                Duel.MainPhase.ActivableCards.Any(c => !c.IsDisabled() && c.IsCode(
+                    CardId.Engage, CardId.PowerOfTheDuelist, CardId.TheFallenAndTheVirtuous)))
+                return false;
+            ClientCard blocker = Enemy.GetMonsters().First();
+            if (!blocker.IsFaceup() || !blocker.IsAttack() || blocker.HasType(CardType.Effect) ||
+                blocker.Attack >= 1500 || blocker.Attack <= 0) return false;
+            BattlePosition start = CreateBattlePosition(false);
+            if (start.Own.Count == 0)
+            {
+                if (NormalSummoned || !Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Raye)))
+                    return false;
+                start.Own.Add(new BattleBody { Id = CardId.Raye, Attack = 1500,
+                    AttackPosition = true, Attribute = (int)CardAttribute.Dark });
+            }
+            if (start.Own.Count != 1 || start.Own[0].Id != CardId.Raye || start.Own[0].Disabled ||
+                start.Own[0].Spent || start.HandExtension) return false;
+            var now = new BattleRoute();
+            SearchBattle(start, now, Enemy.LifePoints);
+            if (now.Lethal || now.Expanded >= 768 || !now.Steps.Any(step => step.Kind == "zero-search"))
+                return false;
+
+            // The draw is unknown. Only pay for a chance if an accessible
+            // extension can cover the increased LP and we keep the starter.
+            BattlePosition extended = start.Copy();
+            extended.Spells++;
+            extended.Linkages++;
+            var possible = new BattleRoute();
+            SearchBattle(extended, possible, Enemy.LifePoints + 1000);
+            if (!possible.Lethal) return false;
+            Audit("draw for attack gap damage=" + now.Damage + " enemyLP=" + Enemy.LifePoints +
+                " conditional extension=" + possible.Damage);
+            return true;
         }
 
         private bool HasAttackSequence()
@@ -7620,10 +7694,11 @@ namespace WindBot.Game.AI.Decks
             // Keep Kagari available for Main 2 instead of recovering a
             // lower-value spell before Hayate can send Engage.
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase ||
-                HayateSummoned || Bot.GetMonsterCount() != 1 || !Bot.HasInMonstersZone(CardId.Roze, true) ||
-                !CanRecoverEngageAfterBattle())
+                HayateSummoned || Bot.GetMonsterCount() != 1 || !CanRecoverEngageAfterBattle())
                 return null;
-            ClientCard material = GetSafeSkyStrikerLinkOneMaterial(c => c.IsCode(CardId.Roze), false);
+            ClientCard material = GetSafeSkyStrikerLinkOneMaterial(c => c.IsCode(CardId.Roze) ||
+                c.IsCode(CardId.Camellia) && GetSpellCountInGrave() >= 4 && !HasUsableLinkage() &&
+                !Bot.HasInGraveyard(CardId.Linkage) && !c.Attacked, false);
             if (material == null)
                 return null;
             return new List<ClientCard> { material };

@@ -1324,6 +1324,22 @@ The exam flags a projected finish left open at the end of battle or turn
 and records whether an opposing chain link was observed in that interval.
 A chain link alone cannot establish why a line failed.
 
+With an offered Upstart and a single visible normal attacker, the bot
+can compare the unextended Raye line against current LP. It can try the
+draw when the projected attacks fall short and an extra Linkage could
+cover the increased LP. This check never assumes which card will be drawn.
+A field modifier can still change the damage of future summons. The
+executor checks the field again after resolution. With Raye and Roze as
+materials, the setup accounts for both LIGHT and DARK before pricing
+the two Linkage boosts. After a spent Zero search the bot can still
+recover Linkage through Kagari when only stat effects remain.
+
+A later hand without a starter may still offer two low-level Effect
+Monsters. The executor can set one and check for a surviving material
+on a later turn. With four spells already in the GY it can convert
+Camellia to Hayate for a battle send and a Main Phase 2 recovery.
+Neither the defender surviving nor the second action is guaranteed.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its

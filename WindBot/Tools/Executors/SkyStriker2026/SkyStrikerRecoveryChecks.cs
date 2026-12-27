@@ -2130,6 +2130,82 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(89631139, 1, CardLocation.MonsterZone);
             return !(bool)Call(f.Bot, "RayeAttackWindow");
         });
+        Check("Count the pair before both replacements", "LP exceeds the unboosted sequence", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Duel.Phase = DuelPhase.End;
+            f.Duel.Fields[1].LifePoints = 9000;
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            foreach (int id in new[] { 76072561, 63288574, 98462037 }) f.Add(id, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(37351134, 0, CardLocation.Grave);
+            var guard = new ClientCard(0, CardLocation.MonsterZone, 1, (int)CardPosition.FaceDownDefence);
+            guard.Controller = 1;
+            f.Duel.Fields[1].MonsterZone[1] = guard;
+            if (Call(f.Bot, "EndPhaseBlocker") != null) return false;
+            f.Add(26077389, 0, CardLocation.Grave);
+            return Call(f.Bot, "EndPhaseBlocker") == guard;
+        });
+        Check("Recover after a spent search", "the field changes ATK but leaves follow-up available", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            zero.Attacked = true;
+            f.Bot.GetType().GetField("ZeroEffectSpent", Flags).SetValue(f.Bot, true);
+            f.Bot.GetType().GetField("ZeroSummoned", Flags).SetValue(f.Bot, true);
+            f.Add(22702055, 1, CardLocation.SpellZone, 5);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(8491309, 0, CardLocation.Extra);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            return f.Handler("LinkageEffect", link) && (int)Read(f.Bot, "BattleSummonTarget") == 63288573 &&
+                Read(f.Bot, "LinkageOtkSendTarget") == zero;
+        });
+        Check("Recover on a later turn", "four spells prevent the send but leave the battle mill available", "True", () =>
+        {
+            var f = new Fixture(5, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(63166095) });
+            foreach (int id in new[] { 63013339, 63288574, 8491309 }) f.Add(id, 0, CardLocation.Extra);
+            foreach (int id in new[] { 70368879, 70368879, 20508881, 98338153 }) f.Add(id, 0, CardLocation.Grave);
+            var body = f.Add(59438930, 0, CardLocation.Hand);
+            f.Duel.MainPhase.MonsterSetableCards.Add(body);
+            if (f.Handler("SavePairMaterial", body)) return false;
+            f.Duel.MainPhase.MonsterSetableCards.Add(f.Add(14558127, 0, CardLocation.Hand));
+            if (!f.Handler("SavePairMaterial", body)) return false;
+            f.Duel.Fields[0].ExtraDeck.RemoveAt(0);
+            f.Add(63013339, 0, CardLocation.MonsterZone, 5);
+            return f.Handler("StartHayateRecovery", f.Duel.Fields[0].ExtraDeck.Last());
+        });
+        Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
+        {
+            foreach (int life in new[] { 8000, 7000 })
+            {
+                var f = new Fixture(2, 0);
+                var main = f.Duel.MainPhase;
+                main.CanBattlePhase = true;
+                f.Duel.Fields[0].Init(3, 0, 0);
+                f.Duel.Fields[1].LifePoints = life;
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841),
+                    NamedCard.Get(37351134), NamedCard.Get(26077389) });
+                foreach (int id in new[] { 76072561, 63288574, 8491309, 90673289 })
+                    f.Add(id, 0, CardLocation.Extra);
+                f.Add(91152256, 1, CardLocation.MonsterZone);
+                f.Add(23424603, 1, CardLocation.SpellZone, 5);
+                f.Add(20508881, 0, CardLocation.Grave);
+                f.Add(38817296, 0, CardLocation.Grave);
+                f.Add(26077389, 0, CardLocation.MonsterZone);
+                var draw = f.Add(70368879, 0, CardLocation.Hand);
+                main.ActivableCards.Add(draw);
+                main.ActivableIndexes.Add(0);
+                main.ActivableDescs.Add(0);
+                f.AI.OnSelectIdleCmd(main);
+                var route = Read(f.Bot, "committedRoute");
+                if ((string)Read(route, "Name") != (life == 8000 ? "DrawForAttackGap" : "BattleLethalToBattle"))
+                    return false;
+            }
+            return true;
+        });
         Check("Keep Raye after clearing a defender", "fast prompt and battle entry share the stat-field line", "True", () =>
         {
             var f = new Fixture(2, 0);
