@@ -1200,6 +1200,45 @@ internal static class SkyStrikerRecoveryChecks
             var ogre = f.Add(59438930, 0, CardLocation.Hand);
             return f.Offer(ash, ogre) == 1 && f.Offer(ash) == 0;
         });
+        Check("Kagari keeps the last hundred damage", "optional recovery against exact LP", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            var kagari = f.Add(63288574, 0, CardLocation.MonsterZone, 5);
+            f.Add(98338153, 0, CardLocation.Grave);
+            Set(kagari, "Attack", 1600);
+            f.Duel.Fields[1].LifePoints = 1600;
+            if (f.Handler("KagariEffect", kagari)) return false;
+            f.Duel.Fields[1].LifePoints = 1500;
+            return f.Handler("KagariEffect", kagari);
+        });
+        Check("Fallen removes the revealed blocker before Zero splits", "preserve a replacement", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            zero.Attacked = true;
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            foreach (int id in new[] { 63288574, 76072561, 87746184 }) f.Add(id, 0, CardLocation.Extra);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            var fallen = f.Add(30271097, 0, CardLocation.Hand);
+            var guard = f.Add(89631139, 1, CardLocation.MonsterZone);
+            guard.Position = (int)CardPosition.FaceUpDefence;
+            f.Bot.OnSelectChain(new[] { zero, link, fallen });
+            return !f.Handler("ZeroEffect", zero, 1) && f.Handler("FallenAndVirtuousEffect", fallen) &&
+                Read(f.Bot, "FallenAndVirtuousDestroyTarget") == guard;
+        });
+        Check("Preserve reusable removal over a redundant negate", "first turn fuel", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Add(87746184, 0, CardLocation.Extra);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(30271097) });
+            f.Add(30271097, 0, CardLocation.Hand);
+            f.Add(98338153, 0, CardLocation.Hand);
+            var spare = f.Add(10045474, 0, CardLocation.Hand);
+            return Call(f.Bot, "GetBestLinkageFuelCardFromHand") == spare;
+        });
         Check("Recheck a blocker after battle", "set, then revealed above replacement ATK", "True", () =>
         {
             var f = new Fixture(3, 0);

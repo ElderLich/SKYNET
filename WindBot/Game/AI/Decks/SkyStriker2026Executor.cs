@@ -4293,6 +4293,13 @@ namespace WindBot.Game.AI.Decks
             ClientCard blocker = SplitBlocker(Card);
             if (blocker != null)
             {
+                // A previously hidden defender is now face up. Compare
+                // removing it with giving up the replacement attack chain.
+                if (Card.Attacked && OfferedInterruption(CardId.TheFallenAndTheVirtuous) &&
+                    ReactionStateKey == GetDecisionObservationKey() &&
+                    Bot.HasInExtra(CardId.AlbionTheBrandedDragon) &&
+                    CanClearForReplacement(blocker) && CanDestroyWithFallen(blocker))
+                    return false;
                 ZeroDestroyTarget = blocker;
                 Audit("split for surviving blocker power=" + blocker.GetDefensePower());
                 return true;
@@ -4801,6 +4808,11 @@ namespace WindBot.Game.AI.Decks
                 CardId.Multirole, CardId.AreaZero, CardId.ReinforcementOfTheArmy,
                 CardId.PotOfDesires))
                 return false;
+            // A spare trap can fund Linkage if another live negate remains.
+            if (card.IsCode(CardId.InfiniteImpermanence))
+                return Bot.Hand.Any(c => c != card && c.IsCode(CardId.InfiniteImpermanence,
+                    CardId.WidowAnchor)) && Bot.HasInHand(CardId.TheFallenAndTheVirtuous) &&
+                    HasFallenAndVirtuousFollowUp();
             return card.IsCode(CardId.Lemnisgate, CardId.SharkCannon,
                 CardId.WidowAnchor, CardId.HornetDrones, CardId.UltimateSky,
                 CardId.TheFallenAndTheVirtuous, CardId.ForbiddenDroplet,
@@ -4836,7 +4848,10 @@ namespace WindBot.Game.AI.Decks
             if (card.IsCode(CardId.UltimateSky))
                 return 4400;
             if (card.IsCode(CardId.TheFallenAndTheVirtuous))
-                return 3600;
+                return Bot.HasInExtra(CardId.AlbionTheBrandedDragon) &&
+                    Bot.HasInDeck(CardId.TheFallenAndTheVirtuous) &&
+                    Bot.Hand.Count(c => c.IsCode(CardId.TheFallenAndTheVirtuous)) == 1
+                    ? 5100 : 3600;
             return 3000;
         }
 
@@ -6662,9 +6677,29 @@ namespace WindBot.Game.AI.Decks
             return new List<ClientCard> { material };
         }
 
+        private bool PreserveKagariDamage()
+        {
+            if (!OwnBattle || Duel.CurrentChain.Count != 0 || !Card.IsAttack() || Card.Attacked ||
+                Card.IsDisabled() || !GetBattleRoute().CanPress || GetSpellCountInGrave() == 0 ||
+                Bot.HasInGraveyard(CardId.Linkage) && GetBattleRoute(true).CanPress) return false;
+
+            // An optional recovery also removes a spell when it is not
+            // Linkage. Compare the same position without granting an attacker.
+            BattlePosition after = CreateBattlePosition(false);
+            var body = after.Own.FirstOrDefault(c => c.Card == Card);
+            if (body == null) return false;
+            body.Attack = Math.Max(0, body.Attack - 100);
+            after.Spells--;
+            var route = new BattleRoute();
+            SearchBattle(after, route, Math.Max(1, Enemy.LifePoints));
+            if (route.Lethal) return false;
+            Audit("keep Kagari attack instead of optional recovery damageAfter=" + route.Damage);
+            return true;
+        }
+
         private bool KagariEffect()
         {
-            if (DefaultCheckWhetherCardIsNegated(Card))
+            if (DefaultCheckWhetherCardIsNegated(Card) || PreserveKagariDamage())
                 return false;
             // With insufficient damage, prefer an actual extra draw
             // only if the returned search still has three spells behind it.
@@ -10184,6 +10219,16 @@ namespace WindBot.Game.AI.Decks
                     card.Name ?? card.Id.ToString()).ToArray()));
         }
 
+        private bool CanClearForReplacement(ClientCard target)
+        {
+            return OwnBattle && Duel.CurrentChain.Count == 0 && target.IsFaceup() &&
+                Enemy.GetMonsterCount() == 1 && target.IsDefense() &&
+                Bot.GetMonsters().Any(c => c.IsCode(CardId.Zero) && c.Attacked) &&
+                CanContinueThroughKagari() && HasUsableLinkage() &&
+                (EvaluateBattleRoute(false, target).CanPress ||
+                    Enemy.GetSpells().All(c => CanPressPastSpell(c) || IsOnlyStatChange(c)));
+        }
+
         private int GetFallenAndVirtuousDestroyScore(ClientCard target)
         {
             if (!IsLiveFallenAndVirtuousDestroyTarget(target))
@@ -10192,6 +10237,7 @@ namespace WindBot.Game.AI.Decks
             if (target.IsMonster())
             {
                 score = GetObservedThreatScore(target);
+                if (CanClearForReplacement(target)) score = Math.Max(score, 7000);
                 if (Duel.Player == 1 && Bot.UnderAttack && target == Enemy.BattlingMonster &&
                     Bot.BattlingMonster != null && target.GetDefensePower() >= Bot.BattlingMonster.GetDefensePower() &&
                     (IsSkyStrikerAce(Bot.BattlingMonster) || LowLevelMaterial(Bot.BattlingMonster)))

@@ -1100,6 +1100,12 @@ The bot prefers a ready Camellia pair before an LP-granting draw.
 More than three spells in the graveyard prevents the send from deck,
 but a legal Link Summon can still reopen the main zones.
 
+Kagari compares its Battle Phase attack before and after returning a
+spell, including the replacement attack if Linkage is recovered.
+When one additional negate can fund Linkage, the bot can preserve
+Fallen for a defender that becomes targetable after battle. It checks
+the actual offer again before delaying the Zero split.
+
 On an attack turn, an available Ace and one opposing monster without
 a legal negate target can favor searching a replacement. The check
 considers both remaining Kagari and Zero access. It does not count an
