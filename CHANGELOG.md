@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Sky Striker 2026 Alter** · Separates OTK, Survive and overall wins in shuffled exams. A single hand trap stays available when no second material is known.
 - **Sky Striker 2026 Alter** · Integrates the December WindBot core and Solo roster while retaining the Alter executor, deck and local decision checks.
 - **Sky Striker 2026 Alter** · Preserves summon space through tribute costs and keeps a second Kagari available for the attack turn.
 - **Sky Striker 2026 Alter** · Uses direct attacks to prepare Linkage attributes, checks removal under a pending summon and compares paid draws with material already available. Holds Maxx "C" until there is public summon evidence.

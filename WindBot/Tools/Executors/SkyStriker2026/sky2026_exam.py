@@ -25,6 +25,75 @@ def sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+# Frozen, conservative audit of resolved friendly cards, before looking at
+# the winner. Missing events and unsupported combinations stay unclassified.
+BODIES = {14558127, 59438930, 23434538, 94145021, 37351134}
+DRAW_COSTS = {70368879: 1, 20508881: 2, 71599346: 2}
+SUPPORT = {5318639, 30271097, 34433770, 38817296, 98338153, 10045474}
+
+
+def survival_evidence(prefix, hand, first_attack):
+    # Stop before Main 2. Late engine access cannot repair the missed window.
+    pool = Counter(map(int, hand))
+    draws = Counter()
+    pending = 0
+    for event in re.finditer(
+            r"\(0 draw (\d+) card\)|own draw resolved source=(\d+) hand=([\d,]+)"
+            r"|own access card=(\d+) zone=(\w+) previous=(\d+)", prefix):
+        count, source, held, card, zone, prior = event.groups()
+        if count:
+            if pending:
+                return None
+            pending = int(count)
+        elif held:
+            ids = list(map(int, held.split(",")))
+            if not pending or pending > len(ids):
+                return None
+            pool.update(ids[-pending:])
+            draws[int(source)] += pending
+            pending = 0
+        elif prior != "0" or zone == "MonsterZone" and int(card) not in BODIES:
+            return None
+        elif zone == "Hand" and int(card) not in SUPPORT:
+            return None
+    if pending or not draws[0] or not set(pool) <= BODIES | SUPPORT | set(DRAW_COSTS):
+        return None
+    # No unused dig is excused. A turn-one Roze can supply an End Phase
+    # search. Two bodies across two normal summons can access Camellia.
+    if any(draws[k] < pool[k] * n for k, n in DRAW_COSTS.items()):
+        return None
+    if first_attack == 3 and (pool[37351134] or sum(pool[i] for i in BODIES) >= 2):
+        return None
+    # No line is assumed dead when conversion of enemy bodies is possible.
+    if "from Grave move to MonsterZone" in prefix or "from Extra move to MonsterZone" in prefix:
+        return None
+    if pool[98338153] and re.search(r"\(1 's .*? activate effect from MonsterZone", prefix):
+        return None
+    return dict(rule="no-access-v1", seen=dict(pool), drawnBy=dict(draws),
+                reason="No engine access after resolved draws or two-turn material pair")
+
+
+def ratio(n, d):
+    return n / d if d else None
+
+
+def metrics(games):
+    valid = [g for g in games if g["status"] == "passed"]
+    wins = sum(g["won"] for g in valid)
+    otk = sum(g["otk"] for g in valid)
+    survival = [g for g in valid if g["route"] == "Survive"]
+    recovered = sum(g["surviveWin"] for g in survival)
+    return dict(valid=len(valid), invalid=len(games) - len(valid), wins=wins,
+                winRate=ratio(wins, len(valid)), otkWins=otk, otkRate=ratio(otk, len(valid)),
+                surviveGames=len(survival), surviveWins=recovered,
+                surviveWinRate=ratio(recovered, len(survival)),
+                otherWins=wins - otk - recovered)
+
+
+def rate_text(n, d):
+    return f"{n}/{d} ({100*n/d:.1f}%)" if d else "—"
+
+
 def grade(text, outcome, deck_name):
     turns = list(re.finditer(r"turn start=(\d+) player=([01])", text))
     check(turns and [int(t[1]) for t in turns] == list(range(1, len(turns) + 1)), "Missing turn")
@@ -39,11 +108,26 @@ def grade(text, outcome, deck_name):
     check(lp is not None, "Missing LP snapshot")
     won = outcome == "win"
     lethal = won and turns[-1][2] == "0" and "(1 got damage , LifePoint left = 0)" in last
-    otk = lethal and int(lp[1]) >= 8000
-    passed = (lethal and len(turns) == first_attack if deck_name in GATES[:2]
-              else otk if deck_name == "Dragunity" else won)
+    timing = len(turns) == first_attack if deck_name in GATES[:2] else int(lp[1]) >= 8000
+    first_end = turns[first_attack].start() if len(turns) > first_attack else len(text)
+    start = turns[0].start()
+    window = text[start:first_end]
+    if len(turns) >= first_attack:
+        last_main = turns[first_attack-1].start()
+        window = text[start:last_main] + re.split(
+            r"\(Go to (?:Main2|End)\)", text[last_main:first_end], maxsplit=1)[0]
+    evidence = survival_evidence(window, hand, first_attack)
+    first_kill = lethal and len(turns) == first_attack
+    if first_kill:
+        evidence = None
+    survive = evidence is not None
+    recovered = survive and won and len(turns) > first_attack
+    otk = lethal and timing and not survive
+    passed = (otk or recovered) if deck_name in GATES else won
+    route = "Survive" if survive else "OTK" if otk else "Other"
     return dict(hand=hand, firstAttackTurn=first_attack, turns=len(turns),
                 lastPlayer=int(turns[-1][2]), lastStartLP=int(lp[1]), otk=otk,
+                route=route, surviveWin=recovered, surviveEvidence=evidence,
                 won=won, passed=passed)
 
 
@@ -87,14 +171,20 @@ def duel(cfg, target, index):
 
 def report(cfg, summary):
     (cfg.out / "exam.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
-    rows = []
+    rows, totals = [], []
     for stage in summary["stages"]:
+        m = stage["metrics"]
+        values = [stage["target"], rate_text(m["otkWins"], m["valid"]),
+                  rate_text(m["surviveWins"], m["surviveGames"]),
+                  str(m["otherWins"]), rate_text(m["wins"], m["valid"]),
+                  str(m["invalid"]), stage["verdict"]]
+        totals.append("<tr>" + "".join("<td>" + html.escape(v) + "</td>" for v in values) + "</tr>")
         for g in stage["games"]:
             rows.append("<tr><td>{}</td><td><a href='{}'>#{}</a></td><td>{}</td><td>{}</td>"
                         "<td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
                             html.escape(stage["target"]), html.escape(g["log"]), g["game"],
                             g.get("firstAttackTurn", "?"), g.get("turns", "?"), g.get("lastStartLP", "?"),
-                            g.get("result"), "PASS" if g["passed"] else "FAIL",
+                            g.get("result"), g.get("route", "Invalid") + (" PASS" if g.get("passed") else " FAIL"),
                             ", ".join(g.get("hand", []))))
     doc = """<!doctype html><meta charset="utf-8"><title>Sky Striker Alter</title>
 <style>body{font:16px system-ui;background:#0d1b30;color:#e2ebfa;padding:3vw}td,th{padding:9px;
@@ -102,7 +192,8 @@ text-align:left;border-bottom:1px solid #3a4864}a,b{color:#7ee9da}</style>
 <h1>Sky Striker Alter · shuffled native exam</h1>"""
     doc += "<p>" + " · ".join(f"{s['target']} <b>{s['hits']}/{cfg.games}</b> {s['verdict']}"
                               for s in summary["stages"]) + "</p>"
-    doc += "<p>Both Mokey decks require lethal on the first attack turn. Dragunity requires lethal from 8000+ LP in one turn. LV3 uses wins per deck. Later stages require earlier passes.</p>"
+    doc += "<p>OTK counts first eligible turn lethal for the two opening gates and one-turn lethal from 8000+ LP elsewhere. Survive requires verified missing access and a later win. Other wins never count as either. An invalid game blocks the stage.</p>"
+    doc += "<table><tr><th>Opponent</th><th>OTK / valid</th><th>Survive wins / attempts</th><th>Other wins</th><th>All wins / valid</th><th>Invalid</th><th>Verdict</th></tr>" + "".join(totals) + "</table>"
     doc += "<table><tr><th>Deck</th><th>Log</th><th>First attack turn</th><th>End turn</th><th>LP at start of last turn</th><th>Result</th><th>Gate</th><th>Opening five</th></tr>"
     (cfg.out / "index.html").write_text(doc + "".join(rows) + "</table>", encoding="utf8")
 
@@ -129,7 +220,7 @@ def main():
         shutil.copyfile(cfg.data / name, inputs / name)
     os.environ["SKYSTRIKER_SCRIPT_ZIP"] = str(inputs / "script.zip")
     os.environ["SKYSTRIKER_LIVE_LUA"] = "1"
-    summary = dict(bot=sha(BOT), deck=sha(TRAINING_DECK), server=sha(cfg.server),
+    summary = dict(grading="alter-survival-v1", scorer=sha(Path(__file__)), bot=sha(BOT), deck=sha(TRAINING_DECK), server=sha(cfg.server),
                    scripts=sha(inputs / "script.zip"), db=sha(inputs / "cards.cdb"),
                    noShuffle=False, training=False, planned=GATES + LV3, games=cfg.games, stages=[])
     report(cfg, summary)
@@ -142,7 +233,7 @@ def main():
             check(sha(BOT) == summary["bot"] and sha(TRAINING_DECK) == summary["deck"], "Build changed")
             minimum = cfg.games if target in GATES else 3 * cfg.games // 4
             verdict = "INVALID" if not valid else "PASS" if hits >= minimum else "FAIL"
-            summary["stages"].append(dict(target=target, games=games, hits=hits, minimum=minimum, verdict=verdict))
+            summary["stages"].append(dict(target=target, games=games, hits=hits, minimum=minimum, verdict=verdict, metrics=metrics(games)))
             report(cfg, summary)
             print(target, hits, "/", cfg.games, verdict, flush=True)
             if not valid or (target in GATES and verdict != "PASS"):

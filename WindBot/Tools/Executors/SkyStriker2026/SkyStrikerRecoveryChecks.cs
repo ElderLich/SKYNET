@@ -284,6 +284,43 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(10045474, 0, CardLocation.Hand);
             return (bool)Call(f.Bot, "CanBankOpeningReplacement");
         });
+        Check("Partner search precedes a premature attack", "Raye, Roze in deck and legal search", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(37351134) });
+            f.Add(26077389, 0, CardLocation.Hand);
+            var search = f.Add(32807848, 0, CardLocation.Hand);
+            if ((bool)Call(f.Bot, "CanAddBattlePartner")) return false;
+            f.Duel.MainPhase.ActivableCards.Add(search);
+            return (bool)Call(f.Bot, "CanAddBattlePartner") &&
+                f.Handler("ReinforcementOfTheArmyEffect", search);
+        });
+        Check("A two-body line takes priority over an unknown refill", "protect both materials", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].Init(12, 0, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63013339, 76072561, 63288574 })
+                f.Add(id, 0, CardLocation.Extra);
+            f.Add(71599346, 0, CardLocation.Hand);
+            var body = f.Add(59438930, 0, CardLocation.Hand);
+            f.Duel.MainPhase.MonsterSetableCards.Add(body);
+            f.Duel.MainPhase.MonsterSetableCards.Add(f.Add(94145021, 0, CardLocation.Hand));
+            return f.Handler("SavePairMaterial", body);
+        });
+        Check("A set cannot rely on a future partner", "two defensive offers and a single hand trap", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63013339, 76072561, 63288574 })
+                f.Add(id, 0, CardLocation.Extra);
+            var body = f.Add(23434538, 0, CardLocation.Hand);
+            f.Duel.MainPhase.MonsterSetableCards.Add(body);
+            foreach (int id in new[] { 98338153, 10045474 })
+                f.Duel.MainPhase.SpellSetableCards.Add(f.Add(id, 0, CardLocation.Hand));
+            return !f.Handler("SavePairMaterial", body);
+        });
         Check("Recheck the offered draw after setting a partner", "one remaining body, then none", "True", () =>
         {
             var f = new Fixture(1, 0);

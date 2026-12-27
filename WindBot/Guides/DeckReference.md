@@ -1157,12 +1157,30 @@ The runner checks Main and Extra against the game Deck copy of
 and enables server shuffling. Seats alternate. The ordinary Debug executor
 uses live Lua and its embedded rules. No training or promotion occurs.
 
-Mokey Mokey and Mokey Mokey King each require 20 wins by lethal damage
-on the first turn eligible for battle (T2 going second, T3 going first).
-Passing without attacking consumes that turn. Dragunity requires 20 wins
-from at least 8000 opposing LP to zero in one own turn. Failure at one
-of these stages stops progression. After all three pass, each non-Rush
-LV3 deck needs at least 15 wins in 20 games. Inspect `index.html`,
+Mokey Mokey and Mokey Mokey King require lethal on the first eligible
+battle turn (T2 going second, T3 going first). Passing without attacking
+uses that window. Dragunity requires 8000 or more opposing LP to zero
+in one own turn. The only exception is a verified no-access hand that
+survives and later wins. Each opening gate requires 20 qualifying games
+out of 20. Then each of the 20 current non-Rush LV3 opponents requires
+at least 15 wins out of 20 on the same build.
+
+The OTK rate divides qualifying kills by valid games. Survive wins and
+losses have a separate denominator of all verified no-access games.
+A later win in that group stays in Survive even after an 8000 damage
+finish. A dash means there were no such games. Other wins count only
+toward the overall win rate. An invalid room blocks the gate.
+
+The offline scorer uses the opening and resolved draw log through the
+first attack window. It recognizes a narrow subset without starter
+access, an unspent draw or a two-turn material pair. It rejects extra
+material, missing observations and unsupported lines. An unsuccessful
+planner search alone cannot qualify. This is a conservative check for
+this Alter list, not a general proof for arbitrary decks. Run
+`python -B WindBot/Tools/Executors/SkyStriker2026/test_sky2026_exam.py`
+from the workspace root for the score and denominator checks.
+
+Inspect `index.html`,
 `exam.json` and the linked raw logs. Exit 1 indicates a failed threshold
 and 2 an invalid stage. A sample cannot guarantee every possible deal.
 

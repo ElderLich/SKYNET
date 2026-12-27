@@ -1755,7 +1755,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool OpenRayeAttack()
         {
-            return Bot.GetMonsterCount() == 0 &&
+            return Bot.GetMonsterCount() == 0 && !CanAddBattlePartner() &&
                 (RayeAttackWindow() || ProjectStarterLethal(false) ||
                 CanBridgeWithHayate() && Bot.HasInExtra(CardId.Hayate) && !NormalSummoned ||
                 CanStartAgainstStatField()) && !GetBattleRoute().Lethal;
@@ -3369,9 +3369,19 @@ namespace WindBot.Game.AI.Decks
             return pending || liveReevaluation;
         }
 
+        private bool CanAddBattlePartner()
+        {
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
+                !RozeHandSpent && !Bot.HasInHand(CardId.Roze) && Bot.HasInDeck(CardId.Roze) &&
+                Bot.HasInHandOrHasInMonstersZone(CardId.Raye) &&
+                Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.ReinforcementOfTheArmy) &&
+                    !c.IsDisabled()) && DefaultCheckWhetherBotCanSearch();
+        }
+
         private bool ReinforcementOfTheArmyEffect()
         {
-            if (!StrategicAllows(SkyStrategicActionKind.ActivateReinforcement))
+            if (!CanAddBattlePartner() && !StrategicAllows(SkyStrategicActionKind.ActivateReinforcement))
                 return false;
             AI.SelectCard(Bot.HasInHandOrHasInMonstersZone(CardId.Raye)
                 ? new[] { CardId.Roze, CardId.Raye }
@@ -5243,15 +5253,14 @@ namespace WindBot.Game.AI.Decks
         {
             if (Duel.Turn != 1 || NormalSummoned || Bot.GetMonsterCount() != 0 ||
                 !CanBuildRecoveryPair() || HasNextAttackAccess() ||
-                CanReserveRefill() && Bot.HasInHandOrInSpellZone(CardId.PowerOfTheDuelist))
+                CanReserveRefill() && Bot.HasInHandOrInSpellZone(CardId.PowerOfTheDuelist) &&
+                !CanReservePairInsteadOfDraw())
                 return false;
             var choices = Duel.MainPhase.MonsterSetableCards.Where(LowLevelMaterial).ToList();
             if (choices.Count == 0) return false;
-            // A lone blocker is worth exposing only with other interaction
-            // available. A second body is never assumed on the following turn.
-            if (choices.Count == 1 && (choices[0].Defense <= 0 ||
-                Duel.MainPhase.SpellSetableCards.Count(c => c.IsTrap() ||
-                    c.HasType(CardType.QuickPlay)) < 2)) return false;
+            // A lone set closes the Main Monster Zone to topdecked spells.
+            // Keep the hand effect live until a second material is known.
+            if (choices.Count < 2) return false;
             ClientCard keep = choices.OrderByDescending(c => c.Defense)
                 .ThenBy(c => GetHandResourceValue(c)).First();
             if (Card != keep) return false;
@@ -6378,6 +6387,15 @@ namespace WindBot.Game.AI.Decks
             if (step != null && step.Kind == "raye-tag")
             {
                 AI.SelectCard(step.Summon);
+                return;
+            }
+            if (OwnBattle && Card.Attacked && Duel.CurrentChain.Count == 0 &&
+                !HasUsableLinkage() && !ZeroSummoned && !KagariSummoned &&
+                Bot.HasInExtra(CardId.Zero) && Bot.HasInExtra(CardId.Kagari) &&
+                CanSearchBattleLinkage() && Enemy.GetMonsterCount() == 0)
+            {
+                BattleTagTarget = CardId.Zero;
+                AI.SelectCard(CardId.Zero);
                 return;
             }
             if (OwnBattle && Card.Attacked &&
@@ -12138,6 +12156,7 @@ namespace WindBot.Game.AI.Decks
             BattleRoute route = GetBattleRoute();
             if (route.Lethal)
                 return route.Steps.Count > 0 && route.Steps[0].Kind == "attack";
+            if (CanAddBattlePartner()) return false;
             if (CanBridgeWithHayate() && Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) &&
                 c.IsFaceup() && !c.IsDisabled() && !c.Attacked && c.IsAttack())) return true;
             return (RayeAttackWindow() || CanStartAgainstStatField()) &&
