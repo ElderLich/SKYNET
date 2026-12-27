@@ -5491,10 +5491,16 @@ namespace WindBot.Game.AI.Decks
 
         private int ProjectHayateFinish()
         {
+            return EstimateHayateFinish(false);
+        }
+
+        private int EstimateHayateFinish(bool search)
+        {
             // Linkage sends a spell, Kagari returns Linkage and becomes
             // Hayate. Only count the available replacement, never a draw.
             if (!OpenAttackLane() || Bot.GetMonsterCount() != 0 || Duel.CurrentChain.Count != 0 ||
-                HasUnmodeledBattleDefense() || !HasUsableLinkage() || KagariSummoned ||
+                HasUnmodeledBattleDefense() || GraveRedirectActive() || KagariSummoned ||
+                (search ? !Bot.HasInDeck(CardId.Linkage) : !HasUsableLinkage()) ||
                 HayateSummoned || ZeroSummoned || ZeroEffectSpent || RayeTagSpent ||
                 !Bot.HasInDeck(CardId.Raye) || !DefaultCheckWhetherBotCanSearch())
                 return 0;
@@ -6955,6 +6961,17 @@ namespace WindBot.Game.AI.Decks
 
         private int[] PlanEngageSearch(int[] priority)
         {
+            // Compare the two uses of this search with the same LP. A
+            // single starter can fall short after a paid draw, while a
+            // real set spell can fund Kagari and the extra Hayate attack.
+            if (OpenAttackLane() && Bot.GetMonsterCount() == 0 && !HasUsableLinkage() &&
+                Bot.GetSpells().Any(c => c != Card && c.IsFacedown() && c.IsSpell() &&
+                    !c.IsCode(CardId.Linkage)) && !ProjectStarterLethal(true) &&
+                EstimateHayateFinish(true) >= Math.Max(1, Enemy.LifePoints))
+            {
+                Audit("search missing=replacement for funded Hayate");
+                return new[] { CardId.Linkage }.Concat(priority).Distinct().ToArray();
+            }
             if (RetainPlannedReplacement(priority.FirstOrDefault()))
             {
                 Audit("search missing=replacement keep=" + CardId.Linkage);
@@ -13651,7 +13668,11 @@ namespace WindBot.Game.AI.Decks
                     ? SkyCardCode(extra[0]) : 0,
                 ExtraFire = extra.Any(c => c.HasAttribute(CardAttribute.Fire)),
                 ExtraWater = extra.Any(c => c.HasAttribute(CardAttribute.Water)),
-                HayateFinishAvailable = ProjectHayateFinish(),
+                HayateFinishAvailable = HasUsableLinkage() ? ProjectHayateFinish() :
+                    Duel.MainPhase != null && Duel.MainPhase.ActivableCards.Any(c =>
+                        c.IsCode(CardId.Engage) && !c.IsDisabled() && !DefaultCheckWhetherCardIsNegated(c)) &&
+                        Bot.GetSpells().Any(c => c.IsSpell() && c.IsFacedown() && !c.IsCode(CardId.Linkage))
+                        ? EstimateHayateFinish(true) : 0,
                 FieldFuel = Bot.GetSpells().Any(card => !card.IsCode(CardId.Linkage)),
                 HandRaye = Bot.HasInHand(CardId.Raye),
                 HandRoze = Bot.HasInHand(CardId.Roze),

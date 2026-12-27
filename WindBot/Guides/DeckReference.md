@@ -1385,6 +1385,8 @@ An exposed attack can spend Vision on Mystical Space Typhoon before battle when 
 
 Face-down monster material is also subject to the pending Power sweep. The executor keeps it in hand until the last declared attribute is confirmed, then checks the legal pair again.
 
+When the starter alone falls short and a real face-down spell can fund the alternative, Engage can choose Linkage to reach Kagari and Hayate. The setup projection reserves one search, ignores unknown draws and checks the actual follow-up offer once the search has resolved.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its

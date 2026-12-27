@@ -2584,6 +2584,28 @@ internal static class SkyStrikerRecoveryChecks
             ((List<CardAttribute>)Read(f.Bot, "PowerAttributes")).Add(CardAttribute.Light);
             return f.Handler("SavePairMaterial", body);
         });
+        Check("Search for the funded 9000 line", "a real set makes the difference before and after Engage", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 9000;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134),
+                NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63288574, 8491309, 76072561, 90673289 })
+                f.Add(id, 0, CardLocation.Extra);
+            foreach (int id in new[] { 70368879, 30271097 }) f.Add(id, 0, CardLocation.Grave);
+            var choices = new[] { 26077387, 9726840 };
+            if (((int[])Call(f.Bot, "PlanEngageSearch", choices))[0] != 26077387) return false;
+            f.Add(98338153, 0, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            if (((int[])Call(f.Bot, "PlanEngageSearch", choices))[0] != 9726840) return false;
+            f.Add(63166095, 0, CardLocation.Grave);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(link);
+            f.Duel.MainPhase.ActivableDescs.Add(0);
+            f.Duel.MainPhase.ActivableIndexes.Add(0);
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            return (int)Read(f.Bot, "plannedLinkageDestination") == 63288573;
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })
