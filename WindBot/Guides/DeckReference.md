@@ -1395,6 +1395,8 @@ The recovery line can dig past an idle Ultimate Sky on a clear field. It prefers
 
 The opening discard considers whether two low-level bodies can be joined across turns. A sole removal with a real Extra Deck cost can be kept to protect the defender before an attacker is known. The executor still requires a legal target when the response is offered.
 
+When Power has an empty-field draw window and Linkage already has potential fuel, the executor keeps the main zone open unless removal can defend the lone material. A known two-body line still takes priority over the speculative draw.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its

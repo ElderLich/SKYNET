@@ -2727,6 +2727,20 @@ internal static class SkyStrikerRecoveryChecks
             Set(attacker, "Attack", 1850);
             return (int)Call(f.Bot, "GetFallenAndVirtuousDestroyScore", attacker) >= 3500;
         });
+        Check("Price the occupied zone before a blind set", "refill and a spare cost but no way to protect one material", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].Init(15, 0, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(26077389) });
+            foreach (int id in new[] { 63013339, 76072561, 63288574, 8491309, 87746184 }) f.Add(id, 0, CardLocation.Extra);
+            var body = f.Add(59438930, 0, CardLocation.Hand);
+            f.Duel.MainPhase.MonsterSetableCards.Add(body);
+            f.Add(71599346, 0, CardLocation.Hand);
+            f.Add(34433770, 0, CardLocation.Hand);
+            if (f.Handler("SavePairMaterial", body)) return false;
+            f.Add(30271097, 0, CardLocation.Hand);
+            return f.Handler("SavePairMaterial", body);
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

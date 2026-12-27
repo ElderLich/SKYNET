@@ -6331,6 +6331,14 @@ namespace WindBot.Game.AI.Decks
                 bool covered = Duel.Turn == 1 && Bot.Hand.Concat(Bot.GetSpells()).Count(c =>
                     c.IsCode(CardId.WidowAnchor, CardId.InfiniteImpermanence, CardId.TheFallenAndTheVirtuous,
                         CardId.UltimateSky)) >= 3 && Bot.HasInHandOrInSpellZone(CardId.TheFallenAndTheVirtuous);
+                // Power can resolve safely at the opponent's End Phase
+                // with no other commitment. Preserve the open main zone
+                // when a paid replacement would otherwise become unusable
+                // and there is no removal to protect the single material.
+                if (bankDraw && Bot.Hand.Any(IsLinkageFuelCandidate) &&
+                    !Bot.HasInHandOrInSpellZone(CardId.TheFallenAndTheVirtuous) &&
+                    Bot.HasInExtra(CardId.Hayate) && Bot.HasInDeck(CardId.Linkage))
+                    return false;
                 if (!(bankDraw || covered) || !CanBuildRecoveryPair() || GetSpellCountInGrave() >= 3 ||
                     choices[0].Defense < 1800 || !Bot.HasInDeck(CardId.Raye)) return false;
             }
