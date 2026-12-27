@@ -101,6 +101,7 @@ When launching `WindBot.exe` directly, pass `Key=Value` arguments. Quote the ent
 | Option | Purpose |
 | --- | --- |
 | `Deck`, `DeckFile`, `Name`, `Dialog` | Select a registered executor, optionally override its card list, and set its nickname and dialog stem. `DeckFile` changes cards while retaining the selected executor's decisions. |
+| `DeckCode` | Load an in-memory list from [Deck Workshop](../Arena/README.md#try-a-list-in-a-challenge). Takes priority over `DeckFile`. Use URL-encoded `deckcode` over HTTP. A malformed override fails the launch. |
 | `Host`, `Port`, `HostInfo`, `Version` | Set the duel server, port, room password and protocol version. |
 | `DbPath`, `Config` | Set the card database or load additional options from a file. Command-line values take precedence. |
 | `Debug`, `LogPath`, `Chat` | Enable detailed diagnostics, append a log to an explicit path, or control bot chat. Use a Debug build for movement and start/result messages. |
@@ -132,6 +133,20 @@ http://127.0.0.1:2399/?name=WindBot&deck=TheCrimsonKing&host=127.0.0.1&port=7911
 ```
 
 Required query parameters are `name`, `host` and `port`. Optional parameters include `deck`, `dialog`, `version`, `password`, `hand`, `chat` and `debug`. Local trace launches also accept `tracedata`, `traceroom` and `traceorder`. The duel host must already be running. [Arena participant setup](../Arena/README.md#participant-modes)
+
+### Discover bots
+
+With ServerMode running, open `http://127.0.0.1:2399/bots.json` or `/bots` on
+the configured listener. GET returns the normal registrations in a `windbots`
+array with deck, dialog, name and format. HEAD checks availability. Neither
+starts a client. Use GET on `/runbot` or `/` to launch a bot. Success confirms
+launch acceptance only. [Remote Arena setup](../Arena/README.md#remote-roster-discovery)
+
+From the workspace root, test the Release build on an ephemeral loopback port.
+
+```powershell
+python WindBot/Tools/check_http.py --exe WindBot/bin/Release/WindBot.exe --database DeckWorkshop/Data/standard/cards.cdb
+```
 
 ## Sync the MDPro4 Solo bots
 
@@ -181,7 +196,7 @@ Bakura's Destiny Board list uses unrestricted rules. The bundled Standard databa
 
 ## Review WindBot updates
 
-The [import receipt](executor-provenance.json) maps **46 accepted revisions** to their individual SKYNET commits and explains **14 skips** from the [60-commit review](https://github.com/IceYGO/windbot/compare/dec0535...9be8d61). The review reached [9be8d61](https://github.com/IceYGO/windbot/commit/9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4) on 27 December 2026. [Cat Synchro](https://github.com/IceYGO/windbot/commit/b67791dc6907a015cca7894f624903e65035bb33) was the last executor addition. An earlier Ashtra description was reconciled after the release notes. Resume from the reviewed upstream tip, even if a local fix or an earlier port landed later.
+The [import receipt](executor-provenance.json) now records **49 accepted revisions** and **11 remaining skips**. Check windbot_sync.reconsidered for the separate roster discovery, Arena trace viewer and in-memory challenge adaptations before consulting the historical 46 imports and 14 skips from the [60-commit review](https://github.com/IceYGO/windbot/compare/dec0535...9be8d61). The review reached [9be8d61](https://github.com/IceYGO/windbot/commit/9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4) on 27 December 2026. [Cat Synchro](https://github.com/IceYGO/windbot/commit/b67791dc6907a015cca7894f624903e65035bb33) was the last executor addition. An earlier Ashtra description was reconciled after the release notes. Resume from the reviewed upstream tip, even if a local fix or an earlier port landed later.
 
 For the next review, use Git and PowerShell from the workspace root with a current read-only sibling checkout of [IceYGO/windbot](https://github.com/IceYGO/windbot). Compare its local `master` with the remote SHA before listing new changes.
 

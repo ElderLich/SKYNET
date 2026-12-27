@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Sky Striker 2026 Alter** · Integrates the updated WindBot route helpers and Arena duel review while retaining its own response order and fixed Main and Extra lists.
 - **Sky Striker 2026 Alter** · Keeps conditional battle lines through set back row and frees main monster zones with Camellia after its mill limit is exceeded.
 - **Sky Striker 2026 Alter** · Compares available interruptions by their effect on a public combo and checks for reuse across resolved chains.
 - **Sky Striker 2026 Alter** · Rechecks normal summons after searches, preserves Vision and Linkage through nested chains, and verifies draw limits when classifying opening hands.
@@ -24,6 +25,12 @@ Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuil
 - **Sky Striker 2026 Alter** · Keeps artwork checks compatible with both raw and normalized card IDs after the WindBot identity change.
 - **Sky Striker 2026 Alter** · Distinguishes visible field stat bonuses from unresolved defenses and saves attacks and removal for actual blockers.
 - **Sky Striker 2026 Alter** · Protects a draw for the next attack turn, checks whether a split can actually summon both pilots and prioritizes a reachable finish before spending the normal summon.
+- **WindBot** · Share Fiendsmith continuation logic between hybrid strategies.
+- **Upstream** · The [WindBot receipt](WindBot/executor-provenance.json) now accounts for 49 individual ports and 11 remaining skips.
+- **Deck Workshop** · Tune copies, measure opening-hand odds against a baseline and challenge the original list with the same executor.
+- **WindBot** · New deck planners share checks for offered materials, prompt bounds and visible threats.
+- **Card art** · Look up [103 preferred Overframe IDs](DeckWorkshop/README.md#preferred-standard-printings) by base card number.
+- **[Duel review](Arena/README.md#structured-duel-traces)** · Compare two recordings, inspect offered actions and export selected decisions locally. [WindBot 6702f8e](https://github.com/IceYGO/windbot/commit/6702f8e53de94c16cb3837b9812512ace9ad12da)
 - **[WindBot import history](WindBot/README.md#review-windbot-updates)** · Look up all 46 ports and 14 skipped revisions through `9be8d61`. Cat Synchro was the last new executor.
 - **Duel client** · A Side Deck size error now reports a deck issue instead of naming a card.
 - **Dragon Knight** · A face-down card with cached stats no longer gets picked as a visible threat. Debug logs hide its identity.
@@ -49,6 +56,8 @@ Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuil
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [f4b11a5](https://github.com/IceYGO/windbot/commit/f4b11a57fb124a5384839d65f99fffbdb8c4fb49) · [Try a Standard list in Arena](Arena/README.md#try-a-list-in-a-challenge) without replacing the installed deck.
+- [be31ca0](https://github.com/IceYGO/windbot/commit/be31ca0d56582f41c1144804dc470664c8d3a6ff) · Load a remote server’s [available bots](Arena/README.md#remote-roster-discovery) from `/bots.json` in Arena.
 - [0206175](https://github.com/IceYGO/windbot/commit/0206175923e34c444f0798d90a3de2c07e801ed8) · Identify the Winter Raven cards in all eleven Ashtra menu descriptions.
 - [9be8d61](https://github.com/IceYGO/windbot/commit/9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4) · Find the new opponents and the level changes in the [December deck guide](WindBot/CHANGELOG.md#december-2026-solo-deck-guide).
 - [de58768](https://github.com/IceYGO/windbot/commit/de58768030f5c4d895b645fd6ea240c09c2b8b45) · [Classic card effects](WindBot/README.md#classic-card-effects) for Rescue Cat, Dark Strike Fighter, Goyo Guardian and Brionac.
