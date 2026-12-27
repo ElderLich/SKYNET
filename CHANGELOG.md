@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Sky Striker 2026 Alter** · Keep the opening Engage search on plan. Break equal damage ties after the last Linkage with an available Hayate send and recheck it after combat.
 - **Sky Striker 2026 Alter** · Keep Shizuku for a valid End Phase search even when another copy is in hand or set. Use the same material directly for Amatsu when the search would be lost.
 - **Sky Striker 2026 Alter** · Avoid paying for the same removal twice while Zero resolves, and convert Raye into a live Shizuku search in the opposing End Phase.
 - **Sky Striker 2026 Alter** · Keep Hayate available when two copies of Roze can reach Camellia. Consider spare set traps as Linkage material without crediting a spell. Preserve applicable shared attack bonuses and evaluate field removal when an attack penalty blocks lethal. Fund replacement attacks before committing Raye, then check the remaining damage after an interruption. Check whether set interaction can protect a material and whether a stranded back row merits a two-card refill before battle.

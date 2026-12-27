@@ -1407,6 +1407,8 @@ Zero selects the card to destroy during resolution. While its split is pending, 
 
 On a quiet board with an empty Main Monster Zone, the planner and executor preserve a newly summoned Shizuku for the End Phase. A copy in hand or set does not exclude a spell name. If no search remains or a defensive rotation is needed, the bot can skip Shizuku when the host offers Amatsu directly with the same material. The recovery checks cover duplicate Widow Anchor access, the direct summon, and exceptions for a visible attacker or an older Shizuku.
 
+Opening Engage keeps the planned search so a funded Linkage into Zero can lead to Widow Anchor on the next search. After the last Linkage, equal nonlethal damage can favor a direct Hayate attack with a useful send. The attack must take no more steps and the send is checked again after battle. The recovery suite covers the two opening searches, both Extra Deck orders, a higher damage finish and graveyard replacement. In a separate shuffled 40-game diagnostic against Dragunity, all four logged Hayate continuation choices led to the intended send. The sample had 38 wins including 19 first-attack finishes. It does not qualify a difficulty change.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its

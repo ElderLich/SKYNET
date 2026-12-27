@@ -1452,6 +1452,98 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.Fields[1].LifePoints = 9000;
             return (int)Call(f.Bot, "ProjectHayateFinish") == 0;
         });
+        Check("Opening Engage fills the missing role", "fuelled first Zero then Widow after setup, in both prompt orders", "True", () =>
+        {
+            foreach (bool established in new[] { true, false })
+            {
+                var f = new Fixture(1, 0);
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841),
+                    NamedCard.Get(98338153), NamedCard.Get(63166095), NamedCard.Get(26077389) });
+                var main = f.Duel.MainPhase;
+                var raye = f.Add(26077389, 0, CardLocation.Hand);
+                main.SummonableCards.Add(raye);
+                f.Add(10045474, 0, CardLocation.Hand);
+                f.Add(14558127, 0, CardLocation.Hand);
+                f.Add(76072561, 0, CardLocation.Extra);
+                f.Add(63288574, 0, CardLocation.Extra);
+                if (established)
+                {
+                    f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+                    f.Bot.GetType().GetField("ZeroSummoned", Flags).SetValue(f.Bot, true);
+                    f.Bot.GetType().GetField("ZeroEffectSpent", Flags).SetValue(f.Bot, true);
+                    foreach (int id in new[] { 63166095, 9726841, 5318639 }) f.Add(id, 0, CardLocation.Grave);
+                }
+                else main.SpellSetableCards.Add(f.Add(5318639, 0, CardLocation.Hand));
+                var engage = f.Add(63166095, 0, CardLocation.Hand);
+                main.ActivableCards.Add(engage);
+                main.ActivableDescs.Add(0);
+                main.ActivableIndexes.Add(0);
+                f.AI.OnSelectIdleCmd(main);
+                if (Read(f.Bot, "pendingEngageSource") != engage) return false;
+                f.Chain(engage, 0);
+                f.Duel.SolvingChainIndex = 1;
+                var link = f.Add(9726841, 0, CardLocation.Deck);
+                var widow = f.Add(98338153, 0, CardLocation.Deck);
+                var offered = new List<ClientCard> { link, widow };
+                if (!established) offered.Reverse();
+                if (f.Bot.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single() !=
+                    (established ? widow : link)) return false;
+            }
+            return true;
+        });
+        Check("Price the last attack after Kagari", "3100 LP, either order, both boosts, keep a higher damage finish", "True", () =>
+        {
+            foreach (int mode in new[] { 0, 1, 2 })
+            {
+                var f = new Fixture(3, 0);
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.Duel.Fields[1].LifePoints = mode == 2 ? 3000 : 3100;
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841),
+                    NamedCard.Get(9726841), NamedCard.Get(63166095), NamedCard.Get(98338153) });
+                foreach (int id in new[] { 26077389, 37351134, 63166095, 34433770, 5318639, 70368879 })
+                    f.Add(id, 0, CardLocation.Grave);
+                f.Bot.GetType().GetField("KagariSummoned", Flags).SetValue(f.Bot, true);
+                f.Bot.GetType().GetField("ZeroSummoned", Flags).SetValue(f.Bot, mode != 2);
+                var kagari = f.Add(63288574, 0, CardLocation.MonsterZone, 5);
+                kagari.Attacked = true;
+                var link = f.Add(9726841, 0, CardLocation.Hand);
+                var cards = new List<ClientCard>();
+                foreach (int id in mode == 1 ? new[] { 8491309, 12421694 } : new[] { 12421694, 8491309 })
+                    cards.Add(f.Add(id, 0, CardLocation.Extra));
+                if (mode == 2) cards.Add(f.Add(76072561, 0, CardLocation.Extra));
+                var route = Call(f.Bot, "GetBattleRoute", false);
+                if ((int)Read(route, "Damage") != (mode == 2 ? 3000 : 2500) ||
+                    !f.Handler("LinkageEffect", link)) return false;
+                f.Chain(link, 0);
+                f.Duel.SolvingChainIndex = 1;
+                if (!f.Bot.OnSelectCard(cards, 1, 1, HintMsg.SpSummon, false).Single()
+                    .IsCode(mode == 2 ? 76072561 : 8491308)) return false;
+            }
+            return true;
+        });
+        Check("Resolve the last Hayate send", "missing Raye, redundant spell, or grave replacement", "True", () =>
+        {
+            foreach (int mode in new[] { 0, 1, 2 })
+            {
+                var f = new Fixture(3, 0);
+                f.Duel.Phase = DuelPhase.Battle;
+                f.Bot.GetType().GetField("KagariSummoned", Flags).SetValue(f.Bot, true);
+                var deck = new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(9726841),
+                    NamedCard.Get(63166095), NamedCard.Get(98338153) };
+                if (mode == 0) deck.Add(NamedCard.Get(26077389));
+                else f.Add(26077389, 0, CardLocation.Grave);
+                f.Duel.Fields[0].SetInitialDeck(deck);
+                foreach (int id in new[] { 9726841, 63166095, 34433770 }) f.Add(id, 0, CardLocation.Grave);
+                var hayate = f.Add(8491309, 0, CardLocation.MonsterZone, 5);
+                if (mode == 2) f.Bot.GetType().GetField("ShifterThroughTurn", Flags).SetValue(f.Bot, 3);
+                if (f.Handler("HayateEffect", hayate) != (mode != 2)) return false;
+                if (mode == 2) continue;
+                var cards = deck.Select(c => f.Add(c.Id, 0, CardLocation.Deck)).ToList();
+                var chosen = f.AI.OnSelectCard(cards, 1, 1, HintMsg.ToGrave, false);
+                if (!chosen.Single().IsCode(mode == 0 ? 26077387 : 9726840)) return false;
+            }
+            return true;
+        });
         Check("Follow the opening Linkage plan", "resolve with Zero offered or absent after chain", "True", () =>
         {
             foreach (bool missing in new[] { false, true })

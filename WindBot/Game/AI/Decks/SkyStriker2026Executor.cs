@@ -5618,6 +5618,8 @@ namespace WindBot.Game.AI.Decks
                 if (next != null && next.Kind == "linkage" && next.Source != null && next.Source.Attacked)
                 {
                     BattleSummonTarget = next.Summon;
+                    if (next.Summon == CardId.Hayate && route.FollowUpSend != 0)
+                        Audit("Linkage to Hayate damage=" + route.Damage + " follow-up send=" + route.FollowUpSend);
                     LinkageOtkSendTarget = next.Source;
                     return true;
                 }
@@ -7343,24 +7345,19 @@ namespace WindBot.Game.AI.Decks
             {
                 return new[] { CardId.Linkage }.Concat(priority).Distinct().ToArray();
             }
-            // First establish a Battle Phase replacement. Running out of
-            // material is more expensive than passing up a redundant negate.
-            if (Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && !GraveRedirectActive() &&
-                Bot.HasInExtra(CardId.Kagari) && Bot.HasInExtra(CardId.Zero))
+            // Opening setup already prices the Linkage fuel and the next
+            // search. Only override it for an actual attack window.
+            if (OpenAttackLane() && !NormalSummoned && !ZeroSummoned && !KagariSummoned &&
+                !GraveRedirectActive() && Bot.HasInExtra(CardId.Kagari) && Bot.HasInExtra(CardId.Zero))
             {
                 bool ready = Bot.HasInHand(new[] { CardId.Raye, CardId.Roze }) ||
                     Bot.GetMonsters().Any(IsSkyStrikerAce);
                 int add = 0;
-                if (Duel.Turn == 1 && ready && !HasUsableLinkage() && Bot.HasInDeck(CardId.Linkage))
+                if (!Bot.HasInHand(CardId.Raye) && ProjectStarterLethal(true) ||
+                    !ready && HasUsableLinkage() && Bot.HasInDeck(CardId.Raye))
+                    add = CardId.Raye;
+                else if (ready && !HasUsableLinkage() && Bot.HasInDeck(CardId.Linkage))
                     add = CardId.Linkage;
-                if (OpenAttackLane() && !NormalSummoned && !ZeroSummoned && !KagariSummoned)
-                {
-                    if (!Bot.HasInHand(CardId.Raye) && ProjectStarterLethal(true) ||
-                        !ready && HasUsableLinkage() && Bot.HasInDeck(CardId.Raye))
-                        add = CardId.Raye;
-                    else if (ready && !HasUsableLinkage() && Bot.HasInDeck(CardId.Linkage))
-                        add = CardId.Linkage;
-                }
                 if (add != 0)
                 {
                     return new[] { add }.Concat(priority).Distinct().ToArray();
@@ -8562,6 +8559,26 @@ namespace WindBot.Game.AI.Decks
                 .FirstOrDefault(id => Bot.HasInDeck(id));
         }
 
+        // Price only a real send after the last replacement attack. No
+        // projected damage is awarded for a future revival or recovery.
+        private int HayateFollowUpSend(bool canRecoverEngage)
+        {
+            if (GraveRedirectActive() || DefaultCheckWhetherCardIdIsNegated(CardId.Hayate))
+                return 0;
+            if (canRecoverEngage && !Bot.HasInGraveyard(CardId.Engage) &&
+                Bot.HasInDeck(CardId.Engage)) return CardId.Engage;
+            if (!Bot.HasInGraveyard(CardId.Raye) && Bot.HasInDeck(CardId.Raye))
+                return CardId.Raye;
+            if (!Bot.HasInGraveyard(CardId.Lemnisgate) && Bot.HasInDeck(CardId.Lemnisgate))
+                return CardId.Lemnisgate;
+            // Grow the spell count without closing a new Shizuku name or
+            // milling the last copy. Linkage is in the GY after resolution.
+            foreach (int id in new[] { CardId.Linkage, CardId.Engage, CardId.Lemnisgate, CardId.WidowAnchor })
+                if ((Bot.HasInGraveyard(id) || id == CardId.Linkage && HasUsableLinkage()) &&
+                    Bot.GetCardCountInDeck(id) > 1) return id;
+            return 0;
+        }
+
         private bool HayateEffect()
         {
             if (GraveRedirectActive() || DefaultCheckWhetherCardIsNegated(Card))
@@ -8583,6 +8600,16 @@ namespace WindBot.Game.AI.Decks
                     Audit(send == CardId.Lemnisgate ? "Hayate prepares grave Link" :
                         "Hayate prepares Linkage attribute via " + send);
                     AI.SelectCard(send);
+                    return true;
+                }
+            }
+            if (OwnBattle && !HasUsableLinkage())
+            {
+                int followUp = HayateFollowUpSend(!KagariSummoned && Bot.HasInExtra(CardId.Kagari));
+                if (followUp != 0)
+                {
+                    Audit("Hayate follow-up send=" + followUp);
+                    AI.SelectCard(followUp);
                     return true;
                 }
             }
@@ -14274,7 +14301,7 @@ namespace WindBot.Game.AI.Decks
             public List<BattleBody> Enemy = new List<BattleBody>();
             public List<BattleStep> Steps = new List<BattleStep>();
             public HashSet<int> Extra = new HashSet<int>();
-            public int Damage, Linkages, Spells, GraveAttributes;
+            public int Damage, Linkages, Spells, GraveAttributes, FollowUpSend;
             public bool ZeroSpent, RayeSpent, RayeAccess, RozeAccess, Removal, HandExtension;
             public BattlePosition Copy()
             {
@@ -14289,7 +14316,7 @@ namespace WindBot.Game.AI.Decks
         private sealed class BattleRoute
         {
             public List<BattleStep> Steps = new List<BattleStep>();
-            public int Damage, Expanded;
+            public int Damage, Expanded, FollowUpSend;
             public bool Lethal;
             public bool ConditionalFinish;
             public bool CanPress { get { return Lethal || ConditionalFinish; } }
@@ -14503,9 +14530,12 @@ namespace WindBot.Game.AI.Decks
             if (best.Expanded >= 768 || p.Steps.Count >= 14 || best.Lethal)
                 return;
             best.Expanded++;
-            if (p.Damage > best.Damage)
+            if (p.Damage > best.Damage ||
+                p.Damage == best.Damage && p.FollowUpSend != 0 && best.FollowUpSend == 0 &&
+                p.Steps.Count <= best.Steps.Count)
             {
                 best.Damage = p.Damage;
+                best.FollowUpSend = p.FollowUpSend;
                 best.Steps = new List<BattleStep>(p.Steps);
             }
             if (p.Damage >= life)
@@ -14525,6 +14555,10 @@ namespace WindBot.Game.AI.Decks
                     BattlePosition next = p.Copy();
                     next.Own[i].Spent = true;
                     next.Damage += attacker.Attack;
+                    if (direct && p.Linkages == 0 && next.Damage < life &&
+                        p.Steps.Count > 0 && p.Steps.Last().Kind == "linkage" &&
+                        p.Steps.Last().Summon == CardId.Hayate)
+                        next.FollowUpSend = HayateFollowUpSend(p.Extra.Contains(CardId.Kagari));
                     if (direct && p.Linkages > 0 && p.Extra.Contains(CardId.Zero) &&
                         !ZeroSummoned && !GraveRedirectActive())
                     {
