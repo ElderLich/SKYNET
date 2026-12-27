@@ -4609,6 +4609,40 @@ namespace WindBot.Game.AI.Decks
                 Enemy.LifePoints <= 1500 + 1500 + 2000 + 1500 + 1500;
         }
 
+        private bool CanLeaveFieldForPair(ClientCard field)
+        {
+            if (IsPassiveCombatField(field)) return true;
+            if (!IsOnlyStatChange(field) || GetSpellCountInGrave() >= 4) return false;
+            // Raye and Roze reach the GY as LIGHT/DARK materials. Allow
+            // for the largest cumulative printed loss on every attack,
+            // ignoring Kagari's variable bonus and any sixth attack.
+            long loss = 0;
+            foreach (var effect in ReadRegistrations(SkyCardCode(field)))
+            {
+                if (effect.Code != "EFFECT_UPDATE_ATTACK") continue;
+                int value;
+                if (!int.TryParse(effect.Value, out value))
+                {
+                    // Some old fields return signed constants by monster
+                    // race. Reject calculated or incomplete expressions.
+                    string script = LuaStrip(ReadCardScript(SkyCardCode(field)) ?? "");
+                    string body = LuaBody(script, effect.Value.Trim(), new HashSet<string>(), 0);
+                    var returns = Regex.Matches(body, @"\breturn\s+(-?\d+)\s*(?=elseif\b|else\b|end\b|\z)");
+                    if (returns.Count == 0 || returns.Count != Regex.Matches(body, @"\breturn\b").Count)
+                        return false;
+                    value = 0;
+                    foreach (Match branch in returns)
+                    {
+                        int amount;
+                        if (!int.TryParse(branch.Groups[1].Value, out amount)) return false;
+                        value = Math.Min(value, amount);
+                    }
+                }
+                loss -= Math.Min(0, value);
+            }
+            return 1500 + 2500 + 3000 + 1500 + 1500 - loss * 5 >= Enemy.LifePoints;
+        }
+
         private ClientCard EndPhaseBlocker()
         {
             if (Duel.Player != 1 || Duel.Phase != DuelPhase.End || Duel.CurrentChain.Count != 0 ||
@@ -4616,7 +4650,7 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetMonsterCount() != 1 || !HasReplacementPackage() ||
                 !Bot.HasInExtra(CardId.Azalea) || Enemy.GetSpells().Count > 1)
                 return null;
-            if (Enemy.GetSpells().Any(c => !IsPassiveCombatField(c) &&
+            if (Enemy.GetSpells().Any(c => !CanLeaveFieldForPair(c) &&
                 (GetSpellCountInGrave() < 4 || !IsLiveAzaleaDestroyTarget(c))))
                 return null;
             ClientCard blocker = Enemy.GetMonsters().First();
@@ -4635,7 +4669,7 @@ namespace WindBot.Game.AI.Decks
                 !HasReplacementPackage() || GetBattleRoute().CanPress)
                 return false;
             var obstacles = Enemy.GetMonsters().Concat(Enemy.GetSpells().Where(c =>
-                !IsPassiveCombatField(c))).ToList();
+                !CanLeaveFieldForPair(c))).ToList();
             if (obstacles.Count > 1 || obstacles.Any(c =>
                 GetSpellCountInGrave() < 4 || !IsLiveAzaleaDestroyTarget(c))) return false;
             var pair = GetModernLinkTwoMaterials(c => c.HasAttribute(CardAttribute.Light | CardAttribute.Dark), false);
@@ -5836,8 +5870,8 @@ namespace WindBot.Game.AI.Decks
             if (AzaleaDestroyTarget == null)
                 return false;
             // Destruction is optional. Trading the first attacker for an
-            // inert stat bonus would break the whole replacement sequence.
-            if (GetSpellCountInGrave() < 4 && IsPassiveCombatField(AzaleaDestroyTarget) &&
+            // affordable stat adjustment would break the replacement sequence.
+            if (GetSpellCountInGrave() < 4 && CanLeaveFieldForPair(AzaleaDestroyTarget) &&
                 Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && HasUsableLinkage())
             {
                 AzaleaDestroyTarget = null;
@@ -9202,6 +9236,13 @@ namespace WindBot.Game.AI.Decks
             int depth = !pressure && DefaultCheckWhetherBotCanDraw() &&
                 Duel.Player == 0 && Duel.Phase <= DuelPhase.Main1 && !HasNextAttackAccess()
                 ? Math.Min(Bot.Deck.Count, digs.Count) : 0;
+            var removal = pool.Keys.Where(c => c.IsCode(CardId.TheFallenAndTheVirtuous) &&
+                !c.IsDisabled() && !SpellsSetThisTurn.Contains(c)).ToList();
+            bool needRemoval = removal.Count == 1 && Duel.Player == 0 && Duel.Turn > 1 &&
+                Duel.Phase <= DuelPhase.Main1 && Enemy.GetMonsterCount() == 1 &&
+                Enemy.GetMonsters().Any(c => CanDestroyWithFallen(c) &&
+                    (c.IsFacedown() || c.IsDefense() || c.Attack >= 1000)) &&
+                Bot.HasInExtra(CardId.AlbionTheBrandedDragon);
             var scores = new Dictionary<ClientCard, int>();
             foreach (ClientCard payment in ranked)
             {
@@ -9217,6 +9258,9 @@ namespace WindBot.Game.AI.Decks
                     (access ? 8 : 0) + (extension ? 4 : 0) +
                     ((left & HandOption.Search) != 0 ? 2 : 0) + ((left & HandOption.Draw) != 0 ? 1 : 0) +
                     (!access && freeRefill ? 2 : 0);
+                // A redundant negate cannot remove a lone normal defender.
+                // Keep removal when the remaining draw and engine roles tie.
+                if (needRemoval && !pressure && payment != removal[0]) scores[payment]++;
                 if (depth > 0 && !access)
                     scores[payment] += 2 * Math.Min(depth, digs.Count - (digs.Contains(payment) ? 1 : 0));
             }

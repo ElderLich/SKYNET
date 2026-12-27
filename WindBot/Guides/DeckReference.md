@@ -1248,7 +1248,12 @@ the surviving pair and Azalea offer again in Main Phase. Removing a
 second card requires four spells in the graveyard to retain Azalea. A
 field whose only visible modifiers are nonnegative ATK adjustments
 and DEF changes can stay in play. The optional destruction is skipped
-with fewer than four spells when it would cost the Linkage attacker.
+with fewer than four spells when it would cost the Linkage attacker. For
+stat penalties expressed as integers or branches returning integer
+literals, the setup discounts all five attacks by the worst cumulative
+loss. Unresolved formulas do not qualify for that estimate. Before
+discarding, a live Fallen with Albion access can break a tie when it
+is the only removal of that name for a single defender.
 Neither a predicted removal nor a future draw certifies lethal.
 Before paying Upstart's LP increase, the battle search can test an
 offered Hayate conversion. Against a lone defender, Hayate can send

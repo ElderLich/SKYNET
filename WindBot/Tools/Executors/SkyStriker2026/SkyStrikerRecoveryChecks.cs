@@ -184,7 +184,7 @@ internal static class SkyStrikerRecoveryChecks
             var hidden = new ClientCard(0, CardLocation.MonsterZone, 1, (int)CardPosition.FaceDownDefence);
             hidden.Controller = 1;
             f.Duel.Fields[1].MonsterZone[1] = hidden;
-            var field = f.Add(22702055, 1, CardLocation.SpellZone, 5);
+            var field = f.Add(97077563, 1, CardLocation.SpellZone, 1);
             foreach (int id in new[] { 63166095, 98338153, 9726841 }) f.Add(id, 0, CardLocation.Grave);
             if (Call(f.Bot, "EndPhaseBlocker") != null) return false;
             f.Add(20508881, 0, CardLocation.Grave);
@@ -1340,6 +1340,25 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Bound stat loss across replacements", "three spells, printed penalty versus live LP", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            var field = f.Add(22702055, 1, CardLocation.SpellZone, 5);
+            if (!(bool)Call(f.Bot, "CanLeaveFieldForPair", field)) return false;
+            f.Duel.Fields[1].LifePoints = 9500;
+            return !(bool)Call(f.Bot, "CanLeaveFieldForPair", field);
+        });
+        Check("Keep the lone removal after Vision", "large normal attacker versus negate", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Add(87746184, 0, CardLocation.Extra);
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            var removal = f.Add(30271097, 0, CardLocation.Hand);
+            var negate = f.Add(98338153, 0, CardLocation.Hand);
+            var cards = new List<ClientCard> { removal, negate };
+            var order = (List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", cards, 1, 1);
+            return order[0] == negate;
+        });
         Check("Keep the attacker instead of popping a passive field", "three spells and an unused Linkage", "True", () =>
         {
             var f = new Fixture(2, 1);
