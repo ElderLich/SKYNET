@@ -304,7 +304,7 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual({j["deck"] for j in test}, set(m.TEST))
 
     def test_solo_levels_and_schedule_coverage(self):
-        self.assertEqual([sum(v == level for v in m.LEVEL.values()) for level in m.LEVELS], [7, 12, 14, 31, 4])
+        self.assertEqual([sum(v == level for v in m.LEVEL.values()) for level in m.LEVELS], [6, 23, 20, 30, 7])
         self.assertNotIn(m.NAME, m.LEVEL)
         self.assertNotIn("RushDragonDragears", m.LEVEL)
         self.assertEqual(m.TRAIN["Level VIII"], "Level8")

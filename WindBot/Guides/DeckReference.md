@@ -1231,6 +1231,33 @@ from possible Lua operations when live reading is enabled. Conditional
 effects may remain unusable. These options never add unknown cards to a
 damage forecast. The comparison does not cover every multi-card cost.
 
+With no attacker or modeled route, the idle planner can reserve one
+offered refill. The decision log records `resource plan=` and its
+`PlannedRefill` handler. Only a subsequent activation and draw confirm
+resolution. The planner counts potential face-down responses and public
+quick effects on the field and in the graveyard separately from hand
+size. These counts help sequence Vision before a search. They do not
+establish legality or prove that an opponent holds a hand trap. When
+access is missing, independent Upstart copies retain separate discard
+value and a duplicate settable Quick-Play can be held for Vision.
+Engage checks for a missing normal starter before learned preferences.
+
+At the opponent's End Phase, Zero can trade for the last defender
+when a Linkage attack is available next turn. The executor checks
+the surviving pair and Azalea offer again in Main Phase. Removing a
+second card requires four spells in the graveyard to retain Azalea.
+Neither a predicted removal nor a future draw certifies lethal.
+Before paying Upstart's LP increase, the battle search can test an
+offered Hayate conversion. Against a lone defender, Hayate can send
+a missing second spell for Lemnisgate, leaving the spent Linkage
+available for Kagari. The actual recycle still checks both pairs
+and its target. See `Hayate prepares second recycle spell` in Debug logs.
+These checks use visible resources and cannot predict a hidden response.
+When setting fuel would yield to an offered normal summon, the planner
+also excludes that set from its first step. If the turn would otherwise
+skip battle and Main 2, the closing handlers can set interaction at the
+end of Main 1. They still leave the fifth spell zone free.
+
 The planner checks the damage available after an offered search both
 with an existing attacker and before a normal summon. If a split lacks
 a legal source for either pilot, the planner can instead search another

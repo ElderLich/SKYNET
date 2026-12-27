@@ -110,6 +110,175 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void Run()
     {
+        Check("Keep both independent draws", "observed Power discard, two duplicate pairs", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Fields[0].Init(30, 0, 0);
+            f.Chain(f.Add(71599346, 0, CardLocation.SpellZone), 0);
+            var cards = new[] { 70368879, 98338153, 70368879, 98338153, 14558127, 71599346, 34433770 }
+                .Select(id => f.Add(id, 0, CardLocation.Hand)).ToList();
+            var ordered = (List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", cards, 1, 1);
+            return ordered[0].IsCode(98338152);
+        });
+        Check("Reserve a spare quick play", "empty opener with an active duplicate and Vision left", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].Init(30, 0, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(20508881) });
+            f.Add(98338153, 0, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            var spare = f.Add(98338153, 0, CardLocation.Hand);
+            f.Duel.MainPhase.SpellSetableCards.Add(spare);
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SetSpell &&
+                (bool)Call(f.Bot, "HasVisionPayment", (object)null);
+        });
+        Check("Draw to the next observation", "safe Vision before blind draws with no body", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].Init(30, 0, 0);
+            f.Add(98338153, 0, CardLocation.Hand);
+            var power = f.Add(71599346, 0, CardLocation.Hand);
+            var vision = f.Add(20508881, 0, CardLocation.Hand);
+            var upstart = f.Add(70368879, 0, CardLocation.Hand);
+            foreach (var card in new[] { power, upstart, vision })
+            {
+                f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
+                f.Duel.MainPhase.ActivableCards.Add(card);
+                f.Duel.MainPhase.ActivableDescs.Add(0);
+            }
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            var chosen = Read(f.Bot, "committedRoute");
+            return Read(chosen, "Offer") == vision && (string)Read(chosen, "Name") == "PlannedRefill";
+        });
+        Check("Recount live sources", "one facedown leaving the field releases its risk", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var back = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence);
+            back.Controller = 1;
+            f.Duel.Fields[1].SpellZone[1] = back;
+            f.Duel.Fields[1].Hand.Add(new ClientCard(0, CardLocation.Hand, 0, 0));
+            var before = Call(f.Bot, "CountResponses");
+            f.Duel.Fields[1].SpellZone[1] = null;
+            return (int)Read(before, "Sets") == 1 && (int)Read(before, "Hand") == 1 &&
+                (int)Read(Call(f.Bot, "CountResponses"), "Sets") == 0;
+        });
+        Check("Engage supplies missing starter", "check actual remaining deck and normal summon", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389) });
+            if (!(bool)Call(f.Bot, "NeedsSearchStarter")) return false;
+            f.Add(37351134, 0, CardLocation.Hand);
+            return !(bool)Call(f.Bot, "NeedsSearchStarter");
+        });
+        Check("Clear set defender across the turn boundary", "physical pair and four spells required for second removal", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Duel.Phase = DuelPhase.End;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            var azalea = f.Add(98462037, 0, CardLocation.Extra);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Hand);
+            var hidden = new ClientCard(0, CardLocation.MonsterZone, 1, (int)CardPosition.FaceDownDefence);
+            hidden.Controller = 1;
+            f.Duel.Fields[1].MonsterZone[1] = hidden;
+            var field = f.Add(22702055, 1, CardLocation.SpellZone, 5);
+            foreach (int id in new[] { 63166095, 98338153, 9726841 }) f.Add(id, 0, CardLocation.Grave);
+            if (Call(f.Bot, "EndPhaseBlocker") != null) return false;
+            f.Add(20508881, 0, CardLocation.Grave);
+            if (!f.Handler("ZeroEffect", zero, 1) || Read(f.Bot, "ZeroDestroyTarget") != hidden) return false;
+            f.Duel.Fields[0].MonsterZone[5] = null;
+            f.Duel.Fields[1].MonsterZone[1] = null;
+            f.Add(26077389, 0, CardLocation.MonsterZone, 0);
+            f.Add(37351134, 0, CardLocation.MonsterZone, 1);
+            f.Duel.Turn++;
+            f.Duel.Player = 0;
+            f.Duel.Phase = DuelPhase.Main1;
+            f.Bot.OnNewTurn();
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.MainPhase.SpecialSummonableCards.Add(azalea);
+            f.Duel.MainPhase.ActivableIndexes.Add(0);
+            f.Duel.MainPhase.ActivableCards.Add(f.Add(70368879, 0, CardLocation.Hand));
+            f.Duel.MainPhase.ActivableDescs.Add(0);
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            return Read(Read(f.Bot, "committedRoute"), "Offer") == azalea &&
+                Read(f.Bot, "AzaleaDestroyTarget") == field;
+        });
+        Check("Mill the missing recycle spell", "one defender, one Striker spell before Kagari", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(63166095) });
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(34433770, 0, CardLocation.Hand);
+            f.Add(63166095, 0, CardLocation.Grave);
+            f.Add(63288574, 0, CardLocation.Grave);
+            f.Add(8491308, 0, CardLocation.MonsterZone, 5);
+            var hidden = new ClientCard(0, CardLocation.MonsterZone, 1, (int)CardPosition.FaceDownDefence);
+            hidden.Controller = 1;
+            f.Duel.Fields[1].MonsterZone[1] = hidden;
+            if ((int)Call(f.Bot, "MissingBounceSpell") != 63166095) return false;
+            f.Add(98338153, 0, CardLocation.Grave);
+            return (int)Call(f.Bot, "MissingBounceSpell") == 0;
+        });
+        Check("Price LP before an offered conversion", "Hayate to Zero with a live extension", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(26077389) });
+            var hayate = f.Add(8491308, 0, CardLocation.Extra);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(hayate);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(90673289, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(37351134, 0, CardLocation.Hand);
+            f.Add(63288574, 0, CardLocation.MonsterZone, 5);
+            f.Add(32274490, 1, CardLocation.MonsterZone);
+            f.Bot.GetType().GetField("KagariSummoned", Flags).SetValue(f.Bot, true);
+            if (!(bool)Call(f.Bot, "CanFinishThroughOfferedHayate")) return false;
+            f.Duel.Fields[1].LifePoints = 9000;
+            return !(bool)Call(f.Bot, "CanFinishThroughOfferedHayate");
+        });
+        Check("A declined fuel set cannot suppress the normal", "open attack with a spare spell and Roze", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = f.Duel.MainPhase.CanEndPhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            foreach (int id in new[] { 8491308, 63288574, 76072561 }) f.Add(id, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Hand);
+            var normal = f.Add(37351134, 0, CardLocation.Hand);
+            var fuel = f.Add(5318639, 0, CardLocation.Hand);
+            f.Duel.MainPhase.SpellSetableCards.Add(fuel);
+            f.Duel.MainPhase.SummonableCards.Add(normal);
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            return Read(Read(f.Bot, "committedRoute"), "Offer") == normal;
+        });
+        Check("Set defense before skipping battle", "no attacker and no Main 2 window", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = f.Duel.MainPhase.CanEndPhase = true;
+            var defense = f.Add(10045474, 0, CardLocation.Hand);
+            f.Duel.MainPhase.SpellSetableCards.Add(defense);
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SetSpell)
+                return false;
+            f.Add(26077389, 0, CardLocation.MonsterZone);
+            return !(bool)Call(f.Bot, "ClosingWithoutBattle");
+        });
+        Check("Do not give a free attack when stranded", "available Albion replacement and a public attacker", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(30271097) });
+            f.Add(87746184, 0, CardLocation.Extra);
+            var fallen = f.Add(30271097, 0, CardLocation.Hand);
+            var blocker = f.Add(32274490, 1, CardLocation.MonsterZone);
+            return f.Handler("FallenAndVirtuousEffect", fallen) &&
+                Read(f.Bot, "FallenAndVirtuousDestroyTarget") == blocker;
+        });
         Check("Set one Power alongside Widow and Imperm", "Daru T1, alternate artwork", "True", () =>
         {
             var f = new Fixture(1, 0);
