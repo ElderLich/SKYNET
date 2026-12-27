@@ -279,6 +279,35 @@ internal static class SkyStrikerRecoveryChecks
             return f.Handler("FallenAndVirtuousEffect", fallen) &&
                 Read(f.Bot, "FallenAndVirtuousDestroyTarget") == blocker;
         });
+        Check("Keep pressure below lethal with interaction", "9000 LP, no extra damage credited", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 9000;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+            foreach (int id in new[] { 76072561, 63288574, 8491308 }) f.Add(id, 0, CardLocation.Extra);
+            foreach (int id in new[] { 70368879, 30271097, 38817296 }) f.Add(id, 0, CardLocation.Grave);
+            if ((bool)Call(f.Bot, "KeepNonlethalAttack")) return false;
+            f.Add(98338153, 0, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            return (bool)Call(f.Bot, "KeepNonlethalAttack") && !f.Handler("RayeEffect", raye) &&
+                (bool)Call(f.Bot, "BattleLethalToBattle") &&
+                !(bool)Read(Call(f.Bot, "GetBattleRoute", false), "Lethal");
+        });
+        Check("Extend damage beyond Kagari", "Zero and Hayate spent, defense retained for Main 2", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            f.Duel.Fields[1].LifePoints = 7400;
+            f.Add(63288574, 0, CardLocation.MonsterZone, 5);
+            f.Bot.GetType().GetField("KagariSummoned", Flags).SetValue(f.Bot, true);
+            f.Add(90673289, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Grave);
+            if ((bool)Call(f.Bot, "RecoverForExtraDamage")) return false;
+            f.Add(10045474, 0, CardLocation.Hand);
+            return (bool)Call(f.Bot, "RecoverForExtraDamage") &&
+                !(bool)Read(Call(f.Bot, "GetBattleRoute", true), "Lethal");
+        });
         Check("Set one Power alongside Widow and Imperm", "Daru T1, alternate artwork", "True", () =>
         {
             var f = new Fixture(1, 0);

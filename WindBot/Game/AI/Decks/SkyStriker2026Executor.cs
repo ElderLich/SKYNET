@@ -1732,13 +1732,34 @@ namespace WindBot.Game.AI.Decks
             return route.Lethal;
         }
 
+        private bool HasDefensiveReserve()
+        {
+            return Bot.GetSpells().Concat(Bot.Hand).Any(c => !c.IsDisabled() &&
+                (c.Location == CardLocation.Hand ? Bot.GetSpellCountWithoutField() < 4 : c.IsFacedown()) &&
+                (c.IsCode(CardId.WidowAnchor, CardId.InfiniteImpermanence) ||
+                    c.IsCode(CardId.TheFallenAndTheVirtuous) && HasFallenAndVirtuousFollowUp()));
+        }
+
+        private bool KeepNonlethalAttack()
+        {
+            if (Enemy.GetMonsterCount() != 0 || !Bot.HasInMonstersZone(CardId.Raye) ||
+                Bot.GetMonsterCount() != 1 || !HasDefensiveReserve()) return false;
+            BattleRoute route = GetBattleRoute();
+            if (route.CanPress || route.Damage < 1500 + 2000 + 1500 ||
+                route.Steps.Count == 0 || route.Steps[0].Kind != "attack" ||
+                !route.Steps.Any(step => step.Kind == "zero-search")) return false;
+            Audit("attack before tag damage=" + route.Damage + " reserve=interaction");
+            return true;
+        }
+
         private bool RayeAttackWindow()
         {
             if (!OpenAttackLane() || Duel.CurrentChain.Count > 0 || RayeTagSpent ||
                 !HasUsableLinkage() && (!CanSearchBattleLinkage() ||
                     !Bot.HasInHand(CardId.Raye) && !Bot.HasInMonstersZone(CardId.Raye) ||
                     Bot.HasInHand(CardId.Engage) || BlocksBattleProjection() ||
-                    Enemy.LifePoints + Enemy.GetMonsters().Sum(c => c.Attack) > 8500 + 100 * GetSpellCountInGrave()) ||
+                    Enemy.LifePoints + Enemy.GetMonsters().Sum(c => c.Attack) > 8500 + 100 * GetSpellCountInGrave() &&
+                    !KeepNonlethalAttack()) ||
                 !Bot.HasInExtra(CardId.Zero) || !Bot.HasInExtra(CardId.Kagari) || !Bot.HasInExtra(CardId.Hayate) ||
                 ZeroSummoned || KagariSummoned || HayateSummoned)
                 return false;
@@ -7062,6 +7083,19 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool RecoverForExtraDamage()
+        {
+            if (!OwnBattle || !EmptyMainMonsterZone() || HasUsableLinkage() ||
+                Enemy.GetMonsterCount() != 0 || !HasDefensiveReserve() || GraveRedirectActive() ||
+                !Bot.HasInGraveyard(CardId.Linkage) || !CanReplaceAttacker() ||
+                !Bot.GetMonsters().Any(c => c.IsCode(CardId.Kagari) && c.IsAttack() && !c.Attacked))
+                return false;
+            var line = GetBattleRoute(true);
+            // Require an attack after the replacement, not merely a summon.
+            return line.Steps.SkipWhile(step => step.Kind != "linkage")
+                .Any(step => step.Kind == "attack");
+        }
+
         private bool KagariEffect()
         {
             if (DefaultCheckWhetherCardIsNegated(Card) || PreserveKagariDamage())
@@ -7078,7 +7112,7 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             if (Bot.HasInGraveyard(CardId.Linkage) && (GetBattleRoute(true).CanPress ||
-                CanPrepareDirectBridge() && !HasUsableLinkage() ||
+                RecoverForExtraDamage() || CanPrepareDirectBridge() && !HasUsableLinkage() ||
                 Duel.Turn == 1 && Duel.Player == 0 && Bot.HasInExtra(CardId.Kagari) &&
                 Bot.HasInExtra(CardId.Hayate) && Bot.HasInExtra(CardId.Zero) && !HasUsableLinkage() ||
                 OpenAttackLane() && !ZeroSummoned && !HasUsableLinkage() && Bot.HasInExtra(CardId.Zero) ||

@@ -1264,7 +1264,12 @@ These checks use visible resources and cannot predict a hidden response.
 When setting fuel would yield to an offered normal summon, the planner
 also excludes that set from its first step. If the turn would otherwise
 skip battle and Main 2, the closing handlers can set interaction at the
-end of Main 1. They still leave the fifth spell zone free.
+end of Main 1. They still leave the fifth spell zone free. Against
+an empty monster zone with defensive resources in reserve, a projected
+attack through Raye and a Zero search can still justify battle below
+lethal. This line never changes the lethal flag or the exam score. With
+an unspent Kagari and the same reserve, the executor can also recover
+Linkage if the battle model finds an attack after the replacement.
 
 The planner checks the damage available after an offered search both
 with an existing attacker and before a normal summon. If a split lacks
