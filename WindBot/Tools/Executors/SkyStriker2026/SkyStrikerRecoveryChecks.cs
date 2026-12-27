@@ -2710,6 +2710,23 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.MainPhase.SummonableCards.Add(f.Add(26077389, 0, CardLocation.Hand));
             return !f.Handler("FallenAndVirtuousEffect", fallen);
         });
+        Check("Protect the first material before there is a target", "keep the only removal through the opening discard", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63013339, 76072561, 63288574, 87746184 }) f.Add(id, 0, CardLocation.Extra);
+            foreach (int id in new[] { 14558127, 14558127, 59438930, 10045474 }) f.Add(id, 0, CardLocation.Hand);
+            var removal = f.Add(30271097, 0, CardLocation.Hand);
+            var other = f.Add(38817296, 0, CardLocation.Hand);
+            var pool = new List<ClientCard> { removal, other };
+            if (((List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", pool, 1, 1)).First() != other) return false;
+            f.Duel.Turn = 2;
+            f.Duel.Player = 1;
+            f.Add(14558127, 0, CardLocation.MonsterZone).Position = (int)CardPosition.FaceDownDefence;
+            var attacker = f.Add(39552864, 1, CardLocation.MonsterZone);
+            Set(attacker, "Attack", 1850);
+            return (int)Call(f.Bot, "GetFallenAndVirtuousDestroyScore", attacker) >= 3500;
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

@@ -10284,6 +10284,14 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetMonsters().Any(c => CanDestroyWithFallen(c) &&
                     (c.IsFacedown() || c.IsDefense() || c.Attack >= 1000)) &&
                 Bot.HasInExtra(CardId.AlbionTheBrandedDragon);
+            // The only removal can protect the first normal summon even
+            // before there is a target. Two different bodies must remain
+            // available and the removal itself must fit the mill limit.
+            bool protectPair = Duel.Player == 0 && Duel.Turn == 1 && !NormalSummoned &&
+                Bot.GetMonsterCount() == 0 && !HasNextAttackAccess() && !GraveRedirectActive() &&
+                removal.Count == 1 && Bot.HasInExtra(CardId.AlbionTheBrandedDragon) &&
+                Bot.HasInExtra(CardId.Camellia) && CanBuildMillPackage() && GetSpellCountInGrave() == 0 &&
+                pool.Keys.Count(LowLevelMaterial) >= 2 && pool.Keys.Any(c => LowLevelMaterial(c) && c.Defense >= 1500);
             // A fourth spell can extinguish the only path to Linkage.
             // Preserve space for this draw and a possible search. Prefer a
             // redundant trap over a spell when the other roles tie.
@@ -10307,7 +10315,7 @@ namespace WindBot.Game.AI.Decks
                     (!access && freeRefill ? 2 : 0);
                 // A redundant negate cannot remove a lone normal defender.
                 // Keep removal when the remaining draw and engine roles tie.
-                if (needRemoval && !pressure && payment != removal[0]) scores[payment]++;
+                if ((needRemoval || protectPair) && !pressure && payment != removal[0]) scores[payment]++;
                 if (depth > 0 && !access)
                     scores[payment] += 2 * Math.Min(depth, digs.Count - (digs.Contains(payment) ? 1 : 0));
                 if (keepMill && payment.IsCode(CardId.InfiniteImpermanence)) scores[payment]++;

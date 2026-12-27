@@ -1393,6 +1393,8 @@ An available pair can spend Vision on removing a set when both spells fit the mi
 
 The recovery line can dig past an idle Ultimate Sky on a clear field. It prefers a redundant trap payment when the remaining draw needs room for a search. With three spells and an available pair it defers voluntary removal until Camellia has sent its card, then rechecks the field. Defensive coverage can also support a single durable set when there is no starter.
 
+The opening discard considers whether two low-level bodies can be joined across turns. A sole removal with a real Extra Deck cost can be kept to protect the defender before an attacker is known. The executor still requires a legal target when the response is offered.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its
