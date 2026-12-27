@@ -1405,6 +1405,8 @@ When a live field modifier coincides with a weakened attacker, the controller ca
 
 Zero selects the card to destroy during resolution. While its split is pending, Fallen, Power and Mystical Space Typhoon exclude that exact card from new removal decisions. A negated split releases the choice. Zero also checks earlier targeted removal and rechecks the available cards when it resolves. In the opposing End Phase, Raye can use an open chain window to summon Shizuku if an Extra Monster Zone is available and a searchable spell name remains outside the graveyard. The bot checks the search again when Shizuku is offered. The recovery suite exercises both room decisions and the cases where the bot must hold its response.
 
+On a quiet board with an empty Main Monster Zone, the planner and executor preserve a newly summoned Shizuku for the End Phase. A copy in hand or set does not exclude a spell name. If no search remains or a defensive rotation is needed, the bot can skip Shizuku when the host offers Amatsu directly with the same material. The recovery checks cover duplicate Widow Anchor access, the direct summon, and exceptions for a visible attacker or an older Shizuku.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its

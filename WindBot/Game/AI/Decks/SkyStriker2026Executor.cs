@@ -9227,6 +9227,16 @@ namespace WindBot.Game.AI.Decks
                 IsSkyStrikerAce(card) && !card.HasAttribute(CardAttribute.Water), false);
             if (material == null)
                 return null;
+            // Do not spend two Extra Deck cards for one defensive body.
+            // The direct summon must be offered and accept the same material.
+            if (EmptyMainMonsterZone() && Duel.MainPhase != null &&
+                Duel.MainPhase.SpecialSummonableCards.Any(c =>
+                    c.Location == CardLocation.Extra && c.IsCode(CardId.Amatsu)) &&
+                (NeedsDefensiveRotation() || AvailableShizukuSearches().Length == 0))
+            {
+                var direct = MaterialsForAmatsuSummon();
+                if (direct != null && direct.Contains(material)) return null;
+            }
             return new List<ClientCard> { material };
         }
 
@@ -10819,19 +10829,22 @@ namespace WindBot.Game.AI.Decks
             return !leavesMainMonster && !leavesExistingExtraMonster;
         }
 
+        private bool NeedsDefensiveRotation()
+        {
+            return Enemy.GetMonsters().Any(c => !c.IsFaceup() || c.Attack >= 2000 ||
+                c.IsMonsterDangerous() || c.IsFloodgate()) || VisiblePressure() >= Bot.LifePoints;
+        }
+
         private bool PreserveEndPhaseAccess(ClientCard material)
         {
-            // A free rotation can cost a pending search. Keep that access on
-            // a quiet board unless a conversion is needed to clear the MMZ.
+            // A spell in hand or set does not exclude another copy from
+            // Shizuku's search. Use the same name check as the End Phase.
             if (!Util.IsTurn1OrMain2() || Duel.Player != 0 || material.IsDisabled() ||
                 !EmptyMainMonsterZone() || !DefaultCheckWhetherBotCanSearch() ||
-                Enemy.GetMonsters().Any(c => !c.IsFaceup() || c.Attack >= 2000 ||
-                    c.IsMonsterDangerous() || c.IsFloodgate()) || VisiblePressure() >= Bot.LifePoints)
+                NeedsDefensiveRotation())
                 return false;
             if (material.IsCode(CardId.Shizuku))
-                return ShizukuSummoned && new[] { CardId.Engage, CardId.Linkage,
-                    CardId.WidowAnchor, CardId.Lemnisgate }.Any(id => Bot.HasInDeck(id) &&
-                        !Bot.HasInGraveyard(id) && !Bot.HasInHandOrInSpellZone(id));
+                return ShizukuSummoned && AvailableShizukuSearches().Length > 0;
             return ReadRegistrations(SkyCardCode(material)).Any(effect =>
                 effect.Code.Contains("PHASE_END") && effect.Range.Contains("LOCATION_MZONE") &&
                 effect.Target.Contains("LOCATION_DECK") && effect.Operation.Contains("Duel.SendtoHand("));

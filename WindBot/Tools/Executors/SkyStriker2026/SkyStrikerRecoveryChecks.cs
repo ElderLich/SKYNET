@@ -3523,6 +3523,68 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.CurrentChainInfo.Clear();
             return f.Handler("ZeroEffect", zero, 1);
         });
+        Check("Keep the planned Shizuku through Main 2", "the only legal search is also in hand or set", "True", () =>
+        {
+            foreach (var location in new[] { CardLocation.Hand, CardLocation.SpellZone })
+            {
+                var f = new Fixture(3, 0);
+                f.Duel.Phase = DuelPhase.Main2;
+                f.Duel.Fields[1].LifePoints = 600;
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(98338153),
+                    NamedCard.Get(63166095), NamedCard.Get(9726841), NamedCard.Get(34433770) });
+                foreach (int id in new[] { 63166095, 9726841, 34433770, 12421694, 63288574 })
+                    f.Add(id, 0, CardLocation.Grave);
+                var widow = f.Add(98338153, 0, location);
+                if (location == CardLocation.SpellZone) widow.Position = (int)CardPosition.FaceDownDefence;
+                var source = f.Add(90673289, 0, CardLocation.MonsterZone, 5);
+                f.Bot.GetType().GetField("ShizukuSummoned", Flags).SetValue(f.Bot, true);
+                f.Duel.MainPhase.SpecialSummonableCards.Add(f.Add(25072579, 0, CardLocation.Extra));
+                f.Duel.MainPhase.CanEndPhase = true;
+                if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.ToEndPhase ||
+                    Project(f).Count != 0) return false;
+                f.Duel.Phase = DuelPhase.End;
+                if (!f.Handler("ShizukuEffect", source) ||
+                    !((int[])Call(f.Bot, "AvailableShizukuSearches")).SequenceEqual(new[] { 98338152 })) return false;
+            }
+            return true;
+        });
+        Check("Choose the final Link directly from Kaina", "same offers, only the location of Widow changes", "True", () =>
+        {
+            foreach (var location in new[] { CardLocation.Grave, CardLocation.Hand })
+            {
+                var f = new Fixture(3, 0);
+                f.Duel.Phase = DuelPhase.Main2;
+                f.Add(12421694, 0, CardLocation.MonsterZone, 5);
+                f.Add(98338153, 0, location);
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(98338153) });
+                var amatsu = f.Add(25072579, 0, CardLocation.Extra);
+                var shizuku = f.Add(90673289, 0, CardLocation.Extra);
+                f.Duel.MainPhase.SpecialSummonableCards.Add(shizuku);
+                f.Duel.MainPhase.SpecialSummonableCards.Add(amatsu);
+                f.Duel.MainPhase.CanEndPhase = true;
+                var cmd = f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+                var chosen = Read(f.Bot, "committedRoute");
+                var expected = location == CardLocation.Grave ? amatsu : shizuku;
+                if (cmd.Action != MainPhaseAction.MainAction.SpSummon || chosen == null ||
+                    Read(chosen, "Offer") != expected) return false;
+            }
+            return true;
+        });
+        Check("Keep real defensive conversions", "large visible attacker, or a stale Shizuku without a pending search", "True", () =>
+        {
+            foreach (bool fresh in new[] { false, true })
+            {
+                var f = new Fixture(3, 0);
+                f.Duel.Phase = DuelPhase.Main2;
+                var source = f.Add(90673289, 0, CardLocation.MonsterZone, 5);
+                f.Bot.GetType().GetField("ShizukuSummoned", Flags).SetValue(f.Bot, fresh);
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(98338153) });
+                if (fresh) f.Add(89631139, 1, CardLocation.MonsterZone);
+                if ((bool)Call(f.Bot, "PreserveEndPhaseAccess", source) ||
+                    Call(f.Bot, "MaterialsForAmatsuSummon") == null) return false;
+            }
+            return true;
+        });
         Check("Shared material filter preserves pending access", "quiet field then disabled", "True", () =>
         {
             var f = new Fixture(1, 0);
