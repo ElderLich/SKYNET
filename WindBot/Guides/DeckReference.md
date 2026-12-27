@@ -1114,6 +1114,13 @@ ignores negated links and makes no assumption for ambiguous filters.
 Against a fixed removal target Raye can instead tag into Zero to
 recover battle access through Linkage when the opposing lane is clear.
 
+A pending friendly removal aimed at a monster delays a voluntary
+Zero split when Linkage is still live. Against a lone set defender
+the bot can spend Power before battle with a ready replacement chain.
+This does not assume a hidden DEF value. During the opposing Main
+Phase, protecting a two-body recovery takes priority over removing a
+field that only changes stats.
+
 On an attack turn, an available Ace and one opposing monster without
 a legal negate target can favor searching a replacement. The check
 considers both remaining Kagari and Zero access. It does not count an

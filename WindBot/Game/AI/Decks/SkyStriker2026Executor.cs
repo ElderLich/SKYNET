@@ -2458,6 +2458,23 @@ namespace WindBot.Game.AI.Decks
             return route.Lethal;
         }
 
+        private bool CanBanishBeforeReplacement(ClientCard target)
+        {
+            // Compare losing an attack to a set defender with spending
+            // removal now. Do not infer its DEF or count a future draw.
+            if (target == null || !target.IsFacedown() || Enemy.GetMonsterCount() != 1 ||
+                !EmptyMainMonsterZone() || ZeroSummoned || ZeroEffectSpent || KagariSummoned ||
+                GraveRedirectActive() || !HasUsableLinkage() || !Bot.HasInExtra(CardId.Kagari) ||
+                !Bot.HasInExtra(CardId.Zero) || !Bot.GetMonsters().Any(c => c.IsCode(CardId.Zero) &&
+                    c.IsFaceup() && c.IsAttack() && !c.IsDisabled() && !c.Attacked) ||
+                !CanResolveZeroQuickEffect() || !Enemy.GetSpells().All(IsOnlyStatChange))
+                return false;
+            // This is an attack opportunity, not a certified kill. Require
+            // an available attribute pair even if the field changes ATK.
+            return !RayeTagSpent && Bot.Graveyard.Any(c => c.IsCode(CardId.Raye)) &&
+                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase;
+        }
+
         private bool PowerEffect()
         {
             bool defending = Duel.Player == 1;
@@ -2507,7 +2524,11 @@ namespace WindBot.Game.AI.Decks
                 PowerTarget = attacker;
             }
             else if (!defending && Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1 && Bot.GetMonsterCount() > 0)
-                PowerTarget = targets.FirstOrDefault(c => EvaluateBattleRoute(false, c).Lethal);
+            {
+                PowerTarget = targets.FirstOrDefault(c => EvaluateBattleRoute(false, c).CanPress ||
+                    CanBanishBeforeReplacement(c));
+                if (PowerTarget != null) refill = false;
+            }
             if (refill)
                 PowerMode = 3;
             else if (PowerTarget != null)
@@ -4333,6 +4354,14 @@ namespace WindBot.Game.AI.Decks
             // spends its split and removes the planned material too soon.
             if (OwnBattle && OwnLinkagePending() && Duel.CurrentChainInfo.Last().ActivatePlayer == 0)
                 return false;
+            // Clearing the blocker can open another attack. Do not fill
+            // the main zones while our own removal is still resolving.
+            if (OwnBattle && Card.Attacked && HasUsableLinkage() &&
+                Duel.CurrentChainInfo.Count > 0 && Duel.CurrentChainInfo.All(x => x.ActivatePlayer == 0) &&
+                Duel.CurrentChainInfo.Any(x => x.Targets.Any(t => t.Controller == 1 &&
+                    t.Location == CardLocation.MonsterZone) && (x.IsActivateCode(CardId.TheFallenAndTheVirtuous) ||
+                    x.IsActivateCode(CardId.PowerOfTheDuelist) && PowerMode == 2)))
+                return false;
             bool canResolveExit = CanResolveZeroQuickEffect();
             if (!canResolveExit)
                 return false;
@@ -4528,7 +4557,8 @@ namespace WindBot.Game.AI.Decks
                 return 0;
             // An already applied stat modifier is reflected by live combat
             // values. It does not warrant a trade as an engine or negate.
-            if (IsPassiveCombatField(target)) return 0;
+            if (IsPassiveCombatField(target) || Duel.Player == 1 && IsOnlyStatChange(target))
+                return 0;
             if (IsAzaminaFusionResourceDisruption(target))
                 return 9000;
             if (target.IsFacedown())
@@ -10287,6 +10317,11 @@ namespace WindBot.Game.AI.Decks
             {
                 score = GetObservedThreatScore(target);
                 if (CanClearForReplacement(target)) score = Math.Max(score, 7000);
+                if (Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && target.IsAttack() &&
+                    target.Attack > 0 && Bot.GetMonstersInMainZone().Any(c =>
+                        LowLevelMaterial(c) && !IsSkyStrikerAce(c) && c.IsDefense()) &&
+                    Bot.Hand.Any(LowLevelMaterial) && Bot.HasInExtra(CardId.Camellia))
+                    score = Math.Max(score, 4500);
                 if (Duel.Player == 1 && Bot.UnderAttack && target == Enemy.BattlingMonster &&
                     Bot.BattlingMonster != null && target.GetDefensePower() >= Bot.BattlingMonster.GetDefensePower() &&
                     (IsSkyStrikerAce(Bot.BattlingMonster) || LowLevelMaterial(Bot.BattlingMonster)))

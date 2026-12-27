@@ -1233,6 +1233,53 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.ChainTargets.Add(raye);
             return f.Handler("RayeEffect", raye) && (int)Read(f.Bot, "BattleTagTarget") != 0;
         });
+        Check("Finish clearing before splitting Zero", "own removal chain and fresh prompt", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            zero.Attacked = true;
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            var guard = f.Add(89631139, 1, CardLocation.MonsterZone);
+            f.Chain(f.Add(30271097, 0, CardLocation.SpellZone), 0, guard);
+            if (f.Handler("ZeroEffect", zero, 1)) return false;
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            f.Duel.Fields[0].Hand.Remove(link);
+            return f.Handler("ZeroEffect", zero, 1);
+        });
+        Check("Keep a fighter for recovery", "stat field cannot outrank the opposing attacker", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Duel.Phase = DuelPhase.Main1;
+            var body = f.Add(14558127, 0, CardLocation.MonsterZone);
+            body.Position = (int)CardPosition.FaceDownDefence;
+            f.Add(59438930, 0, CardLocation.Hand);
+            f.Add(63013339, 0, CardLocation.Extra);
+            f.Add(87746184, 0, CardLocation.Extra);
+            f.Add(22702055, 1, CardLocation.SpellZone, 5);
+            var threat = f.Add(89631139, 1, CardLocation.MonsterZone);
+            return Call(f.Bot, "GetFallenAndVirtuousDestroyTarget") == threat;
+        });
+        Check("Banish before spending a replacement attack", "single set body under a stat field", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(35956022, 1, CardLocation.SpellZone, 5);
+            var guard = f.Add(89631139, 1, CardLocation.MonsterZone);
+            guard.Position = (int)CardPosition.FaceDownDefence;
+            var power = f.Add(71599346, 0, CardLocation.Hand);
+            return f.Handler("PowerEffect", power) && (int)Read(f.Bot, "PowerMode") == 2 &&
+                Read(f.Bot, "PowerTarget") == guard;
+        });
         Check("Kagari keeps the last hundred damage", "optional recovery against exact LP", "True", () =>
         {
             var f = new Fixture(2, 0);
