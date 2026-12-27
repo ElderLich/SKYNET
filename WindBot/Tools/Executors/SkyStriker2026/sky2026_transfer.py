@@ -36,7 +36,7 @@ def contexts(key):
         yield ".".join((site, phase, wall, back, link, raye, spells, response, normal))
 
 
-def observations(valid, command, score):
+def observations(valid, command, matched_gain):
     protected = set()
     comparisons = []
     for row, index in valid.values():
@@ -50,7 +50,7 @@ def observations(valid, command, score):
         step = row["steps"][index]
         wins = int(row["result"] == "win") - int(parent["result"] == "win")
         kills = int(row["otk"]) - int(parent["otk"])
-        comparisons.append((step["ctx"], step["pick"], wins, kills, score(row) - score(parent)))
+        comparisons.append((step["ctx"], step["pick"], wins, kills, matched_gain(row, parent, index)))
     return protected, comparisons
 
 

@@ -1386,6 +1386,121 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Follow the opening Linkage plan", "resolve with Zero offered or absent after chain", "True", () =>
+        {
+            foreach (bool missing in new[] { false, true })
+            {
+                var f = new Fixture(1, 0);
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(63166095), NamedCard.Get(9726841) });
+                var zero = f.Add(76072561, 0, CardLocation.Extra);
+                var kagari = f.Add(63288574, 0, CardLocation.Extra);
+                f.Add(63288574, 0, CardLocation.Extra);
+                f.Add(8491309, 0, CardLocation.Extra);
+                f.Add(98338153, 0, CardLocation.Hand);
+                f.Add(34433770, 0, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+                var spell = f.Add(9726841, 0, CardLocation.Hand);
+                f.Duel.MainPhase.ActivableCards.Add(spell);
+                f.Duel.MainPhase.ActivableDescs.Add(0);
+                f.Duel.MainPhase.ActivableIndexes.Add(0);
+                f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+                if ((int)Read(f.Bot, "plannedLinkageDestination") != 76072561) return false;
+                f.Chain(spell, 0);
+                f.Duel.SolvingChainIndex = 1;
+                var offered = new List<ClientCard> { kagari };
+                if (!missing) offered.Add(zero);
+                var pick = f.Bot.OnSelectCard(offered, 1, 1, HintMsg.SpSummon, false);
+                if (pick.Single() != (missing ? kagari : zero) ||
+                    (int)Read(f.Bot, "plannedLinkageDestination") != 0) return false;
+            }
+            return true;
+        });
+        Check("Keep both Ace actions", "actual normal offer order and optional partner trigger", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(63166095) });
+            var mill = f.Add(63013339, 0, CardLocation.Extra);
+            foreach (int id in new[] { 76072561, 63288574, 8491309 }) f.Add(id, 0, CardLocation.Extra);
+            var roze = f.Add(37351134, 0, CardLocation.Hand);
+            var raye = f.Add(26077389, 0, CardLocation.Hand);
+            f.Duel.MainPhase.SummonableCards.Add(roze);
+            f.Duel.MainPhase.SummonableCards.Add(raye);
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            if (Read(Read(f.Bot, "committedRoute"), "Offer") != raye) return false;
+            f.Duel.Fields[0].Hand.Remove(raye);
+            f.Duel.MainPhase.SummonableCards.Clear();
+            f.Add(26077389, 0, CardLocation.MonsterZone, 0);
+            if (!f.Handler("RozeEffect", roze)) return false;
+            f.Duel.Fields[0].Hand.Remove(roze);
+            f.Add(37351134, 0, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(mill);
+            return f.Handler("ConvertRecoveryPair", mill);
+        });
+        Check("No draw at the cost of the sole replacement", "search spent, then a second legal payment", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            var vision = f.Add(20508881, 0, CardLocation.Hand);
+            f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(5318639, 0, CardLocation.Grave);
+            if (!f.Handler("RadiantTyphoonVisionEffect", vision)) return false;
+            f.Bot.GetType().GetField("VisionSearchSpent", Flags).SetValue(f.Bot, true);
+            if (f.Handler("RadiantTyphoonVisionEffect", vision)) return false;
+            f.Add(98338153, 0, CardLocation.Hand);
+            return f.Handler("RadiantTyphoonVisionEffect", vision);
+        });
+        Check("Preserve a live mill", "Vision waits for the pair only before the fourth spell", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(63166095) });
+            foreach (int id in new[] { 76072561, 63288574, 63013339 }) f.Add(id, 0, CardLocation.Extra);
+            f.Add(14558127, 0, CardLocation.MonsterZone).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(59438930, 0, CardLocation.Hand);
+            var vision = f.Add(20508881, 0, CardLocation.Hand);
+            f.Add(30271097, 0, CardLocation.Hand);
+            f.Duel.Phase = DuelPhase.Draw;
+            for (int i = 0; i < 2; i++) f.Add(20508881, 0, CardLocation.Grave);
+            if (f.Handler("RadiantTyphoonVisionEffect", vision)) return false;
+            f.Add(98338153, 0, CardLocation.Grave);
+            f.Add(30271097, 0, CardLocation.Grave);
+            return f.Handler("RadiantTyphoonVisionEffect", vision);
+        });
+        Check("Convert an expiring set into draws", "opposing End Phase, live follow-up, avoid collateral loss", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Duel.Fields[0].Init(12, 0, 0);
+            f.Duel.Phase = DuelPhase.End;
+            var power = f.Add(71599346, 0, CardLocation.SpellZone);
+            power.Position = (int)CardPosition.FaceDownDefence;
+            f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(63166095, 0, CardLocation.Hand);
+            var source = f.Add(45467446, 1, CardLocation.MonsterZone);
+            f.Chain(source, 0, power);
+            if (!f.Handler("PowerEffect", power) || (int)Read(f.Bot, "PowerMode") != 3) return false;
+            f.Add(26077389, 0, CardLocation.MonsterZone);
+            return !f.Handler("PowerEffect", power);
+        });
+        Check("Protect both summoned Aces", "opponent can attack, only choose offered positions", "True", () =>
+        {
+            var f = new Fixture(4, 1);
+            f.Add(40908371, 1, CardLocation.MonsterZone);
+            var both = new List<CardPosition> { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+            return f.AI.OnSelectPosition(37351134, both) == CardPosition.FaceUpDefence &&
+                f.AI.OnSelectPosition(26077389, both) == CardPosition.FaceUpDefence &&
+                f.AI.OnSelectPosition(37351134, both.Take(1).ToList()) == CardPosition.FaceUpAttack;
+        });
+        Check("Value a stolen body after transfer", "blocked main zone beside Zero, direct lethal exception", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(63166095, 0, CardLocation.Hand);
+            for (int i = 0; i < 3; i++) f.Add(20508881, 0, CardLocation.Grave);
+            var target = f.Add(45467446, 1, CardLocation.MonsterZone);
+            if ((bool)Call(f.Bot, "CanImmediatelyUseControlledMonster", target, true)) return false;
+            f.Duel.Fields[1].LifePoints = 2300;
+            return (bool)Call(f.Bot, "CanImmediatelyUseControlledMonster", target, true);
+        });
         Check("Attribute filter counts each replacement", "specific hits and unknown filter fallback", "True", () =>
         {
             var f = new Fixture(2, 1);

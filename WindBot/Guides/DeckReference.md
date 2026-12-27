@@ -1304,6 +1304,31 @@ The runner checks Main and Extra against the game Deck copy of
 and enables server shuffling. Seats alternate. The ordinary Debug executor
 uses live Lua and its embedded rules. No training or promotion occurs.
 
+The idle planner commits a Linkage destination to that activation. The
+Extra Deck prompt checks the actual offers. A missing target is logged as
+`Linkage replan unavailable`. Engage resolves its ranked list against its
+own prompt. A planned Zero search keeps its target when offered. Optional
+Roze and the Camellia send are separate windows. The executor checks the
+pair again after the summon and avoids crossing the four-spell limit with
+Vision before the send. Vision can wait when its search is spent and
+drawing risks the last Linkage. A lone set Power can draw in the opposing
+End Phase or chain to removal even with follow-up in hand. The executor
+also checks for exposed Aces and for control changes that block spells.
+
+Inspect the Review column and the matching turn and line in each client
+log, including wins. A tactical override may be an earlier lethal battle
+offer. A passed Power before a field loss does not prove it was targeted.
+Review flags have no effect on the grade or training reward. The report
+cannot reconstruct unseen legal branches or certify optimal play.
+
+Opt-in training can compare `mainRoute` choices among closely scored
+first actions with the same main-zone availability. A modeled finish,
+an exposed lethal threat and the two-Ace conversion are excluded. Matched
+branches ending in the same non-OTK result also compare the next turn
+snapshot, with a maximum adjustment of 0.2. Frozen exams never fit or
+promote rules. Run the offline checks from the checkout root with
+`python -B -m unittest discover -s WindBot/Tools/Executors/SkyStriker2026 -p "test_sky2026*.py"`.
+
 Mokey Mokey and Mokey Mokey King require lethal on the first eligible
 battle turn (T2 going second, T3 going first). Passing without attacking
 uses that window. Dragunity requires 8000 or more opposing LP to zero

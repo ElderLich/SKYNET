@@ -111,6 +111,63 @@ def rate_text(n, d):
     return f"{n}/{d} ({100*n/d:.1f}%)" if d else "—"
 
 
+def behavior_review(text):
+    """Review observed choices, including wins. Flags never change the exam verdict."""
+    turn = 0
+    plan = pending = power = search = None
+    raye = roze = False
+    flags = []
+
+    def flag(line, kind):
+        flags.append({"turn": turn, "line": line, "kind": kind})
+
+    for line, event in enumerate(text.splitlines(), 1):
+        if "turn start=" in event:
+            turn = int(event.split("turn start=")[1].split()[0])
+            plan = pending = power = search = None
+            raye = roze = False
+        if "main routes=" in event:
+            raye = "Summon/26077387/RayeSummon" in event
+            roze = "Summon/37351133/RozeSummon" in event
+            plan = None
+        if " route=" in event and ":RDA]" in event:
+            plan = 76072561 if event.split(" route=")[1].startswith("Linkage fuel -> Zero") else None
+        if "Linkage commit summon=" in event:
+            plan = int(event.split("Linkage commit summon=")[1].split()[0])
+        if "committed=True" in event:
+            if "/RozeSummon " in event and raye and roze:
+                flag(line, "normal Roze with Raye offered")
+            if "/LinkageEffect " in event and plan:
+                pending = plan
+            if "/PowerEffect " in event or "/71599345/PlannedRefill " in event:
+                power = None
+        if "Linkage replan unavailable=" in event:
+            pending = None
+        if pending and "own access card=" in event and "zone=MonsterZone previous=0" in event:
+            actual = int(event.split("own access card=")[1].split()[0])
+            if {76072561: 76072561, 63288574: 63288573}.get(actual, actual) != pending:
+                flag(line, "Linkage summon differs from plan")
+            pending = None
+        if "chainResult " in event and "index=1" in event:
+            pending = None
+        if "Engage commit search=" in event:
+            search = event.split("Engage commit search=")[1].split()[0]
+        if search and "Engage resolve search=" in event:
+            if event.split("Engage resolve search=")[1].split()[0] != search:
+                flag(line, "Engage offered target changed")
+            search = None
+        if ":offers]" in event:
+            power = line if "phase=End " in event and "71599345@SpellZone" in event else None
+        if power and "movement=LoseField" in event:
+            flag(power, "Power passed before field loss")
+            power = None
+        if "review alternative projected=" in event:
+            flag(line, "check tactical override")
+        if "review returned control card=" in event and "attacked=False" in event:
+            flag(line, "returned control without attack")
+    return flags
+
+
 def grade(text, outcome, deck_name):
     turns = list(re.finditer(r"turn start=(\d+) player=([01])", text))
     check(turns and [int(t[1]) for t in turns] == list(range(1, len(turns) + 1)), "Missing turn")
@@ -145,7 +202,7 @@ def grade(text, outcome, deck_name):
     return dict(hand=hand, firstAttackTurn=first_attack, turns=len(turns),
                 lastPlayer=int(turns[-1][2]), lastStartLP=int(lp[1]), otk=otk,
                 route=route, surviveWin=recovered, surviveEvidence=evidence,
-                won=won, passed=passed)
+                won=won, passed=passed, review=behavior_review(text))
 
 
 def duel(cfg, target, index):
@@ -198,11 +255,12 @@ def report(cfg, summary):
         totals.append("<tr>" + "".join("<td>" + html.escape(v) + "</td>" for v in values) + "</tr>")
         for g in stage["games"]:
             rows.append("<tr><td>{}</td><td><a href='{}'>#{}</a></td><td>{}</td><td>{}</td>"
-                        "<td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+                        "<td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
                             html.escape(stage["target"]), html.escape(g["log"]), g["game"],
                             g.get("firstAttackTurn", "?"), g.get("turns", "?"), g.get("lastStartLP", "?"),
                             g.get("result"), g.get("route", "Invalid") + (" PASS" if g.get("passed") else " FAIL"),
-                            ", ".join(g.get("hand", []))))
+                            ", ".join(g.get("hand", [])), "<br>".join(
+                            "T{turn} L{line} {kind}".format(**note) for note in g.get("review", []))))
     doc = """<!doctype html><meta charset="utf-8"><title>Sky Striker Alter</title>
 <style>body{font:16px system-ui;background:#0d1b30;color:#e2ebfa;padding:3vw}td,th{padding:9px;
 text-align:left;border-bottom:1px solid #3a4864}a,b{color:#7ee9da}</style>
@@ -211,7 +269,7 @@ text-align:left;border-bottom:1px solid #3a4864}a,b{color:#7ee9da}</style>
                               for s in summary["stages"]) + "</p>"
     doc += "<p>OTK counts first eligible turn lethal for the two opening gates and one-turn lethal from 8000+ LP elsewhere. Survive requires verified missing access and a later win. Other wins never count as either. An invalid game blocks the stage.</p>"
     doc += "<table><tr><th>Opponent</th><th>OTK / valid</th><th>Survive wins / attempts</th><th>Other wins</th><th>All wins / valid</th><th>Invalid</th><th>Verdict</th></tr>" + "".join(totals) + "</table>"
-    doc += "<table><tr><th>Deck</th><th>Log</th><th>First attack turn</th><th>End turn</th><th>LP at start of last turn</th><th>Result</th><th>Gate</th><th>Opening five</th></tr>"
+    doc += "<table><tr><th>Deck</th><th>Log</th><th>First attack turn</th><th>End turn</th><th>LP at start of last turn</th><th>Result</th><th>Gate</th><th>Opening five</th><th>Review flags (turn and log line, ungraded)</th></tr>"
     (cfg.out / "index.html").write_text(doc + "".join(rows) + "</table>", encoding="utf8")
 
 

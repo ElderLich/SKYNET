@@ -1,7 +1,7 @@
 """Offline checks for the Sky Striker exam scorer, never used to seed rooms."""
 import unittest
 
-from sky2026_exam import GATES, grade, metrics, survival_evidence
+from sky2026_exam import GATES, behavior_review, grade, metrics, survival_evidence
 
 
 class ExamScoring(unittest.TestCase):
@@ -21,6 +21,22 @@ class ExamScoring(unittest.TestCase):
         if won:
             lines.append("(1 got damage , LifePoint left = 0)")
         return dict(status="passed", **grade("\n".join(lines), "win" if won else "loss", deck or GATES[0]))
+
+    def test_review_wins_without_changing_grades(self):
+        text = """turn start=1 player=0
+main routes=Summon/26077387/RayeSummon,Summon/37351133/RozeSummon
+route handler=Summon/37351133/RozeSummon desc=0 committed=True
+[SkyStriker2026:RDA] route=Linkage fuel -> Zero > Zero search -> Engage
+route handler=Activate/9726840/LinkageEffect desc=0 committed=True
+own access card=63288574 zone=MonsterZone previous=0
+turn start=2 player=1
+[SkyStriker2026:offers] phase=End chain=1 cards=71599345@SpellZone
+live result movement=LoseField
+Duel finished result: Win"""
+        self.assertEqual([x["line"] for x in behavior_review(text)], [3, 6, 8])
+        clean = text.replace("63288574", "76072561").replace("/RozeSummon desc", "/RayeSummon desc")
+        clean = clean.replace("live result", "route handler=Activate/71599345/PowerEffect desc=0 committed=True\nlive result")
+        self.assertEqual(behavior_review(clean), [])
 
     def test_disjoint_denominators(self):
         games = [self.record(), self.record(False), self.record(engine=True, timing=3),

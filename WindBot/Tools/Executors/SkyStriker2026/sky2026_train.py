@@ -230,6 +230,33 @@ def score(row):
     return result + max(-.45, min(.45, value))
 
 
+def matched_gain(child, parent, index):
+    """Credit the first changed choice through the next turn boundary."""
+    delta = score(child) - score(parent)
+    if child["otk"] or parent["otk"] or child["result"] != parent["result"]:
+        return delta
+    step = child["steps"][index]
+    turn = step.get("turn")
+    if not turn:
+        return delta
+
+    def after(row):
+        return next((c for c in row.get("checkpoints", []) if c["turn"] == turn + 1), None)
+
+    a, b = after(child), after(parent)
+    if not a or not b or a["player"] != b["player"]:
+        return delta
+
+    def position(point):
+        own, enemy, hand, monsters, back, blockers, traps, _, _ = point["state"]
+        return ((min(8000, own) - min(8000, enemy)) / 16000
+                + .04 * (hand + monsters + back - blockers - traps))
+
+    # Use only the first paired checkpoint. Unverified review flags from
+    # successful duels never become rewards, and an earlier win remains stronger.
+    return delta + max(-.2, min(.2, position(a) - position(b)))
+
+
 def command(steps):
     return "wind26" + "".join(f"-{s['node'][:24]}.{s['pick']}" for s in steps if s["pick"] != s["offers"][0])
 
@@ -423,8 +450,13 @@ def update_hand(db, seed, opponent, rows, cycle, rejected=()):
         parent = valid[command(row["steps"][:i])][0]
         best = max((g for k, (g, _) in valid.items() if k == mode or k.startswith(mode + "-")), key=score)
         s = row["steps"][i]
+        # A planner vote is for a whole proposed route. Do not attribute
+        # a later independent trial's rescue to this first decision.
+        if s["ctx"].startswith("mainRoute."):
+            best = row
+        gain = matched_gain(row, parent, i) if best is row else score(best) - score(parent)
         db.execute("INSERT INTO evidence VALUES(?,?,?,?,?,?,?)", (seed, s["node"], sha(s["ctx"]),
-                   s["pick"], score(best) - score(parent), int(best["otk"]), cycle))
+                   s["pick"], gain, int(best["otk"]), cycle))
     priority = 0
     if not solved and len(rows) < 13 and next_mode(rows, rejected):
         priority = 1 + 3 * (base["result"] == "loss") + int(bool(base["end"] and base["end"][-1])) - len(rows) / 16
@@ -467,7 +499,7 @@ def fit_with_transfer(db, cache=None):
                 rows = games(db, seed)[:depth]
                 check(len(rows) == depth and all(row["version"] == expected_version for row in rows),
                       "Incomplete or foreign training data")
-                cache[seed] = depth, transfer.observations(forks(rows), command, score)
+                cache[seed] = depth, transfer.observations(forks(rows), command, matched_gain)
             yield seed, opponent, cache[seed][1]
 
     probes = {}

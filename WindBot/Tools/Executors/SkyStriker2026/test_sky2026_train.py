@@ -214,6 +214,21 @@ class TrainingTests(unittest.TestCase):
             rows.append(child)
         self.assertEqual(len(m.forks(rows)), 4)
 
+    def test_same_result_still_compares_next_turn_after_choice(self):
+        a = game(4)
+        a["steps"][0].update(turn=2, ctx="mainRoute.main.body.bare.none.other.low.quiet.1")
+        a["checkpoints"] = [dict(turn=3, player=1, state=[8000, 8000, 2, 1, 1, 1, 0, 3, 0])]
+        b = fork(a, False)
+        b["checkpoints"][0]["state"][1] = 4800
+        self.assertEqual(m.score(a), m.score(b))
+        self.assertAlmostEqual(m.matched_gain(b, a, 0), .2)
+        m.update_hand(self.db, 4, "Burn", [a, b], 1)
+        self.assertAlmostEqual(self.db.execute("SELECT gain FROM evidence").fetchone()[0], .2)
+        b["result"] = "loss"
+        self.assertLess(m.matched_gain(b, a, 0), 0)
+        b["checkpoints"] = []
+        self.assertEqual(m.matched_gain(b, a, 0), m.score(b) - m.score(a))
+
     def test_survival_credit_is_bounded_and_loses_to_wins(self):
         a = game(3)
         b = deepcopy(a)
