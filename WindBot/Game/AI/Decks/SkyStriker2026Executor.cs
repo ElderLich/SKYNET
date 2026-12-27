@@ -1984,6 +1984,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.UpstartGoblin, DrawForAttackGap);
             AddExecutor(ExecutorType.SpSummon, CardId.Azalea, ClearRiskBeforeBattle);
             AddExecutor(ExecutorType.Repos, RestorePairAttacks);
+            AddExecutor(ExecutorType.SpellSet, ReserveBattleRestart);
             AddExecutor(ExecutorType.GoToBattlePhase, BattleLethalToBattle);
 
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, AshBlossomEffect);
@@ -2573,9 +2574,13 @@ namespace WindBot.Game.AI.Decks
 
         private bool ProjectKagariBridge(ClientCard removed, string source)
         {
+            return CheckKagariBridge(CreateBattlePosition(false), removed, source);
+        }
+
+        private bool CheckKagariBridge(BattlePosition projected, ClientCard removed, string source)
+        {
             // A spell and Linkage reach the GY, then Kagari recovers one.
             // Count neither a lucky draw nor an initial Linkage boost.
-            BattlePosition projected = CreateBattlePosition(false);
             if (!projected.RayeAccess || !projected.RozeAccess || projected.Linkages < 1)
                 return false;
             if (removed != null) projected.Enemy.RemoveAll(c => c.Card == removed);
@@ -4914,6 +4919,31 @@ namespace WindBot.Game.AI.Decks
             return blocker;
         }
 
+        private bool CanRestartBattle()
+        {
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.CurrentChain.Count == 0 &&
+                !KagariSummoned && !ZeroSummoned && !ZeroEffectSpent && !GraveRedirectActive() &&
+                Bot.HasInExtra(CardId.Kagari) && Bot.HasInExtra(CardId.Zero) &&
+                Enemy.GetMonsterCount() == 0 && !BlocksBattleProjection();
+        }
+
+        private bool ReserveBattleRestart()
+        {
+            // A set can take out our only attacker before the first hit.
+            // Test that loss with zero credit for either the attack or the
+            // lost monster's grave effect. Keep the primary line unchanged.
+            if (Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null ||
+                !Duel.MainPhase.CanBattlePhase || !Enemy.GetSpells().Any(c => c.IsFacedown()) ||
+                Bot.GetMonsterCount() != 1 || Bot.GetSpells().Any() || !HasUsableLinkage() ||
+                !CanRestartBattle() || !GetBattleRoute().ConditionalFinish) return false;
+            var fuel = Duel.MainPhase.SpellSetableCards.FirstOrDefault(c =>
+                c.IsCode(CardId.UpstartGoblin) && c.Location == CardLocation.Hand);
+            if (fuel == null || fuel != Card) return false;
+            var projected = CreateBattlePosition(false);
+            projected.Own.Clear();
+            return CheckKagariBridge(projected, null, "reserve after lost attacker");
+        }
+
         private bool ClearRiskBeforeBattle()
         {
             // A conditional finish may assume a set will not respond. Spend
@@ -5241,6 +5271,17 @@ namespace WindBot.Game.AI.Decks
 
             if (Duel.Phase > DuelPhase.Main1 && Duel.Phase < DuelPhase.Main2)
             {
+                if (Bot.GetMonsterCount() == 0 && CanRestartBattle())
+                {
+                    var spare = Bot.GetSpells().FirstOrDefault(c => c != Card && c.IsFacedown() &&
+                        c.IsCode(CardId.UpstartGoblin));
+                    if (spare != null && ProjectKagariBridge(null, "restart after lost attacker"))
+                    {
+                        BattleSummonTarget = CardId.Kagari;
+                        LinkageOtkSendTarget = spare;
+                        return true;
+                    }
+                }
                 if (SplitBlocker(Bot.GetMonsters().FirstOrDefault(c => c.IsCode(CardId.Zero))) != null)
                     return false;
                 ClientCard spentHayate = Bot.GetMonsters().FirstOrDefault(c =>

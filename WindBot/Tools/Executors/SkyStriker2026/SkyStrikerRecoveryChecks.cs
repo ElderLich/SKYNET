@@ -2366,6 +2366,29 @@ internal static class SkyStrikerRecoveryChecks
             var widow = f.Add(98338153, 0, CardLocation.Hand);
             return !f.Handler("WidowAnchorEffectFirst", widow);
         });
+        Check("Reserve a restart only against exposed attacks", "zero credit for Raye, recheck remaining fuel after removal", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            foreach (int id in new[] { 63288574, 76072561, 90673289, 8491309 }) f.Add(id, 0, CardLocation.Extra);
+            foreach (int id in new[] { 63166095, 98338153, 9726841, 20508881 }) f.Add(id, 0, CardLocation.Grave);
+            var body = f.Add(26077389, 0, CardLocation.MonsterZone);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            var draw = f.Add(70368879, 0, CardLocation.Hand);
+            f.Duel.MainPhase.SpellSetableCards.Add(draw);
+            if (f.Handler("ReserveBattleRestart", draw)) return false;
+            f.Add(10045474, 1, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            if (!f.Handler("ReserveBattleRestart", draw)) return false;
+            f.Duel.Fields[0].Hand.Remove(draw);
+            var fuel = f.Add(70368879, 0, CardLocation.SpellZone);
+            fuel.Position = (int)CardPosition.FaceDownDefence;
+            if (f.Handler("ReserveBattleRestart", draw)) return false;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[0].MonsterZone[body.Sequence] = null;
+            return f.Offer(link) == 0 && Read(f.Bot, "LinkageOtkSendTarget") == fuel &&
+                (int)Read(f.Bot, "BattleSummonTarget") == 63288573;
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

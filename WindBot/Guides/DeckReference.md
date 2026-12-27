@@ -1373,6 +1373,8 @@ summon. The executor checks the replacement again after the chain.
 
 The battle search may project through a face-up Effect Monster when its parsed registrations contain only ignition or normal-summon triggers. This is conditional damage. Unresolved scripts, dangerous defenders and face-down monsters still block the projection. Before using Upstart or taking control voluntarily, the executor checks an offered Hayate conversion and counts the departing Ace as grave access. A response or changed offer requires a fresh decision.
 
+When a set threatens an otherwise sufficient attack, the executor can set a spare Upstart only if the modeled Kagari restart still reaches current LP without the attacker. It rechecks the actual empty board and the remaining spell before selecting fuel. This models a single interruption and does not identify the set or assume another response will succeed.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its
