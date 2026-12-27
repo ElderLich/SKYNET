@@ -1327,7 +1327,10 @@ Extra Deck prompt checks the actual offers. A missing target is logged as
 own prompt. A planned Zero search keeps its target when offered. Optional
 Roze and the Camellia send are separate windows. The executor checks the
 pair again after the summon and avoids crossing the four-spell limit with
-Vision before the send. Vision can wait when its search is spent and
+Vision before the send. The quick-effect prompt following a summon
+can still contain stale Main Phase offers. With two eligible materials
+or a live Camellia, the bot defers Vision to the next idle prompt and
+checks the actual options again. Vision can wait when its search is spent and
 drawing risks the last Linkage. A lone set Power can draw in the opposing
 End Phase or chain to removal even with follow-up in hand. The executor
 also checks for exposed Aces and for control changes that block spells.

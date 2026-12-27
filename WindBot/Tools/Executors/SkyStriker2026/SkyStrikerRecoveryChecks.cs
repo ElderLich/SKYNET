@@ -1635,6 +1635,31 @@ internal static class SkyStrikerRecoveryChecks
             }
             return true;
         });
+        Check("Wait across summon prompts", "two bodies, fresh Camellia and unavailable idle ignition", "True", () =>
+        {
+            foreach (bool linked in new[] { false, true })
+            {
+                var f = new Fixture(3, 0);
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(63166095) });
+                foreach (int id in new[] { 76072561, 63288574 }) f.Add(id, 0, CardLocation.Extra);
+                if (linked) f.Add(63013339, 0, CardLocation.MonsterZone, 5);
+                else
+                {
+                    f.Add(63013339, 0, CardLocation.Extra);
+                    f.Add(14558127, 0, CardLocation.MonsterZone, 0);
+                    f.Add(26077389, 0, CardLocation.MonsterZone, 1);
+                }
+                var vision = f.Add(20508881, 0, CardLocation.Hand);
+                f.Add(5318639, 0, CardLocation.Hand);
+                foreach (int id in new[] { 20508881, 98338153, 70368879 }) f.Add(id, 0, CardLocation.Grave);
+                if (!f.Handler("RadiantTyphoonVisionEffect", vision)) return false;
+                f.Bot.OnSelectChain(new[] { vision });
+                if (f.Handler("RadiantTyphoonVisionEffect", vision)) return false;
+                f.Duel.MainPhase = new MainPhase();
+                if (!f.Handler("RadiantTyphoonVisionEffect", vision)) return false;
+            }
+            return true;
+        });
         Check("Preserve a live mill", "Vision waits for the pair only before the fourth spell", "True", () =>
         {
             var f = new Fixture(3, 0);

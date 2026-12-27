@@ -4336,6 +4336,19 @@ namespace WindBot.Game.AI.Decks
                 Duel.CurrentChain.Count != 0 || !CanBuildMillPackage() ||
                 GetSpellCountInGrave() < 2 || HasUsableLinkage() ||
                 !HasVisionPayment(Card) || VisionDrawSpent) return false;
+            // Fast-effect prompts after a summon still carry the previous
+            // idle offers. Wait for the next real idle list before ruling
+            // out the link or its ignition. Never wait through a real chain.
+            if (InReactionWindow && Duel.Phase == DuelPhase.Main1)
+            {
+                var bodies = Bot.GetMonstersInMainZone();
+                if (Bot.GetMonsters().Any(c => c.IsCode(CardId.Camellia) &&
+                    c.IsFaceup() && !c.IsDisabled())) return true;
+                if (!CamelliaSummoned && Bot.HasInExtra(CardId.Camellia) &&
+                    Bot.GetMonstersExtraZoneCount() == 0 && bodies.Count == 2 &&
+                    bodies.All(c => c.IsFaceup() && LowLevelMaterial(c) &&
+                        !ControlledEnemyCards.Contains(c))) return true;
+            }
             if (Bot.HasInMonstersZone(CardId.Camellia))
                 return Duel.MainPhase != null && Duel.MainPhase.ActivableCards.Any(c =>
                     c.IsCode(CardId.Camellia) && !c.IsDisabled());
