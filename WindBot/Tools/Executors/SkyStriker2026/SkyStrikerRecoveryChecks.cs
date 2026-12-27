@@ -150,6 +150,32 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(98338153, 0, CardLocation.SpellZone, 1);
             return !f.Handler("PowerEffect", power);
         });
+        Check("Dig past unusable interaction", "no starter, then a live negate target appears", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Fields[0].Init(12, 0, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            var power = f.Add(71599346, 0, CardLocation.Hand);
+            f.Add(98338153, 0, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            if (!f.Handler("PowerEffect", power) || (int)Read(f.Bot, "PowerMode") != 3) return false;
+            f.Add(26077389, 1, CardLocation.MonsterZone);
+            return !f.Handler("PowerEffect", power);
+        });
+        Check("Remove the blocker under a replacement", "only the resolving spell can pay for Linkage", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 8000;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            foreach (int id in new[] { 63288574, 76072561, 90673289, 87746184 })
+                f.Add(id, 0, CardLocation.Extra);
+            var blocker = f.Add(89631139, 1, CardLocation.MonsterZone);
+            if (Call(f.Bot, "FindFallenBattleTarget") != null) return false;
+            f.Add(9726841, 0, CardLocation.Hand);
+            if (Call(f.Bot, "FindFallenBattleTarget") != blocker) return false;
+            blocker.Position = (int)CardPosition.FaceDownDefence;
+            return Call(f.Bot, "FindFallenBattleTarget") == null;
+        });
         Check("Rebuild protects future sets", "uncovered declaration expires after turn", "True", () =>
         {
             var f = new Fixture(2, 0);
@@ -216,6 +242,52 @@ internal static class SkyStrikerRecoveryChecks
                 f.Duel.Fields[0].HasInHand(9726840)) return false;
             f.Duel.MainPhase.ActivableCards.Clear();
             return !(bool)Call(f.Bot, "ProjectReplacementLethal");
+        });
+        Check("Preserve two offered materials before a paid draw", "requires a defensive body and a partner", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63013339, 76072561, 63288574 })
+                f.Add(id, 0, CardLocation.Extra);
+            var draw = f.Add(70368879, 0, CardLocation.Hand);
+            f.Duel.MainPhase.MonsterSetableCards.Add(f.Add(59438930, 0, CardLocation.Hand));
+            if (!f.Handler("UpstartGoblinEffect", draw)) return false;
+            f.Duel.MainPhase.MonsterSetableCards.Add(f.Add(14558127, 0, CardLocation.Hand));
+            return !f.Handler("UpstartGoblinEffect", draw);
+        });
+        Check("Use the direct attack to supply the missing attribute", "Hayate, one blocker, no Kagari left", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 8000;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(90673289, 0, CardLocation.Extra);
+            f.Add(8491309, 0, CardLocation.MonsterZone, 5);
+            var defender = f.Add(32274490, 1, CardLocation.MonsterZone);
+            Set(defender, "Attack", 500);
+            if ((bool)Read(Call(f.Bot, "GetBattleRoute", false), "Lethal")) return false;
+            f.Add(9726841, 0, CardLocation.Hand);
+            var route = Call(f.Bot, "GetBattleRoute", false);
+            return (bool)Read(route, "Lethal") && (int)Read(route, "Damage") == 8500 &&
+                (int)Call(f.Bot, "HayateBattleSend", 0) == 26077387 &&
+                (int)Call(f.Bot, "HayateBattleSend", (int)CardAttribute.Dark) == 37351133;
+        });
+        Check("Compare the set spell with its paid draw", "only spend it when the attack covers LP", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 8000;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            foreach (int id in new[] { 63288574, 76072561, 90673289 })
+                f.Add(id, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Hand);
+            var draw = f.Add(70368879, 0, CardLocation.Hand);
+            if ((bool)Call(f.Bot, "CanSendDrawForFinish")) return false;
+            f.Duel.MainPhase.SpellSetableCards.Add(draw);
+            if (f.Handler("UpstartGoblinEffect", draw) || !f.Handler("SetUrgentLinkageFuel", draw)) return false;
+            f.Duel.Fields[1].LifePoints = 9000;
+            return f.Handler("UpstartGoblinEffect", draw);
         });
         Check("Build a two-turn exit from non-starters", "set the stronger defender, preserve hand if no partner", "True", () =>
         {
@@ -996,6 +1068,50 @@ internal static class SkyStrikerRecoveryChecks
             return (int)Call(f.Bot, "GetZeroDestroyScore", field) == 0 &&
                 (int)Call(f.Bot, "GetSpellTrapDestructionScore", field) == 0 &&
                 !f.Handler("ZeroEffect", zero, 1);
+        });
+        Check("Attack penalties do not interrupt but can invalidate forecasts", "negative, variable and positive modifiers", "True", () =>
+        {
+            foreach (int id in new[] { 35956022, 22702055, 45778932 })
+            {
+                var f = new Fixture(2, 0);
+                var field = f.Add(id, 1, CardLocation.SpellZone, 5);
+                f.Add(32274490, 1, CardLocation.MonsterZone);
+                f.Add(9726841, 0, CardLocation.Hand);
+                f.Add(76072561, 0, CardLocation.Extra);
+                var spell = f.Add(38817296, 0, CardLocation.Hand);
+                f.Duel.Phase = DuelPhase.Standby;
+                if (!(bool)Call(f.Bot, "IsOnlyStatChange", field) ||
+                    (bool)Call(f.Bot, "IsPassiveCombatField", field) != (id == 45778932) ||
+                    (int)Call(f.Bot, "GetZeroDestroyScore", field) != 0 ||
+                    f.Handler("UltimateSkyEffect", spell)) return false;
+            }
+            return true;
+        });
+        Check("Wait for public summon evidence", "standby, a single attacker, then a summon effect", "True", () =>
+        {
+            var f = new Fixture(2);
+            f.Duel.Fields[0].Init(15, 0, 0);
+            var draw = f.Add(23434538, 0, CardLocation.Hand);
+            f.Duel.Phase = DuelPhase.Standby;
+            if (f.Handler("RespondToSummonWindow", draw)) return false;
+            f.Duel.Phase = DuelPhase.Main1;
+            var raye = f.Add(26077387, 1, CardLocation.MonsterZone);
+            if (f.Handler("RespondToSummonWindow", draw)) return false;
+            f.Chain(raye, 0);
+            return f.Handler("RespondToSummonWindow", draw);
+        });
+        Check("Price a speculative draw against a material", "only an extra copy is expendable", "True", () =>
+        {
+            var f = new Fixture(2);
+            f.Duel.Fields[0].Init(15, 0, 0);
+            var draw = f.Add(23434538, 0, CardLocation.Hand);
+            f.Add(63013339, 0, CardLocation.Extra);
+            f.Add(14558127, 0, CardLocation.MonsterZone).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(32274490, 1, CardLocation.MonsterZone);
+            f.Add(89631139, 1, CardLocation.MonsterZone, 1);
+            if (f.Handler("RespondToSummonWindow", draw)) return false;
+            f.Add(59438930, 0, CardLocation.Hand);
+            return f.Handler("RespondToSummonWindow", draw);
         });
         Check("Separate stat modifiers from unknown protection", "visible field script, then hidden back row", "True", () =>
         {

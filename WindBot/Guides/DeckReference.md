@@ -738,6 +738,25 @@ The line depends on the chain resolving and requires new offers for
 each follow-up. The exam counts every shuffled deal, including hands
 without a playable starter.
 
+Hayate can attack directly past a blocker and send a missing LIGHT or
+DARK Ace for a held Linkage. The battle planner checks the direct-attack
+offer and recalculates after the send. If the prior field only modifies
+stats, Ultimate Sky waits for the main phase before committing resources.
+Variable or negative ATK modifiers still block a lethal forecast when
+their impact on a future attacker is unknown.
+
+With an empty monster zone, the planner compares resolving removal and
+a set spell as possible Linkage material before using an LP-granting draw.
+Two offered effect monsters can instead be reserved over two turns.
+With no starter on an attack turn, Power can risk losing unused sets if
+they have no current target. Future draws and survival of the set monster
+are never guaranteed.
+
+Maxx "C" looks for a public summon operation in the opponent's latest
+chain link or at least two face-up materials during their main phase.
+A speculative activation preserves the last partner for a surviving
+body. An inherent summon from an empty board can still go unanswered.
+
 For a single discard after a draw, the executor compares remaining access
 to a starter, attacker replacement, search and draw. The last two come
 from possible Lua operations when live reading is enabled. Conditional
