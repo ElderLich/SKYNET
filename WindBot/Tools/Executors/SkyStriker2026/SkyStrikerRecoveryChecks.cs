@@ -161,6 +161,36 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(26077389, 1, CardLocation.MonsterZone);
             return !f.Handler("PowerEffect", power);
         });
+        Check("Banish before normal summon", "require the summon offer, ignore unknown DEF", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 8000;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            var power = f.Add(71599346, 0, CardLocation.Hand);
+            var raye = f.Add(26077389, 0, CardLocation.Hand);
+            foreach (int id in new[] { 63288574, 76072561, 90673289, 8491309 })
+                f.Add(id, 0, CardLocation.Extra);
+            var target = f.Add(89631139, 1, CardLocation.MonsterZone);
+            target.Position = (int)CardPosition.FaceDownDefence;
+            if ((bool)Call(f.Bot, "ProjectOpeningRemoval", target)) return false;
+            f.Duel.MainPhase.SummonableCards.Add(raye);
+            if (!f.Handler("PowerEffect", power) || (int)Read(f.Bot, "PowerMode") != 2 ||
+                Read(f.Bot, "PowerTarget") != target) return false;
+            f.Add(32274490, 1, CardLocation.MonsterZone, 1);
+            return !(bool)Call(f.Bot, "ProjectOpeningRemoval", target);
+        });
+        Check("Clear an attacker with a replaceable answer", "require the remaining search and the next cost", "True", () =>
+        {
+            var f = new Fixture(2);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(30271097) });
+            var guard = f.Add(32274490, 1, CardLocation.MonsterZone);
+            f.Add(87746184, 0, CardLocation.Extra);
+            if (Call(f.Bot, "GetFallenAndVirtuousDestroyTarget") != null) return false;
+            f.Add(78397661, 0, CardLocation.Extra);
+            return Call(f.Bot, "GetFallenAndVirtuousDestroyTarget") == guard;
+        });
         Check("Remove the blocker under a replacement", "only the resolving spell can pay for Linkage", "True", () =>
         {
             var f = new Fixture(2, 0);
@@ -242,6 +272,48 @@ internal static class SkyStrikerRecoveryChecks
                 f.Duel.Fields[0].HasInHand(9726840)) return false;
             f.Duel.MainPhase.ActivableCards.Clear();
             return !(bool)Call(f.Bot, "ProjectReplacementLethal");
+        });
+        Check("Keep a second recovery available", "one copy, then two with and without interaction", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            foreach (int id in new[] { 76072561, 8491309, 63288574 })
+                f.Add(id, 0, CardLocation.Extra);
+            if ((bool)Call(f.Bot, "CanBankOpeningReplacement")) return false;
+            f.Add(63288574, 0, CardLocation.Extra);
+            if ((bool)Call(f.Bot, "CanBankOpeningReplacement")) return false;
+            f.Add(10045474, 0, CardLocation.Hand);
+            return (bool)Call(f.Bot, "CanBankOpeningReplacement");
+        });
+        Check("Recheck the offered draw after setting a partner", "one remaining body, then none", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63013339, 76072561, 63288574 })
+                f.Add(id, 0, CardLocation.Extra);
+            f.Add(14558127, 0, CardLocation.MonsterZone).Position = (int)CardPosition.FaceDownDefence;
+            var draw = f.Add(70368879, 0, CardLocation.Hand);
+            if (!f.Handler("UpstartGoblinEffect", draw)) return false;
+            f.Add(59438930, 0, CardLocation.Hand);
+            return !f.Handler("UpstartGoblinEffect", draw);
+        });
+        Check("Reserve space while recovering Linkage", "hold Roze on the Kagari chain", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var kagari = f.Add(63288574, 0, CardLocation.MonsterZone, 5);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Grave);
+            var roze = f.Add(37351134, 0, CardLocation.Hand);
+            f.Chain(kagari, 0);
+            return !f.Handler("RozeEffect", roze);
+        });
+        Check("Reserve a pending split", "no receipt and the opponent can still intervene", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            f.Chain(f.Add(76072561, 0, CardLocation.MonsterZone, 5), 1);
+            if (!(bool)Call(f.Bot, "AwaitBattleContinuation")) return false;
+            f.Chain(f.Add(10045474, 1, CardLocation.SpellZone), 0);
+            return !(bool)Call(f.Bot, "AwaitBattleContinuation");
         });
         Check("Preserve two offered materials before a paid draw", "requires a defensive body and a partner", "True", () =>
         {

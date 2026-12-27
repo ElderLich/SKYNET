@@ -1739,11 +1739,26 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanStartAgainstStatField()
+        {
+            // A stat modifier can make the final damage uncertain without
+            // invalidating Raye's tag or the subsequent search.
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.CurrentChain.Count == 0 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
+                !RayeTagSpent && !ZeroSummoned && !KagariSummoned && CanSearchBattleLinkage() &&
+                Bot.HasInExtra(CardId.Zero) && Bot.HasInExtra(CardId.Kagari) &&
+                !Bot.HasInHand(CardId.Engage) && Enemy.GetSpells().Any(IsOnlyStatChange) &&
+                Enemy.GetSpells().All(IsOnlyStatChange) && Enemy.GetMonsterCount() <= 1 &&
+                Enemy.GetMonsters().All(c => c.IsFaceup() && !c.HasType(CardType.Effect) &&
+                    c.IsAttack() && c.Attack < 1500);
+        }
+
         private bool OpenRayeAttack()
         {
             return Bot.GetMonsterCount() == 0 &&
-                (RayeAttackWindow() || CanBridgeWithHayate() && Bot.HasInExtra(CardId.Hayate) &&
-                !NormalSummoned && !Bot.HasInHand(CardId.Engage)) && !GetBattleRoute().Lethal;
+                (RayeAttackWindow() || ProjectStarterLethal(false) ||
+                CanBridgeWithHayate() && Bot.HasInExtra(CardId.Hayate) && !NormalSummoned ||
+                CanStartAgainstStatField()) && !GetBattleRoute().Lethal;
         }
 
         private bool TryVisionBeforeRemoval()
@@ -2419,6 +2434,28 @@ namespace WindBot.Game.AI.Decks
             return route.Lethal;
         }
 
+        private bool ProjectOpeningRemoval(ClientCard blocker)
+        {
+            if (blocker == null || Duel.Player != 0 || Duel.Turn <= 1 ||
+                Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null ||
+                !Duel.MainPhase.CanBattlePhase || NormalSummoned || Bot.GetMonsterCount() != 0 ||
+                Enemy.GetMonsterCount() != 1 || !Enemy.GetMonsters().Contains(blocker) ||
+                GraveRedirectActive() || HasUnmodeledBattleDefense(blocker) ||
+                !Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Raye)) ||
+                ProjectStarterLethal(false)) return false;
+            // A single legal banish before the normal summon can preserve
+            // the first 1500 damage. Do not assume a draw or hidden DEF.
+            var projected = CreateBattlePosition(false);
+            projected.Enemy.Clear();
+            projected.Spells++;
+            projected.Own.Add(new BattleBody { Id = CardId.Raye, Attack = 1500,
+                AttackPosition = true, Attribute = (int)CardAttribute.Dark });
+            var route = new BattleRoute();
+            SearchBattle(projected, route, Math.Max(1, Enemy.LifePoints));
+            if (route.Lethal) Audit("conditional banish before normal damage=" + route.Damage);
+            return route.Lethal;
+        }
+
         private bool PowerEffect()
         {
             bool defending = Duel.Player == 1;
@@ -2436,7 +2473,12 @@ namespace WindBot.Game.AI.Decks
             PowerTarget = null;
             PowerMode = 0;
             bool refill = CanRefillBeforeAttack();
-            if (!defending && ProjectPowerBridge(targets.FirstOrDefault()))
+            if (!defending && ProjectOpeningRemoval(targets.FirstOrDefault()))
+            {
+                PowerTarget = targets[0];
+                refill = false;
+            }
+            else if (!defending && ProjectPowerBridge(targets.FirstOrDefault()))
             {
                 PowerTarget = targets.FirstOrDefault();
                 refill = PowerTarget == null;
@@ -2584,6 +2626,11 @@ namespace WindBot.Game.AI.Decks
             int currentControler, int currentLocation)
         {
             if (card != null && card == openingSpell) openingSpell = null;
+            if (card != null && currentControler == 0 && Duel.Turn >= 1 && Duel.Turn <= 3 &&
+                (currentLocation == (int)CardLocation.Hand ||
+                 currentLocation == (int)CardLocation.MonsterZone))
+                Audit("own access card=" + card.Id + " zone=" + (CardLocation)currentLocation +
+                    " previous=" + previousControler);
             if (card != null && Duel.SolvingChainIndex == 0 && previousControler == 1 && currentControler == 1 &&
                 previousLocation == (int)CardLocation.Hand && currentLocation == (int)CardLocation.SpellZone &&
                 card.IsFaceup()) openingSpell = card;
@@ -3920,7 +3967,12 @@ namespace WindBot.Game.AI.Decks
                 return false;
             // The searched card is not in hand yet. Its zone requirement
             // matters throughout the search, even before a summon is pending.
-            return OutcomeReceipts.Any(receipt => receipt.Summon != 0) ||
+            // Tribute costs can remove the source before the summon offer.
+            // Keep the zone free even if there was no projected destination.
+            return Duel.CurrentChainInfo.Any(link => link.HasLocation(CardLocation.MonsterZone) &&
+                (link.IsActivateCode(CardId.Raye) || link.IsActivateCode(CardId.Zero) &&
+                link.ActivateDescription == Util.GetStringId(CardId.Zero, 1))) ||
+                OutcomeReceipts.Any(receipt => receipt.Summon != 0) ||
                 StrategicSearchTargetPending == CardId.Linkage && EmptyMainMonsterZone();
         }
 
@@ -4055,10 +4107,19 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Hand)
             {
                 if (AwaitBattleContinuation()) return false;
+                // The recovered spell is not in hand during the trigger chain.
+                // Leave the zone available until that recovery is resolved.
+                if (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                    EmptyMainMonsterZone() && !ZeroSummoned && Bot.HasInExtra(CardId.Zero) &&
+                    Bot.HasInGraveyard(CardId.Linkage) && !GraveRedirectActive() &&
+                    Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 &&
+                    link.IsActivateCode(CardId.Kagari)) && Duel.LastChainPlayer == 0)
+                    return false;
                 if (OwnBattle && KagariSummoned &&
                     Bot.HasInMonstersZone(CardId.Zero) && !ZeroEffectSpent && CanResolveZeroQuickEffect())
                     return false;
-                if (Bot.HasInMonstersZone(CardId.Raye) && RayeAttackWindow())
+                if (Bot.HasInMonstersZone(CardId.Raye) && (RayeAttackWindow() ||
+                    CanStartAgainstStatField() || CanBridgeWithHayate() || GetBattleRoute().Lethal))
                     return false;
                 if ((SkyWindow || OwnBattle) && (HasUsableLinkage() ||
                     Bot.HasInMonstersZone(CardId.Kagari) && Bot.HasInGraveyard(CardId.Linkage)) &&
@@ -4452,7 +4513,9 @@ namespace WindBot.Game.AI.Decks
                 return false;
 
             ClientCard pending = PendingLinkageSpell(null);
-            if (pending != null && CanUseNormalBeforeLinkage(pending)) return false;
+            if (pending != null && (CanUseNormalBeforeLinkage(pending) ||
+                Duel.Player == 0 && Duel.Phase < DuelPhase.Main1 && Duel.LastChainPlayer != 1 &&
+                !Util.IsChainTarget(Card))) return false;
             if (OpenAttackLane() && !NormalSummoned && Bot.GetMonsterCount() == 0 &&
                 Bot.HasInExtra(CardId.Kagari) && Bot.HasInExtra(CardId.Zero) &&
                 (Bot.HasInHand(CardId.Raye) || Bot.HasInHand(CardId.Roze) ||
@@ -4596,8 +4659,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool SetPlannedLinkageFuel()
         {
-            if (GraveRedirectActive() || OpenAttackLane() && !NormalSummoned &&
-                Bot.HasInHand(new[] { CardId.Raye, CardId.Roze }) && HasUsableLinkage())
+            if (GraveRedirectActive() || (OpenAttackLane() || CanBridgeWithHayate()) &&
+                !NormalSummoned && Bot.HasInHand(new[] { CardId.Raye, CardId.Roze }) && HasUsableLinkage())
                 return false;
             int plannedFuel = GetStrategicSearchTarget(
                 SkyStrategicActionKind.SetLinkageFuel);
@@ -5165,8 +5228,13 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanReservePairInsteadOfDraw()
         {
-            if (Duel.Turn != 1 || NormalSummoned || Bot.GetMonsterCount() != 0 ||
-                !CanBuildRecoveryPair() || HasNextAttackAccess()) return false;
+            if (Duel.Turn != 1 || !CanBuildRecoveryPair() || HasNextAttackAccess()) return false;
+            // Recheck after the set. The paid draw is offered again and
+            // must not consume the spell budget needed for the pair.
+            var field = Bot.GetMonstersInMainZone();
+            if (field.Count == 1 && field[0].IsFacedown() && LowLevelMaterial(field[0]) &&
+                field[0].Defense >= 1500 && Bot.Hand.Any(LowLevelMaterial)) return true;
+            if (NormalSummoned || Bot.GetMonsterCount() != 0) return false;
             var choices = Duel.MainPhase.MonsterSetableCards.Where(LowLevelMaterial).ToList();
             return choices.Count > 1 && choices.Any(c => c.Defense >= 1500);
         }
@@ -6449,6 +6517,8 @@ namespace WindBot.Game.AI.Decks
             if (DefaultCheckWhetherCardIsNegated(Card))
                 return false;
             if (Bot.HasInGraveyard(CardId.Linkage) && (GetBattleRoute(true).Lethal ||
+                Duel.Turn == 1 && Duel.Player == 0 && Bot.HasInExtra(CardId.Kagari) &&
+                Bot.HasInExtra(CardId.Hayate) && Bot.HasInExtra(CardId.Zero) && !HasUsableLinkage() ||
                 OpenAttackLane() && !ZeroSummoned && !HasUsableLinkage() && Bot.HasInExtra(CardId.Zero) ||
                 OwnBattle && EmptyMainMonsterZone() &&
                 !Bot.HasInHand(CardId.Linkage) && !Bot.GetMonsters().Any(c => c.IsCode(CardId.Kagari) && c.Attacked) &&
@@ -8232,6 +8302,17 @@ namespace WindBot.Game.AI.Decks
             return selected;
         }
 
+        private bool CanBankOpeningReplacement()
+        {
+            // Keep one Kagari for the attack turn. A second copy can return
+            // the resolving Linkage now if there is already interaction.
+            return Duel.Turn == 1 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                !KagariSummoned && !GraveRedirectActive() && Bot.HasInExtra(CardId.Hayate) &&
+                Bot.HasInExtra(CardId.Zero) && Bot.ExtraDeck.Count(c => c.IsCode(CardId.Kagari)) >= 2 &&
+                Bot.Hand.Concat(Bot.GetSpells()).Any(c => !c.IsDisabled() &&
+                    c.IsCode(CardId.InfiniteImpermanence, CardId.WidowAnchor, CardId.TheFallenAndTheVirtuous));
+        }
+
         private int[] GetLinkageExtraDeckPriority()
         {
             List<int> result = new List<int>();
@@ -8245,6 +8326,8 @@ namespace WindBot.Game.AI.Decks
                 return Bot.HasInExtra(CardId.Zero)
                     ? new[] { CardId.Zero }
                     : new int[0];
+            if (LinkageSetupToZeroPending && CanBankOpeningReplacement())
+                return new[] { CardId.Kagari, CardId.Zero };
             // Removal is still below Linkage on the chain. The old defender
             // is visible until resolution, so do not mistake it for a new one.
             bool clearing = Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 &&
@@ -9302,6 +9385,11 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnDraw(player);
             ChainInfo source = Duel.GetCurrentSolvingChainInfo();
+            // The exam observes only our resolved cards. The packet appends
+            // the new cards before this callback. Never inspect deck order.
+            if (player == 0 && Duel.Turn >= 1 && Duel.Turn <= 3)
+                Audit("own draw resolved source=" + (source == null ? 0 : source.ActivateId) +
+                    " hand=" + string.Join(",", Bot.Hand.Select(c => c.Id)));
             if (player == 0 && source != null && source.ActivatePlayer == 0 &&
                 source.IsActivateCode(CardId.RadiantTyphoonVision))
                 VisionDrawSpent = true;
@@ -9917,7 +10005,21 @@ namespace WindBot.Game.AI.Decks
             // an End Phase replacement, so it carries almost no long-term cost.
             if (Bot.HasInExtra(CardId.AlbionTheBrandedDragon) &&
                 Bot.HasInDeck(CardId.TheFallenAndTheVirtuous))
+            {
+                // With no starter, clear a lone attacker before the turn
+                // passes. Albion can replace the removal, open a zone and
+                // leave a spell in the GY. Never count an unobserved draw.
+                if (Duel.Player == 1 && Duel.CurrentChain.Count == 0 &&
+                    (Duel.Phase == DuelPhase.End || Duel.Phase == DuelPhase.Main2 ||
+                    Duel.Phase >= DuelPhase.BattleStart && Duel.Phase <= DuelPhase.Battle) &&
+                    Bot.GetMonsterCount() == 0 && Enemy.GetMonsterCount() == 1 &&
+                    target.IsMonster() && target.IsFaceup() && target.IsAttack() &&
+                    !target.HasType(CardType.Effect) && !GraveRedirectActive() &&
+                    !HasNextAttackAccess() && !HasLiveSkyStrikerAccess() &&
+                    Bot.HasInExtra(CardId.EcclesiaAndTheDarkDragon))
+                    score = Math.Max(score, 1500);
                 score += 2200;
+            }
             else
                 score -= 900;
             return score;
@@ -12038,7 +12140,8 @@ namespace WindBot.Game.AI.Decks
                 return route.Steps.Count > 0 && route.Steps[0].Kind == "attack";
             if (CanBridgeWithHayate() && Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) &&
                 c.IsFaceup() && !c.IsDisabled() && !c.Attacked && c.IsAttack())) return true;
-            return RayeAttackWindow() && Bot.GetMonsterCount() == 1 && Bot.GetMonsters().Any(c =>
+            return (RayeAttackWindow() || CanStartAgainstStatField()) &&
+                Bot.GetMonsterCount() == 1 && Bot.GetMonsters().Any(c =>
                 c.IsCode(CardId.Raye) && c.IsFaceup() && c.IsAttack() && !c.IsDisabled() && c.Attack >= 1500);
         }
 

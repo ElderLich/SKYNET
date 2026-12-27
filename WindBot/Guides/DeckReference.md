@@ -752,6 +752,16 @@ With no starter on an attack turn, Power can risk losing unused sets if
 they have no current target. Future draws and survival of the set monster
 are never guaranteed.
 
+When another Kagari and a defensive option remain available, an opening
+Linkage can recover a replacement for the attack turn. A pending Raye
+tag or Zero split reserves the summon window even after tribute costs
+move the source. An opposing response triggers a fresh chain decision.
+
+Before the normal summon, the executor can project an offered banish
+against a single blocker. It preserves the Main Monster Zone while
+Kagari recovers a replacement. Early-turn diagnostic logs record the
+bot's resolved draws and cards entering its own hand or monster zone.
+
 Maxx "C" looks for a public summon operation in the opponent's latest
 chain link or at least two face-up materials during their main phase.
 A speculative activation preserves the last partner for a surviving
