@@ -7205,7 +7205,11 @@ namespace WindBot.Game.AI.Decks
 
             int pair = PlanAcePair();
             if (!Util.IsChainTarget(Card) && (pair == CardId.Roze || pair == CardId.Camellia)) return false;
-            if (RayeAttackWindow() && !Util.IsChainTarget(Card)) return false;
+            if (!Util.IsChainTarget(Card) && (RayeAttackWindow() ||
+                CanStartAgainstStatField() && Bot.GetMonsterCount() == 1 &&
+                Card.IsFaceup() && Card.IsAttack() && Card.Attack >= 1500 &&
+                !Card.Attacked && !CanAddBattlePartner()))
+                return false;
             if (ShouldUseRayeForZeroSetup())
             {
                 RayeToZeroSetupPending = true;

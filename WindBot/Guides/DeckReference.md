@@ -1314,6 +1314,9 @@ when its recovery is no longer available.
 
 Before the turn changes, Zero can remove a set card for a replacement
 attack sequence. Remaining sets are still possible interruptions.
+When a defender leaves before battle, a remaining field spell with
+only stat effects can change the damage estimate. An untargeted Raye
+keeps the attack opportunity if the same battle entry is available.
 After a targeted removal in battle, the executor can replace Zero through
 Linkage or project a fresh attack after paying Raye. This projection omits
 the interrupted attack. A group wipe calls for a separate defensive check.

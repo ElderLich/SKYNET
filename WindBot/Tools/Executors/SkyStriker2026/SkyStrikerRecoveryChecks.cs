@@ -2130,6 +2130,24 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(89631139, 1, CardLocation.MonsterZone);
             return !(bool)Call(f.Bot, "RayeAttackWindow");
         });
+        Check("Keep Raye after clearing a defender", "fast prompt and battle entry share the stat-field line", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(63166095) });
+            foreach (int id in new[] { 76072561, 63288574, 8491309 }) f.Add(id, 0, CardLocation.Extra);
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+            f.Add(22702055, 1, CardLocation.SpellZone, 5);
+            f.Add(30271097, 0, CardLocation.Grave);
+            f.Bot.OnSelectChain(new[] { raye });
+            if (f.Handler("RayeEffect", raye)) return false;
+            f.Duel.MainPhase = new MainPhase();
+            f.Duel.MainPhase.CanBattlePhase = true;
+            if (!(bool)Call(f.Bot, "BattleLethalToBattle")) return false;
+            f.Chain(f.Add(70342110, 1, CardLocation.SpellZone), 0, raye);
+            f.Duel.ChainTargets.Add(raye);
+            return f.Handler("RayeEffect", raye);
+        });
         Check("Separate stat modifiers from unknown protection", "visible field script, then hidden back row", "True", () =>
         {
             var f = new Fixture(3, 0);
