@@ -1359,6 +1359,13 @@ the attacker. At attack declaration the target can still be marked
 unspent. Replanning a Linkage response removes that attack from the
 damage projection and requires an additional attack after replacement.
 
+The executor records monsters actually transferred from the opposing
+field by Widow Anchor or Triple Tactics Talent. Before reserving the
+normal summon for Main Phase 2 it projects an attack with an offered
+Ace. A finish that needs a transferred monster remains conditional
+until the engine offers the attack. A revival does not grant the same
+permission, and control changes and the turn boundary clear the record.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its

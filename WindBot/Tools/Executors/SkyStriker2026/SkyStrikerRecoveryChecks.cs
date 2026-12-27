@@ -2282,6 +2282,32 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(20508881, 0, CardLocation.Grave);
             return (bool)Call(f.Bot, "ClearRiskBeforeBattle") && Read(f.Bot, "AzaleaDestroyTarget") == hidden;
         });
+        Check("Use the attacker before returning it", "actual transfer, spent attacker and attack-restricted revival", "True", () =>
+        {
+            for (int scenario = 0; scenario < 3; ++scenario)
+            {
+                var f = new Fixture(2, 0);
+                f.Duel.MainPhase.CanBattlePhase = true;
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(37351134) });
+                f.Add(76072561, 0, CardLocation.Extra);
+                var borrowed = f.Add(21249921, 0, CardLocation.MonsterZone);
+                borrowed.Attacked = scenario == 1;
+                ((List<ClientCard>)Read(f.Bot, "ControlledEnemyCards")).Add(borrowed);
+                if (scenario != 2) ((HashSet<ClientCard>)Read(f.Bot, "TransferredAttackers")).Add(borrowed);
+                f.Add(34433770, 0, CardLocation.Hand);
+                var raye = f.Add(26077389, 0, CardLocation.Hand);
+                f.Duel.MainPhase.SummonableCards.Add(raye);
+                f.Bot.SetCard(ExecutorType.Summon, raye, -1);
+                if ((bool)Call(f.Bot, "CompleteTransferredAttack") != (scenario == 0)) return false;
+                if (scenario != 0) continue;
+                f.Duel.Fields[0].Hand.Remove(raye);
+                f.Add(26077389, 0, CardLocation.MonsterZone, 1);
+                object route = Call(f.Bot, "GetBattleRoute", false);
+                if (!(bool)Read(route, "ConditionalFinish") || (int)Read(route, "Damage") != 8400)
+                    return false;
+            }
+            return true;
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

@@ -1970,6 +1970,7 @@ namespace WindBot.Game.AI.Decks
         private readonly List<ClientCard> CurrentChainHandledCards = new List<ClientCard>();
         private readonly List<ClientCard> TurnNegatedCards = new List<ClientCard>();
         private readonly List<ClientCard> MultiroleSetCards = new List<ClientCard>();
+        private readonly HashSet<ClientCard> TransferredAttackers = new HashSet<ClientCard>();
         private readonly List<ClientCard> ControlledEnemyCards = new List<ClientCard>();
         private readonly Dictionary<ClientCard, int> AzureProtection = new Dictionary<ClientCard, int>();
         private int ShifterThroughTurn;
@@ -2022,6 +2023,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.PowerOfTheDuelist, PlannedRefill);
             AddExecutor(ExecutorType.Activate, CardId.UpstartGoblin, PlannedRefill);
             AddExecutor(ExecutorType.Activate, CardId.PowerOfTheDuelist, PowerEffect);
+            AddExecutor(ExecutorType.Summon, CardId.Raye, CompleteTransferredAttack);
+            AddExecutor(ExecutorType.Summon, CardId.Roze, CompleteTransferredAttack);
             AddExecutor(ExecutorType.Summon, CardId.Raye, OpenRayeAttack);
             AddExecutor(ExecutorType.Activate, CardId.RadiantTyphoonVision, TryVisionBeforeRemoval);
             AddExecutor(ExecutorType.Activate, CardId.ReinforcementOfTheArmy, ReinforcementOfTheArmyEffect);
@@ -2224,6 +2227,7 @@ namespace WindBot.Game.AI.Decks
             BattleTagTarget = 0;
             BattlePlanKey = null;
             SpellsSetThisTurn.Clear();
+            TransferredAttackers.Clear();
             BattleDecisionTraces.Clear();
             LemnisgateLinkMaterial = null;
             LemnisgateLinkDestination = 0;
@@ -2864,6 +2868,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (currentControler == 1 && currentLocation == (int)CardLocation.MonsterZone)
                     Audit("review returned control card=" + card.Id + " attacked=" + card.Attacked);
+                TransferredAttackers.Remove(card);
                 ControlledEnemyCards.Remove(card);
             }
 
@@ -2892,6 +2897,11 @@ namespace WindBot.Game.AI.Decks
             {
                 if (!ControlledEnemyCards.Contains(card))
                     ControlledEnemyCards.Add(card);
+                // A transfer from the field differs from a revival with
+                // an attack restriction. Only the host can offer an attack.
+                if (previousLocation == (int)CardLocation.MonsterZone &&
+                    solving.IsActivateCode(CardId.WidowAnchor, CardId.TripleTacticsTalent))
+                    TransferredAttackers.Add(card);
                 if (solving.IsActivateCode(CardId.WidowAnchor))
                     WidowAnchorTarget = card;
             }
@@ -6942,6 +6952,28 @@ namespace WindBot.Game.AI.Decks
                 if (id != 0) return id;
             }
             return 0;
+        }
+
+        private bool CompleteTransferredAttack()
+        {
+            // The borrowed monster occupies a main zone. Raye's tag and
+            // Zero's split can still work, but Linkage cannot clear it.
+            if (NormalSummoned || Duel.Player != 0 || Duel.Turn <= 1 ||
+                Duel.Phase != DuelPhase.Main1 || Duel.CurrentChain.Count != 0 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase ||
+                !Duel.MainPhase.SummonableCards.Contains(Card) || Bot.GetMonsterCount() != 1 ||
+                !Bot.GetMonsters().Any(c => TransferredAttackers.Contains(c) && c.IsAttack() &&
+                    c.IsFaceup() && !c.Attacked && c.Sequence < 5) ||
+                BlocksBattleProjection() || GetBattleRoute().CanPress) return false;
+            BattlePosition projected = CreateBattlePosition(false);
+            projected.HandExtension = false;
+            projected.Own.Add(new BattleBody { Id = SkyCardCode(Card), Attack = Card.Attack,
+                AttackPosition = true, Attribute = Card.Attribute });
+            var line = new BattleRoute();
+            SearchBattle(projected, line, Enemy.LifePoints);
+            if (!line.Lethal) return false;
+            Audit("normal beside transferred attacker damage=" + line.Damage);
+            return true;
         }
 
         private bool CanCompleteControlPair()
@@ -13479,7 +13511,8 @@ namespace WindBot.Game.AI.Decks
             return new BattleBody { Card = c, Id = SkyCardCode(c), Attack = Math.Max(0, c.Attack),
                 Defense = Math.Max(0, c.Defense), Attribute = c.Attribute,
                 Extra = c.Sequence >= 5, Spent = c.Attacked || !c.IsAttack() ||
-                    ControlledEnemyCards.Contains(c), AttackPosition = c.IsAttack(), Disabled = c.IsDisabled() };
+                    ControlledEnemyCards.Contains(c) && !TransferredAttackers.Contains(c),
+                AttackPosition = c.IsAttack(), Disabled = c.IsDisabled() };
         }
 
         private readonly Dictionary<int, bool> passiveCombatFields = new Dictionary<int, bool>();
@@ -13620,11 +13653,14 @@ namespace WindBot.Game.AI.Decks
                 BattlePosition root = CreateBattlePosition(recoverLinkage);
                 if (removed != null) root.Enemy.RemoveAll(c => c.Card == removed);
                 SearchBattle(root, result, Math.Max(1, Enemy.LifePoints));
-                if (result.Lethal && HasUnmodeledBattleDefense(removed))
+                bool needsAttackOffer = result.Steps.Any(step => step.Kind == "attack" &&
+                    step.Source != null && TransferredAttackers.Contains(step.Source));
+                if (result.Lethal && (HasUnmodeledBattleDefense(removed) || needsAttackOffer))
                 {
                     result.Lethal = false;
                     result.ConditionalFinish = true;
-                    result.Reason = "damage available if back row does not interrupt";
+                    result.Reason = needsAttackOffer ? "awaiting a transferred attack offer" :
+                        "damage available if back row does not interrupt";
                     if (removed == null && !recoverLinkage)
                         Audit("conditional pressure damage=" + result.Damage + " next=" + result.Steps.FirstOrDefault());
                 }
