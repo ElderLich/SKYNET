@@ -19,6 +19,12 @@ namespace WindBot.Game.AI.Decks
     {
         // Use the same artwork-only mapping as the WindBot registry. Never rewrite
         // a physical card, its offered index, or an unrelated rule-name alias.
+        private static int SkyCardCode(ClientCard card)
+        {
+            // Older clients expose the print in Id. New clients already normalize it.
+            return NamedCard.IsAltartAlias(card.Id, card.Alias) ? card.Alias : card.Id;
+        }
+
         private static int ArtworkCode(int id)
         {
             NamedCard data = id > 0 ? NamedCard.Get(id) : null;
@@ -1564,7 +1570,7 @@ namespace WindBot.Game.AI.Decks
                 Duel.CurrentChain.Count > 0 && Duel.LastChainPlayer != 1)
                 return true;
             ClientCard last = Duel.CurrentChain.Count > 0 ? Util.GetLastChainCard() : null;
-            int code = last != null && last.IsFaceup() ? last.GetNonAltartCode() : 0;
+            int code = last != null && last.IsFaceup() ? SkyCardCode(last) : 0;
             // Internal policy alternatives, never server response indices.
             return SkyPick(site + code, 1, new[] { 2 }) == 1;
         }
@@ -1600,12 +1606,12 @@ namespace WindBot.Game.AI.Decks
                 SkyResponses > 0 ? "reply" : "quiet", normal.ToString() });
             var board = Bot.GetMonsters().Concat(Bot.GetSpells()).Concat(Enemy.GetMonsters()).Concat(Enemy.GetSpells());
             string node = SkyDigest(SkyHistory + "|" + context + "|" + SkySnapshot() + "|" +
-                string.Join(",", Bot.Hand.Select(c => c.GetNonAltartCode()).OrderBy(i => i)) + "|" +
-                string.Join(",", Bot.Graveyard.Select(c => c.GetNonAltartCode()).OrderBy(i => i)) + "|" +
-                string.Join(",", Bot.ExtraDeck.Select(c => c.GetNonAltartCode()).OrderBy(i => i)) + "|" +
+                string.Join(",", Bot.Hand.Select(c => SkyCardCode(c)).OrderBy(i => i)) + "|" +
+                string.Join(",", Bot.Graveyard.Select(c => SkyCardCode(c)).OrderBy(i => i)) + "|" +
+                string.Join(",", Bot.ExtraDeck.Select(c => SkyCardCode(c)).OrderBy(i => i)) + "|" +
                 string.Join(",", board.Select(c => c.Controller + ":" + c.Location + ":" + c.Sequence +
                     ":" + c.Position + ":" + (c.Controller == 1 && !c.IsFaceup() ? "?" :
-                    c.GetNonAltartCode() + ":" + c.Attack + ":" + c.Defense + ":" + c.Attacked + ":" + c.IsDisabled()))) +
+                    SkyCardCode(c) + ":" + c.Attack + ":" + c.Defense + ":" + c.Attacked + ":" + c.IsDisabled()))) +
                 "|" + string.Join(",", offered));
             int value;
             bool known = SkyChoices.TryGetValue("x" + node, out value) ||
@@ -1629,7 +1635,7 @@ namespace WindBot.Game.AI.Decks
             Func<ClientCard, bool> allowed)
         {
             if (!SkyLearnWindow || min > 1 || max < 1 || ordered.Count < 2 || !allowed(ordered[0])) return ordered;
-            int id = SkyPick(site, ordered[0].GetNonAltartCode(), ordered.Where(allowed).Select(c => c.GetNonAltartCode()));
+            int id = SkyPick(site, SkyCardCode(ordered[0]), ordered.Where(allowed).Select(c => SkyCardCode(c)));
             return ordered.OrderByDescending(c => allowed(c) && c.IsCode(id)).ToList();
         }
 
@@ -2903,7 +2909,7 @@ namespace WindBot.Game.AI.Decks
                     card.Controller == ForbiddenCrownTarget.Controller &&
                     card.Location == ForbiddenCrownTarget.Location &&
                     card.Sequence == ForbiddenCrownTarget.Sequence &&
-                    card.IsCode(ForbiddenCrownTarget.GetNonAltartCode()));
+                    card.IsCode(SkyCardCode(ForbiddenCrownTarget)));
                 if (intended != null)
                     ordered.Add(intended);
                 ordered.AddRange(OrderEnemyTargets(cards).Where(card => !ordered.Contains(card)));
@@ -3408,10 +3414,10 @@ namespace WindBot.Game.AI.Decks
                 return impact.PreventedValue;
             ClientCard previousOwnCard = Duel.CurrentChain.Count >= 2
                 ? Duel.CurrentChain[Duel.CurrentChain.Count - 2] : null;
-            return GetUltimateSkyChainPriority(threat == null ? 0 : threat.GetNonAltartCode(),
+            return GetUltimateSkyChainPriority(threat == null ? 0 : SkyCardCode(threat),
                 GetObservedThreatScore(threat), Duel.Player == 0,
                 previousOwnCard == null || previousOwnCard.Controller != 0
-                    ? 0 : previousOwnCard.GetNonAltartCode());
+                    ? 0 : SkyCardCode(previousOwnCard));
         }
 
         private static int GetUltimateSkyChainPriority(int threatId,
@@ -3734,7 +3740,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (SkyTraining && target != null)
                 Logger.WriteLine("SKY26_BOARD " + Duel.Turn + " " + action + " " +
-                    (target.IsFaceup() ? target.GetNonAltartCode().ToString() : "set"));
+                    (target.IsFaceup() ? SkyCardCode(target).ToString() : "set"));
         }
 
         private bool MysticalSpaceTyphoonEffect()
@@ -4467,14 +4473,14 @@ namespace WindBot.Game.AI.Decks
 
             Logger.DebugWriteLine("[SkyStriker2026:RDA] set " + Card.Name +
                 " as committed Linkage fuel.");
-            PlannedLinkageFuelId = Card.GetNonAltartCode();
+            PlannedLinkageFuelId = SkyCardCode(Card);
             return true;
         }
 
         private int GetBestLinkageFuelFromHand()
         {
             ClientCard fuel = GetBestLinkageFuelCardFromHand();
-            return fuel == null ? 0 : fuel.GetNonAltartCode();
+            return fuel == null ? 0 : SkyCardCode(fuel);
         }
 
         private int GetBestLinkageFuelCostFromHand()
@@ -4851,7 +4857,7 @@ namespace WindBot.Game.AI.Decks
                         if (!CanClearWithPair(id, pair[0], pair[1]))
                             continue;
                         if (remaining != null && !Bot.ExtraDeck.Any(next => !next.IsCode(id) &&
-                            CanClearWithPair(next.GetNonAltartCode(), link, remaining)))
+                            CanClearWithPair(SkyCardCode(next), link, remaining)))
                             continue;
                         materials = pair;
                         chosen = id;
@@ -5442,9 +5448,9 @@ namespace WindBot.Game.AI.Decks
                 card != Card && card.IsSpell() && !MultiroleSetCards.Contains(card) &&
                 !card.IsCode(CardId.WidowAnchor, CardId.Engage) &&
                 (!preserveHornetDrones || !card.IsCode(CardId.HornetDrones)))
-                .OrderBy(card => card.GetNonAltartCode() == CardId.MetalfoesFusion ? 0 : 1).FirstOrDefault();
+                .OrderBy(card => SkyCardCode(card) == CardId.MetalfoesFusion ? 0 : 1).FirstOrDefault();
             if (spentSpell != null &&
-                (Bot.Graveyard.Count(card => card.IsSpell()) == 2 || spentSpell.GetNonAltartCode() == CardId.MetalfoesFusion))
+                (Bot.Graveyard.Count(card => card.IsSpell()) == 2 || SkyCardCode(spentSpell) == CardId.MetalfoesFusion))
             {
                 AI.SelectCard(spentSpell);
                 return true;
@@ -5712,7 +5718,7 @@ namespace WindBot.Game.AI.Decks
             List<ClientCard> monsters = Bot.GetMonsters()
                 .Where(card => card.IsFaceup() && !card.IsCode(CardId.BorrelswordDragon))
                 .ToList();
-            bool hasDifferentNameMaterial = monsters.Any(card => card.GetNonAltartCode() != target.GetNonAltartCode());
+            bool hasDifferentNameMaterial = monsters.Any(card => SkyCardCode(card) != SkyCardCode(target));
             if (hasDifferentNameMaterial)
             {
                 bool canUsePhoenix = Bot.HasInExtra(CardId.KnightmarePhoenix) &&
@@ -5743,12 +5749,12 @@ namespace WindBot.Game.AI.Decks
             if (Bot.HasInExtra(CardId.KnightmareUnicorn) &&
                 Util.GetProblematicEnemyCard(0, true) != null)
             {
-                if (monsters.Any(card => card.GetNonAltartCode() != target.GetNonAltartCode() &&
+                if (monsters.Any(card => SkyCardCode(card) != SkyCardCode(target) &&
                     (card.HasType(CardType.Link) && card.LinkCount == 2 ||
                         target.HasType(CardType.Link) && target.LinkCount == 2)))
                     return true;
-                if (monsters.Where(card => card.GetNonAltartCode() != target.GetNonAltartCode())
-                    .Select(card => card.GetNonAltartCode()).Distinct().Count() >= 2)
+                if (monsters.Where(card => SkyCardCode(card) != SkyCardCode(target))
+                    .Select(card => SkyCardCode(card)).Distinct().Count() >= 2)
                     return true;
             }
 
@@ -6864,7 +6870,7 @@ namespace WindBot.Game.AI.Decks
                     .Where(card => card.IsFaceup() && !card.IsCode(CardId.BorrelswordDragon))
                     .OrderBy(GetLinkMaterialValue)
                     .ToList();
-                if (materials.Count != 2 || materials.Select(card => card.GetNonAltartCode()).Distinct().Count() != 2 ||
+                if (materials.Count != 2 || materials.Select(card => SkyCardCode(card)).Distinct().Count() != 2 ||
                     !Util.CanMakeLinkRating(materials, 2))
                     return false;
             }
@@ -7393,7 +7399,7 @@ namespace WindBot.Game.AI.Decks
                     .Where(card => card != Card && !card.IsCode(CardId.HornetDrones))
                     .OrderBy(card =>
                     {
-                        int index = priorities.IndexOf(card.GetNonAltartCode());
+                        int index = priorities.IndexOf(SkyCardCode(card));
                         return index < 0 ? int.MaxValue : index;
                     })
                     .FirstOrDefault();
@@ -7414,19 +7420,19 @@ namespace WindBot.Game.AI.Decks
             foreach (int id in ids)
             {
                 ClientCard card = cards.FirstOrDefault(candidate =>
-                    candidate.IsCode(id) && (!uniqueNames || !addedIds.Contains(candidate.GetNonAltartCode())));
+                    candidate.IsCode(id) && (!uniqueNames || !addedIds.Contains(SkyCardCode(candidate))));
                 if (card != null)
                 {
                     result.Add(card);
-                    addedIds.Add(card.GetNonAltartCode());
+                    addedIds.Add(SkyCardCode(card));
                 }
             }
             foreach (ClientCard card in cards)
             {
-                if (!result.Contains(card) && (!uniqueNames || !addedIds.Contains(card.GetNonAltartCode())))
+                if (!result.Contains(card) && (!uniqueNames || !addedIds.Contains(SkyCardCode(card))))
                 {
                     result.Add(card);
-                    addedIds.Add(card.GetNonAltartCode());
+                    addedIds.Add(SkyCardCode(card));
                 }
             }
             return result;
@@ -7468,7 +7474,7 @@ namespace WindBot.Game.AI.Decks
                 return null;
             return cards.FirstOrDefault(card => card == intended ||
                 card.Controller == intended.Controller && card.Location == intended.Location &&
-                card.Sequence == intended.Sequence && card.IsCode(intended.GetNonAltartCode()));
+                card.Sequence == intended.Sequence && card.IsCode(SkyCardCode(intended)));
         }
 
         private bool ShouldUseRayeForZeroSetup()
@@ -8225,8 +8231,8 @@ namespace WindBot.Game.AI.Decks
             if (card.IsCode(CardId.Linkage) && !GraveRedirectActive() && Bot.ExtraDeck.Any(IsSkyStrikerAceLink))
                 options |= HandOption.ReplaceAttacker;
             var effects = ReadRegistrations(card.Id);
-            if (effects.Count == 0 && card.Id != card.GetNonAltartCode())
-                effects = ReadRegistrations(card.GetNonAltartCode());
+            if (effects.Count == 0 && card.Id != SkyCardCode(card))
+                effects = ReadRegistrations(SkyCardCode(card));
             foreach (LuaEffect effect in effects)
             {
                 if (!effect.Type.Contains("EFFECT_TYPE_ACTIVATE")) continue;
@@ -8273,7 +8279,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (card == null)
                 return int.MaxValue;
-            int copies = Bot.Hand.Count(candidate => candidate.IsCode(card.GetNonAltartCode()));
+            int copies = Bot.Hand.Count(candidate => candidate.IsCode(SkyCardCode(card)));
             if (copies > 1)
                 return 100;
             if (Duel.Player == 0 && Duel.Turn >= 2 && (Enemy.GetFieldCount() >= 2 ||
@@ -8340,7 +8346,7 @@ namespace WindBot.Game.AI.Decks
                 }
                 if (selected.Count < minCount || selected.Count > maxCount)
                     continue;
-                if (uniqueNames && selected.Select(card => card.GetNonAltartCode()).Distinct().Count() != selected.Count)
+                if (uniqueNames && selected.Select(card => SkyCardCode(card)).Distinct().Count() != selected.Count)
                     continue;
                 if (!Util.CanMakeLinkRating(selected, linkRating) ||
                     Util.GetBotAvailZonesFromExtraDeck(selected) == 0)
@@ -8434,7 +8440,7 @@ namespace WindBot.Game.AI.Decks
                 return ShizukuSummoned && new[] { CardId.Engage, CardId.Linkage,
                     CardId.WidowAnchor, CardId.Lemnisgate }.Any(id => Bot.HasInDeck(id) &&
                         !Bot.HasInGraveyard(id) && !Bot.HasInHandOrInSpellZone(id));
-            return ReadRegistrations(material.GetNonAltartCode()).Any(effect =>
+            return ReadRegistrations(SkyCardCode(material)).Any(effect =>
                 effect.Code.Contains("PHASE_END") && effect.Range.Contains("LOCATION_MZONE") &&
                 effect.Target.Contains("LOCATION_DECK") && effect.Operation.Contains("Duel.SendtoHand("));
         }
@@ -8506,13 +8512,13 @@ namespace WindBot.Game.AI.Decks
                 string.Join(";", Bot.Hand.Concat(Bot.Graveyard).Concat(Bot.GetMonsters())
                     .Concat(Bot.GetSpells()).Concat(Bot.ExtraDeck)
                     .Concat(Enemy.GetMonsters()).Concat(Enemy.GetSpells())
-                    .Concat(Enemy.Graveyard).Select(c => c.Controller + ":" + c.GetNonAltartCode() +
+                    .Concat(Enemy.Graveyard).Select(c => c.Controller + ":" + SkyCardCode(c) +
                         ":" + c.Location + ":" + c.Sequence + ":" + c.Position +
                         ":" + c.Attack + ":" + c.Defense + ":" + c.Disabled + ":" + c.Attacked)) +
                 "/" + Bot.Deck.Count + "/" + Enemy.Hand.Count + "/" +
                 string.Join(";", Duel.CurrentChainInfo.Select(c => c.ActivatePlayer + ":" +
                     ArtworkCode(c.ActivateId) + ":" + ArtworkDescription(c.ActivateDescription) + ":" + c.ActivateLocation +
-                    ":" + string.Join(",", c.Targets.Select(t => t.Controller + ":" + t.GetNonAltartCode() + ":" + t.Location))));
+                    ":" + string.Join(",", c.Targets.Select(t => t.Controller + ":" + SkyCardCode(t) + ":" + t.Location))));
         }
 
         #region Public card operations and observed resolution
@@ -9988,7 +9994,7 @@ namespace WindBot.Game.AI.Decks
                 if (candidate.Handler.Type != ExecutorType.SpellSet || !CanPlanRoutineSet(candidate) ||
                     slots <= 0 || candidate.Declined)
                     continue;
-                int id = candidate.Offer.GetNonAltartCode();
+                int id = SkyCardCode(candidate.Offer);
                 // Do not make a safe refill cost the entire back row.
                 if (reserveRefill && candidate.Name != nameof(SetPower)) continue;
                 if ((id == CardId.PowerOfTheDuelist || id == CardId.Lemnisgate ||
@@ -11136,7 +11142,7 @@ namespace WindBot.Game.AI.Decks
         {
             List<ClientCard> clearance = MaterialsForClearMainZonesAfterBattle(link);
             if (clearance != null) return clearance;
-            switch (link.GetNonAltartCode())
+            switch (SkyCardCode(link))
             {
                 case CardId.Zero: return MaterialsForZeroSummon();
                 case CardId.Kagari: return MaterialsForKagariSummon();
@@ -11158,7 +11164,7 @@ namespace WindBot.Game.AI.Decks
             var seen = new HashSet<int>();
             foreach (ClientCard link in Duel.MainPhase.SpecialSummonableCards)
             {
-                int id = link.GetNonAltartCode();
+                int id = SkyCardCode(link);
                 SkyStrategicActionKind kind = LinkKind(id);
                 if (link.Location != CardLocation.Extra || kind == SkyStrategicActionKind.None || !seen.Add(id))
                     continue;
@@ -11310,7 +11316,7 @@ namespace WindBot.Game.AI.Decks
                     CardId.Token)),
                 ExtraKind = extraKind,
                 ExtraAceId = extra.Count == 1 && extra[0].IsFaceup() && IsSkyStrikerAceLink(extra[0])
-                    ? extra[0].GetNonAltartCode() : 0,
+                    ? SkyCardCode(extra[0]) : 0,
                 ExtraFire = extra.Any(c => c.HasAttribute(CardAttribute.Fire)),
                 ExtraWater = extra.Any(c => c.HasAttribute(CardAttribute.Water)),
                 FieldFuel = Bot.GetSpells().Any(card => !card.IsCode(CardId.Linkage)),
@@ -11399,7 +11405,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (card.Location != CardLocation.Extra)
                     continue;
-                SkyStrategicActionKind link = LinkKind(card.GetNonAltartCode());
+                SkyStrategicActionKind link = LinkKind(SkyCardCode(card));
                 if (link != SkyStrategicActionKind.None)
                     mask |= 1 << (int)link;
                 if (card.IsCode(CardId.Hayate, CardId.Kaina, CardId.Amatsu, CardId.Shizuku))
@@ -11430,8 +11436,8 @@ namespace WindBot.Game.AI.Decks
             public int Summon;
             public override string ToString()
             {
-                return Kind + ":" + (Source == null ? 0 : Source.GetNonAltartCode()) + ">" +
-                    (Target == null ? Summon : Target.GetNonAltartCode());
+                return Kind + ":" + (Source == null ? 0 : SkyCardCode(Source)) + ">" +
+                    (Target == null ? Summon : SkyCardCode(Target));
             }
         }
         private sealed class BattleBody
@@ -11469,7 +11475,7 @@ namespace WindBot.Game.AI.Decks
 
         private BattleBody ObserveBattleBody(ClientCard c)
         {
-            return new BattleBody { Card = c, Id = c.GetNonAltartCode(), Attack = Math.Max(0, c.Attack),
+            return new BattleBody { Card = c, Id = SkyCardCode(c), Attack = Math.Max(0, c.Attack),
                 Defense = Math.Max(0, c.Defense), Attribute = c.Attribute,
                 Extra = c.Sequence >= 5, Spent = c.Attacked || !c.IsAttack() ||
                     ControlledEnemyCards.Contains(c), AttackPosition = c.IsAttack(), Disabled = c.IsDisabled() };
@@ -11481,7 +11487,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (card == null || !card.IsFaceup() || !card.HasType(CardType.Field) ||
                 card.Id == 0 || !ScriptConfigured) return false;
-            int id = card.GetNonAltartCode();
+            int id = SkyCardCode(card);
             bool passive;
             if (passiveCombatFields.TryGetValue(id, out passive)) return passive;
             var effects = ReadRegistrations(id);
@@ -11550,7 +11556,7 @@ namespace WindBot.Game.AI.Decks
                     c.IsCode(CardId.Hayate) && !HayateSummoned || c.IsCode(CardId.Shizuku) && !ShizukuSummoned ||
                     c.IsCode(CardId.Kaina) && !KainaSummoned ||
                     c.IsCode(CardId.Amatsu) && !AmatsuSummoned)
-                    root.Extra.Add(c.GetNonAltartCode());
+                    root.Extra.Add(SkyCardCode(c));
             return root;
         }
 
@@ -11561,7 +11567,7 @@ namespace WindBot.Game.AI.Decks
                 return new BattleRoute { Reason = "outside an executable battle planning window" };
             string key = GetDecisionObservationKey() + "/" + ZeroEffectSpent + "/" + RayeTagSpent +
                 "/" + KagariSummoned + "/" + ZeroSummoned + "/" + recoverLinkage + "/" +
-                string.Join(",", Duel.MainPhase.ActivableCards.Select(c => c.GetNonAltartCode()));
+                string.Join(",", Duel.MainPhase.ActivableCards.Select(c => SkyCardCode(c)));
             if (removed == null && key == BattlePlanKey && CachedBattleRoute != null)
                 return CachedBattleRoute;
             var result = new BattleRoute { Reason = "no lethal within supported observed-state search" };
@@ -11772,7 +11778,7 @@ namespace WindBot.Game.AI.Decks
             bool allowed = step.Kind == "remove" && card.IsCode(CardId.Afterburners) ||
                 step.Kind == "zero-exit" && card == step.Source ||
                 step.Kind == "raye-tag" && card == step.Source;
-            if (!allowed && BattleDecisionTraces.Add(BattlePlanKey + "/" + card.GetNonAltartCode()))
+            if (!allowed && BattleDecisionTraces.Add(BattlePlanKey + "/" + SkyCardCode(card)))
                 Logger.DebugWriteLine("[SkyStriker2026:decision] PASS card=" + card.Id +
                     " reason=preserve supported lethal; next=" + step);
             return allowed;
@@ -11812,19 +11818,19 @@ namespace WindBot.Game.AI.Decks
                 return;
             OutcomeReceipt receipt = null;
             if (card.IsCode(CardId.SharkCannon) && SharkCannonBanishOnly && SharkCannonTarget != null)
-                receipt = new OutcomeReceipt { Source = card.GetNonAltartCode(), Effect = "banish-public-GY-target",
+                receipt = new OutcomeReceipt { Source = SkyCardCode(card), Effect = "banish-public-GY-target",
                     Targets = new List<ClientCard> { SharkCannonTarget }, Destination = CardLocation.Removed };
             else if (card.IsCode(CardId.UltimateSky) && UltimateSkyTargets.Count > 0)
-                receipt = new OutcomeReceipt { Source = card.GetNonAltartCode(), Effect = "field-negation",
+                receipt = new OutcomeReceipt { Source = SkyCardCode(card), Effect = "field-negation",
                     Targets = new List<ClientCard>(UltimateSkyTargets) };
             else if (card.IsCode(CardId.Raye) && BattleTagTarget != 0)
-                receipt = new OutcomeReceipt { Source = card.GetNonAltartCode(), Effect = "battle-tag",
+                receipt = new OutcomeReceipt { Source = SkyCardCode(card), Effect = "battle-tag",
                     Summon = BattleTagTarget };
             else if (card.IsCode(CardId.Linkage) && BattleSummonTarget != 0)
-                receipt = new OutcomeReceipt { Source = card.GetNonAltartCode(), Effect = "battle-conversion",
+                receipt = new OutcomeReceipt { Source = SkyCardCode(card), Effect = "battle-conversion",
                     Summon = BattleSummonTarget };
             else if (card.IsCode(CardId.Lemnisgate) && LemnisgateLinkDestination != 0)
-                receipt = new OutcomeReceipt { Source = card.GetNonAltartCode(), Effect = "timed-link-conversion",
+                receipt = new OutcomeReceipt { Source = SkyCardCode(card), Effect = "timed-link-conversion",
                     Summon = LemnisgateLinkDestination };
             if (receipt == null)
                 return;

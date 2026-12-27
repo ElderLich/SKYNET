@@ -285,10 +285,11 @@ internal static class SkyStrikerPlannerChecks
         for (int i = 0; i < prints.Length; i++)
         {
             object card = DatabaseFixtureCard(assembly, prints[i], i < 7 ? "Hand" : "Extra");
-            int id = (int)card.GetType().GetMethod("GetNonAltartCode").Invoke(card, null);
+            int id = (int)ExecutorType.GetMethod("SkyCardCode", Flags).Invoke(null, new[] { card });
+            string printProperty = card.GetType().GetProperty("RawId") == null ? "Id" : "RawId";
             int desc = (int)normalize.Invoke(null, new object[] { prints[i] * 16 + 2 });
             Record("Artwork selection and effect index " + prints[i], id == originals[i] &&
-                desc == originals[i] * 16 + 2 && (int)Get(card, "Id") == prints[i]);
+                desc == originals[i] * 16 + 2 && (int)Get(card, printProperty) == prints[i]);
         }
         Record("Unknown effect description remains unknown", (int)normalize.Invoke(null, new object[] { -1 }) == -1);
     }

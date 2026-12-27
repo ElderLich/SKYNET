@@ -1255,7 +1255,7 @@ internal static class SkyStrikerRecoveryChecks
                 .Select(step => (string)Read(step, "Kind")).ToArray();
             Console.WriteLine("Battle search damage=" + Read(route, "Damage") + " steps=" +
                 string.Join(",", steps) + " search=" + Call(f.Bot, "CanSearchBattleLinkage") +
-                " Raye=" + raye.GetNonAltartCode() + " reason=" + Read(route, "Reason"));
+                " Raye=" + raye.Id + " reason=" + Read(route, "Reason"));
             return (bool)Read(route, "Lethal") && steps.Contains("zero-search") &&
                 !steps.Contains("zero-exit") && steps.Count(step => step == "linkage") == 2;
         });

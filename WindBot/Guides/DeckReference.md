@@ -711,6 +711,11 @@ an uninterrupted summon and does not create an executable offer. On a
 quiet board the shared Link-1 material filter also checks whether a
 rotation would forfeit a pending End Phase search.
 
+The artwork checks compare the original selection ID with the physical
+print (RawId on newer clients, Id on older clients). The executor uses
+the existing artwork alias rule for comparisons and leaves the server's
+card instance intact. The ten artwork cases also check effect indexes.
+
 When live Lua reading recognizes a face-up Field Spell that only applies
 static stat modifiers with nonnegative ATK updates, the planner keeps
 the current combat values and credits no future bonus. The field is
