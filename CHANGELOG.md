@@ -5,4 +5,5 @@
 ### 27 December 2026
 
 <!-- newest first -->
+- **Sky Striker 2026 Alter** · Distinguishes visible field stat bonuses from unresolved defenses and saves attacks and removal for actual blockers.
 - **Sky Striker 2026 Alter** · Protects a draw for the next attack turn, checks whether a split can actually summon both pilots and prioritizes a reachable finish before spending the normal summon.

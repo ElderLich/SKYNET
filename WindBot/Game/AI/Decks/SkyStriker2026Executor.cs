@@ -1649,7 +1649,8 @@ namespace WindBot.Game.AI.Decks
         {
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
                 Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
-                !Enemy.GetSpells().Any(c => c.IsFaceup()) && Enemy.GetMonsterCount() <= 1 &&
+                !Enemy.GetSpells().Any(c => c.IsFaceup() && !IsPassiveCombatField(c)) &&
+                Enemy.GetMonsterCount() <= 1 &&
                 Enemy.GetMonsters().All(c => c.IsFaceup() && c.IsAttack() && c.Attack < 1500 &&
                     !c.IsMonsterDangerous() && !c.IsMonsterInvincible());
         }
@@ -2391,7 +2392,7 @@ namespace WindBot.Game.AI.Decks
                 PowerTarget = attacker;
             }
             else if (!defending && Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1 && Bot.GetMonsterCount() > 0)
-                PowerTarget = targets.FirstOrDefault(c => c.IsFaceup() && EvaluateBattleRoute(false, c).Lethal);
+                PowerTarget = targets.FirstOrDefault(c => EvaluateBattleRoute(false, c).Lethal);
             if (refill)
                 PowerMode = 3;
             else if (PowerTarget != null)
@@ -3853,7 +3854,8 @@ namespace WindBot.Game.AI.Decks
             if (VisionDrawSpent && Duel.Player == 0 && !HasNextAttackAccess() &&
                 Enemy.GetSpellCount() == 0 && !Util.IsChainTarget(Card))
                 return false;
-            if (OwnBattle && (AwaitBattleContinuation() || OwnLinkagePending()) && !Util.IsChainTarget(Card))
+            if (OwnBattle && (AwaitBattleContinuation() || OwnLinkagePending() ||
+                Duel.CurrentChain.Count == 0 && GetBattleRoute().Lethal) && !Util.IsChainTarget(Card))
                 return false;
             // Before Main1 the battle planner cannot yet certify an attack.
             // Recheck a proactive draw after entering Main1, before paying with a finisher.
@@ -4065,9 +4067,11 @@ namespace WindBot.Game.AI.Decks
                 {
                     BattleRoute line = GetBattleRoute();
                     BattleStep first = line.Steps.FirstOrDefault();
-                    if (first != null && first.Kind == "linkage" && first.Source == Card)
+                    if (first != null && first.Kind == "linkage" && first.Source == Card ||
+                        first == null && CanContinueThroughKagari())
                     {
-                        Audit("defer Zero split for Linkage into " + first.Summon);
+                        Audit("defer Zero split for Linkage into " +
+                            (first != null ? first.Summon : CardId.Kagari));
                         return false;
                     }
                 }
@@ -4078,6 +4082,8 @@ namespace WindBot.Game.AI.Decks
 
             bool escapingRemoval = Duel.LastChainPlayer == 1 &&
                 DefaultOnBecomeTarget();
+            if (OwnBattle && !Card.Attacked && !escapingRemoval && Duel.CurrentChain.Count == 0 &&
+                Card.IsAttack() && Card.Attack > 0) return false;
             bool preemptiveRemoval = IsPreemptiveZeroRemovalThreat();
             bool preventingLethal = Duel.Player == 1 &&
                 GetRemainingEnemyBattleAttack() >= Bot.LifePoints;
@@ -4167,6 +4173,7 @@ namespace WindBot.Game.AI.Decks
                 return 0;
             // Destroying a resolving Field Spell can deny its on-field
             // operation. Keep this separate from normal/quick-play spells.
+            if (IsPassiveCombatField(target)) return 0;
             if (target.HasType(CardType.Field) && Duel.LastChainPlayer == 1 &&
                 Duel.CurrentChain.Count > 0 && Util.GetLastChainCard() == target &&
                 !target.IsDisabled() && !HasSetSkyStrikerInteraction() && CanPlanZeroExitClearance())
@@ -4227,6 +4234,9 @@ namespace WindBot.Game.AI.Decks
             if (target == null || target.Controller != 1 ||
                 (!target.IsSpell() && !target.HasType(CardType.Trap)))
                 return 0;
+            // An already applied stat modifier is reflected by live combat
+            // values. It does not warrant a trade as an engine or negate.
+            if (IsPassiveCombatField(target)) return 0;
             if (IsAzaminaFusionResourceDisruption(target))
                 return 9000;
             if (target.IsFacedown())
@@ -4308,6 +4318,15 @@ namespace WindBot.Game.AI.Decks
             return null;
         }
 
+        private bool CanContinueThroughKagari()
+        {
+            return OwnBattle && !KagariSummoned && !ZeroSummoned && !ZeroEffectSpent &&
+                Duel.CurrentChain.Count == 0 && EmptyMainMonsterZone() &&
+                Bot.HasInExtra(CardId.Kagari) && Bot.HasInExtra(CardId.Zero) &&
+                !GraveRedirectActive() && Bot.GetMonsters().Any(c => c.IsCode(CardId.Zero) &&
+                    c.IsFaceup() && c.Attacked);
+        }
+
         private bool LinkageEffect()
         {
             // The real Lua requires the selected card to reach the GY.
@@ -4362,6 +4381,12 @@ namespace WindBot.Game.AI.Decks
                 {
                     BattleSummonTarget = next.Summon;
                     LinkageOtkSendTarget = next.Source;
+                    return true;
+                }
+                if (next == null && CanContinueThroughKagari())
+                {
+                    BattleSummonTarget = CardId.Kagari;
+                    LinkageOtkSendTarget = Bot.GetMonsters().First(c => c.IsCode(CardId.Zero) && c.Attacked);
                     return true;
                 }
                 if (LinkageOtk == LinkageOtkStage.KagariReady)
@@ -5310,12 +5335,29 @@ namespace WindBot.Game.AI.Decks
             return Bot.Hand.Count <= 3 || Duel.Turn >= 5 && Bot.Hand.Count <= 4;
         }
 
+        private bool HasAttackSequence()
+        {
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || GraveRedirectActive() ||
+                !EmptyMainMonsterZone() || KagariSummoned || ZeroSummoned ||
+                !Bot.HasInExtra(CardId.Kagari) || !Bot.HasInExtra(CardId.Zero)) return false;
+            bool search = DefaultCheckWhetherBotCanSearch() && Duel.MainPhase.ActivableCards
+                .Any(c => !c.IsDisabled() && c.IsCode(CardId.Engage, CardId.ReinforcementOfTheArmy));
+            bool attacker = Bot.GetMonsters().Any(c => IsSkyStrikerAceLink(c) &&
+                c.IsAttack() && c.IsFaceup() && !c.Attacked);
+            bool starter = !NormalSummoned && (Bot.HasInHand(CardId.Raye) ||
+                search && Bot.HasInDeck(CardId.Raye));
+            bool replace = HasUsableLinkage() || search && Bot.HasInDeck(CardId.Linkage) &&
+                Duel.MainPhase.ActivableCards.Any(c => !c.IsDisabled() && c.IsCode(CardId.Engage));
+            return attacker && replace || !attacker && starter && (replace || CanSearchBattleLinkage());
+        }
+
         private bool UpstartGoblinEffect()
         {
             // Compare the next attack threshold before giving away LP.
             // Reconsider the paid draw after the cheaper option resolves.
             if (Duel.Player == 0 && Duel.MainPhase != null && Duel.Phase == DuelPhase.Main1 &&
-                (HasLowerCostDraw() || Duel.Turn == 1 && (HasNextAttackAccess() ||
+                (HasLowerCostDraw() || HasAttackSequence() || Duel.Turn == 1 && (HasNextAttackAccess() ||
                     CanReserveRefill() && (Bot.HasInSpellZone(CardId.PowerOfTheDuelist) ||
                         Duel.MainPhase.SpellSetableCards.Any(c => c.IsCode(CardId.PowerOfTheDuelist))))))
                 return false;
@@ -7674,7 +7716,8 @@ namespace WindBot.Game.AI.Decks
 
             // Forecast only a fully cleared public field. The real board is
             // evaluated again after each resolution, including grave triggers.
-            var field = Enemy.GetMonsters().Concat(Enemy.GetSpells()).ToList();
+            var field = Enemy.GetMonsters().Concat(Enemy.GetSpells().Where(c =>
+                !IsPassiveCombatField(c))).ToList();
             if (field.Count == 0 || field.Any(c => !c.IsFaceup())) return null;
             ClientCard raye = null;
             if (Bot.GetMonsterCount() == 0)
@@ -8578,7 +8621,7 @@ namespace WindBot.Game.AI.Decks
 
         private sealed class LuaEffect
         {
-            public string Code = "", Type = "", Range = "", Target = "", Operation = "";
+            public string Code = "", Type = "", Range = "", Target = "", Operation = "", Value = "";
             public bool DeferredDraw;
             public int Description = -1;
             public LuaEffect Copy() { return (LuaEffect)MemberwiseClone(); }
@@ -8642,6 +8685,7 @@ namespace WindBot.Game.AI.Decks
                         string value = m.Groups[5].Value.Trim();
                         switch (m.Groups[4].Value)
                         {
+                            case "Value": effect.Value = value; break;
                             case "Code": effect.Code = value; break;
                             case "Range": effect.Range = value; break;
                             case "Type": effect.Type = value; break;
@@ -9564,6 +9608,19 @@ namespace WindBot.Game.AI.Decks
             if (target.IsMonster())
             {
                 score = GetObservedThreatScore(target);
+                if (Duel.Player == 1 && Bot.UnderAttack && target == Enemy.BattlingMonster &&
+                    Bot.BattlingMonster != null && target.GetDefensePower() >= Bot.BattlingMonster.GetDefensePower() &&
+                    (IsSkyStrikerAce(Bot.BattlingMonster) || LowLevelMaterial(Bot.BattlingMonster)))
+                    score = Math.Max(score, 5400);
+                // Measure damage forfeited to the blocker even when its own
+                // effects are harmless. Re-evaluate after actual removal.
+                if (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                    Duel.CurrentChain.Count == 0 && !GetBattleRoute().Lethal &&
+                    (target.IsDefense() || target.Attack >= 1000) &&
+                    (HasNextAttackAccess() || HasAttackSequence() ||
+                        CanBuildRecoveryPair() && Bot.GetMonsterCount() == 1 &&
+                        Duel.MainPhase.SummonableCards.Any(LowLevelMaterial)))
+                    score = Math.Max(score, 4500);
                 if (target.IsAttack() && target.Attack > 0 &&
                     VisiblePressure() >= Math.Max(1, Bot.LifePoints))
                     score += 5200 + Math.Min(3000, target.Attack);
@@ -11418,9 +11475,44 @@ namespace WindBot.Game.AI.Decks
                     ControlledEnemyCards.Contains(c), AttackPosition = c.IsAttack(), Disabled = c.IsDisabled() };
         }
 
+        private readonly Dictionary<int, bool> passiveCombatFields = new Dictionary<int, bool>();
+
+        private bool IsPassiveCombatField(ClientCard card)
+        {
+            if (card == null || !card.IsFaceup() || !card.HasType(CardType.Field) ||
+                card.Id == 0 || !ScriptConfigured) return false;
+            int id = card.GetNonAltartCode();
+            bool passive;
+            if (passiveCombatFields.TryGetValue(id, out passive)) return passive;
+            var effects = ReadRegistrations(id);
+            // Read only simple static field modifiers. Existing bodies use
+            // engine stats. New attackers receive no projected positive bonus.
+            passive = effects.Any(e => e.Code == "EFFECT_UPDATE_ATTACK") &&
+                effects.All(e => string.IsNullOrWhiteSpace(e.Operation) && (e.Code == "EVENT_FREE_CHAIN" &&
+                    e.Type == "EFFECT_TYPE_ACTIVATE" || e.Type == "EFFECT_TYPE_FIELD" &&
+                    e.Range == "LOCATION_FZONE" && (e.Code == "EFFECT_UPDATE_ATTACK" ||
+                    e.Code == "EFFECT_UPDATE_DEFENSE")));
+            if (passive)
+            {
+                string script = LuaStrip(ReadCardScript(id) ?? "");
+                // Reject unparsed registrations, callbacks, variable values
+                // and penalties that could overstate an incoming attack.
+                passive = Regex.Matches(script, @":RegisterEffect\s*\(").Count == effects.Count &&
+                    !Regex.IsMatch(script, @":Set(?:Operation|Cost|Condition)\s*\(|Duel\.|aux\.Add") &&
+                    effects.Where(e => e.Code == "EFFECT_UPDATE_ATTACK").All(e =>
+                    {
+                        int value;
+                        return int.TryParse(e.Value, out value) && value >= 0;
+                    });
+            }
+            passiveCombatFields[id] = passive;
+            return passive;
+        }
+
         private bool HasUnmodeledBattleDefense(ClientCard removed = null)
         {
-            return Enemy.GetSpellCount() > 0 || Enemy.GetMonsters().Where(c => c != removed).Any(c =>
+            return Enemy.GetSpells().Any(c => !IsPassiveCombatField(c)) ||
+                Enemy.GetMonsters().Where(c => c != removed).Any(c =>
                 c.Id == 0 || !c.IsFaceup() || c.HasType(CardType.Effect) ||
                 c.IsMonsterInvincible() || c.IsMonsterDangerous()) ||
                 Enemy.Graveyard.Any(c => GetPublicGraveDisruptionValue(c) > 0);

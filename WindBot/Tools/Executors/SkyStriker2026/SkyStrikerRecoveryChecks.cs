@@ -263,6 +263,22 @@ internal static class SkyStrikerRecoveryChecks
             f.Chain(f.Add(10045474, 1, CardLocation.SpellZone), 0, raye);
             return !(bool)Call(f.Bot, "AwaitBattleContinuation");
         });
+        Check("Uncertain defense retains a post-attack exit", "no certificate and no premature split", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            var source = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            source.Attacked = true;
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            f.Add(10045474, 1, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            return !(bool)Read(Call(f.Bot, "GetBattleRoute", false), "Lethal") &&
+                !f.Handler("ZeroEffect", source, 1) && f.Handler("LinkageEffect", link) &&
+                (int)Read(f.Bot, "BattleSummonTarget") == 63288573;
+        });
         Check("Pair recovers its battle spell", "Camellia to Kagari after the send", "True", () =>
         {
             var f = new Fixture(3, 0);
@@ -284,7 +300,12 @@ internal static class SkyStrikerRecoveryChecks
             var rota = f.Add(32807848, 0, CardLocation.Hand);
             f.Duel.MainPhase.SummonableCards.Add(f.Add(37351134, 0, CardLocation.Hand));
             f.Duel.MainPhase.ActivableCards.Add(rota);
-            rota.ActionActivateIndex[0] = 0;
+            // This checkout stores the wire index on the card. Newer dispatchers store it on the offer.
+            var indexes = typeof(MainPhase).GetProperty("ActivableIndexes");
+            if (indexes != null)
+                ((IList<int>)indexes.GetValue(f.Duel.MainPhase, null)).Add(0);
+            else
+                ((IDictionary<int, int>)typeof(ClientCard).GetProperty("ActionActivateIndex").GetValue(rota, null))[0] = 0;
             f.Duel.MainPhase.ActivableDescs.Add(0);
             f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
             return Read(Read(f.Bot, "committedRoute"), "Offer") == rota;
@@ -896,6 +917,37 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Keep a pending attack against a stat modifier", "avoid a costly self-interruption", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var field = f.Add(50913601, 1, CardLocation.SpellZone, 5);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Duel.Phase = DuelPhase.Battle;
+            if (f.Handler("ZeroEffect", zero, 1)) return false;
+            f.Duel.Player = 1;
+            f.Duel.Phase = DuelPhase.Main1;
+            f.Chain(field, 0);
+            return (int)Call(f.Bot, "GetZeroDestroyScore", field) == 0 &&
+                (int)Call(f.Bot, "GetSpellTrapDestructionScore", field) == 0 &&
+                !f.Handler("ZeroEffect", zero, 1);
+        });
+        Check("Separate stat modifiers from unknown protection", "visible field script, then hidden back row", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            var field = f.Add(87430998, 1, CardLocation.SpellZone, 5);
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Duel.Fields[1].LifePoints = 2000;
+            if (!(bool)Call(f.Bot, "IsPassiveCombatField", field) ||
+                !(bool)Read(Call(f.Bot, "GetBattleRoute", false), "Lethal")) return false;
+            field.Position = (int)CardPosition.FaceDownDefence;
+            if ((bool)Call(f.Bot, "IsPassiveCombatField", field) ||
+                !(bool)Call(f.Bot, "HasUnmodeledBattleDefense", (object)null)) return false;
+            var other = f.Add(47355498, 1, CardLocation.SpellZone);
+            return !(bool)Call(f.Bot, "IsPassiveCombatField", other);
+        });
         Check("Discard preserves the last draw, a second draw frees it", "live Lua and remaining hand", "True", () =>
         {
             var f = new Fixture(2, 0);

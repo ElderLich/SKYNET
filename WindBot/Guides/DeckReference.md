@@ -711,6 +711,13 @@ an uninterrupted summon and does not create an executable offer. On a
 quiet board the shared Link-1 material filter also checks whether a
 rotation would forfeit a pending End Phase search.
 
+When live Lua reading recognizes a face-up Field Spell that only applies
+static stat modifiers with nonnegative ATK updates, the planner keeps
+the current combat values and credits no future bonus. The field is
+not treated as an interruption. Set cards and unrecognized effects
+still prevent a lethal forecast. The bot can preserve a post-attack
+replacement while awaiting the next prompt in those cases.
+
 For a single discard after a draw, the executor compares remaining access
 to a starter, attacker replacement, search and draw. The last two come
 from possible Lua operations when live reading is enabled. Conditional
