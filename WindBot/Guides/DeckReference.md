@@ -717,6 +717,19 @@ from possible Lua operations when live reading is enabled. Conditional
 effects may remain unusable. These options never add unknown cards to a
 damage forecast. The comparison does not cover every multi-card cost.
 
+The planner checks the damage available after an offered search both
+with an existing attacker and before a normal summon. If a split lacks
+a legal source for either pilot, the planner can instead search another
+replacement and reserve the Main Monster Zone until the last summon.
+A hand extension is counted once. Each response invalidates a prediction.
+
+On an opening with no direct access, the bot can protect a draw until
+the opponent's End Phase if no other field cards would be lost. This
+can leave fewer set responses. A separate fallback sets a defender
+for Camellia and Kagari. Both materials must actually be present on
+the following turn. Losing that defender, a search lock or a draw
+without an engine card can still leave the hand unable to finish.
+
 Use Windows x64, Python 3.11+, Visual Studio MSBuild with .NET Framework
 4.8, a matching 4962 server and a local Data snapshot containing
 `cards.cdb` and `script.zip`. From the Alter checkout root, choose a

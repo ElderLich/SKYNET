@@ -132,6 +132,163 @@ internal static class SkyStrikerRecoveryChecks
             for (int i = 0; i < 4; i++) f.Add(10045474, 0, CardLocation.SpellZone, i);
             return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SetSpell;
         });
+        Check("Keep last draw through chip damage", "rebuild only with an empty field", "True", () =>
+        {
+            var f = new Fixture(2);
+            f.Duel.Fields[0].Init(12, 0, 0);
+            var power = f.Add(71599346, 0, CardLocation.SpellZone);
+            power.Position = (int)CardPosition.FaceDownDefence;
+            f.Duel.Phase = DuelPhase.Battle;
+            f.Duel.Fields[0].UnderAttack = true;
+            var attacker = f.Add(89631139, 1, CardLocation.MonsterZone);
+            Set(attacker, "Attack", 200);
+            f.Duel.Fields[1].BattlingMonster = attacker;
+            if (f.Handler("PowerEffect", power)) return false;
+            f.Duel.Fields[0].UnderAttack = false;
+            f.Duel.Phase = DuelPhase.End;
+            if (!f.Handler("PowerEffect", power) || (int)Read(f.Bot, "PowerMode") != 3) return false;
+            f.Add(98338153, 0, CardLocation.SpellZone, 1);
+            return !f.Handler("PowerEffect", power);
+        });
+        Check("Rebuild protects future sets", "uncovered declaration expires after turn", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Fields[0].Init(12, 0, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            var power = f.Add(71599346, 0, CardLocation.Hand);
+            if (!f.Handler("PowerEffect", power) || (int)Read(f.Bot, "PowerMode") != 3) return false;
+            f.Chain(power, 0);
+            f.Bot.OnChainSolved(1);
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            f.Bot.OnChainEnd();
+            if (((List<CardAttribute>)Read(f.Bot, "PendingFieldPenalty")).Count != 3) return false;
+            f.Duel.Turn++;
+            f.Bot.OnNewTurn();
+            return ((List<CardAttribute>)Read(f.Bot, "PendingFieldPenalty")).Count == 0;
+        });
+        Check("Closing sets leave a safe refill window", "unstarted opening with alternative sets", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].Init(20, 0, 0);
+            foreach (int id in new[] { 10045474, 38817296, 71599346 })
+                f.Duel.MainPhase.SpellSetableCards.Add(f.Add(id, 0, CardLocation.Hand));
+            f.Duel.MainPhase.CanEndPhase = true;
+            var cmd = f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            var selected = Read(f.Bot, "committedRoute");
+            return cmd.Action == MainPhaseAction.MainAction.SetSpell &&
+                ((ClientCard)Read(selected, "Offer")).IsCode(71599345);
+        });
+        Check("First-turn setup avoids feeding LP", "draw still offered when access is missing", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            var draw = f.Add(70368879, 0, CardLocation.Hand);
+            if (!f.Handler("UpstartGoblinEffect", draw)) return false;
+            f.Add(37351134, 0, CardLocation.Hand);
+            return !f.Handler("UpstartGoblinEffect", draw);
+        });
+        Check("Compare paid draw with an offered safe refill", "remove the offer and reconsider", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].Init(20, 0, 0);
+            var draw = f.Add(70368879, 0, CardLocation.Hand);
+            var refill = f.Add(71599346, 0, CardLocation.Hand);
+            f.Duel.MainPhase.SpellSetableCards.Add(refill);
+            if (f.Handler("UpstartGoblinEffect", draw)) return false;
+            f.Duel.MainPhase.SpellSetableCards.Clear();
+            return f.Handler("UpstartGoblinEffect", draw);
+        });
+        Check("Project follow-up on an established attacker", "decline a heal only with the search offered", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> {
+                NamedCard.Get(26077389), NamedCard.Get(9726841) });
+            f.Add(90673289, 0, CardLocation.MonsterZone, 5);
+            f.Add(37351134, 0, CardLocation.Grave);
+            foreach (int id in new[] { 76072561, 63288574, 8491309 })
+                f.Add(id, 0, CardLocation.Extra);
+            var engage = f.Add(63166095, 0, CardLocation.Hand);
+            var draw = f.Add(70368879, 0, CardLocation.Hand);
+            if ((bool)Call(f.Bot, "ProjectReplacementLethal")) return false;
+            f.Duel.MainPhase.ActivableCards.Add(engage);
+            if (!(bool)Call(f.Bot, "ProjectReplacementLethal") || f.Handler("UpstartGoblinEffect", draw) ||
+                f.Duel.Fields[0].HasInHand(9726840)) return false;
+            f.Duel.MainPhase.ActivableCards.Clear();
+            return !(bool)Call(f.Bot, "ProjectReplacementLethal");
+        });
+        Check("Build a two-turn exit from non-starters", "set the stronger defender, preserve hand if no partner", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63013339, 76072561, 63288574 })
+                f.Add(id, 0, CardLocation.Extra);
+            var first = f.Add(59438930, 0, CardLocation.Hand);
+            var second = f.Add(94145021, 0, CardLocation.Hand);
+            f.Duel.MainPhase.MonsterSetableCards.Add(second);
+            if ((bool)Call(f.Bot, "SavePairMaterial")) return false;
+            f.Duel.MainPhase.MonsterSetableCards.Add(first);
+            var cmd = f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            return cmd.Action == MainPhaseAction.MainAction.SetMonster &&
+                Read(Read(f.Bot, "committedRoute"), "Offer") == first;
+        });
+        Check("Pair recovery uses surviving material only", "reobserve setup before normal summon", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63013339, 76072561, 63288574 })
+                f.Add(id, 0, CardLocation.Extra);
+            var second = f.Add(94145021, 0, CardLocation.Hand);
+            f.Duel.MainPhase.SummonableCards.Add(second);
+            if (f.Handler("CompleteRecoveryPair", second)) return false;
+            var body = f.Add(59438930, 0, CardLocation.MonsterZone);
+            body.Position = (int)CardPosition.FaceDownDefence;
+            if (!f.Handler("RevealPairMaterial", body) || f.Handler("CompleteRecoveryPair", second)) return false;
+            body.Position = (int)CardPosition.FaceUpDefence;
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.Summon;
+        });
+        Check("Do not occupy a reserved summon zone in the same chain", "Raye tag then optional draw", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+            raye.Attacked = true;
+            f.Duel.Fields[1].LifePoints = 1400;
+            f.Add(63288574, 0, CardLocation.Extra);
+            var vision = f.Add(20508881, 0, CardLocation.Hand);
+            if (!f.Handler("RayeEffect", raye)) return false;
+            f.Bot.OnChaining(0, raye);
+            f.Chain(raye, 0);
+            if (f.Bot.OnPreActivate(vision) || f.Handler("RadiantTyphoonVisionEffect", vision)) return false;
+            f.Chain(f.Add(10045474, 1, CardLocation.SpellZone), 0, raye);
+            return !(bool)Call(f.Bot, "AwaitBattleContinuation");
+        });
+        Check("Pair recovers its battle spell", "Camellia to Kagari after the send", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Add(76072561, 0, CardLocation.Extra);
+            var kagari = f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(63013339, 0, CardLocation.MonsterZone, 5);
+            f.Add(9726841, 0, CardLocation.Grave);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(kagari);
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            return Read(Read(f.Bot, "committedRoute"), "Offer") == kagari;
+        });
+        Check("Search before spending the normal summon", "offered starter beats a setup", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(9726841) });
+            foreach (int id in new[] { 76072561, 63288574, 8491309 })
+                f.Add(id, 0, CardLocation.Extra);
+            var rota = f.Add(32807848, 0, CardLocation.Hand);
+            f.Duel.MainPhase.SummonableCards.Add(f.Add(37351134, 0, CardLocation.Hand));
+            f.Duel.MainPhase.ActivableCards.Add(rota);
+            rota.ActionActivateIndex[0] = 0;
+            f.Duel.MainPhase.ActivableDescs.Add(0);
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            return Read(Read(f.Bot, "committedRoute"), "Offer") == rota;
+        });
         Check("Power defends lethal with other cards at risk", "Daru T2, no inherited attributes", "True", () =>
         {
             var f = new Fixture(2);
@@ -1013,6 +1170,24 @@ internal static class SkyStrikerRecoveryChecks
             if ((bool)Call(f.Bot, "AwaitBattleContinuation")) return false;
             f.Bot.OnChainEnd();
             return (int)Read(f.Bot, "StrategicSearchTargetPending") == 0;
+        });
+        Check("Missing split material changes the battle route", "use a search and one hand extension", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(37351134, 0, CardLocation.Hand);
+            f.Add(37351134, 0, CardLocation.Hand);
+            f.Add(9726841, 0, CardLocation.Hand);
+            foreach (int id in new[] { 76072561, 63288574, 25072579 })
+                f.Add(id, 0, CardLocation.Extra);
+            f.Duel.Fields[1].LifePoints = 9300;
+            var route = Call(f.Bot, "GetBattleRoute", false);
+            var steps = ((System.Collections.IEnumerable)Read(route, "Steps")).Cast<object>()
+                .Select(step => (string)Read(step, "Kind")).ToArray();
+            return (bool)Read(route, "Lethal") && !steps.Contains("zero-exit") &&
+                steps.Contains("zero-search") && steps.Count(step => step == "hand-extension") == 1 &&
+                (int)Read(route, "Damage") == 9500;
         });
         Check("Raye searches the missing Battle Linkage", "Zero search consumes split", "True", () =>
         {
