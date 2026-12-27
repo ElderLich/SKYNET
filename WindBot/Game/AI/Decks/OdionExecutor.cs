@@ -12,59 +12,73 @@ namespace WindBot.Game.AI.Decks
     [Deck("Odion", "AI_Odion")]
     public class OdionExecutor : DefaultExecutor
     {
+        public class CardId
+        {
+            // Monsters
+            public const int NibiruThePrimalBeing = 27204311; // Nibiru, the Primal Being
+            public const int AnubisTheLastJudge = 60411677; // Anubis the Last Judge
+            public const int TheWingedDragonOfRaSphereMode = 10000080; // The Winged Dragon of Ra - Sphere Mode
+            public const int MercilessScorpionOfSerket = 34926568; // Merciless Scorpion of Serket
+            public const int ContactC = 87170768; // Contact "C"
+            public const int RetaliatingC = 46502744; // Retaliating "C"
+            public const int TheManWithTheMark = 97522863; // The Man with the Mark
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int DrollLockBird = 94145021; // Droll & Lock Bird
+
+            // Spell Cards
+            public const int LightningStorm = 14532163; // Lightning Storm
+            public const int TreasuresOfTheKings = 69299029; // Treasures of the Kings
+            public const int TempleOfTheKings = 29762407; // Temple of the Kings
+            public const int DefenseOfTheTemple = 96687733; // Defense of the Temple
+            public const int SuperPolymerization = 48130397; // Super Polymerization (Overframe 48130398)
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+
+            // Trap Cards
+            public const int StatueOfAnguishPattern = 23626223; // Statue of Anguish Pattern
+            public const int ApophisTheSwampDeity = 85888377; // Apophis the Swamp Deity
+            public const int AngelStatueAzurune = 44822037; // Angel Statue - Azurune
+            public const int ApophisTheSerpent = 95561146; // Apophis the Serpent
+            public const int EvenlyMatched = 15693423; // Evenly Matched
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+            public const int DominusPurge = 97045737; // Dominus Purge (Overframe 97045738)
+            public const int VerdictOfAnubis = 59576447; // Verdict of Anubis
+
+            // Extra Deck
+            public const int PredaplantTriphyoverutum = 79864860; // Predaplant Triphyoverutum
+            public const int StarvingVenomFusionDragon = 41209827; // Starving Venom Fusion Dragon
+            public const int StarvingVenomFusionDragonOfTheFourHeavenlyDragons = 27118421; // Starving Venom Fusion Dragon, Four Heavenly Dragons (Overframe 27118422)
+            public const int DivineScorpionBeastOfSerket = 23804920; // Divine Scorpion Beast of Serket
+            public const int DivineSerpentApophis = 97800311; // Divine Serpent Apophis
+            public const int GaruraWingsOfResonantLife = 11765832; // Garura, Wings of Resonant Life
+            public const int MudragonOfTheSwamp = 54757758; // Mudragon of the Swamp
+            public const int DivineArsenalAAZEUSSkyThunder = 90448279; // Divine Arsenal AA-ZEUS - Sky Thunder
+            public const int SuperStarslayerTYPHONSkyCrisis = 93039339; // Super Starslayer TY-PHON - Sky Crisis
+            public const int SPLittleKnight = 29301450; // S:P Little Knight
+            public const int SilhouhatteRabbit = 1528054; // Silhouhatte Rabbit
+            public const int LinkSpider = 98978921; // Link Spider
+
+            // Side Deck
+            public const int TheWingedDragonOfRaImmortalPhoenix = 10000090; // The Winged Dragon of Ra - Immortal Phoenix
+            public const int LordOfTheHeavenlyPrison = 9822220; // Lord of the Heavenly Prison
+            public const int TheWingedDragonOfRa = 10000010; // The Winged Dragon of Ra
+            public const int MysticalBeastOfSerket = 89194033; // Mystical Beast of Serket
+            public const int TheEndOfAnubis = 65403020; // The End of Anubis
+            public const int GallantGranite = 32530043; // Gallant Granite
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster (art 18144508)
+            public const int UltimateSlayer = 2263869; // Ultimate Slayer
+            public const int SuddenThunderSwamp = 23611122; // Sudden Thunder Swamp
+
+            // Other card references
+            public const int PrimalBeingToken = 27204312; // Primal Being Token
+        }
+
         // Archetypes (setcodes)
         // Apophis: 0x1c8
         // Serket:  0x1c7
         private const int SetcodeApophis = 0x1c8;
         private const int SetcodeSerket = 0x1c7;
 
-        public class CardId
-        {
-            // Monsters
-            public const int NibiruThePrimalBeing = 27204311;
-            public const int PrimalBeingToken = 27204312;
-            public const int AnubisTheLastJudge = 60411677;
-            public const int TheWingedDragonOfRaSphereMode = 10000080;
-            public const int MercilessScorpionOfSerket = 34926568;
-            public const int RetaliatingC = 46502744;
-            public const int ContactC = 87170768;
-            public const int TheManWithTheMark = 97522863;
-            public const int AshBlossomJoyousSpring = 14558127;
-            public const int MaxxC = 23434538;
-            public const int DrollLockBird = 94145021;
-
-            // Spell Cards
-            public const int LightningStorm = 14532163;
-            public const int TreasuresOfTheKings = 69299029;
-            public const int TempleOfTheKings = 29762407;
-            public const int DefenseOfTheTemple = 96687733;
-            public const int SuperPolymerization = 48130397;
-            public const int CalledByTheGrave = 24224830;
-
-            // Trap Cards
-            public const int StatueOfAnguishPattern = 23626223;
-            public const int ApophisTheSwampDeity = 85888377;
-            public const int AngelStatueAzurune = 44822037;
-            public const int ApophisTheSerpent = 95561146;
-            public const int EvenlyMatched = 15693423;
-            public const int InfiniteImpermanence = 10045474;
-            public const int DominusPurge = 97045737;
-            public const int VerdictOfAnubis = 59576447;
-
-            // Extra Deck Monsters
-            public const int PredaplantTriphyoverutum = 79864860;
-            public const int StarvingVenomFusionDragon = 41209827;
-            public const int StarvingVenomFusionDragonOfTheFourHeavenlyDragons = 27118421;
-            public const int DivineScorpionBeastOfSerket = 23804920;
-            public const int DivineSerpentApophis = 97800311;
-            public const int GaruraWingsOfResonantLife = 11765832;
-            public const int MudragonOfTheSwamp = 54757758;
-            public const int DivineArsenalAAZEUSSkyThunder = 90448279;
-            public const int SuperStarslayerTYPHONSkyCrisis = 93039339;
-            public const int LinkSpider = 98978921;
-            public const int SPLittleKnight = 29301450;
-            public const int SilhouhatteRabbit = 1528054;
-        }
 
         // ============================================================
         // Deck count parity (gold baseline)
@@ -238,9 +252,6 @@ namespace WindBot.Game.AI.Decks
         // Allow set-turn activation for Deity when set by Serpent effect (EFFECT_TRAP_ACT_IN_SET_TURN)
         private bool _deitySetBySerpentThisTurn = false;
 
-        // SpellSet-for-Treasures selection (one-shot per turn)
-        private int _setForTreasuresId = 0;
-
         // MonsterSet-for-Treasures selection (one-shot per turn)
         private int _setMonsterForTreasuresId = 0;
 
@@ -306,6 +317,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.RetaliatingC, RetaliatingCActivate);
             AddExecutor(ExecutorType.Activate, CardId.RetaliatingC, RetaliatingCSearchEarthInsect);
             AddExecutor(ExecutorType.Activate, CardId.ContactC, ContactCActivate);
+            AddExecutor(ExecutorType.Activate, CardId.VerdictOfAnubis, VerdictOfAnubisActivate);
             AddExecutor(ExecutorType.Activate, CardId.DominusPurge, DominusPurgeActivate);
             AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, DefaultCalledByTheGrave);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, DefaultInfiniteImpermanence);
@@ -315,6 +327,7 @@ namespace WindBot.Game.AI.Decks
             // 1b) Going-second board breakers / comeback
             // ============================================================
             AddExecutor(ExecutorType.Summon, CardId.TheWingedDragonOfRaSphereMode, SphereModeSummon);
+            AddExecutor(ExecutorType.Activate, _CardId.HarpiesFeatherDuster, FeatherDusterActivate);
             AddExecutor(ExecutorType.Activate, CardId.LightningStorm, LightningStormActivate);
             AddExecutor(ExecutorType.Activate, CardId.SuperPolymerization, SuperPolymerizationActivate);
             // Zeus — emergency board reset (summon in Main2 after an Xyz battle; wipe as quick effect)
@@ -329,6 +342,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.StarvingVenomFusionDragonOfTheFourHeavenlyDragons, Starv4DebuffOnSummon);
             AddExecutor(ExecutorType.Activate, CardId.StarvingVenomFusionDragonOfTheFourHeavenlyDragons, Starv4QuickFuseIntoStarvingVenom);
             AddExecutor(ExecutorType.Activate, CardId.StarvingVenomFusionDragon, StarvingVenomGainAtkOnSummon);
+            AddExecutor(ExecutorType.Activate, CardId.GaruraWingsOfResonantLife, GaruraDraw);
             AddExecutor(ExecutorType.Activate, CardId.EvenlyMatched, EvenlyMatchedActivate);
             AddExecutor(ExecutorType.GoToBattlePhase, GoToBattlePhaseForEvenly);
 
@@ -494,7 +508,6 @@ namespace WindBot.Game.AI.Decks
             _chainActivatedSerpent = false;
             _chainActivatedStatue = false;
 
-            _setForTreasuresId = 0;
 
             _askYesNoTreasuresSet = false;
             _askYesNoSerpentSet = false;
@@ -1142,29 +1155,24 @@ namespace WindBot.Game.AI.Decks
                 return false;
             }
 
-            // Lua: aux.Stringid(id,1)
-            if (solving != null && solving.IsCode(CardId.VerdictOfAnubis))
-            {
-                int optNuke = Util.GetStringId(CardId.VerdictOfAnubis, 1);
-                if (desc == optNuke)
-                {
-                    // Only choose YES when we can actually perform the extra destroy (Temple face-up) and it matters.
-                    bool templeFaceup = HasTempleEffectOnline();
-                    bool enemyHasMonsters = Enemy.MonsterZone.Any(c => c != null);
-                    if (templeFaceup && enemyHasMonsters)
-                    {
-                        ODLog("[OD.Verdict]", "Yes: nuke line (Temple face-up, enemy monsters present)");
-                        return true;
-                    }
-                    ODLog("[OD.Verdict]", "No: nuke line (no Temple or no targets)");
-                    return false;
-                }
-            }
+            // The server checks Temple by name at resolution. Treasures in the Field Zone qualifies too.
+            if (solving != null && solving.ActivatePlayer == 0 && solving.IsActivateCode(CardId.VerdictOfAnubis)
+                && desc == Util.GetStringId(CardId.VerdictOfAnubis, 1))
+                return Enemy.MonsterZone.Any(c => c != null);
 
             return base.OnSelectYesNo(desc);
         }
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (hint == HintMsg.OperateCard && min == 1 && max == 1 && link != null
+                && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.TheManWithTheMark))
+            {
+                ClientCard choice = ChooseMarkSearch(cards);
+                if (choice != null)
+                    return new List<ClientCard> { choice };
+            }
+
             if (_selectCtx == SelectCtx.SerketBanishCost && hint == HintMsg.Remove)
             {
                 IList<ClientCard> chosen = SelectSerketBanishCost(cards, min, max);
@@ -1515,7 +1523,8 @@ namespace WindBot.Game.AI.Decks
         {
             // The Man with the Mark: always choose "Add to hand" (1190) when it's the current solving chain.
             ChainInfo currentSolvingChain = Duel.GetCurrentSolvingChainInfo();
-            if (currentSolvingChain != null && currentSolvingChain.IsCode(CardId.TheManWithTheMark))
+            if (currentSolvingChain != null && currentSolvingChain.ActivatePlayer == 0
+                && currentSolvingChain.IsActivateCode(CardId.TheManWithTheMark))
             {
                 if (options.Contains(1190))
                     return options.IndexOf(1190);
@@ -2236,87 +2245,40 @@ namespace WindBot.Game.AI.Decks
 
         private bool TheManWithTheMarkSearch()
         {
-            if (!IsMainPhase()) return false;
-            if (_didManSearch) return false;
-            if (Card.Location != CardLocation.MonsterZone) return false;
-
-            bool treasuresActive = IsTreasuresOnline();
-
-            bool needTreasures = !Bot.HasInHand(CardId.TreasuresOfTheKings)
-                && (Bot.SpellZone[5] == null || Bot.SpellZone[5].Id != CardId.TreasuresOfTheKings);
-
-            // "Temple effect" = real Temple face-up (enables set-turn Trap activation).
-            bool needTemple = !Bot.HasInHand(CardId.TempleOfTheKings)
-                && !HasTempleEffectOnline()
-                && !Bot.SpellZone.Take(5).Any(c => c != null && c.Id == CardId.TempleOfTheKings);
-
-            bool needDefense = !Bot.HasInHand(CardId.DefenseOfTheTemple)
-                && !Bot.SpellZone.Take(5).Any(c => c != null && c.Id == CardId.DefenseOfTheTemple);
-
-            bool needSerket = !Bot.HasInHand(CardId.MercilessScorpionOfSerket)
-                && !Bot.HasInMonstersZone(CardId.MercilessScorpionOfSerket);
-
-            // If we have facedown Traps we set this turn (Treasures set-from-Deck, or our own hand sets),
-            // Temple is the highest leverage search because it unlocks immediate trap activation.
-            bool haveSetTurnTrap = Bot.SpellZone.Take(5).Any(z =>
-                z != null
-                && z.IsFacedown()
-                && z.HasType(CardType.Trap)
-                && WasSetThisTurn(z));
-
-            bool wantTempleNow = needTemple
-                && HasFreeSpellZone()
-                && (haveSetTurnTrap || treasuresActive || _didTreasuresActivate);
-
-            // Priority (capability-driven):
-            //  1) Missing Treasures engine.
-            //  2) Missing Temple effect AND we have set-turn Traps to unlock.
-            //  3) Missing Serket extender (Treasure-name online enables its SS line).
-            //  4) Missing Defense only when Serket is already available (otherwise it's dead).
-            if (needTreasures)
-            {
-                AI.SelectCard(CardId.TreasuresOfTheKings);
-                ODLog("[OD.Man.Search]", "add Treasures (engine missing)");
-            }
-            else if (wantTempleNow)
-            {
-                AI.SelectCard(CardId.TempleOfTheKings);
-                ODLog("[OD.Man.Search]", "add Temple (enable set-turn traps)");
-            }
-            else if (needSerket)
-            {
-                AI.SelectCard(CardId.MercilessScorpionOfSerket);
-                ODLog("[OD.Man.Search]", "add Serket (missing extender)");
-            }
-            else if (needDefense && (Bot.HasInHand(CardId.MercilessScorpionOfSerket) || Bot.HasInMonstersZone(CardId.MercilessScorpionOfSerket)))
-            {
-                AI.SelectCard(CardId.DefenseOfTheTemple);
-                ODLog("[OD.Man.Search]", "add Defense (Serket available)");
-            }
-            else if (needTemple)
-            {
-                // Still useful as a backup even if we can't leverage it immediately.
-                AI.SelectCard(CardId.TempleOfTheKings);
-                ODLog("[OD.Man.Search]", "add Temple (backup)");
-            }
-            else if (needDefense)
-            {
-                AI.SelectCard(CardId.DefenseOfTheTemple);
-                ODLog("[OD.Man.Search]", "add Defense (backup)");
-            }
-            else
-            {
-                ODLog("[OD.Man.Search]", "no priority target");
+            if (_didManSearch || Card.Location != CardLocation.MonsterZone
+                || DefaultCheckWhetherCardIsNegated(Card) || !DefaultCheckWhetherBotCanSearch())
                 return false;
-            }
 
             _didManSearch = true;
             return true;
         }
 
+        private ClientCard ChooseMarkSearch(IList<ClientCard> cards)
+        {
+            // Mark gets a Spell/Trap. Use Treasures to find the Serket monster.
+            int[] priorities =
+            {
+                CardId.TreasuresOfTheKings, CardId.TempleOfTheKings,
+                CardId.DefenseOfTheTemple, CardId.VerdictOfAnubis
+            };
+            foreach (int id in priorities)
+            {
+                if (Bot.HasInHandOrInSpellZone(id))
+                    continue;
+                if (id == CardId.DefenseOfTheTemple && !Bot.HasInHand(CardId.MercilessScorpionOfSerket)
+                    && !Bot.HasInMonstersZone(CardId.MercilessScorpionOfSerket))
+                    continue;
+                ClientCard target = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                    && c.Id == id);
+                if (target != null)
+                    return target;
+            }
+            return cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                && c.Id == CardId.DefenseOfTheTemple);
+        }
+
         // ------------------------------------------------------------
         // Batch 1: Treasures activation (always YES to set from Deck, prefer Serpent)
-        // ------------------------------------------------------------ (always YES to set from Deck, prefer Serpent)
         // ------------------------------------------------------------
         private bool TreasuresActivate()
         {
@@ -2357,30 +2319,11 @@ namespace WindBot.Game.AI.Decks
 
             if (!HasFreeSpellZone()) return false;
 
-            // Choose once, then return true only for that Card.
-            if (_setForTreasuresId == 0)
-            {
-                _setForTreasuresId = ChooseSetForTreasuresId();
-                if (_setForTreasuresId == 0) return false;
-                ODLog("[OD.SetForTreasures]", "chosenId=" + _setForTreasuresId);
-            }
-
-            if (Card == null || Card.Id != _setForTreasuresId)
+            // Recompute from the current offer. Rejected candidates must leave no reservation behind.
+            if (Card == null || Card.Id != ChooseSetForTreasuresId())
                 return false;
-
-            // Consume.
             _didSetForTreasures = true;
-            int id = _setForTreasuresId;
-            _setForTreasuresId = 0;
-
-            // NEW: mark if we set a trap
-            ClientCard card = Card;
-            if (card != null && card.HasType(CardType.Trap))
-            {
-                _usedTrapForTreasures = true;
-            }
-
-            ODLog("[OD.SetForTreasures]", "set " + id + " (isTrap=" + _usedTrapForTreasures + ")");
+            _usedTrapForTreasures = Card.HasType(CardType.Trap);
             return true;
         }
 
@@ -2454,11 +2397,16 @@ namespace WindBot.Game.AI.Decks
 
                 // Lowest priority: sticky backrow that tends to stay set.
                 CardId.VerdictOfAnubis,
-                CardId.EvenlyMatched
+                CardId.EvenlyMatched,
+                CardId.StatueOfAnguishPattern,
+
+                // A spare Quick-Play can be the second Set card. Keep Called by in hand if possible.
+                CardId.SuperPolymerization,
+                CardId.CalledByTheGrave
             };
 
             foreach (int id in prefer)
-                if (Bot.HasInHand(id)) return id;
+                if (Duel.MainPhase.SpellSetableCards.Any(c => c.Id == id)) return id;
 
             return 0;
         }
@@ -2660,7 +2608,12 @@ namespace WindBot.Game.AI.Decks
 
         private IList<ClientCard> SelectSerketBanishCost(IList<ClientCard> cards, int min, int max)
         {
-            // Prefer banishing from Deck if present in candidate list.
+            // Keep a copy of the starter while sparing the board breakers when duplicates are offered.
+            var judges = cards.Where(c => c != null && c.Controller == 0 && c.Location == CardLocation.Deck
+                && c.Id == CardId.AnubisTheLastJudge).Take(2).ToList();
+            if (judges.Count == 2 && min <= 1 && max >= 1)
+                return new List<ClientCard> { judges[0] };
+
             int[] prefer = new[]
             {
                 CardId.NibiruThePrimalBeing,
@@ -5019,6 +4972,27 @@ namespace WindBot.Game.AI.Decks
 
             return DefaultTrap();
         }
+
+        private bool VerdictOfAnubisActivate()
+        {
+            // An offered Verdict already has three other Spells/Traps and a negatable activation.
+            // Temple matters only for the optional destruction after the negate succeeds.
+            return Duel.LastChainPlayer == 1 && Duel.GetCurrentChainCard() != null
+                && !DefaultCheckWhetherCardIsNegated(Card) && !IsSTInEnemyImpermDangerColumn(Card);
+        }
+
+        private bool FeatherDusterActivate()
+        {
+            return !DefaultCheckWhetherCardIsNegated(Card) && !IsSTInEnemyImpermDangerColumn(Card)
+                && (DefaultHarpiesFeatherDusterFirst() || Util.GetProblematicEnemySpell() != null);
+        }
+
+        private bool GaruraDraw()
+        {
+            return Card.Location == CardLocation.Grave && Bot.Deck.Count > 1
+                && !DefaultCheckWhetherCardIsNegated(Card) && DefaultCheckWhetherBotCanDraw();
+        }
+
         private bool LightningStormActivate()
         {
             if (Card == null) return false;

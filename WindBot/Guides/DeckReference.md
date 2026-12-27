@@ -6,6 +6,8 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 
 | Deck or topic | What you can check |
 | --- | --- |
+| [Guide openings](#guide-openings-and-prompt-checks) | Standard variants, callback checks and fixed-hand duels |
+| [Existing bots in Arena](#existing-bot-comparisons-in-arena) | Before and after results by opponent for ten revised executors |
 | [The Crimson King](#the-crimson-king) | RDA planner scheduling, fixed hands and frozen memory settings |
 | [Toon](#toon) | FTK priority, Ultimate damage, Mind Scan and Link decisions |
 | [Mikanko](#mikanko-executor) | Ohime continuations, post-Storm and Cyber Slash scenarios |
@@ -18,6 +20,457 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | [Blue-Eyes 2025](#blue-eyes-2025) | Spirit revival targets, Tyrant Dragon trap selection and callback checks |
 | [Shaddoll 2025](#shaddoll-2025-executor) | Lev/Void routes, quick Fusions, suite and match records |
 | [Import provenance](#executor-origins) · [Recorded comparisons](#recorded-validation-and-arena-results) | Revisions, tested binaries and opponent-specific results |
+
+## Guide openings and prompt checks
+
+The [YGO Tactics index](https://ygotac.com/combo_list/) supplies reference positions. [Fire King Sanctuary](https://fire-king.arqalite.org/index.html) and [YGOCombo](https://www.ygocombo.com/guides/) give additional starting hands. The executable lists use the repository's Standard pool. Check the actual list before assuming that every package, restriction or alternate line from another format applies.
+
+| Group | New registrations | Decision to inspect |
+| --- | --- | --- |
+| Tribute and battle | `Umi`, `TimeWizard`, `FlameSwordsman`, `BES`, `AncientGear`, `Tenpai` | Check reduced Levels, coin outcomes, equips and attack order. |
+| Fusion | `Chimera`, `GemKnight`, `Invoked`, `Lunalight`, `CyberDragonFusion`, `Darklord` | Save the intended material or opposing-turn Fusion before extending. |
+| Synchro and Spell Zones | `Angelechy`, `WhiteForest`, `WhiteForestAzamina` | Check column and back-row space before moving a monster into a Spell Zone. |
+| Xyz and rank changes | `PhantomKnights`, `Tachyon`, `Springans`, `DoomZ` | Follow the detached or equipped card into its next location. |
+| Graveyard and tribute costs | `Vampire`, `FireKing`, `Memento`, `Ogdoadic`, `Rikka`, `Mitsurugi` | Check what was sent, destroyed or tributed and whether the effect resolved. |
+| Alternative costs and engines | `ClownCrew`, `VanquishSoul`, `MagnetWarrior`, `GMX`, `SacredBeastFiendsmith`, `Cubic`, `CubicVajra` | Check the available scales, attributes, revivals and engine-specific restrictions. |
+
+Keep `CyberDragon` and `SacredBeast` available for their original game plans. The train and Fiendsmith packages have separate registrations because their starters, material priorities and Extra Decks differ. White Forest's Azamina build also has separate Fusion costs. The two Cubic variants share common decisions. The Standard `CubicVajra` list retains Wave and two Unifications.
+
+For the [Vajra routes](https://www.ygocombo.com/guides/cubic-vajra/), use
+`Deck=CubicVajra` with `DeckFile` pointing to the absolute path of the
+[alternate list](../Tools/Executors/CubicVajra/AI_CubicVajra.ydk). Both clients
+and the server must recognize its printing and the server needs matching Lua.
+The [opening fixtures](../Tools/Executors/CubicVajra/vajra-openings.json)
+check two Fusion orders. The early Vagrada line recycles its materials
+before Infinity. The Infinity opener holds Vajra for the revived Vijam and
+the first Vagrada. The Vajra and Vijam hand can finish without Dimension.
+These fixtures require the alternate list and are outside the Standard run.
+
+Infinity can save its removal when the only opposing card is a resolving
+spell or trap that will leave play anyway. Destroying Feather Duster
+does not protect the back row. A live field, continuous or equip card
+can still be worth removing. All 13 ordered hands passed again. In separate
+80-match tests with the same alternate list and matching data the original
+executor won 25 matches, the first update won 41 and this change won 37.
+Against Swordsoul the count fell from 13 to eight. Only one of the later
+Swordsoul duel losses showed this decision. The replay review found
+overlapping Fusion effects that still need work.
+
+
+For Standard prompt regressions run
+`python WindBot/Tools/check_executor_scenarios.py --deck CubicVajra` from the
+workspace root after a Debug build.
+
+For existing bots, Light and Darkness Ritual maps to `ChaosRitual`, Living Dead to `Pumpking`, Temple of the Kings to `Odion`, Blue-Eyes to `BE2025` and the Shaddoll guide to `Shaddoll2025`. The current `RaiseMoon` implementation separates draw, stacking, search and recovery prompts. `Yummy` accepts its former launch name through the [alias table](../README.md#executor-names-across-imports). The independent Voiceless implementation remains in use.
+
+### Run the checks
+
+Use a Visual Studio Developer PowerShell, .NET Framework 4.8 and 64-bit Python 3.11+ from the workspace root. Rebuild after changing source. The offline checks use the bundled English Standard card database.
+
+```powershell
+msbuild WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+msbuild WindBot/WindBot.sln /p:Configuration=Release /p:Platform="Any CPU"
+python WindBot/Tools/check_card_ids.py
+python WindBot/Tools/check_executor_scenarios.py --configuration Debug
+python WindBot/Tools/check_executor_scenarios.py --configuration Release
+python WindBot/Tools/check_executor_scenarios.py --deck Yummy --deck RaiseMoon
+```
+
+The card check verifies grouped constants, English names and actual YDK printings. Pass registrations explicitly to include files that have lost their section headings. The [registration audit](../README.md#audit-executor-registrations-offline) separately shows which cards have dedicated decisions, shared handlers or no exact match. The [scenario runner](../Tools/check_executor_scenarios.py) compiles its listed harnesses in temporary directories, using a separate database copy per process. Logs go to `Artifacts/executor-scenarios/`. These cases simulate legal offers and callback order. The fixtures can miss unmodeled prompts.
+
+For a real duel use an explicitly trusted, loopback-only x64 server compatible with the native smoke runner and a matching Standard Lua archive. Replace the two installation paths in this example. The runner verifies the database and archive against the repository's provenance. A host missing the Lua method `Card.IsCardType` can fail during Angelechy Verdict even if the script archive matches.
+
+```powershell
+python WindBot/Tools/check_route_openings.py --bot-exe WindBot/bin/Debug/WindBot.exe --server D:/YourGame/loopback/ygoserver.dll --database DeckWorkshop/Data/standard/cards.cdb --scripts D:/YourGame/Data/script.zip --deck GemKnight --deck Memento
+```
+
+Omit the repeated `--deck` options to run all registered [opening fixtures](../Tools/Executors/). The Debug log supplies the observed hand, ordered movement milestones and cards required on the next opposing draw. Extra cards are allowed. Each report under `Artifacts/route-openings/` records the inputs and results. Different lines can share a hand or finish on the same board. A passing fixture establishes only its own milestones. Use [Arena matches](#existing-bot-comparisons-in-arena) for shuffled comparisons.
+
+### B.E.S. review hold
+
+The [B.E.S. guide](https://www.masterduelmeta.com/articles/guides/bes-talset)
+explains Gray Layer and the protection plan. Its suggested finish uses
+Extra Deck choices outside this Vic Viper list. The [Derringer and Zelos
+opening](https://archetypesnexus.com/pages/B.E.S.%20Deck%20Analysis.html)
+covers one route. Keep `Deck=BES` available for explicit play and withhold the
+Solo entry until the supplied engine has step-by-step alternate starts,
+interruption responses and recovery lines.
+
+### TimeWizard review hold
+
+`TimeWizard` is registered as `NotFinished` and withheld from Solo. The original
+YDK and tactical handlers remain available through an explicit `Deck=TimeWizard`
+launch. The [Knight opening](https://www.pojo.com/alligators-dragon-knight/)
+covers a setup with Panther. The [Sleepy Scapegoats line](https://yugioh-minor-labo.hatenablog.com/entry/course-time-dark-wizard)
+and [IMPH two-card routes](https://www.ygocombo.com/combo/1766/) need cards
+outside the current list, including Sleepy Scapegoats. Keep those variants
+separate. Revisit Solo after the current engine has detailed starter, coin
+outcome, interruption and recovery lines with native evidence.
+
+## Planner comparisons in Arena
+
+From the repository root, run the [prompt and native opening checks](#guide-openings-and-prompt-checks)
+for the named deck. Arena rows below use 20 shuffled best-of-three matches
+per opponent per version with both launch seats balanced. Scores are server
+match wins for the named executor against frozen opponents at `73048743`.
+The first number is the predecessor and the second is the revision. The
+database, scripts and lists stayed fixed. The shuffles were independent.
+Individual matchups are small samples. Review actual play order in
+[Duel review](../../Arena/README.md#structured-duel-traces).
+
+| Revision | CyberDragon | SacredBeast | TheCrimsonKing | Swordsoul |
+| --- | --- | --- | --- | --- |
+| Yummy | 19 → 20 | 6 → 7 | 1 → 2 | 9 → 13 |
+| Umi | 16 → 18 | 5 → 9 | 4 → 8 | 9 → 6 |
+| RaiseMoon | 20 → 20 | 14 → 12 | 14 → 13 | 16 → 19 |
+| Shaddoll2025 | 18 → 20 | 4 → 8 | 7 → 15 | 7 → 8 |
+| CyberDragonFusion | 1 → 5 | 1 → 3 | 3 → 2 | 1 → 6 |
+| SacredBeastFiendsmith | 18 → 20 | 7 → 7 | 3 → 12 | 8 → 12 |
+| WhiteForest | 20 → 20 | 2 → 6 | 9 → 6 | 9 → 14 |
+| WhiteForestAzamina | 18 → 19 | 2 → 2 | 3 → 10 | 6 → 11 |
+| VanquishSoul | 16 → 17 | 0 → 2 | 2 → 4 | 4 → 5 |
+| AncientGear | 11 → 13 | 1 → 1 | 6 → 4 | 4 → 3 |
+| BE2025 | 19 → 20 | 13 → 13 | 2 → 6 | 8 → 5 |
+| DarkMagician | 16 → 17 | 8 → 4 | 3 → 2 | 5 → 8 |
+| GemKnight | 12 → 19 | 1 → 5 | 4 → 5 | 4 → 4 |
+| Pumpking | 18 → 20 | 5 → 11 | 4 → 5 | 4 → 10 |
+| Chimera | 19 → 20 | 5 → 2 | 6 → 5 | 9 → 13 |
+| Ogdoadic | 19 → 20 | 2 → 7 | 2 → 11 | 8 → 15 |
+| Tachyon | 19 → 20 | 6 → 5 | 10 → 6 | 9 → 10 |
+| Invoked | 10 → 19 | 2 → 6 | 2 → 5 | 5 → 9 |
+| Springans | 18 → 19 | 4 → 2 | 2 → 3 | 11 → 9 |
+
+### Yummy
+
+The [Cupsy Way lines](https://ygotac.com/yummy_combo/) depend on the spare
+discard, available Cat material and whether the Normal Summon remains.
+The bounded search compares those costs with keeping a live Herald or Way.
+A changed Level or Tuner flag can rule out the Elf route before the
+executor commits its materials. Six stock openings have native evidence.
+The two Solfachord branches require a separate package. Going second
+against the Crimson King remains weak. Keep the existing Solo level.
+
+### Umi
+
+The [Umi control openings](https://www.masterduelmeta.com/articles/guides/umi-control-guide-metrona)
+weigh an immediate Kairyu-Shin lock against recovering the field spell
+and saving a WATER response. With Fossil Dyna active, Kraken in hand
+cannot be counted as a live Special Summon. The dispatcher can still
+choose a legal Normal Summon. The [Umi tests](../Tools/Executors/Umi/)
+cover these choices and paid costs. The Swordsoul result declined.
+Fifth-summon Nibiru recovery and alternate Reef timing need more evidence.
+
+### RaiseMoon
+
+The [Raise Moon guide](https://www.ygocombo.com/guides/raise-moon/)
+includes Xyz ladders that compete for the same materials. The executor
+compares their disruption and damage with keeping resources. Once White
+Phantom Beast resolves, later summons and replacement Xyz Monsters must
+also respect its direct attack restriction. The [checks](../Tools/Executors/RaiseMoon/)
+cover that restriction and its exception. Across three revisions of the Standard
+list, 58 guide entries matched exactly and 30 passed with adaptations.
+Six ended differently, seven were partial and eight lacked a required
+setup. Fourteen needed list changes and two sources were blocked.
+The first planner comparison stayed at 64 wins in 80 matches.
+
+Each copy of City can draw independently. The planner checks for a live
+caster and keeps room for follow-up spells before playing a second copy.
+Ordered duels confirmed two separate draws with Bets and a fresh Cielo
+draw on the following turn. Zeus keeps its materials when its own wipe
+is already the last live chain link. A response can change that decision.
+
+The optional [Showdown list](../Tools/Executors/RaiseMoon/AI_RaiseMoonShowdown.ydk)
+uses the same executor. Two copies of The Twinkling Lights of Raise Moon take
+the slots of one Pot of Desires and one Sacred Sword of Seven Stars. One
+Showdown replaces the third JACKPOT. Gradielle stays available for games
+that need its effect. Use `Deck=RaiseMoon` with an absolute `DeckFile` for
+this list. Both clients need the same card data for 101308041 and 101308064,
+and the server needs the matching scripts. The stock list works on Standard.
+
+The [new cards](https://game-blog.net/2026/12/22/raise-moon-cielo-showdown-mabataki/)
+change both the opening and the battle phase. Twinkling can draw out a
+negation before another copy returns a threat to the Deck. The executor
+tracks which effect it has used and whether the opponent activated a
+monster effect. Showdown weighs cards in hand against unknown cards from
+the top of the Deck. It checks the actual attached materials before choosing
+double ATK, a 3,000 LP reduction or the five-name attack line. The LP
+reduction can win from Defense Position. Targeted removal leaves protected
+monsters in the forecast. JACKPOT can still choose them without targeting.
+
+From the workspace root after building Release, run
+`python WindBot/Tools/check_executor_scenarios.py --configuration Release --deck RaiseMoon`
+for the stock callback checks. The [eleven additional cases](../Tools/Executors/RaiseMoon/showdown-openings.json)
+are ordered duel recipes with specified draws and opposing setups. Eight
+won and three verified deliberate holds in losses. They require a separate
+compatible duel host and are outside the stock scenario command.
+
+### Shaddoll2025
+
+The [Shaddoll guide](https://ygotac.com/shaddoll_combo/) gives several
+Fusion lines for the same opening. The search tracks successful Extra
+Deck summons through removal and stops crediting an incompatible Grysta
+or Lev follow-up. A failed summon leaves that option open. The
+[regressions](../Tools/Executors/Shaddoll2025/) distinguish paying for
+a play from resolving it. The final rerun included 11 maintained openings,
+five guide cases and five focused native cases. Earlier branch checks
+cover a wider range of hands and alternate lists. Keep the existing Solo
+level while the weaker Sacred Beast and Swordsoul matchups are reviewed.
+
+### CyberDragonFusion
+
+The [Cyber Dragon lines](https://ygotac.com/cyber-dragon_combo/) compete
+for the Normal Summon, open zones, graveyard material and a chance to
+attack. When the main route stops, Repair Plant can find an unused Core.
+A spare Machine can make Knight to enable Regulus. The
+[focused tests](../Tools/Executors/CyberDragonFusion/) exercise those
+responses with both a set Plant and one in hand. The guide review credited
+19 adapted branches. Another 21 need different lists and one needs more
+card data. Treat summon limits, column-dependent plays and exposure to
+contact Fusion as unresolved. The previous revision won 18 of 80 matches.
+This one won 16, up from six on the frozen predecessor. Keep the current
+level and review further losses before drawing conclusions.
+
+### SacredBeastFiendsmith
+
+The [Sacred Beast lines](https://ygotac.com/sacred-beasts_combo/) and
+Fiendsmith package compete for material, a Normal Summon and free zones.
+The executor weighs early protection against a longer setup. Varudras
+can save its second material when a negated activation will already leave
+the field. An established field spell can remain worth removing. During
+battle, Varudras keeps a weak attack target for lethal and can destroy a
+stronger blocker. The [dispatcher checks](../Tools/Executors/SacredBeastFiendsmith/)
+also exercise Hamon protection and attack replays. The review counted
+16 adapted branches, three different results, seven list conflicts and
+one untested branch. On the opposing turn Combined Assault now preserves
+a duplicate in hand when it can revive the same monster. Hamon can protect
+the field while Uria can answer an exposed permanent. The latest build and
+its immediate integrated predecessor each won 51 matches. It won three more
+against TheCrimsonKing and three fewer against SacredBeast. An earlier
+build won 55 but missed the battle decisions above. Keep the existing Solo level.
+
+### WhiteForest
+
+The [White Forest guide](https://ygotac.com/white-forest_combo/)
+shares starters with the Azamina list. The executor prices spell payments
+and compares two-material Synchro routes. A set Filia can still summon
+Vengeance through a full back row. Normal Summoning Silvy first can close
+a winning line. The [checks](../Tools/Executors/WhiteForest/) exercise
+the set and hand copies with reversed option orders, Droll and Skill Drain.
+Six guide openings passed on the serial rerun. Under load a fallback
+missed one opening. The Crimson King result declined. Keep the current
+Solo level pending further tests.
+
+### WhiteForestAzamina
+
+The [Azamina lines](https://ygotac.com/white-forest-azamina_combo/)
+plan Hallowed payments, graveyard costs and a follow-up separately from
+the shared White Forest starters. The [tests](../Tools/Executors/WhiteForestAzamina/)
+include the same set Filia decision as WhiteForest. Five indexed lines
+and one additional Witch line were verified on the combined build. Some
+cold starts used the tactical fallback. The revised executor still managed
+only two wins against Sacred Beast. The deck and Solo level are unchanged.
+
+### VanquishSoul
+
+The [Vanquish Soul routes](https://ygotac.com/vanquish-soul_combo/)
+balance the attributes left to reveal against damage and tag choices.
+Razen now checks opposing Extra Monster Zones as well as Main Monster
+Zones before committing to a column. The [checks](../Tools/Executors/VanquishSoul/)
+also protect friendly monsters. Eight branches have adapted evidence.
+Twelve ended differently, eight need other lists, ten were inaccessible
+and eight are untested. The version before the column correction won
+33 of 80, compared with 28 here and 22 before the new planner. Keep
+the current level. The K9 packages still need separate testing.
+
+### AncientGear
+
+The [Ancient Gear routes](https://ygotac.com/ancient-gear_combo/)
+require different Fusion payments depending on which pieces are already
+in hand. The [checks](../Tools/Executors/AncientGear/) cover drawn Babel
+and starter recovery. The review found 19 adapted lines, three wins before
+the expected endpoint, four different outcomes, ten list conflicts and
+three untested cases. There is no evidence of an overall gain in the
+shuffled run. The planner won 21 of 80, compared with 22 on the original.
+Keep the current difficulty and investigate the Sacred Beast losses.
+
+### BE2025
+
+The [Blue-Eyes guide](https://ygotac.com/blue-eyes_combo/) and
+[additional openings](https://www.ygocombo.com/guides/blue-eyes/)
+include different Extra Deck packages. The planner tracks the materials
+for Spirit and Magia, pays for protection only when the threatened route
+is still live and checks the current zone before extending. Across stock
+and variant tests the review credited four exact and eight adapted lines.
+Four other hands reached a field without proving the indexed steps and one
+ended differently.
+
+Later controls distinguish flipping True Light from using its effect.
+Under Colossus the bot can set Roar and summon Blue-Eyes from the Deck.
+It checks whether Necrovalley actually prevents revival before choosing
+between a hand and Graveyard target. Those cases and the legal attack
+target check followed the scored revision above.
+
+For separate tests, use `Deck=BE2025` and an absolute `DeckFile` pointing
+to [Primite](../Tools/Executors/BE2025/AI_BE2025Primite.ydk) or
+[Sora](../Tools/Executors/BE2025/AI_BE2025Sora.ydk). The latter uses a
+[different Extra Deck](https://note.com/sora0403/n/n5ec8a3fabe92).
+Only the stock list was scored here. The gain against TheCrimsonKing and
+drop against Swordsoul warrant further checks. Keep LV5.
+
+### DarkMagician
+
+The [Dark Magician openings](https://ygotac.com/dark-magician_combo/)
+include several ways to spend the Normal Summon. If no Windwitch tuner
+remains in the deck, Ice Bell can still enable Glass Bell and Snow Bell
+from hand. Against Winda, Ice Bell alone can finish at 500 LP. After
+Pharaoh’s Servant attacks, Gaze can create a second attack with Dragoon.
+The [dispatcher checks](../Tools/Executors/DarkMagician/) cover cases
+where a summon lock, damage prevention or the field rules out that play.
+
+For the other engine, pass `Deck=DarkMagician` with `DeckFile` set to the
+absolute path of the [Azamina list](../Tools/Executors/DarkMagician/AI_DarkMagicianAzamina.ydk).
+The stock list retains Windwitch. The broader guide checks belong to
+an earlier build. The current targeted cases reproduced both recoveries
+in native duels. The stock run finished one win below the original,
+including four fewer wins against Sacred Beast. Keep the current level.
+
+### GemKnight
+
+The [Gem-Knight openings](https://ygotac.com/gem-knight_combo/) share
+Fusion materials with the Fiendsmith lines. The planner compares available
+searches and summons before spending them. Shadow now keeps an open attack
+for lethal and avoids paying for a revival that Lancea or Necrovalley would
+block. The [dispatcher checks](../Tools/Executors/GemKnight/) cover the
+same hand at different opposing LP totals and with banishing restricted.
+
+The branch review counted 22 adapted lines, seven different results and
+16 list conflicts. The final round included seven maintained openings and
+five guide sequences. Nineteen of the 33 wins came against CyberDragon.
+The other three opponents still won most matches. Keep the existing level.
+
+A later masked loss showed the bot passing with no monsters against
+5,000 visible ATK at 4,600 LP. After its engine plays are exhausted,
+it can now set Lazuli while retaining Veiler. The healthy LP control
+keeps the card in hand. This change followed the shuffled trial.
+
+### Pumpking
+
+The planner compares Delta starters, Graveyard payments and Rank 6
+options with keeping an attacker. Eleven of 23 reviewed lines matched
+exactly and eleven used adaptations. The Red-Eyes package is separate.
+The 46-win trial preceded one further correction. After Uni-Zombie's
+mill resolves, Varudras cannot contribute to a direct attack unless it
+is a Zombie. Samuel can take Attack Position to finish the duel. The
+negated-mill control leaves Varudras available.
+
+### Chimera
+
+The planner weighs Mirror, Gazelle and Patchwork routes, including
+the cost of keeping a Fusion for the opposing turn. Seventeen of 68
+reviewed lines passed with adaptations. Eleven played differently, 39
+used other cards and one source was blocked. The trial gained a single
+match overall and fell against Sacred Beast. Follow-up battle checks
+require King, Lars, Dragostapelia, Guardian Chimera and Illusion Beast
+to choose lethal damage in either legal target order.
+
+### Ogdoadic
+
+The planner compares Reptile starters, tribute costs, revival targets
+and a stop before exposing another body. The 53-win trial preceded
+additional tests for lone Nauya when a search cannot finish, Murakumo
+attack targets and the post-damage window for Prayers. All 18 tracked
+openings passed on the follow-up. A separate S:P wipe case remains open.
+
+### Tachyon
+
+The planner compares Rank 8 routes with the resources left after
+Seventh, Cloud and Bystial effects. The trial lost three matches
+overall. Its largest drop came against TheCrimsonKing. Subsequent
+regressions cover two attacks that win without an overlay and an
+empty field where setting Ash can block lethal despite Regained.
+Draglubion's attack restriction still limits the damage estimate.
+Repeat the shuffled comparison before adjusting difficulty.
+
+### Invoked
+
+The planner compares Invocation materials in each Graveyard with
+keeping resources for Mechaba. Aleister's combat boost checks the
+actual recipient. Twelve of 58 source rows passed with adaptations
+in an earlier review. The 39-win trial preceded a separate correction
+for imminent lethal. With the engine exhausted, the bot can set
+Virakam to block an attack while keeping Belle in hand.
+
+### Springans
+
+The planner compares the Field Spell, Ratpier and Tri-Brigade lines
+against conserving materials. Tally-ho checks which costs the server
+still permits after chaining, including the one- and two-detach cases.
+The second trial improved on the first trial's 31 wins but remained
+two below the predecessor. Eighteen of 35 reviewed entries passed
+with adaptations. Keep the current level and review the weaker matchups.
+
+### DoomZ
+
+The planner compares Pendulum placement, equipped Xyz Monsters and
+recovery after a paid cost. Varudras keeps its second material if
+the first effect leaves no worthwhile visible threat. The
+[ordered cases](../Tools/Executors/DoomZ/openings.json) include
+alternative equip choices. Some one-card starts were tested with
+reduced hands. The Elara line reached Patron instead of Graflareio.
+A shuffled comparison of this revision is still due.
+
+### ClownCrew
+
+The planner compares Ritual costs, searches and draws from the
+available Clown Crew pieces. Under a draw lock it can keep live
+interruptions instead of duplicate engine cards. In the repeated
+[opening](../Tools/Executors/ClownCrew/openings.json), Matinee
+supplied Flair and Meteor recovered Malabarisme. The intended board
+appeared in all four repeats, up from one. Two separate OldSchool
+cases regressed. Shuffled evaluation is still pending.
+
+## Existing bot comparisons in Arena
+
+**27 December 2026** · In the main comparison of ten existing bots, nine revisions won more matches. The baseline won 100 of 176 (56.8%). The revisions won 122 of 176 (69.3%), a gain of 12.5 percentage points. The two 24-match comparisons carry more weight. Results below count best-of-three matches, shown as wins–losses.
+
+| Registration | Before | Revised | Change in wins | vs CyberDragon | vs SacredBeast |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `BE2025` | 9–7 | 13–3 | +4 | 8–0 → 8–0 | 1–7 → 5–3 |
+| `ChaosRitual` | 14–2 | 15–1 | +1 | 8–0 → 7–1 | 6–2 → 8–0 |
+| `DarkMagician` | 3–13 | 10–6 | +7 | 2–6 → 7–1 | 1–7 → 3–5 |
+| `Yummy` | 7–9 | 9–7 | +2 | 6–2 → 8–0 | 1–7 → 1–7 |
+| `Pumpking` | 12–12 | 14–10 | +2 | 10–2 → 10–2 | 2–10 → 4–8 |
+| `RaiseMoon` | 10–6 | 13–3 | +3 | 7–1 → 8–0 | 3–5 → 5–3 |
+| `Odion` | 12–4 | 13–3 | +1 | 8–0 → 7–1 | 4–4 → 6–2 |
+| `Exosister` | 8–8 | 11–5 | +3 | 6–2 → 8–0 | 2–6 → 3–5 |
+| `Shaddoll2025` | 13–11 | 11–13 | -2 | 12–0 → 10–2 | 1–11 → 1–11 |
+| `Elfnote` | 12–4 | 13–3 | +1 | 8–0 → 8–0 | 4–4 → 5–3 |
+
+Dark Magician gained five wins against Cyber Dragon and two against Sacred Beast. All four extra Blue-Eyes wins came against Sacred Beast. Yummy improved against Cyber Dragon but still won only one match against Sacred Beast. The two fewer Shaddoll wins came against Cyber Dragon. Its low-life Construct recovery was checked separately and never qualified in the final match sample.
+
+### Reading the comparison
+
+Use [Arena Challenge](../../Arena/README.md#experiments-and-results) with the same two opponent binaries and Standard card pool on both sides of the comparison. Freeze the original executable, decks and roster before changing a bot. Test each side against each opponent eight times, or twelve for Pumpking and Shaddoll2025. Map the baseline `Neko` to `Yummy`. Record wins, losses and disconnects separately, with half the launches in each seat. The bot that launches first can still choose to go second.
+
+The recorded opponents ran the baseline executable (SHA-256 prefix `0154688aa7`). The revised runtime prefixes were `5525c325e9` and `a952b9a95f` for BE2025, ChaosRitual and DarkMagician, `a952b9a95f` for Yummy and RaiseMoon, `2a4bb4ad42` for Odion and Elfnote, `d491b4f981` for Exosister, `940a0b7370` for Shaddoll2025 and `f76c71d5a5` for Pumpking. Some deck lists changed alongside the decisions. The shuffles were independent. Small samples against two opponents cannot isolate a single code change or establish overall playing strength.
+
+The first Exosister revision also scored 11–5. In the later sample the bot used ZEUS to clear four opposing cards in one duel and kept Magnifica against a lone threat in another. Both decisions led to wins.
+
+Across 34 challenges, Arena settled all 544 matches without a timeout or disconnect. Completed duel traces independently confirmed 538 scores. Six matches relied on Arena for the final outcome because a trace ended early. The table excludes preliminary runs and superseded revisions. In the first equal-size pass, the aggregate went from 95 to 111 wins in 160 matches. The larger follow-ups replaced the Pumpking and Shaddoll comparisons above, after an interim 17–7 and 16–8 respectively.
+
+### Solo level review
+
+The December review uses provisional Solo groups. These determine the random opponents a player can meet. Raising a level cannot add decisions to an executor.
+
+| Change | Bots | Supporting observations |
+| --- | --- | --- |
+| LV4 → LV5 | Blue-Eyes 2025, Toon FTK | Blue-Eyes gained four wins against Sacred Beast in the main comparison. A later test was even at 11–5 per version and a separate direct series went 4–2 for the revision. [Toon](#toon) won 43 of 49 historical shuffled duels, including 25 first-turn wins under its custom rules. The Expert menu warns about turn-one wins. |
+| LV3 → LV4 | Dark Magician, Odion, Raise Moon, Mikanko | The first three finished 10–6, 13–3 and 13–3 in the comparison above. [Mikanko](#mikanko-executor) won 110 of 150 matches across 30 opponents in its earlier test. |
+| LV3 → LV4 | GemKnight, SacredBeastFiendsmith | Each won 5 of 8 matches twice. Their combined records against CyberDragon and SacredBeast were 8–0 and 2–6 for GemKnight, 7–1 and 3–5 for SacredBeastFiendsmith. |
+
+In separate follow-ups, Yummy went from 12–4 to 9–7 against the original opponents. Neither new decision occurred in those matches. Shaddoll2025 repeated its comparison at 8–6 versus 5–9. Keep both at their current levels. These follow-ups and the later Blue-Eyes results use separate builds or opponent mixes and are excluded from the main table.
+
+For six new decks, each opening test series used four shuffled matches per opponent. Springans, GemKnight and SacredBeastFiendsmith repeated the series on the same binaries. All 72 matches settled and all 172 duels had complete traces. Despite balanced room launch order, these three bots took the first turn in every duel against CyberDragon. Springans finished 9–7 with only two wins against SacredBeast. The first eight matches for Memento, VanquishSoul and CyberDragonFusion ended 3–5, 2–6 and 0–8. Leave those four bots at LV3 until there is stronger evidence across matchups and turn orders.
 
 ## Toon
 
@@ -294,12 +747,12 @@ These imports use the English `Universal.EN` dialog. Dark Magician the Dragon Kn
 | Roster name | `Deck=` | Source |
 | --- | --- | --- |
 | Dark Magician the Dragon Knight | `DarkMagicianTheDragonKnight` | [PR #296](https://github.com/IceYGO/windbot/pull/296), first imported at `12d5270`, reconciled at `a3f0d72` |
-| Raise Moon (development only) | `RaiseMoon` | [PR #297](https://github.com/IceYGO/windbot/pull/297), pinned `12a1d1b` |
+| Raise Moon | `RaiseMoon` | [PR #297](https://github.com/IceYGO/windbot/pull/297), pinned `12a1d1b` |
 | Metalmorph | `Metalmorph` | Supplied personal source and deck |
 | Odion | `Odion` | Supplied personal source and deck |
 | Bakura - Destiny Board | `DestinyBoard` | Workspace implementation with unrestricted rules and released Necrofear |
 
-For Solo random draft, Bakura and Dragon Knight start at `AI_LV2`. Bakura won four of its 80 recorded final-version matches. Dragon Knight has a recorded completion against OldSchool and limited matchup evidence. Metalmorph and Odion start at `AI_LV3` based on their mixed results against RDA and Swordsoul. These are provisional menu tiers. [Recorded match comparisons](#recorded-validation-and-arena-results)
+For Solo random draft, Bakura and Dragon Knight start at `AI_LV2`. Bakura won four of its 80 recorded final-version matches. Dragon Knight has a recorded completion against OldSchool and limited matchup evidence. Metalmorph and Odion originally started at `AI_LV3` based on their mixed results against RDA and Swordsoul. Odion moved to `AI_LV4` in the [Solo review](#solo-level-review). These are provisional menu tiers. [Recorded match comparisons](#recorded-validation-and-arena-results)
 
 The pinned upstream revisions were unreviewed at import. The
 [upstream receipt](../executor-provenance.json) records exact revisions, script
@@ -307,7 +760,7 @@ evidence, local compatibility changes and focused checks. The
 [personal-executor receipt](../personal-executor-provenance.json) records the supplied
 files and fixes. Metalmorph's obsolete `100256007` and Odion's `100257013` were
 mapped to released cards `76636978` and `27118421`, respectively, using the selected
-database and matching Lua scripts. Both `.ydk` files and their handlers use those IDs.
+database and matching Lua scripts. Odion now uses the Overframe printing `27118422` in the YDK. The decision still matches `27118421`.
 
 The personal executors have a follow-up script and callback audit described below.
 Coverage is limited to the recorded scenarios.
@@ -1915,7 +2368,7 @@ remain under `Artifacts/destiny-board-implementation-20261102/`.
 
 ## Blue-Eyes 2025
 
-`Deck=BE2025` selects the 40 Main / 15 Extra / 14 Side list. PR #4 moved Blue-Eyes Tyrant Dragon into the starting Extra Deck and one copy of Spirit with Eyes of Blue to the Side Deck. The reviewed configuration registers in the launcher as `AI_LV4`. [Deck](../Decks/AI_BE2025.ydk) · [Executor](../Game/AI/Decks/BE2025Executor.cs)
+`Deck=BE2025` selects the 40 Main / 15 Extra / 14 Side list. PR #4 moved Blue-Eyes Tyrant Dragon into the starting Extra Deck and one copy of Spirit with Eyes of Blue to the Side Deck. The current launcher lists it at `AI_LV5` after the [Solo review](#solo-level-review). [Deck](../Decks/AI_BE2025.ydk) · [Executor](../Game/AI/Decks/BE2025Executor.cs)
 
 Spirit tributes itself for cost, so a full row at activation can still produce a legal summon. At resolution it chooses among the offered Blue-Eyes monsters. It can revive a Normal Blue-Eyes from the Graveyard to save a hand copy. For an Effect Monster such as Jet Dragon, summoning from the hand preserves its effects and ability to attack. Tyrant Dragon ranks the offered settable Traps and can prefer interruption when True Light is already on the field. [Spirit script](../../DeckWorkshop/Data/standard/scripts/c42097666.lua) · [Tyrant Dragon script](../../DeckWorkshop/Data/standard/scripts/c11443677.lua)
 

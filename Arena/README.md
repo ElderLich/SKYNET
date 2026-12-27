@@ -118,6 +118,14 @@ configuration. Export the YDK or deck code separately to reproduce the experimen
    **Match order & activity** shows accepted launches. Once the rankings come
    in, open the matchup for wins and disconnects.
 
+After a Regression or Challenge ends, check the status in Results or History.
+A warning counts missing scores in the final SRVPro rankings for each matchup.
+For example, 19 of 20 against one opponent leaves one missing score even if
+another matchup reports 21 of 20. Rerun the affected matchup separately and
+keep the earlier partial result out of the comparison. JSON exports preserve
+the run status and include `missingScores`. A zero count means the rankings
+covered the requested matches. Other modes and unfinished runs report `null`.
+
 Local WindBot mode launches the executable directly on Windows and uses Mono on
 Linux. The normal bot's guide lists the compiler, Mono and SQLite prerequisites
 and explains its roster and dialog sources.
@@ -129,8 +137,11 @@ In **Settings → Agents**, choose Remote WindBot. Supply the server host and po
 then enter its roster URL, for example `http://127.0.0.1:2399/bots.json` for a
 server on the Arena host. Save to load the list. **Refresh catalog** repeats the
 request after a bot upgrade. You can paste the JSON instead. The generated list
-identifies Standard and Rush registrations. Use the original `bot.conf` for
-translated names, custom dialogs and difficulty groups.
+identifies Standard and Rush registrations and includes each rated deck's Solo
+level when the server provides it. Unrated decks and older catalogs still work.
+After a roster update, rebuild and restart WindBot, then refresh the catalog
+or replace the pasted JSON. Use the original `bot.conf` for translated names
+and custom dialogs.
 
 ### Structured duel traces
 
@@ -157,6 +168,11 @@ capture. Choose Standard or Rush to load the corresponding public name index.
 Filter the timeline by turn, prompt, source or card. Select a decision to see the
 observed board, offered choices and response. Use **Card usage** to find an
 opportunity the bot passed. Open a second capture to compare turns and LP.
+Each recording shows whether the local bot played first or second. The viewer
+reads `observation.global.isFirst` from decisions and selections. Missing or
+conflicting observations leave the order unknown. Launch position and the
+first visible prompt cannot establish who started. The filtered JSON export
+includes the same `isFirst` value as a boolean or `null`.
 
 The viewer reads `windbot-public-observation-v1` from your browser. Traces stay
 local. Each file is limited to 16 MiB including after decompression, 4,096 records
@@ -252,6 +268,12 @@ includes queueing and the entire match.
 | Challenge | One challenger versus selected opponents. Bulk selection skips itself. |
 | Ranking | Repeatedly samples candidate deck pairs until stopped. |
 | Tag smoke test | WindBot-only tag duels. Counts track launches and per-deck appearances. |
+
+For two WindBot runtimes, Regression checks exact deck names first and then
+matches [known renames](../WindBot/Game/AI/DecksManager.cs) in either direction.
+For example, select **Yummy** on the candidate and Arena can launch **Neko** on
+the older baseline. Each runtime receives its own registered name. SKYNET
+profile IDs always require an exact match.
 
 Standard runs exclude `AI_RD*` Rush profiles. Each dedicated SRVPro accepts one
 experiment at a time. Different instances can run in parallel. Regression,

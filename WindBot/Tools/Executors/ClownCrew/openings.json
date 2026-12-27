@@ -1,0 +1,166 @@
+[
+  {
+    "name": "Cappello",
+    "hand": [
+      "Clown Crew Cappello",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Clown Crew Cappello", "SpellZone"],
+      ["Clown Crew Finale", "Grave"],
+      ["Clown Crew Cappello", "MonsterZone"],
+      ["Clown Crew Flair", "Hand"],
+      ["Clown Crew Fiends", "MonsterZone"],
+      ["Clown Crew Rehearsal", "Hand"],
+      ["Clown Crew Biancaviso", "Hand"],
+      ["Clown Crew Biancaviso", "MonsterZone"]
+    ],
+    "board": [
+      "Clown Crew Biancaviso"
+    ]
+  },
+  {
+    "name": "Flair",
+    "hand": [
+      "Clown Crew Flair",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "moves": [
+      ["Clown Crew Rehearsal", "Hand"],
+      ["Clown Crew Rehearsal", "SpellZone"],
+      ["Clown Crew Biancaviso", "Hand"],
+      ["Clown Crew Malabarisme", "SpellZone"],
+      ["Clown Crew Fiends", "MonsterZone"],
+      ["Clown Crew Biancaviso", "MonsterZone"]
+    ],
+    "board": [
+      "Clown Crew Biancaviso"
+    ]
+  },
+  {
+    "name": "Culinary Confrontation",
+    "hand": [
+      "Concours de Cuisine (Culinary Confrontation)",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Concours de Cuisine (Culinary Confrontation)", "SpellZone"],
+      ["Poissonniere de Nouvelles", "MonsterZone"],
+      ["Patissciel Couverture", "MonsterZone"],
+      ["Clown Crew Flair", "Hand"],
+      ["Clown Crew Rehearsal", "Hand"],
+      ["Clown Crew Flair", "Grave"],
+      ["Poissonniere de Nouvelles", "Extra"],
+      ["Poissonniere de Nouvelles", "SpellZone"],
+      ["Clown Crew Malabarisme", "SpellZone"],
+      ["Clown Crew Meteor", "MonsterZone"],
+      ["Clown Crew Biancaviso", "MonsterZone"],
+      ["Clown Crew Matinee Operatics", "SpellZone"],
+      ["Clown Crew Flair", "Hand"],
+      ["Clown Crew Diabolo", "MonsterZone"],
+      ["Clown Crew Rehearsal", "Removed"],
+      ["Clown Crew Diabolo", "Grave"],
+      ["Clown Crew Flair", "MonsterZone"],
+      ["Clown Crew Soiree Operations", "SpellZone"],
+      ["Poissonniere de Nouvelles", "MonsterZone"],
+      ["Poissonniere de Nouvelles", "Extra"],
+      ["Linkuriboh", "MonsterZone"]
+    ],
+    "board": [
+      "Clown Crew Biancaviso",
+      "Clown Crew Flair",
+      "Linkuriboh"
+    ],
+    "spells": [
+      "Clown Crew Matinee Operatics"
+    ]
+  },
+  {
+    "name": "Rehearsal",
+    "hand": [
+      "Clown Crew Rehearsal",
+      "Effect Veiler",
+      "Called by the Grave",
+      "Infinite Impermanence",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Effect Veiler", "Grave"],
+      ["Clown Crew Biancaviso", "Hand"],
+      ["Clown Crew Malabarisme", "SpellZone"],
+      ["Clown Crew Diabolo", "MonsterZone"],
+      ["Clown Crew Biancaviso", "MonsterZone"],
+      ["Clown Crew Soiree Operations", "SpellZone"],
+      ["Clown Crew Meteor", "MonsterZone"]
+    ],
+    "spells": [
+      "Clown Crew Matinee Operatics"
+    ],
+    "board": [
+      "Clown Crew Biancaviso",
+      "Clown Crew Meteor"
+    ]
+  },
+  {
+    "name": "Flair without spare monster",
+    "hand": [
+      "Clown Crew Flair",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster",
+      "Raigeki"
+    ],
+    "draw": "Ghost Belle & Haunted Mansion",
+    "moves": [
+      [
+        "Clown Crew Rehearsal",
+        "Hand"
+      ],
+      [
+        "Clown Crew Flair",
+        "Grave"
+      ],
+      [
+        "Clown Crew Biancaviso",
+        "MonsterZone"
+      ],
+      [
+        "Clown Crew Flair",
+        "Hand"
+      ],
+      [
+        "Clown Crew Diabolo",
+        "MonsterZone"
+      ],
+      [
+        "Clown Crew Diabolo",
+        "Grave"
+      ],
+      [
+        "Clown Crew Flair",
+        "MonsterZone"
+      ],
+      [
+        "Clown Crew Soiree Operations",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Clown Crew Biancaviso",
+      "Clown Crew Flair"
+    ],
+    "spells": [
+      "Clown Crew Soiree Operations",
+      "Clown Crew Matinee Operatics"
+    ]
+  }
+]

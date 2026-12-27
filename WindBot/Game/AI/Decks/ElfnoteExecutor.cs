@@ -14,35 +14,47 @@ namespace WindBot.Game.AI.Decks
     {
         public class CardId
         {
-            public const int MixedHellGod = 70488851;
-            public const int GreatRighteousThief = 24203749;
-            public const int WhitePendulum = 10266279;
-            public const int ElvenotesRed = 13597785;
-            public const int ElvenotesBlue = 59581480;
-            public const int ElvenotesYellow = 85976588;
-            public const int ElvenotesWind = 56651978;
-            public const int MediusTheInnocent = 97556336;
-            public const int JailChicken = 12375297;
-            public const int JailGodGate = 25661743;
-            public const int InnocentArt = 37279096;
-            public const int GreenField = 64491754;
-            public const int RedField = 24092792;
+            // Monsters
+            public const int MixedHellGod = 70488851; // Vidolium the Unstable Power Patron of Unity
+            public const int GreatRighteousThief = 24203749; // The Great Gallant Bandit (Overframe 24203750)
+            public const int WhitePendulum = 10266279; // Junoldo the Shadespirit Power Patron
+            public const int ElvenotesRed = 13597785; // Elfnote Lucina
+            public const int ElvenotesBlue = 59581480; // Elfnote Tinia
+            public const int ElvenotesYellow = 85976588; // Elfnote Fortuna
+            public const int ElvenotesWind = 56651978; // Elfnote Regina
+            public const int MediusTheInnocent = 97556336; // Medius the Pure
+            public const int MulcharmyFuwalos = 42141493; // Mulcharmy Fuwalos
+            public const int MulcharmyPurulia = 84192580; // Mulcharmy Purulia
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int JailChicken = 12375297; // Elfnote Power Patron
+            public const int DrollLockBird = 94145021; // Droll & Lock Bird
+            public const int EffectVeiler = 97268402; // Effect Veiler
 
-            public const int ChaosAngel = 22850702;
-            public const int White10 = 5559570;
-            public const int BaronneDeFleur = 84815190;
-            public const int AssaultBlackwing = 31114334;
-            public const int ThousandSpearDragon = 65424481;
-            public const int AncientFishDragon = 87188910;
-            public const int CrystalWing = 50954680;
-            public const int PSYFramelordOmega = 74586817;
-            public const int AccelSynchroStardust = 30983281;
-            public const int StardustDragon = 44508094;
-            public const int HelldiveBomber = 66122213;
-            public const int BlackRoseDragon = 73580471;
-            public const int FormulaAthleteLightning = 33158448;
-            public const int White7 = 42302563;
-            public const int SuperLibrarian = 90953320;
+            // Spell Cards
+            public const int JailGodGate = 25661743; // Prohibited Power Patron Portal - Terminus
+            public const int InnocentArt = 37279096; // Ars Magna "Citrinitas"
+            public const int GreenField = 64491754; // Elfnotes: Welcome Home
+
+            // Trap Cards
+            public const int RedField = 24092792; // Elfnotes: Rhapsodia of Madness
+
+            // Extra Deck
+            public const int ChaosAngel = 22850702; // Chaos Angel (Overframe 22850703)
+            public const int White10 = 5559570; // Elfnote June Pride
+            public const int BaronneDeFleur = 84815190; // Baronne de Fleur
+            public const int AssaultBlackwing = 31114334; // Assault Blackwing - Kusanagi the Gathering Storm
+            public const int ThousandSpearDragon = 65424481; // Ekhajar, Descendant Dragon of the Ice Barrier (Overframe 65424482)
+            public const int AncientFishDragon = 87188910; // Ravenous Crocodragon Archethys
+            public const int CrystalWing = 50954680; // Crystal Wing Synchro Dragon
+            public const int PSYFramelordOmega = 74586817; // PSY-Framelord Omega
+            public const int AccelSynchroStardust = 30983281; // Accel Synchro Stardust Dragon
+            public const int StardustDragon = 44508094; // Stardust Dragon
+            public const int HelldiveBomber = 66122213; // Infernal Strike Fighter
+            public const int BlackRoseDragon = 73580471; // Black Rose Dragon
+            public const int FormulaAthleteLightning = 33158448; // F.A. Dawn Dragster
+            public const int White7 = 42302563; // Elfnote Seraphim Strelitzia
+            public const int SuperLibrarian = 90953320; // T.G. Hyper Librarian
         }
 
         public ElfnoteExecutor(GameAI ai, Duel duel)
@@ -150,6 +162,8 @@ namespace WindBot.Game.AI.Decks
         // Innocent Art search is once per copy. Track it for cost / Gate wait only; OnMove
         // resets when our copy relocates. InnocentArtActivate must not gate on this flag.
         bool artSearched = false;
+        // Medius asks whether to add or summon only after a deck card was selected.
+        ChainInfo mediusScaleLink;
         bool white7ActivatedAtMainEnd = false;
         bool white10GyWhite7LineThisChain = false;
         bool white10TwoZoneWhite7ChickenThisChain = false;
@@ -497,9 +511,57 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // With Welcome Home active, Regina can make Baronne before or after Crystal Wing.
+        // Leave hands with another engine available to the longer June Pride sequences.
+        private bool CanOpenReginaBaronne()
+        {
+            if (!IsOpeningComboTurn() || !Bot.HasInExtra(CardId.BaronneDeFleur)
+                || !Bot.HasInSpellZone(CardId.GreenField, true, true)
+                || ShouldRerouteChickenSixUnderBanish() || CheckShouldNoMoreSpSummon(CardLocation.Extra)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || Bot.HasInMonstersZone(CardId.SuperLibrarian)) return false;
+            ClientCard center = GetCenterMonster();
+            return center != null && center.IsFaceup() && center.IsCode(CardId.ElvenotesWind)
+                && (center.Level == 6 || center.Level == 9)
+                && !Bot.Hand.Any(c => c != null && (c.HasSetcode(SetcodeElvenotes)
+                    || c.IsCode(CardId.MediusTheInnocent, CardId.JailGodGate, CardId.MixedHellGod, CardId.InnocentArt)));
+        }
+
+        private bool CanFollowBaronneWithCrystalWing()
+        {
+            return Bot.HasInExtra(CardId.White7) && Bot.HasInExtra(CardId.CrystalWing)
+                && Bot.HasInDeck(CardId.ElvenotesYellow) && Bot.HasInDeck(CardId.RedField)
+                && !activatedCardIdList.Contains(CardId.JailChicken)
+                && !activatedCardIdList.Contains(CardId.ElvenotesYellow)
+                && DefaultCheckWhetherBotCanSearch();
+        }
+
+        private bool PreferReginaBaronne()
+        {
+            if (!CanOpenReginaBaronne()
+                || !Bot.GetMonsters().Any(c => c != null && c.IsFaceup() && c.IsCode(CardId.JailChicken)
+                    && c.Level == 1 && c.IsTuner())) return false;
+            if (Bot.HasInMonstersZone(CardId.CrystalWing, false, false, true))
+                return Bot.HasInSpellZone(CardId.RedField, true, true);
+            return Bot.HasInMonstersZone(CardId.ElvenotesRed, false, false, true)
+                && CanFollowBaronneWithCrystalWing();
+        }
+
+        // A stopped level increase or a summon restriction must leave the offered Elfnote Synchros usable.
+        private bool HasReginaBaronneAction()
+        {
+            if (Duel.MainPhase == null || !PreferReginaBaronne()) return false;
+            if (GetCenterMonster().Level == 9)
+                return Duel.MainPhase.SpecialSummonableCards.Any(c => c != null && c.IsCode(CardId.BaronneDeFleur));
+            return !activatedCardIdList.Contains(CardId.JailChicken + 1)
+                && Duel.MainPhase.ActivableCards.Any(c => c != null && c.IsCode(CardId.JailChicken)
+                    && c.Location == CardLocation.MonsterZone && !c.IsDisabled());
+        }
+
         public bool ShouldOpeningWhite10ForMissingPlace()
         {
-            if (!IsOpeningComboTurn()) return false;
+            if (!IsOpeningComboTurn() || PreferReginaBaronne()) return false;
             if (IsFuwalosOnlyOpeningCompromise()) return false;
             if (enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
             if (!activatedCardIdList.Contains(CardId.JailChicken)) return false;
@@ -2941,6 +3003,14 @@ namespace WindBot.Game.AI.Decks
                 return GetFieldCostMonster(false, false, preferSpear, avoidAttribute, forNegate);
             }
 
+            // Rhapsodia cannot revive FIRE Power Patron by sending FIRE Lucina. Spend a different
+            // attribute when possible so that Lucina can be the non-tuner after the revival.
+            if (Duel.Player == 0 && avoidAttribute == 0 && Bot.HasInGraveyard(CardId.JailChicken)
+                && !Bot.HasInMonstersZone(CardId.JailChicken) && RedFieldChickenEnablesSynchro())
+            {
+                ClientCard cost = GetFieldCostMonster(false, false, preferSpear, CardAttribute.Fire);
+                if (cost != null) return cost;
+            }
             if (canWhite7)
             {
                 ClientCard cost7 = GetFieldCostMonster(true, false, preferSpear, avoidAttribute, forNegate);
@@ -3973,6 +4043,10 @@ namespace WindBot.Game.AI.Decks
             // there is no tuner — GY chicken is the tuner.
             if (IsFuwalosOnlyOpeningCompromise() && !hasTuner)
                 order = new List<int> { CardId.JailChicken, CardId.ElvenotesYellow, CardId.ElvenotesBlue, CardId.ElvenotesRed };
+            else if (!hasTuner && blue2Used && red2Unused && CheckWhetherCanSummon()
+                && Bot.HasInDeck(CardId.JailChicken) && !activatedCardIdList.Contains(CardId.JailChicken + 1)
+                && CanOpenReginaBaronne() && CanFollowBaronneWithCrystalWing())
+                order = new List<int> { CardId.ElvenotesRed, CardId.JailChicken, CardId.ElvenotesYellow, CardId.ElvenotesBlue };
             else if (needYellowForRed && HasEightSynchroOnField() && Bot.HasInGraveyard(CardId.JailChicken))
                 order = new List<int> { CardId.ElvenotesYellow, CardId.JailChicken, CardId.ElvenotesBlue, CardId.ElvenotesRed };
             else if (!hasTuner)
@@ -4901,6 +4975,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
+            mediusScaleLink = null;
             summonCount = 1;
             activatedCardIdList.Clear();
             spSummonedCardIdList.Clear();
@@ -4935,11 +5010,13 @@ namespace WindBot.Game.AI.Decks
                 jailGateResolvedThisTurn = true;
                 ElfnoteLog("Jail Gate resolved, non-Jail attack lock");
             }
+            if (currentChain == mediusScaleLink) mediusScaleLink = null;
             base.OnChainSolved(chainIndex);
         }
 
         public override void OnChainEnd()
         {
+            mediusScaleLink = null;
             currentNegateCardList.Clear();
             currentDestroyCardList.Clear();
             white7ActivatedAtMainEnd = false;
@@ -5579,6 +5656,8 @@ namespace WindBot.Game.AI.Decks
                         + " extraWhite10=" + Bot.HasInExtra(CardId.White10) + " answer=True");
                     return true;
                 }
+                // The immediate Synchro prompt only offers Elfnote monsters. Keep 9+1 for the idle summon.
+                if (PreferReginaBaronne()) return false;
                 if (white10MissingPlaceLineThisChain || ShouldOpeningWhite10ForMissingPlace())
                 {
                     bool extraWhite10Missing = Bot.HasInExtra(CardId.White10);
@@ -5664,23 +5743,22 @@ namespace WindBot.Game.AI.Decks
             if (options.Count == 2 && options.Contains(1190) && options.Contains(1152))
             {
                 ChainInfo solving = Duel.GetCurrentSolvingChainInfo();
-                if (solving != null && solving.IsActivateCode(CardId.MediusTheInnocent))
+                if (solving != null && solving.ActivatePlayer == 0 && solving.IsActivateCode(CardId.MediusTheInnocent))
                 {
                     bool maxx = enemyResolvedEffectIdList.Contains(_CardId.MaxxC);
                     bool noZone = Bot.GetMonstersInMainZone().Count >= 5;
-                    ClientCard selectedHint = null;
+                    bool choseScale = mediusScaleLink == solving;
+                    mediusScaleLink = null;
                     bool mixedPUsed = activatedCardIdList.Contains(CardId.MixedHellGod);
                     if (!DefaultCheckWhetherBotCanSearch())
                         return options.IndexOf(1152);
+                    if (choseScale)
+                        return options.IndexOf(1190);
                     if (ShouldFuwalosMediusSsChickenFromDeck())
                         return options.IndexOf(1152);
                     if (Bot.HasInGraveyard(CardId.JailChicken) && !mixedPUsed)
                         return options.IndexOf(1190);
                     if (maxx || noZone)
-                        return options.IndexOf(1190);
-                    if (selectedHint != null && selectedHint.IsCode(CardId.WhitePendulum))
-                        return options.IndexOf(1190);
-                    if (selectedHint != null && selectedHint.IsCode(CardId.MixedHellGod))
                         return options.IndexOf(1190);
                     if (CheckShouldNoMoreSpSummon(CardLocation.Deck))
                         return options.IndexOf(1190);
@@ -5734,6 +5812,13 @@ namespace WindBot.Game.AI.Decks
             if (solving != null)
             {
                 IList<ClientCard> solvePick = SelectForSolvingCard(solving, cards, min, max, hint);
+                if (solving.ActivatePlayer == 0 && solving.IsActivateCode(CardId.MediusTheInnocent)
+                    && hint == HintMsg.OperateCard)
+                {
+                    mediusScaleLink = solvePick != null && solvePick.Count == 1
+                        && solvePick[0].Location == CardLocation.Deck
+                        && solvePick[0].IsCode(CardId.WhitePendulum, CardId.MixedHellGod) ? solving : null;
+                }
                 if (solvePick != null) return solvePick;
             }
 
@@ -5786,7 +5871,8 @@ namespace WindBot.Game.AI.Decks
 
         public IList<ClientCard> SelectForActivatingCard(ClientCard activating, IList<ClientCard> cards, int min, int max, int hint)
         {
-            if (activating.IsCode(CardId.BaronneDeFleur) && (hint == HintMsg.Destroy || hint == HintMsg.Target))
+            if (activating.Controller == 0 && activating.IsCode(CardId.BaronneDeFleur)
+                && (hint == HintMsg.Destroy || hint == HintMsg.Target))
             {
                 List<ClientCard> ranked = GetNormalEnemyTargetList(true, false);
                 List<ClientCard> picked = new List<ClientCard>();
@@ -6584,11 +6670,8 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Phase == DuelPhase.Standby || ActivateDescription == Util.GetStringId(CardId.BaronneDeFleur, 2))
                 return BaronneStandbyReviveActivate();
             if (CheckWhetherNegated(true)) return false;
-            List<ClientCard> targetList = GetNormalEnemyTargetList(true, false);
-            if (targetList.Count == 0) return false;
-            currentDestroyCardList.Add(targetList[0]);
-            ElfnoteLog("Baronne ① destroy " + CardStr(targetList[0]));
-            return true;
+            // Reserve only the target actually offered and chosen in SelectForActivatingCard.
+            return GetNormalEnemyTargetList(true, false).Count > 0;
         }
 
         public bool BaronneStandbyReviveActivate()
@@ -7761,7 +7844,7 @@ namespace WindBot.Game.AI.Decks
                     bool fuwalosPlus3 = IsFuwalosOnlyOpeningCompromise()
                         && (CanChickenPlus3Baronne() || CanChickenPlus3Accel());
                     bool missingPlacePlus3 = ShouldOpeningWhite10ForMissingPlace();
-                    if (!fuwalosPlus3 && !missingPlacePlus3
+                    if (!fuwalosPlus3 && !missingPlacePlus3 && !PreferReginaBaronne()
                         && (!ShouldRerouteChickenSixUnderBanish() || !CanChickenPlus3Baronne()))
                         return false;
                 }
@@ -7782,7 +7865,8 @@ namespace WindBot.Game.AI.Decks
                 }
                 // After +3, synchro level is (center + 3) + chicken. White 10 needs this == 10 (6-star in center).
                 // White 7 in center is 7+3+1 = 11; keep 7+1 for Crystal Wing / Accel Stardust.
-                bool plus3TenExtra = (ShouldRerouteChickenSixUnderBanish() || IsFuwalosOnlyOpeningCompromise())
+                bool plus3TenExtra = (ShouldRerouteChickenSixUnderBanish() || IsFuwalosOnlyOpeningCompromise()
+                    || PreferReginaBaronne())
                     ? Bot.HasInExtra(CardId.BaronneDeFleur)
                     : Bot.HasInExtra(CardId.White10);
                 if (IsFuwalosOnlyOpeningCompromise() && CanChickenPlus3Accel())
@@ -8004,6 +8088,7 @@ namespace WindBot.Game.AI.Decks
 
         public bool White7SpSummon()
         {
+            if (HasReginaBaronneAction()) return false;
             if (ShouldSkipExtraSynchroForFuwalosCompromise()) return false;
             if (CheckShouldNoMoreSpSummon(CardLocation.Extra)) return false;
             if (ShouldDeferSynchroForHelldiveBomber())
@@ -8144,6 +8229,7 @@ namespace WindBot.Game.AI.Decks
 
         public bool White10SpSummon()
         {
+            if (HasReginaBaronneAction()) return false;
             if (ShouldSkipExtraSynchroForFuwalosCompromise()) return false;
             if (CheckShouldNoMoreSpSummon(CardLocation.Extra)) return false;
             if (ShouldDeferSynchroForHelldiveBomber())
@@ -8200,7 +8286,7 @@ namespace WindBot.Game.AI.Decks
                 ElfnoteLog("skip Baronne: chicken in center, +3 then synchro with the 6-star");
                 return false;
             }
-            if (!ShouldRerouteChickenSixUnderBanish()
+            if (!ShouldRerouteChickenSixUnderBanish() && !PreferReginaBaronne()
                 && CanMakeWhite10Synchro() && Bot.GetMonsters().Any(c => c != null && c.HasSetcode(SetcodeElvenotes)))
             {
                 ElfnoteLog("skip Baronne: White 10 is actually makeable");

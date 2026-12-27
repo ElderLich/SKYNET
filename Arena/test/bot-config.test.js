@@ -61,22 +61,40 @@ test('WindBot JSON catalogs support repeated nicknames, deck names with spaces a
     const settings = createDefaultArenaSettings();
     const botConfText = JSON.stringify({ windbots: [
         { name: 'WindBot', deck: 'Level VIII', dialog: 'default' },
-        { name: 'WindBot', deck: 'Agents', dialog: 'Universal.EN' },
-        { name: 'Rush', deck: 'Mituzi', format: 'rush' },
+        { name: 'WindBot', deck: 'Agents', dialog: 'Universal.EN', aiLevel: 4 },
+        { name: 'Rush', deck: 'Mituzi', format: 'rush', aiLevel: 2 },
     ] });
     Object.assign(settings.windbots.current, { mode: 'remote', host: 'windbot', botConfText });
     const bots = parseBotConfig('\uFEFF' + botConfText);
     assert.equal(bots.get('Level VIII').label, 'Level VIII');
+    assert.equal(bots.get('Level VIII').aiLevel, null);
     assert.equal(bots.get('Agents').dialog, 'Universal.EN');
+    assert.equal(bots.get('Agents').aiLevel, 4);
     assert.equal(bots.get('Mituzi').format, 'rush');
+    assert.equal(bots.get('Mituzi').aiLevel, 2);
     assert.throws(() => buildChallengeMatchups(settings, 'Agents', ['Mituzi']), /Rush Duel/);
     assert.deepEqual(buildChallengeMatchups(settings, 'Agents', ['Level VIII']).map(item => item.label), ['Level VIII']);
+});
+
+test('remote ranking orders rated decks first and excludes beginners and Rush from bulk runs', () => {
+    const settings = createDefaultArenaSettings();
+    const botConfText = JSON.stringify({ windbots: [
+        { deck: 'Legacy' }, { deck: 'Beginner', aiLevel: 1 }, { deck: 'Specialty', aiLevel: null },
+        { deck: 'Regular', aiLevel: 3 }, { deck: 'Expert', aiLevel: 5 },
+        { deck: 'Mituzi', format: 'rush', aiLevel: 2 },
+    ] });
+    Object.assign(settings.windbots.current, { mode: 'remote', host: 'windbot', botConfText });
+    assert.deepEqual(buildRankingEntries(settings, []).map(({ label, aiLevel }) => [label, aiLevel]), [
+        ['Expert', 5], ['Regular', 3], ['Legacy', null], ['Specialty', null],
+    ]);
+    assert.equal(buildRankingEntries(settings, ['Beginner', 'Expert'])[0].aiLevel, 1);
 });
 
 test('malformed bot catalogs cannot create ambiguous participants or choose paths', () => {
     for (const text of ['{', '[]', '{}', '{"windbots":[]}', ...[
         [null], [{ deck: 'A', dialog: '../private' }], [{ deck: 'A', format: 'unknown' }],
         [{ deck: 'A' }, { deck: 'A' }], [{ deck: 'SELECT_DECKFILE' }],
+        ...[true, '4', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1].map(aiLevel => [{ deck: 'A', aiLevel }]),
     ].map(windbots => JSON.stringify({ windbots }))]) {
         assert.throws(() => parseBotConfig(text), /bots\.json/);
     }
@@ -109,6 +127,7 @@ test('parseBotConfig marks Rush profiles and Standard challenge rejects them', (
     };
     const bots = parseBotConfig(settings.windbots.current.botConfText);
     assert.equal(bots.get('RushDragon').format, 'rush');
+    assert.equal(bots.get('RushDragon').aiLevel, 2);
     settings.windbots.old = {
         ...settings.windbots.current,
         host: 'windbot-old.lan',
@@ -131,6 +150,43 @@ test('parseBotConfig marks Rush profiles and Standard challenge rejects them', (
         () => buildChallengeMatchups(settings, 'ManualExecutor', ['RushDragon']),
         /Rush Duel decks cannot run in a Standard Arena experiment/,
     );
+});
+
+test('WindBot regression pairs every known rename in both directions and keeps endpoint deck names', () => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../../WindBot/Game/AI/DecksManager.cs'), 'utf8');
+    const table = source.match(/DeckAliases\s*=[^{]*\{([\s\S]*?)\};/)[1];
+    const pairs = [...table.matchAll(/\{\s*"([^"]+)",\s*"([^"]+)"\s*\}/g)].map(([, from, to]) => [from, to]);
+    assert.ok(pairs.some(([from, to]) => from === 'Neko' && to === 'Yummy'));
+    const settings = createDefaultArenaSettings();
+    Object.assign(settings.windbots.current, {
+        mode: 'remote', host: 'new.lan', botConfText: JSON.stringify({ windbots: pairs.map(([, deck]) => ({ deck })) }),
+    });
+    Object.assign(settings.windbots.old, {
+        mode: 'remote', host: 'old.lan',
+        botConfText: pairs.map(([deck]) => '!' + deck + '\nName=Bot Deck=' + deck + ' Dialog=default').join('\n'),
+    });
+    const forward = buildRegressionMatchups(settings);
+    assert.equal(forward.length, pairs.length);
+    for (const [from, to] of pairs) {
+        assert.deepEqual(forward.find(m => m.label === to).competitors.map(c => c.deck), [to, from]);
+    }
+    const { current, old } = settings.windbots;
+    settings.windbots = { current: old, old: current };
+    const reverse = buildRegressionMatchups(settings, ['Neko']);
+    assert.deepEqual(reverse[0].competitors.map(c => [c.deck, c.endpointHost]), [['Neko', 'old.lan'], ['Yummy', 'new.lan']]);
+});
+
+test('WindBot regression reserves exact names and keeps Rush decks out of renamed pairs', () => {
+    const settings = createDefaultArenaSettings();
+    const { current, old } = settings.windbots;
+    Object.assign(current, { mode: 'remote', host: 'new.lan',
+        botConfText: '{"windbots":[{"deck":"Yummy"},{"deck":"Neko"},{"deck":"Agents"}]}' });
+    Object.assign(old, { mode: 'remote', host: 'old.lan',
+        botConfText: '{"windbots":[{"deck":"Neko"},{"deck":"Agents1103","format":"rush"}]}' });
+    assert.deepEqual(buildRegressionMatchups(settings).map(m => m.label), ['Neko']);
+    assert.throws(() => buildRegressionMatchups(settings, ['Agents']), /Rush Duel/);
+    old.botConfText = current.botConfText;
+    assert.deepEqual(buildRegressionMatchups(settings, ['Yummy'])[0].competitors.map(c => c.deck), ['Yummy', 'Yummy']);
 });
 
 test('buildRegressionMatchups creates generalized competitors', (context) => {

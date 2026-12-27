@@ -77,6 +77,31 @@ The last-resort Tornado, Exciton, S:P and Zeus lines retain their separate
 resource checks. The bot has no dedicated Karmael, Ophion or Dark Rebellion
 route and does not plan Zeus's optional overlay refill.
 
+## Audit executor registrations offline
+
+See [guide openings and prompt checks](Guides/DeckReference.md#guide-openings-and-prompt-checks) for the grouped card check, offline suites and native duel commands. The [Arena comparison table](Guides/DeckReference.md#existing-bot-comparisons-in-arena) separates each revised bot by opponent.
+
+From the workspace root, use the build prerequisites above and the versioned
+Standard and Rush databases in `DeckWorkshop/Data/`. No duel host is needed.
+
+```powershell
+python WindBot/Tools/test_executor_coverage.py
+python WindBot/Tools/executor_coverage.py --focus Umi CyberDragonFusion Shaddoll2025
+```
+
+The [audit](Tools/executor_coverage.py) builds an isolated Release client, constructs
+each registered executor and checks every fixed YDK against the cards loaded by
+WindBot. `Artifacts/coverage/coverage.md` and `coverage.json` cover all registrations.
+Optional `--focus` takes exact `Deck=` names and also writes `focus.md`. Manual
+executors have no fixed list. Alternate artworks and Overframes retain their printed
+IDs and count under the identity WindBot uses for matching.
+
+Read the **Activate** column separately from other actions. The audit distinguishes
+deck predicates, shared predicates, unconditional registrations and missing exact
+handlers. It lists wildcard actions and overrides separately. A gap can be a
+passive card, material, a target or a callback decision. The audit never invokes
+predicates or tests gameplay. Use [duel traces](#duel-traces) to inspect actual choices.
+
 ## Duel traces
 
 To inspect a decision, start a compatible room. From the workspace root, set an absolute trace directory and database path **before** entering the runtime directory. The native client loads its deck and dialogs from the working directory.
@@ -138,7 +163,9 @@ Required query parameters are `name`, `host` and `port`. Optional parameters inc
 
 With ServerMode running, open `http://127.0.0.1:2399/bots.json` or `/bots` on
 the configured listener. GET returns the normal registrations in a `windbots`
-array with deck, dialog, name and format. HEAD checks availability. Neither
+array with deck, dialog, name and format. Rated decks also include an integer
+`aiLevel` from the English Solo roster embedded at build time. Rebuild and restart
+the server after changing the roster. HEAD checks availability. Neither
 starts a client. Use GET on `/runbot` or `/` to launch a bot. Success confirms
 launch acceptance only. [Remote Arena setup](../Arena/README.md#remote-roster-discovery)
 
@@ -170,7 +197,15 @@ For checkouts elsewhere, pass `--game-root "D:/path/to/MDPro4" --data-root "D:/p
 
 Use the same menu order in every language. Put Standard entries before `# Rush Support Start` and Rush entries inside the final block ending at `# Rush Support End`. Give each fixed deck a difficulty or specialty group. The sync checks these rules and keeps installation-specific bots in the corresponding section.
 
-To withhold an unfinished bot, register it as `NotFinished`, add its ID and reason to `SOLO_EXCLUSIONS`, and remove its entries from every roster. Sync removes previously published entries for those IDs. Raise Moon is currently withheld and remains available to developers through `Deck=RaiseMoon`. [Solo roster exclusions](Tools/Sync/rosters.py)
+To withhold an unfinished bot, register it as `NotFinished`, add its ID and reason to `SOLO_EXCLUSIONS`, and remove its entries from every roster. Sync removes previously published entries for those IDs. Raise Moon is a playable Standard deck after its draw, response and Xyz review. [Solo roster exclusions](Tools/Sync/rosters.py)
+
+### Solo difficulty
+
+Standard random draft uses the `AI_LV1` through `AI_LV5` groups in each roster.
+**Expert** uses LV5, including the experimental Toon FTK deck. Raising a level
+changes matchmaking and the label shown in Arena. The executor plays the same
+way. Keep `[Deck]` registration eligibility separate from these menu flags.
+[Promotion evidence](Guides/DeckReference.md#solo-level-review)
 
 ### Executor names across imports
 
@@ -184,6 +219,7 @@ Use the local name for `Deck=`, `<Name>Executor.cs` and `AI_<Name>.ydk` when app
 | `HeroBeat1103` | `HeroBeat` | HERO Beat (2011) |
 | `LSixSamurai` | `LegendarySixSamurai` | Legendary Six Samurai |
 | `Monarch506` | `Monarch` | Monarch (2007) |
+| `Neko` | `Yummy` | Yummy |
 | `RitualArt506` | `AdvancedRitualArt` | Advanced Ritual Art (2007) |
 | `SirokamiDarkMagician` | `DarkMagicianTheDragonKnight` | Dark Magician the Dragon Knight |
 | `SixSamurai506` | `SixSamurai` | Six Samurai (2007) |
