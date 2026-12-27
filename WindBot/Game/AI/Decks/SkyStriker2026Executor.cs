@@ -3128,9 +3128,52 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectPlace(cardId, player, location, available);
         }
 
+        // Re-evaluate groups at resolution, even if the original attacker
+        // just left as cost. A group selected on resolution can include the
+        // new monsters. A fixed target cannot follow them.
+        private static bool RemovesAttackGroup(string script, LuaEffect effect)
+        {
+            foreach (Match call in Regex.Matches(effect.Operation,
+                @"\bDuel\.(Destroy|Remove|SendtoDeck|SendtoGrave|SendtoHand)\s*\(\s*(\w+)\s*,"))
+            {
+                string group = MovementSource(effect.Operation, call);
+                var filter = Regex.Match(group,
+                    @"^Duel\.GetMatchingGroup\(([\w.]+),tp,0,LOCATION_MZONE,nil\)$");
+                if (!filter.Success) continue;
+                string function = filter.Groups[1].Value;
+                if (function == "Card.IsAttackPos" || Regex.IsMatch(LuaBody(script, function,
+                    new HashSet<string>(), 0), @"^\s*(\w+)\s*\)\s*return\s+\1:IsAttackPos\(\)\s*;?\s*$"))
+                    return true;
+            }
+            return false;
+        }
+
+        private bool PendingAttackGroupRemoval()
+        {
+            if (!ScriptConfigured) return false;
+            int pending = Duel.SolvingChainIndex > 0 ? Duel.SolvingChainIndex - 1 : Duel.CurrentChainInfo.Count;
+            for (int i = 0; i < Math.Min(pending, Duel.CurrentChainInfo.Count); ++i)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 1 || link.Targets.Count != 0 ||
+                    Duel.NegatedChainIndexList.Contains(i + 1)) continue;
+                var effects = ChainKnowledge(link);
+                if (effects.Count == 0) continue;
+                string script = LuaStrip(ReadCardScript(ArtworkCode(link.ActivateId)) ?? "");
+                if (effects.All(e => RemovesAttackGroup(script, e))) return true;
+            }
+            return false;
+        }
+
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
             cardId = ArtworkCode(cardId);
+            if ((cardId == CardId.Raye || cardId == CardId.Roze) &&
+                positions.Contains(CardPosition.FaceUpDefence) && PendingAttackGroupRemoval())
+            {
+                Audit("summon in defense against pending attack-position removal");
+                return CardPosition.FaceUpDefence;
+            }
             if (LinkageOtk == LinkageOtkStage.RayeRozeReady &&
                 (cardId == CardId.Raye || cardId == CardId.Roze) &&
                 positions.Contains(CardPosition.FaceUpAttack))
@@ -4203,7 +4246,10 @@ namespace WindBot.Game.AI.Decks
                     HasUsableLinkage() && Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate,
                         CardId.Kagari, CardId.Shizuku) && c.IsAttack() && !c.Attacked))
                     return false;
-                if (OwnBattle && KagariSummoned &&
+                    if (OwnBattle && Bot.HasInMonstersZone(CardId.Zero) && RayeTagSpent &&
+                    !ZeroEffectSpent && !KagariSummoned && Bot.HasInExtra(CardId.Kagari) &&
+                    CanSearchBattleLinkage() && EmptyMainMonsterZone()) return false;
+            if (OwnBattle && KagariSummoned &&
                     Bot.HasInMonstersZone(CardId.Zero) && !ZeroEffectSpent && CanResolveZeroQuickEffect())
                     return false;
                 if (Bot.HasInMonstersZone(CardId.Raye) && (RayeAttackWindow() ||
@@ -6536,7 +6582,10 @@ namespace WindBot.Game.AI.Decks
                 AI.SelectCard(step.Summon);
                 return;
             }
-            if (OwnBattle && Card.Attacked && Duel.CurrentChain.Count == 0 &&
+            bool escapingTarget = OwnBattle && Duel.LastChainPlayer == 1 &&
+                Util.IsChainTarget(Card) && IsThreatenedByPendingRemoval(Card) &&
+                !PendingAttackGroupRemoval();
+            if (OwnBattle && (Card.Attacked && Duel.CurrentChain.Count == 0 || escapingTarget) &&
                 !HasUsableLinkage() && !ZeroSummoned && !KagariSummoned &&
                 Bot.HasInExtra(CardId.Zero) && Bot.HasInExtra(CardId.Kagari) &&
                 CanSearchBattleLinkage() && Enemy.GetMonsterCount() == 0)

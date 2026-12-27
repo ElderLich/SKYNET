@@ -1200,6 +1200,39 @@ internal static class SkyStrikerRecoveryChecks
             var ogre = f.Add(59438930, 0, CardLocation.Hand);
             return f.Offer(ash, ogre) == 1 && f.Offer(ash) == 0;
         });
+        Check("Protect new bodies from a pending group", "attack group vs fixed target", "True", () =>
+        {
+            var choices = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+            foreach (int id in new[] { 44095762, 70342110 })
+            {
+                var f = new Fixture(2, 0);
+                f.Duel.Phase = DuelPhase.Battle;
+                var zero = f.Add(76072561, 0, CardLocation.Grave);
+                var response = f.Add(id, 1, CardLocation.SpellZone);
+                if (id == 44095762) f.Chain(response, 0);
+                else f.Chain(response, 0, zero);
+                f.Chain(zero, 1);
+                f.Duel.SolvingChainIndex = 2;
+                if ((bool)Call(f.Bot, "PendingAttackGroupRemoval") != (id == 44095762)) return false;
+                if (id == 44095762 && choices[1] != f.Bot.OnSelectPosition(26077389, choices)) return false;
+                if (id == 44095762 && choices[1] != f.Bot.OnSelectPosition(37351134, choices)) return false;
+                f.Duel.NegatedChainIndexList.Add(1);
+                if ((bool)Call(f.Bot, "PendingAttackGroupRemoval")) return false;
+            }
+            return true;
+        });
+        Check("Raye escapes a fixed target into search access", "attack intercepted with no Linkage", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Chain(f.Add(70342110, 1, CardLocation.SpellZone), 0, raye);
+            f.Duel.ChainTargets.Add(raye);
+            return f.Handler("RayeEffect", raye) && (int)Read(f.Bot, "BattleTagTarget") != 0;
+        });
         Check("Kagari keeps the last hundred damage", "optional recovery against exact LP", "True", () =>
         {
             var f = new Fixture(2, 0);

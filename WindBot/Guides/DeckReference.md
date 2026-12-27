@@ -1106,6 +1106,14 @@ When one additional negate can fund Linkage, the bot can preserve
 Fallen for a defender that becomes targetable after battle. It checks
 the actual offer again before delaying the Zero split.
 
+A public effect that removes a newly selected attack-position group
+can also catch the two pilots summoned in response. When both positions
+are offered the executor can choose defense. The Lua reader recognizes
+direct matching groups with a simple attack-position predicate. It
+ignores negated links and makes no assumption for ambiguous filters.
+Against a fixed removal target Raye can instead tag into Zero to
+recover battle access through Linkage when the opposing lane is clear.
+
 On an attack turn, an available Ace and one opposing monster without
 a legal negate target can favor searching a replacement. The check
 considers both remaining Kagari and Zero access. It does not count an
