@@ -38,6 +38,29 @@ Duel finished result: Win"""
         clean = clean.replace("live result", "route handler=Activate/71599345/PowerEffect desc=0 committed=True\nlive result")
         self.assertEqual(behavior_review(clean), [])
 
+    def test_review_missed_finish_before_later_win(self):
+        log = """turn start=2 player=0
+conditional pressure damage=8900 next=attack:76072561>0
+chainAdd index=1 player=1 card=70342110 location=SpellZone
+(Go to Main2)
+turn start=3 player=1
+turn start=4 player=0
+observed-line lethal damage=2000
+(1 got damage , LifePoint left = 0)"""
+        self.assertEqual(behavior_review(log), [
+            dict(turn=2, line=2, kind="finish interrupted or changed after response")])
+        clean = log.replace("player=1 card=", "player=0 card=")
+        self.assertIn("without observed response", behavior_review(clean)[0]["kind"])
+        self.assertEqual(behavior_review(log.split("(Go to Main2)")[0]), [])
+
+    def test_review_kagari_plan_and_actual_offers(self):
+        log = """turn start=3 player=0
+[SkyStriker2026:RDA] route=Linkage fuel -> Kagari > recover Linkage > Hayate
+route handler=Activate/9726840/LinkageEffect desc=0 committed=True
+own access card=63288574 zone=MonsterZone previous=0"""
+        self.assertEqual(behavior_review(log), [])
+        self.assertEqual(behavior_review(log.replace("63288574", "76072561"))[0]["line"], 4)
+
     def test_disjoint_denominators(self):
         games = [self.record(), self.record(False), self.record(engine=True, timing=3),
                  self.record(engine=True), {"status": "invalid"}]

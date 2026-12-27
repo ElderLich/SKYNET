@@ -115,6 +115,8 @@ def behavior_review(text):
     """Review observed choices, including wins. Flags never change the exam verdict."""
     turn = 0
     plan = pending = power = search = None
+    projection = None
+    answered = False
     raye = roze = False
     flags = []
 
@@ -122,16 +124,34 @@ def behavior_review(text):
         flags.append({"turn": turn, "line": line, "kind": kind})
 
     for line, event in enumerate(text.splitlines(), 1):
+        # A later win can hide an abandoned finish. Only a closed battle
+        # window makes this reviewable. An opponent action is context, not
+        # evidence that it negated the projected line.
+        if "turn start=" in event or "(Go to Main2)" in event or "(Go to End)" in event:
+            if projection:
+                flag(projection, "finish interrupted or changed after response" if answered
+                     else "projected finish left open without observed response")
+            projection = None
+            answered = False
         if "turn start=" in event:
             turn = int(event.split("turn start=")[1].split()[0])
             plan = pending = power = search = None
             raye = roze = False
+        if "observed-line lethal damage=" in event or "conditional pressure damage=" in event:
+            if projection is None:
+                projection = line
+        if projection and "chainAdd " in event and "player=1 " in event:
+            answered = True
+        if "(1 got damage , LifePoint left = 0)" in event:
+            projection = None
+            answered = False
         if "main routes=" in event:
             raye = "Summon/26077387/RayeSummon" in event
             roze = "Summon/37351133/RozeSummon" in event
             plan = None
         if " route=" in event and ":RDA]" in event:
-            plan = 76072561 if event.split(" route=")[1].startswith("Linkage fuel -> Zero") else None
+            route = event.split(" route=")[1].split(" > ")[0]
+            plan = {"Linkage fuel -> Zero": 76072561, "Linkage fuel -> Kagari": 63288573}.get(route)
         if "Linkage commit summon=" in event:
             plan = int(event.split("Linkage commit summon=")[1].split()[0])
         if "committed=True" in event:

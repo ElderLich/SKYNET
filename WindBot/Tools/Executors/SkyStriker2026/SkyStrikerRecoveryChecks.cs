@@ -120,6 +120,17 @@ internal static class SkyStrikerRecoveryChecks
             var ordered = (List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", cards, 1, 1);
             return ordered[0].IsCode(98338152);
         });
+        Check("Power keeps independent draws across turns", "no starter and only one of each other resource", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Duel.Phase = DuelPhase.End;
+            f.Duel.Fields[0].Init(12, 0, 0);
+            f.Chain(f.Add(71599346, 0, CardLocation.SpellZone), 0);
+            var cards = new[] { 70368879, 10045474, 70368879, 38817296, 59438930, 30271097 }
+                .Select(id => f.Add(id, 0, CardLocation.Hand)).ToList();
+            var ordered = (List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", cards, 1, 1);
+            return !ordered[0].IsCode(70368879);
+        });
         Check("Reserve a spare quick play", "empty opener with an active duplicate and Vision left", "True", () =>
         {
             var f = new Fixture(1, 0);
@@ -1386,6 +1397,61 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Recycle through a small defender", "two spells and two Aces make the last 400 matter", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 9000;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            foreach (int id in new[] { 63288574, 8491309, 76072561, 90673289 }) f.Add(id, 0, CardLocation.Extra);
+            f.Add(99171160, 1, CardLocation.MonsterZone);
+            f.Add(34433770, 0, CardLocation.Hand);
+            var spell = f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(10045474, 0, CardLocation.SpellZone, 0).Position = (int)CardPosition.FaceDownDefence;
+            if ((int)Call(f.Bot, "ProjectHayateFinish") != 0) return false;
+            var fuel = f.Add(98338153, 0, CardLocation.SpellZone, 1);
+            fuel.Position = (int)CardPosition.FaceDownDefence;
+            f.Duel.MainPhase.ActivableCards.Add(spell);
+            f.Duel.MainPhase.ActivableDescs.Add(0);
+            f.Duel.MainPhase.ActivableIndexes.Add(0);
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            if (Read(f.Bot, "LinkageOtkSendTarget") != fuel ||
+                (int)Read(f.Bot, "plannedLinkageDestination") != 63288573) return false;
+            var b = new Fixture(3, 0);
+            b.Duel.Phase = DuelPhase.Battle;
+            b.Duel.Fields[1].LifePoints = 7500;
+            b.Add(99171160, 1, CardLocation.MonsterZone);
+            var zero = b.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            Set(zero, "Attack", 3000);
+            b.Add(90673289, 0, CardLocation.Extra);
+            b.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            b.Bot.GetType().GetField("KagariSummoned", Flags).SetValue(b.Bot, true);
+            foreach (int id in new[] { 63288574, 8491309, 98338153 }) b.Add(id, 0, CardLocation.Grave);
+            var bounce = b.Add(34433770, 0, CardLocation.Hand);
+            if (b.Handler("LemnisgateEffect", bounce)) return false;
+            b.Add(9726841, 0, CardLocation.Grave);
+            return b.Handler("LemnisgateEffect", bounce);
+        });
+        Check("Price the defender before giving LP", "idle planner recovers Linkage for Hayate, rechecks higher LP", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134),
+                NamedCard.Get(63166095), NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63288574, 8491309, 76072561, 90673289 })
+                f.Add(id, 0, CardLocation.Extra);
+            f.Add(99171160, 1, CardLocation.MonsterZone);
+            f.Add(34433770, 0, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            var spell = f.Add(9726841, 0, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(spell);
+            f.Duel.MainPhase.ActivableDescs.Add(0);
+            f.Duel.MainPhase.ActivableIndexes.Add(0);
+            if ((int)Call(f.Bot, "ProjectHayateFinish") < 8000) return false;
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            if ((int)Read(f.Bot, "plannedLinkageDestination") != 63288573) return false;
+            f.Duel.Fields[1].LifePoints = 9000;
+            return (int)Call(f.Bot, "ProjectHayateFinish") == 0;
+        });
         Check("Follow the opening Linkage plan", "resolve with Zero offered or absent after chain", "True", () =>
         {
             foreach (bool missing in new[] { false, true })
@@ -1448,6 +1514,126 @@ internal static class SkyStrikerRecoveryChecks
             if (f.Handler("RadiantTyphoonVisionEffect", vision)) return false;
             f.Add(98338153, 0, CardLocation.Hand);
             return f.Handler("RadiantTyphoonVisionEffect", vision);
+        });
+        Check("Spent Kagari leaves Linkage for a bounce", "mill, two observed pairs, then an actual return target", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            f.Duel.Fields[1].LifePoints = 6500;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard>
+                { NamedCard.Get(63166095), NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            f.Bot.GetType().GetField("KagariSummoned", Flags).SetValue(f.Bot, true);
+            f.Add(63288574, 0, CardLocation.Grave);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(90673289, 0, CardLocation.Extra);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            var bounce = f.Add(34433770, 0, CardLocation.Hand);
+            var enemy = f.Add(89631139, 1, CardLocation.MonsterZone);
+            Set(enemy, "Attack", 1400);
+            if ((int)Call(f.Bot, "MissingBounceSpell") != 63166095) return false;
+            f.Add(63166095, 0, CardLocation.Grave);
+            f.Add(8491309, 0, CardLocation.Grave);
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Duel.Fields[0].Hand.Remove(link);
+            if (f.Handler("LemnisgateEffect", bounce)) return false;
+            f.Add(9726841, 0, CardLocation.Grave);
+            return f.Handler("LemnisgateEffect", bounce) &&
+                (int)Read(f.Bot, "LemnisgateRecyclePairCount") == 2 &&
+                (int)Call(f.Bot, "GetLemnisgateBounceValue", enemy) >= 2500;
+        });
+        Check("Trade a stalled body for recovery", "Kagari only has Linkage to retrieve", "True", () =>
+        {
+            var f = new Fixture(6, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Add(26077389, 0, CardLocation.MonsterZone);
+            var enemy = f.Add(89631139, 1, CardLocation.MonsterZone);
+            Set(enemy, "Attack", 1500);
+            f.Add(76072561, 0, CardLocation.Extra);
+            var kagari = f.Add(63288574, 0, CardLocation.Extra);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(kagari);
+            if ((bool)Call(f.Bot, "CanRecoverBattleSpell")) return false;
+            f.Add(9726841, 0, CardLocation.Grave);
+            return (bool)Call(f.Bot, "CanRecoverBattleSpell") && f.Handler("KagariSummon", kagari);
+        });
+        Check("Clear a set before attacking", "a second unknown risk needs an affordable follow-up", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Duel.Phase = DuelPhase.End;
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            foreach (int id in new[] { 76072561, 63288574, 98462037 }) f.Add(id, 0, CardLocation.Extra);
+            var sets = f.Duel.Fields[1].SpellZone;
+            for (int i = 0; i < 3; ++i)
+            {
+                sets[i] = new ClientCard(0, CardLocation.SpellZone, i, (int)CardPosition.FaceDownDefence);
+                sets[i].Controller = 1;
+                if (i == 0)
+                {
+                    if (Call(f.Bot, "EndPhaseBlocker") != null) return false;
+                    f.Add(9726841, 0, CardLocation.Hand);
+                    if (Call(f.Bot, "EndPhaseBlocker") != sets[0]) return false;
+                }
+                if (i == 1 && Call(f.Bot, "EndPhaseBlocker") != null) return false;
+            }
+            foreach (int id in new[] { 63166095, 98338153, 9726841, 20508881 }) f.Add(id, 0, CardLocation.Grave);
+            return Call(f.Bot, "EndPhaseBlocker") == sets[0];
+        });
+        Check("Raye loses the first attack", "targeted removal, paid tag, fresh Hayate attack", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(37351134) });
+            foreach (int id in new[] { 63288574, 8491309, 76072561 }) f.Add(id, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Hand);
+            f.Chain(f.Add(70342110, 1, CardLocation.SpellZone), 0, raye);
+            f.Duel.ChainTargets.Add(raye);
+            return f.Handler("RayeEffect", raye) && (int)Read(f.Bot, "BattleTagTarget") == 8491308;
+        });
+        Check("Project only the confirmed defender", "pending removal does not remove an unknown set", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(37351134), NamedCard.Get(26077389) });
+            foreach (int id in new[] { 63288574, 8491309, 76072561, 90673289 }) f.Add(id, 0, CardLocation.Extra);
+            var hidden = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence);
+            hidden.Controller = 1;
+            f.Duel.Fields[1].SpellZone[1] = hidden;
+            var enemy = f.Add(80280944, 1, CardLocation.MonsterZone);
+            f.Add(9726841, 0, CardLocation.Hand);
+            f.Chain(f.Add(30271097, 0, CardLocation.SpellZone), 0, enemy);
+            f.Bot.GetType().GetField("LinkageSetupToZeroPending", Flags).SetValue(f.Bot, true);
+            if (((int[])Call(f.Bot, "GetLinkageExtraDeckPriority"))[0] != 63288573) return false;
+            f.Duel.NegatedChainIndexList.Add(1);
+            return ((int[])Call(f.Bot, "GetLinkageExtraDeckPriority"))[0] == 76072561;
+        });
+        Check("Keep the split for the next Zero", "dispatcher distinguishes targeted banish, group wipe and no Linkage", "True", () =>
+        {
+            for (int scenario = 0; scenario < 3; ++scenario)
+            {
+                var f = new Fixture(3, 0);
+                f.Duel.Phase = DuelPhase.BattleStart;
+                var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+                f.Add(26077389, 0, CardLocation.Grave);
+                f.Add(37351134, 0, CardLocation.Grave);
+                f.Add(76072561, 0, CardLocation.Extra);
+                f.Add(63288574, 0, CardLocation.Extra);
+                var link = f.Add(9726841, 0, CardLocation.Hand);
+                if (scenario == 1) f.Chain(f.Add(44095762, 1, CardLocation.SpellZone), 0);
+                else
+                {
+                    f.Chain(f.Add(70342110, 1, CardLocation.SpellZone), 0, zero);
+                    f.Duel.ChainTargets.Add(zero);
+                }
+                var cards = scenario == 2 ? new[] { zero } : new[] { zero, link };
+                int decision = f.AI.OnSelectChain(cards, cards.Select(c => c.Id * 16 + (c == zero ? 1 : 0)).ToList(),
+                    cards.Select(c => false).ToList());
+                if (scenario == 0 && (decision != 1 || Read(f.Bot, "LinkageOtkSendTarget") != zero ||
+                    (int)Read(f.Bot, "BattleSummonTarget") != 63288573)) return false;
+                if (scenario != 0 && decision != 0) return false;
+            }
+            return true;
         });
         Check("Preserve a live mill", "Vision waits for the pair only before the fourth spell", "True", () =>
         {

@@ -1304,6 +1304,23 @@ The runner checks Main and Extra against the game Deck copy of
 and enables server shuffling. Seats alternate. The ordinary Debug executor
 uses live Lua and its embedded rules. No training or promotion occurs.
 
+A set spell can also start Linkage into Kagari. The planner checks the
+current LP, defender, remaining Extra Deck and the damage available after
+recovering Linkage and converting Kagari to Hayate. The projection expires
+after a different action. Paid draws are checked against the same window.
+Hayate can prepare a missing attribute or the second recycle pair for
+Lemnisgate. A Linkage still on the stack counts toward that pair only
+when its recovery is no longer available.
+
+Before the turn changes, Zero can remove a set card for a replacement
+attack sequence. Remaining sets are still possible interruptions.
+After a targeted removal in battle, the executor can replace Zero through
+Linkage or project a fresh attack after paying Raye. This projection omits
+the interrupted attack. A group wipe calls for a separate defensive check.
+The exam flags a projected finish left open at the end of battle or turn
+and records whether an opposing chain link was observed in that interval.
+A chain link alone cannot establish why a line failed.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its
