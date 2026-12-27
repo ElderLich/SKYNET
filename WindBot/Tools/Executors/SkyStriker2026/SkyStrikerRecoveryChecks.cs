@@ -1386,6 +1386,31 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Attribute filter counts each replacement", "specific hits and unknown filter fallback", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            const string prefix = "aux.TargetBoolFunction(Card.IsAttribute, ATTRIBUTE_";
+            return (int)Call(f.Bot, "ReplacementHitsAffected", prefix + "LIGHT)") == 2 &&
+                (int)Call(f.Bot, "ReplacementHitsAffected", prefix + "DARK)") == 2 &&
+                (int)Call(f.Bot, "ReplacementHitsAffected", prefix + "FIRE)") == 1 &&
+                (int)Call(f.Bot, "ReplacementHitsAffected", "s.target") == 5 &&
+                (int)Call(f.Bot, "ReplacementHitsAffected", prefix + "DARK+ATTRIBUTE_LIGHT)") == 5;
+        });
+        Check("Zero clears before the turn changes", "set defender, three spells and an unrelated attribute penalty", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Duel.Phase = DuelPhase.End;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            foreach (int id in new[] { 98462037, 76072561, 63288574 }) f.Add(id, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Hand);
+            var hidden = new ClientCard(0, CardLocation.MonsterZone, 1, (int)CardPosition.FaceDownDefence);
+            hidden.Controller = 1;
+            f.Duel.Fields[1].MonsterZone[1] = hidden;
+            f.Add(35956022, 1, CardLocation.SpellZone, 5);
+            foreach (int id in new[] { 63166095, 98338153, 20508881 }) f.Add(id, 0, CardLocation.Grave);
+            return f.Handler("ZeroEffect", zero, 1) && Read(f.Bot, "ZeroDestroyTarget") == hidden;
+        });
         Check("Bound stat loss across replacements", "three spells, printed penalty versus live LP", "True", () =>
         {
             var f = new Fixture(2, 1);

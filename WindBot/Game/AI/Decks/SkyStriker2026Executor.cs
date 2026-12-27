@@ -4630,12 +4630,32 @@ namespace WindBot.Game.AI.Decks
                 Enemy.LifePoints <= 1500 + 1500 + 2000 + 1500 + 1500;
         }
 
+        private static int ReplacementHitsAffected(string target)
+        {
+            // Only narrow an exact positive attribute filter. A scripted
+            // predicate, inverse test or missing data keeps the upper bound.
+            int[] attackers = { CardId.Azalea, CardId.Kagari, CardId.Zero, CardId.Raye, CardId.Roze };
+            var filter = Regex.Match(Regex.Replace(target, @"\s+", ""),
+                @"^aux\.TargetBoolFunction\(Card\.IsAttribute,ATTRIBUTE_(EARTH|WATER|FIRE|WIND|LIGHT|DARK|DIVINE)\)$");
+            CardAttribute attribute;
+            if (!filter.Success || !Enum.TryParse(filter.Groups[1].Value, true, out attribute))
+                return attackers.Length;
+            int hits = 0;
+            foreach (int id in attackers)
+            {
+                NamedCard data = NamedCard.Get(id);
+                if (data == null || data.Attribute == 0 || (data.Attribute & (int)attribute) != 0)
+                    hits++;
+            }
+            return hits;
+        }
+
         private bool CanLeaveFieldForPair(ClientCard field)
         {
             if (IsPassiveCombatField(field)) return true;
             if (!IsOnlyStatChange(field) || GetSpellCountInGrave() >= 4) return false;
             // Raye and Roze reach the GY as LIGHT/DARK materials. Allow
-            // for the largest cumulative printed loss on every attack,
+            // for the worst printed loss on each affected attack,
             // ignoring Kagari's variable bonus and any sixth attack.
             long loss = 0;
             foreach (var effect in ReadRegistrations(SkyCardCode(field)))
@@ -4659,9 +4679,9 @@ namespace WindBot.Game.AI.Decks
                         value = Math.Min(value, amount);
                     }
                 }
-                loss -= Math.Min(0, value);
+                loss -= (long)Math.Min(0, value) * ReplacementHitsAffected(effect.Target);
             }
-            return 1500 + 2500 + 3000 + 1500 + 1500 - loss * 5 >= Enemy.LifePoints;
+            return 1500 + 2500 + 3000 + 1500 + 1500 - loss >= Enemy.LifePoints;
         }
 
         private ClientCard EndPhaseBlocker()

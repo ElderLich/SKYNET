@@ -1253,8 +1253,10 @@ field whose only visible modifiers are nonnegative ATK adjustments
 and DEF changes can stay in play. The optional destruction is skipped
 with fewer than four spells when it would cost the Linkage attacker. For
 stat penalties expressed as integers or branches returning integer
-literals, the setup discounts all five attacks by the worst cumulative
-loss. Unresolved formulas do not qualify for that estimate. Before
+literals, the setup discounts each affected attack by the worst cumulative
+loss. A direct Lua single-attribute filter limits the penalty to matching
+attackers using the configured card database. Unknown filters still count
+all five attacks. Unresolved formulas do not qualify for that estimate. Before
 discarding, a live Fallen with Albion access can break a tie when it
 is the only removal of that name for a single defender.
 Neither a predicted removal nor a future draw certifies lethal.
