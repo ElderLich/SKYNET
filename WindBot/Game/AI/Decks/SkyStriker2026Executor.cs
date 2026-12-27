@@ -1658,13 +1658,13 @@ namespace WindBot.Game.AI.Decks
                 c.IsCode(CardId.Linkage) && !SpellsSetThisTurn.Contains(c) && !c.IsDisabled());
         }
 
-        private bool OpenAttackLane()
+        private bool OpenAttackLane(int directBonus = 0)
         {
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
                 Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
                 Enemy.GetSpells().All(CanPressPastSpell) &&
                 Enemy.GetMonsterCount() <= 1 &&
-                Enemy.GetMonsters().All(c => c.IsFaceup() && c.IsAttack() && c.Attack < 1500 &&
+                Enemy.GetMonsters().All(c => c.IsFaceup() && c.IsAttack() && c.Attack < 1500 + directBonus &&
                     !c.IsMonsterDangerous() && !c.IsMonsterInvincible());
         }
 
@@ -1779,6 +1779,25 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetSpells().All(IsOnlyStatChange) && Enemy.GetMonsterCount() <= 1 &&
                 Enemy.GetMonsters().All(c => c.IsFaceup() && !c.HasType(CardType.Effect) &&
                     c.IsAttack() && c.Attack < 1500);
+        }
+
+        private bool PrepareAttackReplacement()
+        {
+            // Once Raye occupies a main zone Engage cannot repair a lost
+            // first attack. Keep the extra search available in battle.
+            if (InReactionWindow || Duel.Player != 0 || Duel.Turn <= 1 ||
+                Duel.Phase != DuelPhase.Main1 || Duel.CurrentChain.Count != 0 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase ||
+                NormalSummoned || Bot.GetMonsterCount() != 0 || Enemy.GetMonsterCount() != 0 ||
+                !Enemy.GetSpells().Any(c => c.IsFacedown()) || !CanSearchBattleLinkage() ||
+                HasUsableLinkage() || RayeTagSpent || ZeroSummoned || KagariSummoned ||
+                !Bot.HasInExtra(CardId.Zero) || !Bot.HasInExtra(CardId.Kagari) ||
+                !Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Raye)) ||
+                DefaultCheckWhetherCardIsNegated(Card)) return false;
+            pendingEngageSource = Card;
+            pendingEngageOrder = new[] { CardId.Linkage };
+            Audit("Engage commit search=" + CardId.Linkage + " insure exposed first attack");
+            return true;
         }
 
         private bool OpenRayeAttack()
@@ -2032,6 +2051,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Shizuku, BankPartnerForZero);
             AddExecutor(ExecutorType.Summon, CardId.Raye, CompleteTransferredAttack);
             AddExecutor(ExecutorType.Summon, CardId.Roze, CompleteTransferredAttack);
+            AddExecutor(ExecutorType.Activate, CardId.Engage, PrepareAttackReplacement);
             AddExecutor(ExecutorType.Summon, CardId.Raye, OpenRayeAttack);
             AddExecutor(ExecutorType.Activate, CardId.RadiantTyphoonVision, TryVisionBeforeRemoval);
             AddExecutor(ExecutorType.Activate, CardId.ReinforcementOfTheArmy, ReinforcementOfTheArmyEffect);
@@ -2068,6 +2088,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Repos, RevealPairMaterial);
             AddExecutor(ExecutorType.Summon, CompleteRecoveryPair);
             AddExecutor(ExecutorType.Activate, CardId.Camellia, CamelliaEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Kaina, EnablePartnerTrigger);
+            AddExecutor(ExecutorType.SpSummon, CardId.Camellia, ConvertLinkAndPartner);
             AddExecutor(ExecutorType.SpSummon, CardId.Camellia, ConvertRecoveryPair);
             AddExecutor(ExecutorType.SpSummon, CardId.Linkuriboh, LinkuribohSummon);
             AddExecutor(ExecutorType.SpSummon, CardId.Zero, ZeroSummon);
@@ -2519,12 +2541,12 @@ namespace WindBot.Game.AI.Decks
                     HasVisionPayment(c));
         }
 
-        private bool CanRiskIdleBackrow()
+        private bool CanRiskIdleBackrow(bool seekPartner)
         {
             // Never price a live defense at zero. If we cannot field an attacker
             // and every set is stranded, compare digging now with passing again.
             if (Duel.Player != 0 || Duel.Turn < 2 || Duel.Phase != DuelPhase.Main1 ||
-                Bot.GetMonsterCount() != 0 || HasLiveSkyStrikerAccess() ||
+                Bot.GetMonsterCount() != 0 && !seekPartner || HasLiveSkyStrikerAccess() ||
                 Enemy.GetMonsters().Any(IsWidowTarget) || VisiblePressure() >= Bot.LifePoints ||
                 Duel.MainPhase == null || Duel.MainPhase.ActivableCards.Any(c =>
                     c.IsCode(CardId.UpstartGoblin) && !c.IsDisabled())) return false;
@@ -2568,10 +2590,12 @@ namespace WindBot.Game.AI.Decks
                 !DefaultCheckWhetherBotCanDraw() || HasNextAttackAccess()) return false;
             bool clear = Bot.GetMonsterCount() == 0 && Bot.GetSpells().All(c => c == Card);
             bool seekPartner = Duel.Player == 0 && WaitingForRefillPartner() &&
-                Bot.GetSpells().All(c => c == Card) && Duel.MainPhase != null &&
-                (Bot.GetMonsters().First().IsFaceup() ||
+                Duel.MainPhase != null && (Bot.GetMonsters().First().IsFaceup() ||
                     Duel.MainPhase.ReposableCards.Contains(Bot.GetMonsters().First()));
-            if (!clear && !seekPartner && PowerAttributes.Count < 3 && !CanRiskIdleBackrow()) return false;
+            // Evaluate each set against the public board even when a lone
+            // defender is waiting for this draw to supply a second body.
+            bool alone = seekPartner && Bot.GetSpells().All(c => c == Card);
+            if (!clear && !alone && PowerAttributes.Count < 3 && !CanRiskIdleBackrow(seekPartner)) return false;
             if (Duel.Player == 1) return Duel.Phase == DuelPhase.End;
             return Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && !NormalSummoned &&
                 Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && !HasLowerCostDraw();
@@ -3689,14 +3713,22 @@ namespace WindBot.Game.AI.Decks
         {
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
                 Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
-                !RozeHandSpent && !Bot.HasInHand(CardId.Roze) && Bot.HasInDeck(CardId.Roze) &&
-                Bot.HasInHandOrHasInMonstersZone(CardId.Raye) &&
+                !RozeHandSpent && Duel.CurrentChain.Count == 0 &&
+                (!Bot.HasInHand(CardId.Roze) && Bot.HasInDeck(CardId.Roze) &&
+                    Bot.HasInHandOrHasInMonstersZone(CardId.Raye) ||
+                 !NormalSummoned && Bot.GetMonsterCount() == 0 && !HasUsableLinkage() &&
+                    Bot.HasInHand(CardId.Roze) && !Bot.HasInHand(CardId.Raye) &&
+                    Bot.HasInDeck(CardId.Raye) && !ZeroSummoned && !ZeroEffectSpent &&
+                    Bot.HasInExtra(CardId.Zero) && !RayeTagSpent) &&
                 Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.ReinforcementOfTheArmy) &&
-                    !c.IsDisabled()) && DefaultCheckWhetherBotCanSearch();
+                    !c.IsDisabled() && !DefaultCheckWhetherCardIsNegated(c)) &&
+                DefaultCheckWhetherBotCanSearch();
         }
 
         private bool ReinforcementOfTheArmyEffect()
         {
+            // Only Raye can bring the other partner out after the normal
+            // summon. Spending that summon on Roze first strands the search.
             if (!CanAddBattlePartner() && !StrategicAllows(SkyStrategicActionKind.ActivateReinforcement))
                 return false;
             AI.SelectCard(Bot.HasInHandOrHasInMonstersZone(CardId.Raye)
@@ -3849,6 +3881,9 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player == 0 && Duel.CurrentChainInfo.Count > 0 &&
                 Duel.CurrentChainInfo.All(link => link.ActivatePlayer == 0) &&
                 !Util.IsChainTarget(Card)) return false;
+
+            if (PreserveSharedBonus() && (Card.Location == CardLocation.SpellZone ||
+                Duel.MainPhase.SpellSetableCards.Contains(Card))) return false;
 
             // Do not spend the replacement on a stat modifier in Draw or
             // Standby. Wait for the normal summon and removal offers.
@@ -4473,8 +4508,40 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool ClearAttackPenalty()
+        {
+            if (InReactionWindow || Duel.Player != 0 || Duel.Turn < 2 || Duel.CurrentChain.Count != 0 ||
+                Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase ||
+                Bot.GetMonsterCount() != 1 || !HasUsableLinkage() || GraveRedirectActive() ||
+                DefaultCheckWhetherCardIsNegated(Card)) return false;
+            var attacker = Bot.GetMonsters().First();
+            if (!attacker.IsFaceup() || !attacker.IsAttack() || attacker.Attacked ||
+                !IsSkyStrikerAceLink(attacker) || attacker.IsDisabled()) return false;
+            var field = Enemy.GetFieldSpellCard();
+            if (field == null || !IsOnlyStatChange(field) || field.IsDisabled() ||
+                IsPassiveCombatField(field) || field.IsShouldNotBeTarget() ||
+                field.IsShouldNotBeSpellTrapTarget() || IsCurrentChainHandled(field) ||
+                Enemy.GetSpells().Any(c => c != field && !CanPressPastSpell(c)) ||
+                Enemy.GetMonsters().Any(c => !CanPressPastMonster(c))) return false;
+            int basePower = attacker.Data.Attack;
+            if (attacker.IsCode(CardId.Kagari)) basePower += 100 * GetSpellCountInGrave();
+            if (attacker.Attack >= basePower) return false;
+            // Estimate only. Other modifiers can remain after this field
+            // leaves, so the next prompt must read the new stats again.
+            var projection = CreateBattlePosition(false);
+            projection.Spells++;
+            projection.Own[0].Attack = basePower + (attacker.IsCode(CardId.Kagari) ? 100 : 0);
+            var line = new BattleRoute();
+            SearchBattle(projection, line, Math.Max(1, Enemy.LifePoints));
+            if (!line.Lethal) return false;
+            AI.SelectCard(field);
+            Audit("remove possible attack penalty, recheck after resolution damage=" + line.Damage);
+            return true;
+        }
+
         private bool ClearRiskWithTyphoon()
         {
+            if (ClearAttackPenalty()) return true;
             return (ExposedBattleLine() || !InReactionWindow && Duel.CurrentChain.Count == 0 &&
                 CanCoverKnownPair(true)) &&
                 !DefaultCheckWhetherCardIsNegated(Card) && MysticalSpaceTyphoonEffect();
@@ -4808,12 +4875,33 @@ namespace WindBot.Game.AI.Decks
                 ZeroEffect();
         }
 
+        private bool CanExtendAfterLostAttack()
+        {
+            if (!OwnBattle || Duel.CurrentChain.Count != 0 || !RayeTagSpent || KagariSummoned ||
+                !EmptyMainMonsterZone() || !HasUsableLinkage() || !CanSearchBattleLinkage() ||
+                !Bot.HasInExtra(CardId.Kagari) || BlocksBattleProjection() || GetBattleRoute().CanPress)
+                return false;
+            BattlePosition forecast = CreateBattlePosition(false);
+            forecast.ZeroSpent = true;
+            forecast.Linkages++;
+            var line = new BattleRoute();
+            SearchBattle(forecast, line, Math.Max(1, Enemy.LifePoints));
+            return line.Lethal && line.Steps.Count(s => s.Kind == "linkage") >= 2;
+        }
+
         private bool ZeroEffect()
         {
             bool searchEffect = ActivateDescription == Util.GetStringId(CardId.Zero, 0) ||
                 ActivateDescription == -1 && ZeroSearchPending;
             if (searchEffect)
             {
+                if (!DefaultCheckWhetherCardIsNegated(Card) && CanExtendAfterLostAttack())
+                {
+                    ZeroSearchPending = false;
+                    StrategicSearchTargetPending = CardId.Linkage;
+                    Audit("extra replacement closes battle gap");
+                    return true;
+                }
                 if (OwnBattle && EmptyMainMonsterZone() && !HasUsableLinkage() &&
                     ((RayeTagSpent && !KagariSummoned && Bot.HasInExtra(CardId.Kagari)) ||
                         !CanResolveZeroQuickEffect() && CanReplaceAttacker()) &&
@@ -4995,6 +5083,34 @@ namespace WindBot.Game.AI.Decks
             return !GraveRedirectActive() && HasUsableLinkage() &&
                 Bot.HasInExtra(CardId.Kagari) && Bot.HasInExtra(CardId.Zero) &&
                 Enemy.LifePoints <= damage;
+        }
+
+        private int SharedAttackBonus(CardAttribute attribute)
+        {
+            ClientCard field = Enemy.GetFieldSpellCard();
+            if (field == null || field.IsDisabled() || !IsPassiveCombatField(field)) return 0;
+            foreach (LuaEffect effect in ReadRegistrations(SkyCardCode(field)))
+            {
+                int value;
+                if (effect.Code == "EFFECT_UPDATE_ATTACK" &&
+                    Regex.Replace(effect.TargetRange, @"\s+", "") == "LOCATION_MZONE,LOCATION_MZONE" &&
+                    Regex.Replace(effect.Target, @"\s+", "") ==
+                        "aux.TargetBoolFunction(Card.IsAttribute,ATTRIBUTE_" +
+                        attribute.ToString().ToUpperInvariant() + ")" &&
+                    int.TryParse(effect.Value, out value) && value > 0) return value;
+            }
+            return 0;
+        }
+
+        private bool PreserveSharedBonus()
+        {
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.CurrentChain.Count == 0 && Bot.GetMonsterCount() == 0 &&
+                Enemy.GetSpells().Count == 1 && Enemy.GetMonsters().All(c =>
+                    c.IsFaceup() && !c.HasType(CardType.Effect)) &&
+                SharedAttackBonus(CardAttribute.Wind) > 0 && Duel.MainPhase != null &&
+                Bot.HasInHand(CardId.Linkage) && !HasBetterZeroStarterThanLinkage() &&
+                ProjectHayateFinish() >= Math.Max(1, Enemy.LifePoints);
         }
 
         private static int ReplacementHitsAffected(string target)
@@ -5566,7 +5682,7 @@ namespace WindBot.Game.AI.Decks
                             PlannedLinkageFuelId != 0 &&
                             card.IsCode(PlannedLinkageFuelId));
                         if (plannedLinkageDestination == CardId.Kagari)
-                            plannedFuel = RecycleFuelForHayate() ?? plannedFuel;
+                            plannedFuel = RecycleFuelForHayate() ?? SpareTrapForLinkage() ?? plannedFuel;
                         if (plannedFuel != null)
                             LinkageOtkSendTarget = plannedFuel;
                         LinkageSetupToZeroPending = true;
@@ -5591,6 +5707,15 @@ namespace WindBot.Game.AI.Decks
                 !c.IsCode(CardId.Linkage, CardId.Lemnisgate) && c.IsFacedown());
         }
 
+        private ClientCard SpareTrapForLinkage()
+        {
+            // A trap is legal material but never a spell in the graveyard.
+            // Preserve the last copy for defense.
+            var traps = Bot.GetSpells().Where(c => c.IsFacedown() && c.IsTrap() &&
+                !Duel.CurrentChain.Contains(c)).ToList();
+            return traps.Count > 1 ? traps.OrderBy(GetLinkageFuelCost).First() : null;
+        }
+
         private int ProjectHayateFinish()
         {
             return EstimateHayateFinish(false);
@@ -5600,7 +5725,8 @@ namespace WindBot.Game.AI.Decks
         {
             // Linkage sends a spell, Kagari returns Linkage and becomes
             // Hayate. Only count the available replacement, never a draw.
-            if (!OpenAttackLane() || Bot.GetMonsterCount() != 0 || Duel.CurrentChain.Count != 0 ||
+            int directBonus = SharedAttackBonus(CardAttribute.Wind);
+            if (!OpenAttackLane(directBonus) || Bot.GetMonsterCount() != 0 || Duel.CurrentChain.Count != 0 ||
                 HasUnmodeledBattleDefense() || GraveRedirectActive() || KagariSummoned ||
                 (search ? !Bot.HasInDeck(CardId.Linkage) : !HasUsableLinkage()) ||
                 HayateSummoned || ZeroSummoned || ZeroEffectSpent || RayeTagSpent ||
@@ -5610,13 +5736,15 @@ namespace WindBot.Game.AI.Decks
             if (!projected.RozeAccess || !projected.Extra.Remove(CardId.Kagari) ||
                 !projected.Extra.Remove(CardId.Hayate) || !projected.Extra.Contains(CardId.Zero))
                 return 0;
-            projected.Spells++;
+            if (SpareTrapForLinkage() == null || RecycleFuelForHayate() != null)
+                projected.Spells++;
             projected.Linkages = 1;
             projected.Removal = false;
             projected.HandExtension = false;
             projected.GraveAttributes |= (int)CardAttribute.Fire;
             projected.Own.Add(new BattleBody { Id = CardId.Hayate, Extra = true,
-                AttackPosition = true, Attribute = (int)CardAttribute.Wind, Attack = 1500 });
+                AttackPosition = true, Attribute = (int)CardAttribute.Wind,
+                Attack = 1500 + directBonus });
             var route = new BattleRoute();
             SearchBattle(projected, route, Math.Max(1, Enemy.LifePoints));
             if (route.Lethal) return route.Damage;
@@ -5651,6 +5779,13 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Turn <= 1 || !Bot.HasInHand(CardId.Linkage) ||
                 (Duel.Phase != DuelPhase.Main1 && VisiblePressure() < Bot.LifePoints))
                 return false;
+            if (Card.IsCode(CardId.UltimateSky) && Bot.GetSpellCountWithoutField() == 0 &&
+                PreserveSharedBonus())
+            {
+                PlannedLinkageFuelId = SkyCardCode(Card);
+                Audit("preserve shared battle bonus with set instead of negate");
+                return true;
+            }
             if (Card.IsCode(CardId.UpstartGoblin) && Bot.GetSpellCountWithoutField() == 0 &&
                 CanSendDrawForFinish())
             {
@@ -6376,8 +6511,17 @@ namespace WindBot.Game.AI.Decks
                     !Bot.HasInHandOrInSpellZone(CardId.TheFallenAndTheVirtuous) &&
                     Bot.HasInExtra(CardId.Hayate) && Bot.HasInDeck(CardId.Linkage))
                     return false;
-                if (!(bankDraw || covered) || !CanBuildRecoveryPair() || GetSpellCountInGrave() >= 3 ||
-                    choices[0].Defense < 1800 || !Bot.HasInDeck(CardId.Raye)) return false;
+                // Even a small body can bridge the two normal summons when
+                // removal and a separate negate are already set. A Striker
+                // spell requiring an empty main zone cannot guard this body.
+                bool guarded = Duel.Turn == 1 && !bankDraw && Bot.HasInExtra(CardId.AlbionTheBrandedDragon) &&
+                    Bot.GetSpells().Any(c => c.IsFacedown() && !c.IsDisabled() &&
+                        c.IsCode(CardId.TheFallenAndTheVirtuous)) &&
+                    Bot.GetSpells().Any(c => c.IsFacedown() && !c.IsDisabled() &&
+                        c.IsCode(CardId.InfiniteImpermanence)) &&
+                    Bot.HasInDeck(CardId.Roze) && GetSpellCountInGrave() <= 1;
+                if (!(bankDraw || covered || guarded) || !CanBuildRecoveryPair() || GetSpellCountInGrave() >= 3 ||
+                    choices[0].Defense < 1800 && !guarded || !Bot.HasInDeck(CardId.Raye)) return false;
             }
             else if (bankDraw && !CanReservePairInsteadOfDraw()) return false;
             ClientCard keep = choices.OrderByDescending(c => c.Defense)
@@ -6406,6 +6550,57 @@ namespace WindBot.Game.AI.Decks
                 .ThenBy(GetHandResourceValue).FirstOrDefault();
             if (partner != Card) return false;
             Audit("complete effect pair to reopen spell access");
+            return true;
+        }
+
+        private bool CanFinishWithPartner()
+        {
+            if (!OpenAttackLane() || Duel.CurrentChain.Count != 0 || !CanBuildMillPackage() ||
+                HasUsableLinkage() || CamelliaSummoned || !Bot.HasInExtra(CardId.Camellia) ||
+                HayateSummoned || RayeTagSpent || ZeroEffectSpent || !Bot.HasInDeck(CardId.Raye) ||
+                !Bot.HasInExtra(CardId.Hayate) || HasUnmodeledBattleDefense()) return false;
+            // Two copies cannot trigger one another. Use a different Ace
+            // first and reserve Hayate for the attack after Kagari recovers
+            // Linkage. Recheck both actual materials at the next prompt.
+            var line = CreateBattlePosition(false);
+            line.Own.Clear();
+            line.Extra.Remove(CardId.Kaina);
+            line.Extra.Remove(CardId.Kagari);
+            line.Extra.Remove(CardId.Hayate);
+            line.Linkages = 1;
+            line.HandExtension = line.Removal = false;
+            line.RozeAccess = true;
+            line.GraveAttributes |= (int)(CardAttribute.Light | CardAttribute.Dark);
+            line.Own.Add(new BattleBody { Id = CardId.Hayate, Extra = true, AttackPosition = true,
+                Attribute = (int)CardAttribute.Wind, Attack = 1500 + SharedAttackBonus(CardAttribute.Wind) });
+            var result = new BattleRoute();
+            SearchBattle(line, result, Math.Max(1, Enemy.LifePoints));
+            return result.Lethal;
+        }
+
+        private bool EnablePartnerTrigger()
+        {
+            if (KainaSummoned || RozeHandSpent || Bot.GetMonsterCount() != 1 ||
+                !Bot.HasInHand(CardId.Roze) || !CanFinishWithPartner()) return false;
+            var source = GetSafeSkyStrikerLinkOneMaterial(c => c.IsCode(CardId.Roze), false);
+            if (source == null) return false;
+            AI.SelectMaterials(source);
+            SelectSkyStrikerLinkPlace();
+            Audit("preserve Hayate through different Ace for partner trigger");
+            return true;
+        }
+
+        private bool ConvertLinkAndPartner()
+        {
+            if (Bot.GetMonsterCount() != 2 || !CanFinishWithPartner()) return false;
+            var bodies = Bot.GetMonsters();
+            if (!bodies.All(c => c.IsFaceup() && !ControlledEnemyCards.Contains(c)) ||
+                !bodies.Any(c => c.IsCode(CardId.Roze)) ||
+                !bodies.Any(c => c.IsCode(CardId.Kaina, CardId.Shizuku) && c.Sequence >= 5))
+                return false;
+            AI.SelectMaterials(bodies);
+            SelectSkyStrikerLinkPlace();
+            Audit("convert partner and link for replacement access");
             return true;
         }
 
@@ -7082,8 +7277,9 @@ namespace WindBot.Game.AI.Decks
             // single starter can fall short after a paid draw, while a
             // real set spell can fund Kagari and the extra Hayate attack.
             if (OpenAttackLane() && Bot.GetMonsterCount() == 0 && !HasUsableLinkage() &&
-                Bot.GetSpells().Any(c => c != Card && c.IsFacedown() && c.IsSpell() &&
-                    !c.IsCode(CardId.Linkage)) && !ProjectStarterLethal(true) &&
+                (Bot.GetSpells().Any(c => c != Card && c.IsFacedown() && c.IsSpell() &&
+                    !c.IsCode(CardId.Linkage)) || SpareTrapForLinkage() != null) &&
+                !ProjectStarterLethal(true) &&
                 EstimateHayateFinish(true) >= Math.Max(1, Enemy.LifePoints))
             {
                 Audit("search missing=replacement for funded Hayate");
@@ -10745,7 +10941,7 @@ namespace WindBot.Game.AI.Decks
         {
             public string Code = "", Type = "", Range = "", Target = "", Operation = "", Value = "";
             public bool DeferredDraw;
-            public string Condition = "";
+            public string Condition = "", TargetRange = "";
             public int PossibleChainDamage;
             public int Description = -1;
             public LuaEffect Copy() { return (LuaEffect)MemberwiseClone(); }
@@ -10814,6 +11010,7 @@ namespace WindBot.Game.AI.Decks
                             case "Range": effect.Range = value; break;
                             case "Type": effect.Type = value; break;
                             case "Target": effect.Target = value; break;
+                            case "TargetRange": effect.TargetRange = value; break;
                             case "Condition": effect.Condition = value; break;
                             case "Operation": effect.Operation = value; break;
                             case "Description":
@@ -12143,6 +12340,7 @@ namespace WindBot.Game.AI.Decks
             public bool ExtraFire;
             public bool ExtraWater;
             public bool FieldFuel;
+            public bool SpareTrap;
             public bool HandRaye;
             public bool CanExtendRoze;
             public bool HandRoze;
@@ -12240,7 +12438,7 @@ namespace WindBot.Game.AI.Decks
                     MainToken.ToString(), MainOther.ToString(), ((int)ExtraKind).ToString(),
                     ExtraAceId.ToString(), ExtraFire ? "1" : "0", ExtraWater ? "1" : "0",
                     HayateFinishAvailable.ToString(), HayateFinishCommitted.ToString(),
-                    FieldFuel ? "1" : "0", HandRaye ? "1" : "0", HandRoze ? "1" : "0", CanExtendRoze ? "1" : "0",
+                    FieldFuel ? "1" : "0", SpareTrap ? "1" : "0", HandRaye ? "1" : "0", HandRoze ? "1" : "0", CanExtendRoze ? "1" : "0",
                     HandEngage ? "1" : "0", HandReinforcement ? "1" : "0",
                     HandHornet ? "1" : "0", HandLinkage ? "1" : "0",
                     HandLinkageFuelId.ToString(), HandLinkageFuelCost.ToString(),
@@ -12806,7 +13004,7 @@ namespace WindBot.Game.AI.Decks
                     {
                         SkyStrategicState finish = Next(state);
                         finish.FieldFuel = false;
-                        finish.GraveSpells++;
+                        if (!state.SpareTrap) finish.GraveSpells++;
                         finish.ExtraKind = SkyStrategicExtraKind.Kagari;
                         finish.ExtraAceId = CardId.Kagari;
                         finish.ExtraFire = true;
@@ -13846,8 +14044,9 @@ namespace WindBot.Game.AI.Decks
                 HayateFinishAvailable = HasUsableLinkage() ? ProjectHayateFinish() :
                     Duel.MainPhase != null && Duel.MainPhase.ActivableCards.Any(c =>
                         c.IsCode(CardId.Engage) && !c.IsDisabled() && !DefaultCheckWhetherCardIsNegated(c)) &&
-                        Bot.GetSpells().Any(c => c.IsSpell() && c.IsFacedown() && !c.IsCode(CardId.Linkage))
-                        ? EstimateHayateFinish(true) : 0,
+                        (Bot.GetSpells().Any(c => c.IsSpell() && c.IsFacedown() && !c.IsCode(CardId.Linkage)) ||
+                            SpareTrapForLinkage() != null) ? EstimateHayateFinish(true) : 0,
+                SpareTrap = SpareTrapForLinkage() != null && RecycleFuelForHayate() == null,
                 FieldFuel = Bot.GetSpells().Any(card => !card.IsCode(CardId.Linkage)),
                 HandRaye = Bot.HasInHand(CardId.Raye),
                 HandRoze = Bot.HasInHand(CardId.Roze),

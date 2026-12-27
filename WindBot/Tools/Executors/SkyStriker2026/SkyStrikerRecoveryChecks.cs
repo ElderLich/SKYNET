@@ -2829,6 +2829,218 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.Fields[0].Hand.Remove(link);
             return f.Handler("RozeEffect", partner, 1);
         });
+        Check("Fund a small material across turns", "a main-zone spell cannot protect the set", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard>
+            {
+                NamedCard.Get(9726841), NamedCard.Get(26077389), NamedCard.Get(37351134)
+            });
+            foreach (int id in new[] { 63013339, 76072561, 63288574, 87746184 })
+                f.Add(id, 0, CardLocation.Extra);
+            f.Add(70368879, 0, CardLocation.Grave);
+            var body = f.Add(94145021, 0, CardLocation.Hand);
+            f.Duel.MainPhase.MonsterSetableCards.Add(body);
+            f.Add(30271097, 0, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(98338153, 0, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            if (f.Handler("SavePairMaterial", body)) return false;
+            f.Add(10045474, 0, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+            if (!f.Handler("SavePairMaterial", body)) return false;
+            f.Add(70368879, 0, CardLocation.Grave);
+            return !f.Handler("SavePairMaterial", body);
+        });
+        Check("Compare a refill with stranded sets", "waiting body, then a live opposing effect", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Fields[0].Init(15, 0, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Add(63013339, 0, CardLocation.Extra);
+            f.Add(87746184, 0, CardLocation.Extra);
+            var body = f.Add(59438930, 0, CardLocation.MonsterZone);
+            body.Position = (int)CardPosition.FaceDownDefence;
+            f.Duel.MainPhase.ReposableCards.Add(body);
+            f.Add(70368879, 0, CardLocation.Grave);
+            f.Add(70368879, 0, CardLocation.Grave);
+            var power = f.Add(71599346, 0, CardLocation.Hand);
+            f.Add(30271097, 0, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(98338153, 0, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(10045474, 0, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+            var target = f.Add(89631139, 1, CardLocation.MonsterZone);
+            Set(target, "Attack", 0);
+            if (!f.Handler("PowerEffect", power) || (int)Read(f.Bot, "PowerMode") != 3) return false;
+            f.Add(26077389, 1, CardLocation.MonsterZone, 1);
+            return !(bool)Call(f.Bot, "CanRefillBeforeAttack");
+        });
+        Check("Prepare replacement before the normal summon", "exposed first attack and an open Engage window", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var main = f.Duel.MainPhase;
+            main.CanBattlePhase = true;
+            f.Duel.Fields[0].Init(20, 0, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(98338153) });
+            foreach (int id in new[] { 63288574, 76072561, 8491309, 90673289 })
+                f.Add(id, 0, CardLocation.Extra);
+            f.Duel.Fields[1].SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0,
+                (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            var engage = f.Add(63166095, 0, CardLocation.Hand);
+            main.SummonableCards.Add(f.Add(26077389, 0, CardLocation.Hand));
+            main.ActivableCards.Add(engage);
+            main.ActivableDescs.Add(0);
+            main.ActivableIndexes.Add(0);
+            f.AI.OnSelectIdleCmd(main);
+            return Read(f.Bot, "pendingEngageSource") == engage &&
+                ((int[])Read(f.Bot, "pendingEngageOrder")).First() == 9726840;
+        });
+        Check("Replace a lost first hit", "extra search makes up the gap only with enough remaining summons", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(37351134) });
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Bot.GetType().GetField("RayeTagSpent", Flags).SetValue(f.Bot, true);
+            f.Bot.GetType().GetField("ZeroSummoned", Flags).SetValue(f.Bot, true);
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(63166095, 0, CardLocation.Grave);
+            f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(90673289, 0, CardLocation.Extra);
+            if ((bool)Call(f.Bot, "CanExtendAfterLostAttack")) return false;
+            f.Add(8491309, 0, CardLocation.Extra);
+            return (bool)Call(f.Bot, "CanExtendAfterLostAttack") &&
+                f.Handler("ZeroEffect", zero) && (int)Read(f.Bot, "StrategicSearchTargetPending") == 9726840;
+        });
+        Check("Remove a live penalty before converting Kagari", "field departure can recover the missing attack", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 7600;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            foreach (int id in new[] { 76072561, 8491309, 90673289 }) f.Add(id, 0, CardLocation.Extra);
+            var attacker = f.Add(63288574, 0, CardLocation.MonsterZone, 5);
+            f.Add(63013339, 0, CardLocation.Grave);
+            f.Add(9726841, 0, CardLocation.Hand);
+            var removal = f.Add(5318639, 0, CardLocation.Hand);
+            f.Add(22702055, 1, CardLocation.SpellZone, 5);
+            Set(f.Add(89631139, 1, CardLocation.MonsterZone), "Attack", 1400);
+            f.Bot.SetCard(ExecutorType.Activate, removal, 0);
+            if ((bool)Call(f.Bot, "ClearAttackPenalty")) return false;
+            Set(attacker, "Attack", 1300);
+            if (!(bool)Call(f.Bot, "ClearAttackPenalty")) return false;
+            f.Duel.Fields[1].LifePoints = 10000;
+            return !(bool)Call(f.Bot, "ClearAttackPenalty");
+        });
+        Check("A spare trap can pay for Hayate", "Engage into Linkage with no set spell", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 9000;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389),
+                NamedCard.Get(37351134), NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63288574, 8491309, 76072561, 90673289 })
+                f.Add(id, 0, CardLocation.Extra);
+            foreach (int id in new[] { 70368879, 71599346, 30271097 }) f.Add(id, 0, CardLocation.Grave);
+            f.Add(56594520, 1, CardLocation.SpellZone, 5);
+            var choices = new[] { 26077387, 9726840 };
+            f.Add(10045474, 0, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            if (((int[])Call(f.Bot, "PlanEngageSearch", choices))[0] != 26077387) return false;
+            f.Add(10045474, 0, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            if (((int[])Call(f.Bot, "PlanEngageSearch", choices))[0] != 9726840)
+                throw new Exception("search before draw / lane=" + Call(f.Bot, "OpenAttackLane", 0) +
+                    " projected=" + Call(f.Bot, "EstimateHayateFinish", true));
+            f.Add(63166095, 0, CardLocation.Grave);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(link);
+            f.Duel.MainPhase.ActivableDescs.Add(0);
+            f.Duel.MainPhase.ActivableIndexes.Add(0);
+            var drawn = f.Add(26077389, 0, CardLocation.Hand);
+            f.Duel.MainPhase.SummonableCards.Add(drawn);
+            if (!(bool)Call(f.Bot, "ProjectStarterLethal", false)) return false;
+            f.Duel.MainPhase.SummonableCards.Remove(drawn);
+            f.Duel.Fields[0].Hand.Remove(drawn);
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            var fuel = (ClientCard)Read(f.Bot, "LinkageOtkSendTarget");
+            return (int)Read(f.Bot, "plannedLinkageDestination") == 63288573 &&
+                fuel != null && fuel.IsTrap() && fuel.IsFacedown();
+        });
+        Check("Keep a shared attack bonus", "a visible two-sided WIND field closes the last 500", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var main = f.Duel.MainPhase;
+            main.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            foreach (int id in new[] { 63288574, 8491309, 76072561, 90673289 })
+                f.Add(id, 0, CardLocation.Extra);
+            var wall = f.Add(89631139, 1, CardLocation.MonsterZone);
+            Set(wall, "Attack", 1500);
+            var field = f.Add(45778932, 1, CardLocation.SpellZone, 5);
+            var sky = f.Add(38817296, 0, CardLocation.Hand);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            main.SpellSetableCards.Add(sky);
+            main.ActivableCards.Add(sky);
+            main.ActivableDescs.Add(0);
+            main.ActivableIndexes.Add(0);
+            if ((int)Call(f.Bot, "SharedAttackBonus", CardAttribute.Fire) != 0 ||
+                (int)Call(f.Bot, "SharedAttackBonus", CardAttribute.Wind) != 500) return false;
+            f.AI.OnSelectIdleCmd(main);
+            if ((string)Read(Read(f.Bot, "committedRoute"), "Name") != "SetUrgentLinkageFuel")
+                throw new Exception("first action " + Read(Read(f.Bot, "committedRoute"), "Name") +
+                    " damage=" + Call(f.Bot, "ProjectHayateFinish"));
+            f.Duel.Fields[0].Hand.Remove(sky);
+            f.Add(38817296, 0, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            main.SpellSetableCards.Clear();
+            main.ActivableCards[0] = link;
+            f.AI.OnSelectIdleCmd(main);
+            if ((int)Read(f.Bot, "plannedLinkageDestination") != 63288573) return false;
+            Set(field, "Disabled", 1);
+            return (int)Call(f.Bot, "SharedAttackBonus", CardAttribute.Wind) == 0;
+        });
+        Check("Two copies need a different trigger", "reserve Hayate and convert only the actual pair", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 9000;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63288574, 8491309, 76072561, 90673289 })
+                f.Add(id, 0, CardLocation.Extra);
+            var kaina = f.Add(12421694, 0, CardLocation.Extra);
+            var camellia = f.Add(63013339, 0, CardLocation.Extra);
+            f.Add(37351134, 0, CardLocation.MonsterZone);
+            var target = f.Add(89631139, 1, CardLocation.MonsterZone);
+            Set(target, "Attack", 0);
+            if (f.Handler("EnablePartnerTrigger", kaina)) return false;
+            var partner = f.Add(37351134, 0, CardLocation.Hand);
+            if (!f.Handler("EnablePartnerTrigger", kaina)) return false;
+            f.Duel.Fields[0].MonsterZone[0] = null;
+            f.Duel.Fields[0].ExtraDeck.Remove(kaina);
+            f.Add(12421694, 0, CardLocation.MonsterZone, 5);
+            f.Add(37351134, 0, CardLocation.Grave);
+            if (!f.Handler("RozeEffect", partner) || f.Handler("ConvertLinkAndPartner", camellia)) return false;
+            f.Duel.Fields[0].Hand.Remove(partner);
+            f.Add(37351134, 0, CardLocation.MonsterZone);
+            if (!f.Handler("ConvertLinkAndPartner", camellia)) return false;
+            for (int i = 0; i < 4; i++) f.Add(70368879, 0, CardLocation.Grave);
+            return !f.Handler("ConvertLinkAndPartner", camellia);
+        });
+        Check("Search the normal before spending it on the extender", "ROTA is offered alongside Roze", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            var main = f.Duel.MainPhase;
+            main.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63288574, 8491309, 76072561, 90673289 }) f.Add(id, 0, CardLocation.Extra);
+            var wall = f.Add(89631139, 1, CardLocation.MonsterZone);
+            Set(wall, "Attack", 1500);
+            main.SummonableCards.Add(f.Add(37351134, 0, CardLocation.Hand));
+            var search = f.Add(32807848, 0, CardLocation.Hand);
+            main.ActivableCards.Add(search);
+            main.ActivableDescs.Add(0);
+            main.ActivableIndexes.Add(0);
+            if (!(bool)Call(f.Bot, "CanAddBattlePartner")) return false;
+            f.AI.OnSelectIdleCmd(main);
+            if (Read(Read(f.Bot, "committedRoute"), "Offer") != search) return false;
+            f.Bot.GetType().GetField("NormalSummoned", Flags).SetValue(f.Bot, true);
+            return !(bool)Call(f.Bot, "CanAddBattlePartner");
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })
