@@ -1079,6 +1079,19 @@ not treated as an interruption. Set cards and unrecognized effects
 still prevent a lethal forecast. The bot can preserve a post-attack
 replacement while awaiting the next prompt in those cases.
 
+The live Lua recovery checks use [RDA](https://ygotac.com/red-dragon-archfiend_combo/)
+and [Elfnote](https://ygotac.com/elfnote_combo/) as opponent examples.
+When the host offers both answers, prefer to negate a monster search
+or revival over destroying its source. A continuous spell or field
+spell can instead be removed to stop its effect and preserve Ash.
+Destruction can fail against protection. After a monster actually
+extends the board, its self-recovery can warrant a response if it
+may summon itself from hand and no hand activation of that name
+was observed this turn. A possible follow-up does not prove its costs
+are payable. Only public activation codes and observed summons persist
+across chains, and this history resets each turn. No website data or
+opponent deck label is consulted during play.
+
 On an attack turn, an available Ace and one opposing monster without
 a legal negate target can favor searching a replacement. The check
 considers both remaining Kagari and Zero access. It does not count an

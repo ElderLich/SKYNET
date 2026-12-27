@@ -1149,6 +1149,35 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Stop the search, not just the body", "YGOTac RDA starters", "True", () =>
+        {
+            foreach (int id in new[] { 19434243, 62991792 })
+            {
+                var f = new Fixture(1, 1);
+                var link = f.Chain(f.Add(id, 1, CardLocation.MonsterZone), id == 19434243 ? 1 : 0);
+                var ogre = f.Add(59438930, 0, CardLocation.Hand);
+                var ash = f.Add(14558127, 0, CardLocation.Hand);
+                if (!Call(f.Bot, "ForecastImpact", link).ToString().Contains("Gain") ||
+                    f.Offer(ogre, ash) != 1) return false;
+            }
+            return true;
+        });
+        Check("Negate a revival while its target remains live", "YGOTac Red Rising Dragon", "True", () =>
+        {
+            var f = new Fixture(1, 1);
+            f.Chain(f.Add(66141736, 1, CardLocation.MonsterZone), 0, f.Add(62991792, 1, CardLocation.Grave));
+            var ogre = f.Add(59438930, 0, CardLocation.Hand);
+            var negate = f.Add(10045474, 0, CardLocation.Hand);
+            return f.Offer(ogre, negate) == 1 && f.Offer(ogre) == 0;
+        });
+        Check("Remove a persistent summoning engine", "YGOTac Elfnote after cost", "True", () =>
+        {
+            var f = new Fixture(1, 1);
+            f.Chain(f.Add(64491754, 1, CardLocation.SpellZone), 0);
+            var ash = f.Add(14558127, 0, CardLocation.Hand);
+            var ogre = f.Add(59438930, 0, CardLocation.Hand);
+            return f.Offer(ash, ogre) == 1 && f.Offer(ash) == 0;
+        });
         Check("Recheck a blocker after battle", "set, then revealed above replacement ATK", "True", () =>
         {
             var f = new Fixture(3, 0);
@@ -1360,6 +1389,41 @@ internal static class SkyStrikerRecoveryChecks
             f.Chain(trap, 0, zero);
             var fallen = f.Add(30271097, 0, CardLocation.Hand);
             return f.Offer(fallen) == 0;
+        });
+        Check("Follow confirmed development across chains", "Elfnote recovery with open hand effect", "True", () =>
+        {
+            foreach (string state in new[] { "resolved", "negated", "no movement", "used hand", "new turn" })
+            {
+                var f = new Fixture(1, 1);
+                f.Duel.Phase = DuelPhase.Main1;
+                if (state == "used hand")
+                {
+                    var hand = f.Add(56651978, 1, CardLocation.Hand);
+                    f.Chain(hand, 0);
+                    f.Bot.OnChainSolved(1);
+                    f.Duel.CurrentChain.Clear();
+                    f.Duel.CurrentChainInfo.Clear();
+                    f.Duel.Fields[1].Hand.Remove(hand);
+                }
+                f.Chain(f.Add(56651978, 1, CardLocation.MonsterZone, 2), 1);
+                f.Duel.SolvingChainIndex = 1;
+                if (state != "no movement")
+                    Call(f.Bot, "ObserveMovement", 1, CardLocation.Deck, 1, CardLocation.MonsterZone);
+                if (state == "negated") f.Duel.NegatedChainIndexList.Add(1);
+                f.Bot.OnChainSolved(1);
+                f.Duel.SolvingChainIndex = 0;
+                f.Bot.OnChainEnd();
+                f.Duel.CurrentChain.Clear();
+                f.Duel.CurrentChainInfo.Clear();
+                f.Duel.NegatedChainIndexList.Clear();
+                if (state == "new turn") f.Bot.OnNewTurn();
+                f.Duel.Fields[1].MonsterZone[2] = null;
+                for (int i = 0; i < 2; ++i)
+                    f.Duel.Fields[1].Hand.Add(new ClientCard(0, CardLocation.Hand, i, 0));
+                var recovery = f.Chain(f.Add(56651978, 1, CardLocation.Grave), 2);
+                if ((bool)Call(f.Bot, "LiveResponse", recovery) != (state == "resolved")) return false;
+            }
+            return true;
         });
         Check("Opponent recovery does not spend an answer on our turn", "same operation, different player", "False/True", () =>
         {

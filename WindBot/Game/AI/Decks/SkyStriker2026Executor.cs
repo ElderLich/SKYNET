@@ -1953,9 +1953,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
             AddExecutor(ExecutorType.Activate, CardId.DrollLockBird, DrollLockBirdEffect);
             AddExecutor(ExecutorType.Activate, CardId.MulcharmyFuwalos, DefaultMaxxC);
-            AddExecutor(ExecutorType.Activate, CardId.GhostOgre, DefaultGhostOgreAndSnowRabbit);
+            AddExecutor(ExecutorType.Activate, CardId.GhostOgre, GhostOgreEffect);
             AddExecutor(ExecutorType.Activate, CardId.EffectVeiler, DefaultEffectVeiler);
-            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, DefaultInfiniteImpermanence);
+            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ImpermanenceEffect);
             AddExecutor(ExecutorType.Activate, CardId.Zero, EscapeWithZero);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, RespondToSummonWindow);
             AddExecutor(ExecutorType.Activate, CardId.Amatsu, AmatsuEffect);
@@ -2119,6 +2119,8 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
+            PublicHandActivations.Clear();
+            PublicFieldExtenders.Clear();
             ForgetChainObservations();
             Audit("turn start=" + Duel.Turn + " player=" + Duel.Player);
             Audit("turn state=" + Duel.Turn + " enemyLP=" + Enemy.LifePoints +
@@ -3400,6 +3402,57 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Compare interruptions only within this server offer. Destruction
+        // removes a continuous engine, but normally leaves a monster's
+        // activated search or revival on the chain.
+        private ClientCard PendingEngineSource()
+        {
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            if (!ScriptConfigured || link == null || link.ActivatePlayer != 1 ||
+                !ReactionOffers.Contains(Card) || ReactionStateKey != GetDecisionObservationKey())
+                return null;
+            ClientCard source = link.RelatedCard;
+            if (source == null || source.Controller != 1 || !source.IsFaceup() ||
+                !FieldZone(source.Location) || !link.HasLocation(source.Location) ||
+                source.IsDisabled() || IsCurrentChainHandled(source) || TurnNegatedCards.Contains(source))
+                return null;
+            BoardChange change = ForecastImpact(link);
+            if ((change & (BoardChange.Gain | BoardChange.Develop | BoardChange.SetFromDeck |
+                BoardChange.LoadGrave)) == 0) return null;
+            return source;
+        }
+
+        private bool OfferedInterruption(int id)
+        {
+            return ReactionOffers.Any(c => c.Controller == 0 && c.IsCode(id) &&
+                !DefaultCheckWhetherCardIsNegated(c));
+        }
+
+        private bool GhostOgreEffect()
+        {
+            if (!DefaultGhostOgreAndSnowRabbit()) return false;
+            ClientCard source = PendingEngineSource();
+            if (source != null && source.Location == CardLocation.MonsterZone &&
+                IsWidowTarget(source) && OfferedInterruption(CardId.InfiniteImpermanence))
+            {
+                Audit("interrupt prefer negate over monster destruction source=" + source.Id);
+                return false;
+            }
+            return true;
+        }
+
+        private bool ImpermanenceEffect()
+        {
+            ClientCard source = PendingEngineSource();
+            if (source != null && source.Location == CardLocation.MonsterZone &&
+                IsWidowTarget(source) && !DefaultCheckWhetherCardIsNegated(Card))
+            {
+                AI.SelectCard(source);
+                return true;
+            }
+            return DefaultInfiniteImpermanence();
+        }
+
         private bool AshBlossomEffect()
         {
             ClientCard last = Util.GetLastChainCard();
@@ -3419,6 +3472,14 @@ namespace WindBot.Game.AI.Decks
             if (ScriptConfigured && pending != null && pending.ActivatePlayer == 1 &&
                 ForecastImpact(pending) != BoardChange.Unknown && !LiveResponse(pending))
                 return false;
+            ClientCard source = PendingEngineSource();
+            if (source != null && source.Location == CardLocation.SpellZone &&
+                source.HasType(CardType.Continuous | CardType.Field) &&
+                OfferedInterruption(CardId.GhostOgre))
+            {
+                Audit("interrupt remove persistent engine and preserve Ash source=" + source.Id);
+                return false;
+            }
             return DefaultAshBlossomAndJoyousSpring() && ShouldAnswerNow("ash", Card, 0);
         }
 
@@ -9414,6 +9475,32 @@ namespace WindBot.Game.AI.Decks
             return change;
         }
 
+        // These are public activations and observed results, never the
+        // contents of an opposing hand. Retain them across chains for one turn.
+        private readonly HashSet<int> PublicHandActivations = new HashSet<int>();
+        private readonly HashSet<int> PublicFieldExtenders = new HashSet<int>();
+
+        private bool MayReuseExtender(ChainInfo link)
+        {
+            if (Duel.Player != 1 || !link.HasLocation(CardLocation.Grave) ||
+                Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
+                Enemy.GetMonstersInMainZone().Count() >= 5) return false;
+            int code = ArtworkCode(link.ActivateId);
+            if (!PublicFieldExtenders.Contains(code) || PublicHandActivations.Contains(code)) return false;
+            var modes = ChainKnowledge(link);
+            if (modes.Count == 0 || !modes.All(e => MovesHandler(e, "SendtoHand"))) return false;
+            return ReadRegistrations(code).Any(e => e.Range == "LOCATION_HAND" &&
+                (e.Type.Contains("EFFECT_TYPE_QUICK") || e.Type.Contains("EFFECT_TYPE_IGNITION")) &&
+                MovesHandler(e, "SpecialSummon(?:Step)?"));
+        }
+
+        private static bool MovesHandler(LuaEffect effect, string method)
+        {
+            return Regex.Matches(effect.Operation, @"\bDuel\.(" + method +
+                @")\s*\(\s*(e:GetHandler\(\)|\w+)\s*,").Cast<Match>()
+                .Any(call => MovementSource(effect.Operation, call) == "e:GetHandler()");
+        }
+
         private bool LiveResponse(ChainInfo link)
         {
             BoardChange change = ForecastImpact(link);
@@ -9425,7 +9512,10 @@ namespace WindBot.Game.AI.Decks
             bool recovery = (change & BoardChange.Recover) != 0;
             // On their turn a recovered card can be played immediately. During
             // our push preserve interaction for a direct threat or a new body.
-            bool respond = urgent || extend || futureDraw || (recovery && Duel.Player == 1 && Enemy.Hand.Count <= 1);
+            bool repeat = recovery && MayReuseExtender(link);
+            bool respond = urgent || extend || futureDraw || repeat ||
+                (recovery && Duel.Player == 1 && Enemy.Hand.Count <= 1);
+            if (repeat) Audit("interrupt possible reuse of resolved extender source=" + link.ActivateId);
             if (change == BoardChange.Unknown)
                 respond = link.Targets.Any(t => t.Controller == 0);
             Audit("live response card=" + link.ActivateId + " possible=" + change + " interrupt=" + respond);
@@ -9463,6 +9553,11 @@ namespace WindBot.Game.AI.Decks
             BoardChange expected, seen;
             bool evaluated = forecasts.TryGetValue(link, out expected);
             observations.TryGetValue(link, out seen);
+            if (link.HasLocation(CardLocation.Hand))
+                PublicHandActivations.Add(ArtworkCode(link.ActivateId));
+            if (link.HasLocation(CardLocation.MonsterZone) && !Duel.NegatedChainIndexList.Contains(index) &&
+                (seen & BoardChange.Develop) != 0)
+                PublicFieldExtenders.Add(ArtworkCode(link.ActivateId));
             Audit("live result link=" + index + " card=" + link.ActivateId + " negated=" +
                 Duel.NegatedChainIndexList.Contains(index) + " possible=" + (evaluated ? expected.ToString() : "Unassessed") +
                 " movement=" + seen);
