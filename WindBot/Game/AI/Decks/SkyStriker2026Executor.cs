@@ -4616,7 +4616,8 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetMonsterCount() != 1 || !HasReplacementPackage() ||
                 !Bot.HasInExtra(CardId.Azalea) || Enemy.GetSpells().Count > 1)
                 return null;
-            if (Enemy.GetSpells().Any(c => GetSpellCountInGrave() < 4 || !IsLiveAzaleaDestroyTarget(c)))
+            if (Enemy.GetSpells().Any(c => !IsPassiveCombatField(c) &&
+                (GetSpellCountInGrave() < 4 || !IsLiveAzaleaDestroyTarget(c))))
                 return null;
             ClientCard blocker = Enemy.GetMonsters().First();
             return GetZeroDestroyScore(blocker) > 0 ? blocker : null;
@@ -4633,7 +4634,8 @@ namespace WindBot.Game.AI.Decks
                 !Bot.HasInMonstersZone(CardId.Raye) || !Bot.HasInMonstersZone(CardId.Roze) ||
                 !HasReplacementPackage() || GetBattleRoute().CanPress)
                 return false;
-            var obstacles = Enemy.GetMonsters().Concat(Enemy.GetSpells()).ToList();
+            var obstacles = Enemy.GetMonsters().Concat(Enemy.GetSpells().Where(c =>
+                !IsPassiveCombatField(c))).ToList();
             if (obstacles.Count > 1 || obstacles.Any(c =>
                 GetSpellCountInGrave() < 4 || !IsLiveAzaleaDestroyTarget(c))) return false;
             var pair = GetModernLinkTwoMaterials(c => c.HasAttribute(CardAttribute.Light | CardAttribute.Dark), false);
@@ -5833,6 +5835,14 @@ namespace WindBot.Game.AI.Decks
                 AzaleaDestroyTarget = GetBestAzaleaDestroyTarget();
             if (AzaleaDestroyTarget == null)
                 return false;
+            // Destruction is optional. Trading the first attacker for an
+            // inert stat bonus would break the whole replacement sequence.
+            if (GetSpellCountInGrave() < 4 && IsPassiveCombatField(AzaleaDestroyTarget) &&
+                Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && HasUsableLinkage())
+            {
+                AzaleaDestroyTarget = null;
+                return false;
+            }
             MarkCurrentChainHandled(AzaleaDestroyTarget);
             AI.SelectCard(AzaleaDestroyTarget);
             Logger.DebugWriteLine("[SkyStriker2026] Azalea summon trigger: destroy " +

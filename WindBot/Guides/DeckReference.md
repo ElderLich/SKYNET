@@ -1245,7 +1245,10 @@ Engage checks for a missing normal starter before learned preferences.
 At the opponent's End Phase, Zero can trade for the last defender
 when a Linkage attack is available next turn. The executor checks
 the surviving pair and Azalea offer again in Main Phase. Removing a
-second card requires four spells in the graveyard to retain Azalea.
+second card requires four spells in the graveyard to retain Azalea. A
+field whose only visible modifiers are nonnegative ATK adjustments
+and DEF changes can stay in play. The optional destruction is skipped
+with fewer than four spells when it would cost the Linkage attacker.
 Neither a predicted removal nor a future draw certifies lethal.
 Before paying Upstart's LP increase, the battle search can test an
 offered Hayate conversion. Against a lone defender, Hayate can send

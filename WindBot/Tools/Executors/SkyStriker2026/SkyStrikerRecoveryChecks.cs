@@ -1340,6 +1340,27 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Keep the attacker instead of popping a passive field", "three spells and an unused Linkage", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Duel.Phase = DuelPhase.End;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            foreach (int id in new[] { 98462037, 76072561, 63288574 }) f.Add(id, 0, CardLocation.Extra);
+            foreach (int id in new[] { 63166095, 63166095, 9726841 }) f.Add(id, 0, CardLocation.Grave);
+            f.Add(9726841, 0, CardLocation.Hand);
+            var hidden = new ClientCard(0, CardLocation.MonsterZone, 1, (int)CardPosition.FaceDownDefence);
+            hidden.Controller = 1;
+            f.Duel.Fields[1].MonsterZone[1] = hidden;
+            f.Add(23424603, 1, CardLocation.SpellZone, 5);
+            if (!f.Handler("ZeroEffect", zero, 1) || Read(f.Bot, "ZeroDestroyTarget") != hidden) return false;
+            f.Duel.Fields[1].MonsterZone[1] = null;
+            f.Duel.Player = 0;
+            f.Duel.Turn++;
+            f.Duel.Phase = DuelPhase.Main1;
+            var azalea = f.Add(98462037, 0, CardLocation.MonsterZone, 5);
+            return !f.Handler("AzaleaEffect", azalea);
+        });
         Check("Preserve flexible interaction against a different starter", "fresh52 16 T6 public Candina prompt", "True", () =>
         {
             var f = new Fixture(6, 1);
