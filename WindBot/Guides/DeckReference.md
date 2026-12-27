@@ -1397,6 +1397,8 @@ The opening discard considers whether two low-level bodies can be joined across 
 
 When Power has an empty-field draw window and Linkage already has potential fuel, the executor keeps the main zone open unless removal can defend the lone material. A known two-body line still takes priority over the speculative draw.
 
+The battle route checks an optional Roze revival as well as her hand trigger before filling the main zone needed by Linkage. A returning Ace receives a fresh attack estimate on a new summon. A move between monster zones retains its existing attack state. The engine still decides which attacks are legal. During the opponent's first Main Phase Zero can split in an open window against two face-up materials including an attacker that can beat or trade with it, with a replacement route available. Discard comparisons preserve a sole banish option when a replacement attack is funded. Live Lua threat ranking recognizes a subset of continuous effects with a fixed damage amount on an opposing chain resolution. This is a risk estimate only. Additional conditions, dynamically computed damage and scripts outside the supported forms may change the outcome. The recovery checks above cover these decisions separately from shuffled duel results.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its

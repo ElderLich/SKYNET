@@ -2741,6 +2741,94 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(30271097, 0, CardLocation.Hand);
             return f.Handler("SavePairMaterial", body);
         });
+        Check("Split at a material conversion window", "a second body exposes a stronger attacker", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            var backrow = f.Add(98338153, 0, CardLocation.SpellZone);
+            Set(backrow, "Position", (int)CardPosition.FaceDownDefence);
+            var attacker = f.Add(26077389, 1, CardLocation.MonsterZone);
+            Set(attacker, "Attack", 2100);
+            if (f.Handler("ZeroEffect", zero, 1)) return false;
+            var other = f.Add(37351134, 1, CardLocation.MonsterZone, 1);
+            Set(other, "Position", (int)CardPosition.FaceDownDefence);
+            if (f.Handler("ZeroEffect", zero, 1)) return false;
+            Set(other, "Position", (int)CardPosition.FaceUpAttack);
+            Set(attacker, "Attack", 1500);
+            if (f.Handler("ZeroEffect", zero, 1)) return false;
+            Set(attacker, "Attack", 2100);
+            Set(zero, "Disabled", 1);
+            if (f.Handler("ZeroEffect", zero, 1)) return false;
+            Set(zero, "Disabled", 0);
+            f.Chain(backrow, 0, other);
+            if (f.Handler("ZeroEffect", zero, 1)) return false;
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            return f.Handler("ZeroEffect", zero, 1) && Read(f.Bot, "ZeroDestroyTarget") == attacker &&
+                (bool)Read(f.Bot, "ZeroExitClearancePending");
+        });
+        Check("Recycled Zero attacks before splitting", "reused card instance on a fresh summon", "True", () =>
+        {
+            var f = new Fixture(5, 0);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            zero.Attacked = true;
+            f.Bot.OnMove(zero, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.MonsterZone);
+            if (!zero.Attacked) return false;
+            f.Bot.OnMove(zero, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+            if (zero.Attacked || f.Handler("ZeroEffect", zero, 1)) return false;
+            zero.Attacked = true;
+            return f.Handler("ZeroEffect", zero, 1);
+        });
+        Check("Keep the only attack lane removal", "Vision discard after drawing a second Vision and Engage", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Fields[0].Init(30, 0, 0);
+            f.Add(76072561, 0, CardLocation.Extra);
+            var wall = f.Add(26077389, 1, CardLocation.MonsterZone);
+            Set(wall, "Attack", 1900);
+            f.Chain(f.Add(20508881, 0, CardLocation.SpellZone), 0);
+            var cards = new[] { 34433770, 71599346, 9726841, 63166095, 20508881 }
+                .Select(id => f.Add(id, 0, CardLocation.Hand)).ToList();
+            var payments = cards.Where(c => !c.IsCode(63166095)).ToList();
+            var ranked = (List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", payments, 1, 1);
+            return !ranked[0].IsCode(71599345, 9726840);
+        });
+        Check("Rank repeated damage above a larger body", "live Lua, only while public and enabled", "True", () =>
+        {
+            var f = new Fixture(4, 0);
+            var source = f.Add(27704731, 1, CardLocation.MonsterZone);
+            var heavy = f.Add(89631139, 1, CardLocation.MonsterZone, 1);
+            Set(heavy, "Attack", 4000);
+            if ((int)Call(f.Bot, "PossibleChainDamage", source) != 500 ||
+                (int)Call(f.Bot, "GetRemovalThreatScore", source) <=
+                    (int)Call(f.Bot, "GetRemovalThreatScore", heavy)) return false;
+            Set(source, "Disabled", 1);
+            if ((int)Call(f.Bot, "PossibleChainDamage", source) != 0) return false;
+            Set(source, "Disabled", 0);
+            source.Position = (int)CardPosition.FaceDownDefence;
+            return (int)Call(f.Bot, "PossibleChainDamage", source) == 0;
+        });
+        Check("Keep Linkage live after clearing the extra zone", "optional revival can close the lane", "True", () =>
+        {
+            var f = new Fixture(5, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 4000;
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(8491309, 0, CardLocation.MonsterZone, 5);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(26077389, 0, CardLocation.Grave);
+            var partner = f.Add(37351134, 0, CardLocation.Grave);
+            if (f.Handler("RozeEffect", partner, 1)) return false;
+            f.Duel.Fields[0].Hand.Remove(link);
+            return f.Handler("RozeEffect", partner, 1);
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

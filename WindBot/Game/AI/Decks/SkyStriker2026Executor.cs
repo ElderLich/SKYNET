@@ -2662,6 +2662,13 @@ namespace WindBot.Game.AI.Decks
                 Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase;
         }
 
+        private bool CanBanishWithPower(ClientCard target)
+        {
+            return !target.IsFaceup() || !HasAzureProtection(target) &&
+                !ProtectedByHuLi(target) && !ProtectedByInsectQueen(target) &&
+                !target.IsShouldNotBeTarget() && !target.IsShouldNotBeSpellTrapTarget();
+        }
+
         private bool PowerEffect()
         {
             bool defending = Duel.Player == 1;
@@ -2671,9 +2678,7 @@ namespace WindBot.Game.AI.Decks
                 SpellsSetThisTurn.Contains(Card) ||
                 (Card.Location != CardLocation.Hand && Card.Location != CardLocation.SpellZone) ||
                 DefaultCheckWhetherCardIsNegated(Card)) return false;
-            var targets = Enemy.GetMonsters().Where(c => !c.IsFaceup() ||
-                !HasAzureProtection(c) && !ProtectedByHuLi(c) && !ProtectedByInsectQueen(c) &&
-                !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget())
+            var targets = Enemy.GetMonsters().Where(CanBanishWithPower)
                 .OrderByDescending(c => defending && Bot.UnderAttack && c == Enemy.BattlingMonster)
                 .ThenByDescending(c => c.IsFaceup() ? GetRemovalThreatScore(c) : 1200).ToList();
             PowerTarget = null;
@@ -2839,6 +2844,17 @@ namespace WindBot.Game.AI.Decks
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
             int currentControler, int currentLocation)
         {
+            // A recycled Ace keeps its ClientCard across zones. Its old attack
+            // does not spend the new summon before the first battle prompt.
+            if (card != null && previousControler == 0 && currentControler == 0 &&
+                currentLocation == (int)CardLocation.MonsterZone &&
+                (previousLocation == (int)CardLocation.Extra || previousLocation == (int)CardLocation.Grave ||
+                    previousLocation == (int)CardLocation.Deck || previousLocation == (int)CardLocation.Hand) &&
+                card.Attacked && IsSkyStrikerAce(card))
+            {
+                card.Attacked = false;
+                Audit("fresh Ace after earlier attack card=" + card.Id);
+            }
             if (card != null && card == openingSpell) openingSpell = null;
             if (card != null && currentControler == 0 && Duel.Turn >= 1 && Duel.Turn <= 3 &&
                 (currentLocation == (int)CardLocation.Hand ||
@@ -4633,15 +4649,21 @@ namespace WindBot.Game.AI.Decks
         {
             if (DefaultCheckWhetherCardIsNegated(Card))
                 return false;
-            if (Card.Location == CardLocation.Hand)
+            // Both the hand trigger and the revival occupy a main zone.
+            // Recheck after removal, before accepting either optional body.
+            if ((Card.Location == CardLocation.Hand || Card.Location == CardLocation.Grave) &&
+                Duel.Player == 0 && Duel.Turn > 1 && (Duel.Phase == DuelPhase.Main1 || OwnBattle) &&
+                Duel.CurrentChain.Count == 0 && EmptyMainMonsterZone() && HasUsableLinkage())
             {
-                if (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
-                    Duel.CurrentChain.Count == 0 && EmptyMainMonsterZone() && HasUsableLinkage() &&
-                    GetBattleRoute().CanPress && GetBattleRoute().Steps.Any(step => step.Kind == "linkage"))
+                BattleRoute route = GetBattleRoute();
+                if (route.CanPress && route.Steps.Any(step => step.Kind == "linkage"))
                 {
-                    Audit("hold partner for live replacement attacks");
+                    Audit("hold partner for live replacement attacks from=" + Card.Location);
                     return false;
                 }
+            }
+            if (Card.Location == CardLocation.Hand)
+            {
                 if (PlanAcePair() == CardId.Roze)
                 {
                     Audit("pair partner Roze before spending Raye");
@@ -4900,7 +4922,10 @@ namespace WindBot.Game.AI.Decks
             int minimumDestroyScore = HasSetSkyStrikerInteraction() ? 4800 : 3600;
             if (canClearNextTurn)
                 minimumDestroyScore -= 600;
-            bool activate = ShouldActivateZeroQuickEffect(canResolveExit,
+            // Two exposed materials can become a new threat without a chain.
+            // Use the last open window only when we can clear the pair later.
+            bool breakPair = canClearNextTurn && ShouldBreakDevelopingPair(destroyTarget);
+            bool activate = breakPair || ShouldActivateZeroQuickEffect(canResolveExit,
                 escapingRemoval, preemptiveRemoval, preventingLethal,
                 losingZeroInBattle, destroyScore, minimumDestroyScore);
             if (activate)
@@ -4913,7 +4938,7 @@ namespace WindBot.Game.AI.Decks
                 escapingRemoval.ToString() + " preemptive=" +
                 preemptiveRemoval.ToString() + " lethal=" +
                 preventingLethal.ToString() + " battle=" +
-                losingZeroInBattle.ToString() + " clear-next=" +
+                losingZeroInBattle.ToString() + " break-pair=" + breakPair + " clear-next=" +
                 canClearNextTurn.ToString() + " turn-player=" +
                 Duel.Player.ToString() +
                 " destroy=" + (destroyTarget == null ? "none" :
@@ -4921,6 +4946,18 @@ namespace WindBot.Game.AI.Decks
                 " score=" + destroyScore.ToString() + " threshold=" +
                 minimumDestroyScore.ToString() + " activate=" + activate.ToString());
             return activate;
+        }
+
+        private bool ShouldBreakDevelopingPair(ClientCard target)
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.CurrentChain.Count != 0 || Bot.GetMonsterCount() != 1 ||
+                target == null || target.Location != CardLocation.MonsterZone ||
+                !target.IsFaceup() || !target.IsAttack() || target.Attacked ||
+                target.Attack < Card.GetDefensePower() || ResistsDestruction(target))
+                return false;
+            return Enemy.GetMonsters().Any(other => other != target && other.IsFaceup() &&
+                (other.HasType(CardType.Effect) || target.HasType(CardType.Effect)));
         }
 
         private bool CanResolveZeroQuickEffect()
@@ -10245,8 +10282,8 @@ namespace WindBot.Game.AI.Decks
                 return !NormalSummoned && IsSkyStrikerAce(card) && card.Level <= 4
                     ? HandOption.Starter : HandOption.None;
             if (!card.IsSpell() || SpellsSetThisTurn.Contains(card)) return HandOption.None;
-            if (card.IsCode(CardId.PowerOfTheDuelist) &&
-                Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.PowerOfTheDuelist)))
+            if (card.IsCode(CardId.PowerOfTheDuelist) && (PendingFieldPenalty.Count > 0 ||
+                Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.PowerOfTheDuelist))))
                 return HandOption.None;
             HandOption options = HandOption.None;
             if (card.IsCode(CardId.Linkage) && !GraveRedirectActive() && Bot.ExtraDeck.Any(IsSkyStrikerAceLink))
@@ -10292,6 +10329,19 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetMonsters().Any(c => CanDestroyWithFallen(c) &&
                     (c.IsFacedown() || c.IsDefense() || c.Attack >= 1000)) &&
                 Bot.HasInExtra(CardId.AlbionTheBrandedDragon);
+            // A draw spell may also be the only way through the defender.
+            // Compare that option separately from its draw role. No credit
+            // for damage or a covered declaration until the engine confirms it.
+            var banish = pool.Keys.Where(c => c.IsCode(CardId.PowerOfTheDuelist) &&
+                !c.IsDisabled() && !SpellsSetThisTurn.Contains(c)).ToList();
+            bool keepBanish = banish.Count == 1 && PendingFieldPenalty.Count == 0 &&
+                !Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 &&
+                    link.IsActivateCode(CardId.PowerOfTheDuelist)) &&
+                Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase <= DuelPhase.Main1 &&
+                Enemy.GetMonsterCount() == 1 && Enemy.GetMonsters().Any(c =>
+                    CanBanishWithPower(c) && (c.IsFacedown() || c.IsDefense() || c.Attack >= 1000) &&
+                    !(removal.Count > 0 && Bot.HasInExtra(CardId.AlbionTheBrandedDragon) &&
+                        CanDestroyWithFallen(c)));
             // The only removal can protect the first normal summon even
             // before there is a target. Two different bodies must remain
             // available and the removal itself must fit the mill limit.
@@ -10324,6 +10374,8 @@ namespace WindBot.Game.AI.Decks
                 // A redundant negate cannot remove a lone normal defender.
                 // Keep removal when the remaining draw and engine roles tie.
                 if ((needRemoval || protectPair) && !pressure && payment != removal[0]) scores[payment]++;
+                if (keepBanish && !pressure && payment != banish[0] && extension)
+                    scores[payment]++;
                 if (depth > 0 && !access)
                     scores[payment] += 2 * Math.Min(depth, digs.Count - (digs.Contains(payment) ? 1 : 0));
                 if (keepMill && payment.IsCode(CardId.InfiniteImpermanence)) scores[payment]++;
@@ -10693,6 +10745,8 @@ namespace WindBot.Game.AI.Decks
         {
             public string Code = "", Type = "", Range = "", Target = "", Operation = "", Value = "";
             public bool DeferredDraw;
+            public string Condition = "";
+            public int PossibleChainDamage;
             public int Description = -1;
             public LuaEffect Copy() { return (LuaEffect)MemberwiseClone(); }
         }
@@ -10760,6 +10814,7 @@ namespace WindBot.Game.AI.Decks
                             case "Range": effect.Range = value; break;
                             case "Type": effect.Type = value; break;
                             case "Target": effect.Target = value; break;
+                            case "Condition": effect.Condition = value; break;
                             case "Operation": effect.Operation = value; break;
                             case "Description":
                                 int desc;
@@ -10774,6 +10829,17 @@ namespace WindBot.Game.AI.Decks
                         var registration = effect.Copy();
                         registration.Target = LuaCallback(text, effect.Target);
                         registration.Operation = LuaCallback(text, effect.Operation);
+                        if (registration.Code == "EVENT_CHAIN_SOLVED" &&
+                            registration.Type.Contains("EFFECT_TYPE_CONTINUOUS") &&
+                            registration.Range == "LOCATION_MZONE" &&
+                            Regex.IsMatch(LuaCallback(text, effect.Condition), @"\b(?:ep|rp)\s*~=\s*tp\b"))
+                        {
+                            var damage = Regex.Match(registration.Operation,
+                                @"Duel\.Damage\(\s*1\s*-\s*tp\s*,\s*(\d+)\s*,\s*REASON_EFFECT\s*\)");
+                            int amount;
+                            if (damage.Success && int.TryParse(damage.Groups[1].Value, out amount))
+                                registration.PossibleChainDamage = amount;
+                        }
                         if (registration.Operation.Contains("Duel.RegisterEffect"))
                         {
                             foreach (Match callback in Regex.Matches(registration.Operation, @":SetOperation\(\s*([\w.]+)\s*\)"))
@@ -11739,11 +11805,25 @@ namespace WindBot.Game.AI.Decks
             return score;
         }
 
+        private int PossibleChainDamage(ClientCard card)
+        {
+            if (!ScriptConfigured || card.Controller != 1 || card.Location != CardLocation.MonsterZone ||
+                !card.IsFaceup() || card.IsDisabled() || !card.HasType(CardType.Effect))
+                return 0;
+            return ReadRegistrations(card.Id).Select(e => e.PossibleChainDamage).DefaultIfEmpty(0).Max();
+        }
+
         private int GetObservedThreatScore(ClientCard card)
         {
             if (card == null || IsCurrentChainHandled(card))
                 return 0;
             int score = Math.Min(2200, Math.Max(0, card.GetAttackPower()) / 2);
+            // Repeated damage can make a multi-activation recovery unsafe.
+            // The condition may have other guards, so use it to rank threats
+            // without subtracting speculative LP or vetoing a legal finish.
+            int exposure = PossibleChainDamage(card);
+            if (exposure > 0)
+                score += Bot.LifePoints <= 3L * exposure ? 6500 : 4000;
             if (card.IsFaceup() && !card.IsDisabled() && card.IsFloodgate())
                 score += 5200;
             // Ni-Ni can steal a monster on our turn when equipped. The general
