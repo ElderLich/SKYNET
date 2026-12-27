@@ -1387,6 +1387,8 @@ Face-down monster material is also subject to the pending Power sweep. The execu
 
 When the starter alone falls short and a real face-down spell can fund the alternative, Engage can choose Linkage to reach Kagari and Hayate. The setup projection reserves one search, ignores unknown draws and checks the actual follow-up offer once the search has resolved.
 
+With no known starter and Power available, a lone 1800 DEF effect monster can be set for a future Camellia. Waiting until the next own Main Phase avoids sweeping the defender during the opposing End Phase. The draw remains uncertain and the executor checks the surviving body, flip offer, current spell count and actual hand again.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its

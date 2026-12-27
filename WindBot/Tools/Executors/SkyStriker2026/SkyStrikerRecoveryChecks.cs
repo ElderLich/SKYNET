@@ -2606,6 +2606,35 @@ internal static class SkyStrikerRecoveryChecks
             f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
             return (int)Read(f.Bot, "plannedLinkageDestination") == 63288573;
         });
+        Check("Preserve a defender until the usable draw", "no sweep before the second normal summon is available", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].Init(15, 0, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(26077389) });
+            foreach (int id in new[] { 63013339, 76072561, 63288574 }) f.Add(id, 0, CardLocation.Extra);
+            var ash = f.Add(14558127, 0, CardLocation.Hand);
+            f.Duel.MainPhase.MonsterSetableCards.Add(ash);
+            if (f.Handler("SavePairMaterial", ash)) return false;
+            var power = f.Add(71599346, 0, CardLocation.SpellZone);
+            power.Position = (int)CardPosition.FaceDownDefence;
+            if (!f.Handler("SavePairMaterial", ash)) return false;
+            f.Duel.Fields[0].Hand.Remove(ash);
+            var body = f.Add(14558127, 0, CardLocation.MonsterZone);
+            body.Position = (int)CardPosition.FaceDownDefence;
+            if (!(bool)Call(f.Bot, "CanReserveRefill")) return false;
+            f.Duel.Turn = 2;
+            f.Duel.Player = 1;
+            f.Duel.Phase = DuelPhase.End;
+            if (f.Handler("PowerEffect", power)) return false;
+            f.Duel.Turn = 3;
+            f.Duel.Player = 0;
+            f.Duel.Phase = DuelPhase.Main1;
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.MainPhase.ReposableCards.Add(body);
+            if (!f.Handler("PowerEffect", power) || (int)Read(f.Bot, "PowerMode") != 3) return false;
+            f.Add(59438930, 0, CardLocation.Hand);
+            return !f.Handler("PowerEffect", power);
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

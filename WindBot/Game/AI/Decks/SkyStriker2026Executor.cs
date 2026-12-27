@@ -2416,7 +2416,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanReserveRefill()
         {
-            return Duel.Player == 0 && Duel.Turn == 1 && Bot.GetMonsterCount() == 0 &&
+            return Duel.Player == 0 && Duel.Turn == 1 &&
+                (Bot.GetMonsterCount() == 0 || WaitingForRefillPartner()) &&
                 Bot.GetSpells().All(c => c.IsCode(CardId.PowerOfTheDuelist)) &&
                 Bot.Deck.Count >= 2 && DefaultCheckWhetherBotCanDraw() && !HasNextAttackAccess() &&
                 Bot.Hand.Count <= 6;
@@ -2548,6 +2549,14 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool WaitingForRefillPartner()
+        {
+            return Bot.GetMonsterCount() == 1 && Bot.GetMonstersInMainZone().Any(c =>
+                c.IsDefense() && LowLevelMaterial(c) && !IsSkyStrikerAce(c)) &&
+                !Bot.Hand.Any(LowLevelMaterial) && Bot.HasInExtra(CardId.Camellia) &&
+                !CamelliaSummoned && !GraveRedirectActive() && GetSpellCountInGrave() < 3;
+        }
+
         private bool CanRefillBeforeAttack()
         {
             // Only count current commitments. A future draw has no known
@@ -2555,7 +2564,11 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChain.Count != 0 || Bot.Deck.Count < 2 ||
                 !DefaultCheckWhetherBotCanDraw() || HasNextAttackAccess()) return false;
             bool clear = Bot.GetMonsterCount() == 0 && Bot.GetSpells().All(c => c == Card);
-            if (!clear && PowerAttributes.Count < 3 && !CanRiskIdleBackrow()) return false;
+            bool seekPartner = Duel.Player == 0 && WaitingForRefillPartner() &&
+                Bot.GetSpells().All(c => c == Card) && Duel.MainPhase != null &&
+                (Bot.GetMonsters().First().IsFaceup() ||
+                    Duel.MainPhase.ReposableCards.Contains(Bot.GetMonsters().First()));
+            if (!clear && !seekPartner && PowerAttributes.Count < 3 && !CanRiskIdleBackrow()) return false;
             if (Duel.Player == 1) return Duel.Phase == DuelPhase.End;
             return Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && !NormalSummoned &&
                 Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && !HasLowerCostDraw();
@@ -6254,15 +6267,19 @@ namespace WindBot.Game.AI.Decks
             // A face-down material cannot survive our own pending sweep.
             // Keep the hand effect until the declaration is actually covered.
             if (FieldWillBeLost() || NormalSummoned || Bot.GetMonsterCount() != 0 ||
-                !(CanBuildRecoveryPair() || rebuild) || HasNextAttackAccess() ||
-                CanReserveRefill() && Bot.HasInHandOrInSpellZone(CardId.PowerOfTheDuelist) &&
-                !CanReservePairInsteadOfDraw())
-                return false;
+                !(CanBuildRecoveryPair() || rebuild) || HasNextAttackAccess()) return false;
             var choices = Duel.MainPhase.MonsterSetableCards.Where(LowLevelMaterial).ToList();
-            if (choices.Count == 0) return false;
-            // A lone set closes the Main Monster Zone to topdecked spells.
-            // Keep the hand effect live until a second material is known.
-            if (choices.Count < 2 || choices.Any(IsSkyStrikerAce)) return false;
+            if (choices.Count == 0 || choices.Any(IsSkyStrikerAce)) return false;
+            bool bankDraw = CanReserveRefill() && Bot.HasInHandOrInSpellZone(CardId.PowerOfTheDuelist);
+            // A durable defender can take the first normal summon when a
+            // separate draw remains usable with the main zone occupied.
+            // Wait until our Main Phase so the penalty cannot sweep it first.
+            if (choices.Count == 1)
+            {
+                if (!bankDraw || !CanBuildRecoveryPair() || GetSpellCountInGrave() >= 3 ||
+                    choices[0].Defense < 1800 || !Bot.HasInDeck(CardId.Raye)) return false;
+            }
+            else if (bankDraw && !CanReservePairInsteadOfDraw()) return false;
             ClientCard keep = choices.OrderByDescending(c => c.Defense)
                 .ThenBy(c => GetHandResourceValue(c)).First();
             if (Card != keep) return false;
