@@ -2308,6 +2308,38 @@ internal static class SkyStrikerRecoveryChecks
             }
             return true;
         });
+        Check("Resolve the draw before the partner", "a live replacement remains in hand during the chain", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Add(26077389, 0, CardLocation.MonsterZone);
+            f.Add(22702055, 1, CardLocation.SpellZone, 5);
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            foreach (int id in new[] { 63288574, 76072561, 8491309 }) f.Add(id, 0, CardLocation.Extra);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            var partner = f.Add(37351134, 0, CardLocation.Hand);
+            f.Chain(f.Add(20508881, 0, CardLocation.SpellZone), 0);
+            if (f.Handler("RozeEffect", partner)) return false;
+            f.Duel.Fields[0].Hand.Remove(link);
+            return f.Handler("RozeEffect", partner);
+        });
+        Check("Search before setting fuel", "normal available against a stronger face-up attacker", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var main = f.Duel.MainPhase;
+            main.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            foreach (int id in new[] { 63288574, 76072561, 8491309 }) f.Add(id, 0, CardLocation.Extra);
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            f.Add(9726841, 0, CardLocation.Hand);
+            main.SpellSetableCards.Add(f.Add(34433770, 0, CardLocation.Hand));
+            var search = f.Add(32807848, 0, CardLocation.Hand);
+            main.ActivableCards.Add(search);
+            main.ActivableIndexes.Add(0);
+            main.ActivableDescs.Add(0);
+            f.AI.OnSelectIdleCmd(main);
+            return Read(Read(f.Bot, "committedRoute"), "Offer") == search;
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

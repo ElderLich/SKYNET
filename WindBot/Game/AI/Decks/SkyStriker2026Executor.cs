@@ -4552,12 +4552,24 @@ namespace WindBot.Game.AI.Decks
                     HasUsableLinkage() && Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate,
                         CardId.Kagari, CardId.Shizuku, CardId.Azalea) && c.IsAttack() && !c.Attacked))
                     return false;
-                    if (OwnBattle && Bot.HasInMonstersZone(CardId.Zero) && RayeTagSpent &&
+                if (OwnBattle && Bot.HasInMonstersZone(CardId.Zero) && RayeTagSpent &&
                     !ZeroEffectSpent && !KagariSummoned && Bot.HasInExtra(CardId.Kagari) &&
                     CanSearchBattleLinkage() && EmptyMainMonsterZone()) return false;
-            if (OwnBattle && KagariSummoned &&
+                if (OwnBattle && KagariSummoned &&
                     Bot.HasInMonstersZone(CardId.Zero) && !ZeroEffectSpent && CanResolveZeroQuickEffect())
                     return false;
+                // A voluntary draw on the summon window must not make
+                // the already held replacement line disappear. Reconsider
+                // at resolution if the discard changes the hand.
+                if (Bot.HasInMonstersZone(CardId.Raye) && HasHayateBridgeResources() &&
+                    !HayateSummoned && Bot.HasInExtra(CardId.Hayate) &&
+                    Duel.CurrentChainInfo.Count > 0 && Duel.CurrentChainInfo.All(link =>
+                        link.ActivatePlayer == 0 && link.HasLocation(CardLocation.SpellZone)) &&
+                    !OwnLinkagePending())
+                {
+                    Audit("hold partner through own spell for Hayate");
+                    return false;
+                }
                 if (Bot.HasInMonstersZone(CardId.Raye) && (RayeAttackWindow() ||
                     CanStartAgainstStatField() || CanBridgeWithHayate() || GetBattleRoute().CanPress))
                     return false;
@@ -7787,8 +7799,13 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanBridgeWithHayate()
         {
+            return Duel.CurrentChain.Count == 0 && HasHayateBridgeResources();
+        }
+
+        private bool HasHayateBridgeResources()
+        {
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
-                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && Duel.CurrentChain.Count == 0 &&
+                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
                 !ZeroSummoned && !ZeroEffectSpent && !RayeTagSpent && !GraveRedirectActive() &&
                 Bot.HasInExtra(CardId.Zero) && HasUsableLinkage() && Enemy.GetMonsterCount() <= 1 &&
                 Enemy.GetSpells().All(c => CanPressPastSpell(c) || IsOnlyStatChange(c)) &&
@@ -13113,6 +13130,16 @@ namespace WindBot.Game.AI.Decks
                 kind == SkyStrategicActionKind.ActivateEngage) &&
                 Duel.MainPhase.ActivableCards.Contains(Card) && !DefaultCheckWhetherCardIsNegated(Card))
             {
+                if (kind == SkyStrategicActionKind.ActivateReinforcement &&
+                    !NormalSummoned && !Bot.HasInHand(new[] { CardId.Raye, CardId.Roze }) &&
+                    Bot.GetMonsterCount() == 0 && Bot.HasInDeck(CardId.Raye) &&
+                    !HayateSummoned && !KagariSummoned && Bot.HasInExtra(CardId.Hayate) &&
+                    Bot.HasInExtra(CardId.Kagari) && DefaultCheckWhetherBotCanSearch() &&
+                    CanBridgeWithHayate())
+                {
+                    Audit("search normal before committing Linkage");
+                    return true;
+                }
                 if (ProjectReplacementLethal())
                     return kind == SkyStrategicActionKind.ActivateEngage;
                 if (!Bot.HasInHand(CardId.Raye) && ProjectStarterLethal(true))

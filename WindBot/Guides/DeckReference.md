@@ -1366,6 +1366,11 @@ Ace. A finish that needs a transferred monster remains conditional
 until the engine offers the attack. A revival does not grant the same
 permission, and control changes and the turn boundary clear the record.
 
+With Linkage available and a live Hayate line, the normal summon
+search can precede committing a spell as material. A friendly spell
+chain on the Raye summon does not by itself make the partner safe to
+summon. The executor checks the replacement again after the chain.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its
