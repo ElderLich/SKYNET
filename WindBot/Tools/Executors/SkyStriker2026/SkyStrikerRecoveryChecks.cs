@@ -1397,6 +1397,18 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Respect a visible counter to Ash", "a direct Lua negate releases the search source until the counter is stopped", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            var field = f.Add(57103969, 1, CardLocation.SpellZone);
+            f.Chain(field, 0);
+            f.Chain(f.Add(14558127, 0, CardLocation.Hand), 0);
+            if ((bool)Call(f.Bot, "CanDestroyWithFallen", field)) return false;
+            f.Chain(f.Add(50954680, 1, CardLocation.MonsterZone), 0);
+            if (!(bool)Call(f.Bot, "CanDestroyWithFallen", field)) return false;
+            f.Duel.NegatedChainIndexList.Add(3);
+            return !(bool)Call(f.Bot, "CanDestroyWithFallen", field);
+        });
         Check("Recycle through a small defender", "two spells and two Aces make the last 400 matter", "True", () =>
         {
             var f = new Fixture(3, 0);
@@ -3184,6 +3196,105 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.CurrentChainInfo.Clear();
             if (f.Offer(raye) != 0) throw new Exception("passed the open search window");
             return f.AI.GetSelectedCards().Select(new List<ClientCard> { amatsu, shizuku }, 1, 1).Single() == shizuku;
+        });
+        Check("Respect the accepted search answer", "one live activation, Ash then Zero, MST, Power or Fallen", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            var engine = f.Add(57103969, 1, CardLocation.SpellZone);
+            f.Chain(engine, 0);
+            if ((int)Call(f.Bot, "GetZeroDestroyScore", engine) < 3000) return false;
+            var ash = f.Add(14558127, 0, CardLocation.Hand);
+            if (!f.Handler("AshBlossomEffect", ash)) return false;
+            f.Chain(ash, 0);
+            if (f.Handler("ZeroEffect", zero, 1) || (bool)Call(f.Bot, "CanDestroyWithFallen", engine) ||
+                (bool)Call(f.Bot, "CanBanishWithPower", engine) ||
+                f.Handler("MysticalSpaceTyphoonEffect", f.Add(5318639, 0, CardLocation.SpellZone))) return false;
+            var other = f.Add(57103969, 1, CardLocation.SpellZone, 1);
+            return f.Handler("ZeroEffect", zero, 1) && Read(f.Bot, "ZeroDestroyTarget") == other;
+        });
+        Check("Release a challenged interruption", "reported negation or public counter, unrelated response stays covered", "True", () =>
+        {
+            foreach (int mode in new[] { 0, 1, 2, 3 })
+            {
+                var f = new Fixture(2, 1);
+                var field = f.Add(62265044, 1, CardLocation.SpellZone, 5);
+                f.Chain(field, 0);
+                var ash = f.Add(14558127, 0, CardLocation.Hand);
+                f.Chain(ash, 0);
+                if (mode == 0) f.Duel.NegatedChainIndexList.Add(2);
+                if (mode == 1) f.Chain(f.Add(24224830, 1, CardLocation.SpellZone), 0, ash);
+                if (mode == 2) f.Chain(f.Add(5318639, 1, CardLocation.SpellZone), 0);
+                if (mode == 3) f.Chain(f.Add(65681983, 1, CardLocation.SpellZone), 0).Announces.Add(14558127);
+                if ((bool)Call(f.Bot, "CanDestroyWithFallen", field) != (mode != 2)) return false;
+            }
+            return true;
+        });
+        Check("A stopped activation stays stopped after the chain", "confirmed only, new activation restores the source", "True", () =>
+        {
+            foreach (bool stopped in new[] { true, false })
+            {
+                var f = new Fixture(2, 1);
+                var source = f.Add(57103969, 1, CardLocation.SpellZone);
+                f.Chain(source, 0);
+                f.Chain(f.Add(14558127, 0, CardLocation.Hand), 0);
+                f.Duel.NegatedChainIndexList.Add(stopped ? 1 : 2);
+                f.Bot.OnChainSolved(2);
+                f.Bot.OnChainSolved(1);
+                f.Bot.OnChainEnd();
+                f.Duel.CurrentChain.Clear();
+                f.Duel.CurrentChainInfo.Clear();
+                f.Duel.NegatedChainIndexList.Clear();
+                if (((int)Call(f.Bot, "GetZeroDestroyScore", source) == 0) != stopped) return false;
+                f.Bot.OnChaining(1, source);
+                f.Chain(source, 0);
+                if ((int)Call(f.Bot, "GetZeroDestroyScore", source) == 0) return false;
+            }
+            return true;
+        });
+        Check("Separate removal from other chains", "field negate vs draw, and a later independent activation", "True", () =>
+        {
+            foreach (int id in new[] { 10045474, 98338153, 97268402, 23434538 })
+            {
+                var f = new Fixture(2, 1);
+                var enemy = f.Add(50954680, 1, CardLocation.MonsterZone);
+                f.Chain(enemy, 0);
+                bool covered = id != 23434538;
+                var reply = f.Add(id, 0, id == 97268402 || id == 23434538 ?
+                    CardLocation.Hand : CardLocation.SpellZone);
+                if (covered) f.Chain(reply, 0, enemy);
+                else f.Chain(reply, 0);
+                if (((int)Call(f.Bot, "GetZeroDestroyScore", enemy) == 0) != covered) return false;
+                f.Duel.NegatedChainIndexList.Add(2);
+                if ((int)Call(f.Bot, "GetZeroDestroyScore", enemy) == 0) return false;
+            }
+            return true;
+        });
+        Check("Count non-targeting removal without inventing a negate", "Ghost Ogre destroys the source but does not negate", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            var enemy = f.Add(50954680, 1, CardLocation.MonsterZone);
+            f.Chain(enemy, 0);
+            f.Chain(f.Add(59438930, 0, CardLocation.Hand), 0);
+            if ((bool)Call(f.Bot, "IsCurrentChainHandled", enemy) ||
+                (bool)Call(f.Bot, "CanDestroyWithFallen", enemy) ||
+                (int)Call(f.Bot, "GetZeroDestroyScore", enemy) != 0) return false;
+            f.Duel.NegatedChainIndexList.Add(2);
+            return (int)Call(f.Bot, "GetZeroDestroyScore", enemy) > 0;
+        });
+        Check("Preserve separate reasons to remove", "stopping a search does not stop lethal battle damage", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Duel.Fields[0].LifePoints = 1000;
+            var enemy = f.Add(50954680, 1, CardLocation.MonsterZone);
+            f.Chain(enemy, 0);
+            f.Chain(f.Add(10045474, 0, CardLocation.SpellZone), 0, enemy);
+            if (!(bool)Call(f.Bot, "IsCurrentChainHandled", enemy) ||
+                !(bool)Call(f.Bot, "CanDestroyWithFallen", enemy)) return false;
+            enemy.Attacked = true;
+            return !(bool)Call(f.Bot, "CanDestroyWithFallen", enemy);
         });
         Check("Release the planned removal on negation", "same object, another copy and a negated split", "True", () =>
         {

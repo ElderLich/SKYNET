@@ -1846,92 +1846,100 @@ namespace WindBot.Game.AI.Decks
 
         public class CardId
         {
-            public const int Raye = 26077387;
-            public const int Roze = 37351133;
-            public const int Kagari = 63288573;
-            public const int Shizuku = 90673288;
-            public const int Hayate = 8491308;
-            public const int Kaina = 12421694;
-            public const int Zero = 76072561;
-            public const int Camellia = 63013339;
-            public const int Amatsu = 25072579;
-            public const int Azalea = 98462037;
-            public const int Zeke = 75147529;
-            public const int Token = 52340445;
+            // Monsters
+            public const int Roze = 37351133; // Sky Striker Ace - Roze (art 37351134)
+            public const int Raye = 26077387; // Sky Striker Ace - Raye (art 26077389)
+            public const int AshBlossom = 14558127; // Ash Blossom & Joyous Spring
+            public const int GhostOgre = 59438930; // Ghost Ogre & Snow Rabbit
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int DrollLockBird = 94145021; // Droll & Lock Bird
 
-            public const int Engage = 63166095;
-            public const int Linkage = 9726840;
-            public const int Lemnisgate = 34433770;
-            public const int HornetDrones = 52340444;
-            public const int WidowAnchor = 98338152;
-            public const int SharkCannon = 51227866;
-            public const int Afterburners = 99550630;
-            public const int JammingWaves = 25955749;
-            public const int Multirole = 24010609;
-            public const int HerculesBase = 97616504;
-            public const int AreaZero = 50005218;
+            // Spell Cards
+            public const int ReinforcementOfTheArmy = 32807846; // Reinforcement of the Army (art 32807848)
+            public const int MysticalSpaceTyphoon = 5318639; // Mystical Space Typhoon
+            public const int Engage = 63166095; // Sky Striker Mobilize - Engage!
+            public const int RadiantTyphoonVision = 20508881; // Radiant Typhoon Vision
+            public const int TheFallenAndTheVirtuous = 30271097; // The Fallen & The Virtuous
+            public const int Lemnisgate = 34433770; // Sky Striker Special Maneuver - Lemnisgate!
+            public const int Linkage = 9726840; // Sky Striker Mobilize - Linkage! (Overframe 9726841)
+            public const int UpstartGoblin = 70368879; // Upstart Goblin
+            public const int UltimateSky = 38817295; // Ultimate Sky (Overframe 38817296)
+            public const int PowerOfTheDuelist = 71599345; // Power of the Duelist (Overframe 71599346)
+            public const int WidowAnchor = 98338152; // Sky Striker Mecha - Widow Anchor (Overframe 98338153)
 
-            public const int AshBlossom = 14558127;
-            public const int DrollLockBird = 94145021;
-            public const int GhostBelle = 73642296;
-            public const int MulcharmyFuwalos = 42141493;
-            public const int GhostOgre = 59438930;
-            public const int MaxxC = 23434538;
-            public const int GlowUpBulb = 67441435;
-            public const int EffectVeiler = 97268402;
+            // Trap Cards
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
 
-            public const int ReinforcementOfTheArmy = 32807846;
-            public const int PotOfDesires = 35261759;
-            public const int FoolishBurialGoods = 35726888;
-            public const int UpstartGoblin = 70368879;
-            public const int TripleTacticsTalent = 25311006;
-            public const int PowerOfTheDuelist = 71599345;
-            public const int InfiniteImpermanence = 10045474;
-            public const int UltimateSky = 38817295;
-            public const int MetalfoesFusion = 73594093;
-            public const int TwinTwisters = 43898403;
-            public const int MysticalSpaceTyphoon = 5318639;
-            public const int RadiantTyphoonVision = 20508881;
-            public const int TheFallenAndTheVirtuous = 30271097;
-            public const int AlbionTheBrandedDragon = 87746184;
-            public const int DragonThatDevoursTheDogma = 76666602;
-            public const int EcclesiaAndTheDarkDragon = 78397661;
-            public const int SuperStarslayerTyphon = 93039339;
-            public const int ElShaddollWinda = 94977269;
-            public const int BlueEyesChaosMaxDragon = 55410871;
-            public const int AzureEyesSilverDragon = 40908371;
-            public const int DimensionShifter = 91800273;
-            public const int AriseHeart = 48626373;
-            public const int ReflectBounder = 2851070;
-            public const int DarkTimeWizard = 40235813;
-            public const int InsectQueen = 26311506;
-            public const int AlligatorsDragonKnight = 4881365;
-            public const int InvincibleRocketWarrior = 4040906;
-            public const int GracefulSkullDice = 76630812;
-            public const int BlueEyesChaosDragon = 20654247;
-            public const int MaxMetalmorph = 89812483;
-            public const int HuLi = 6327734;
-            public const int NiNi = 54862960;
-            public const int ForbiddenDroplet = 24299458;
-            public const int ForbiddenCrown = 98829635;
-            public const int TheHallowedAzamina = 94845588;
-            public const int AzaminaDebtors = 20934683;
-            public const int Raigeki = 12580477;
-            public const int LightningStorm = 14532163;
-            public const int HarpiesFeatherDuster = 18144506;
-            public const int EvenlyMatched = 15693423;
-            public const int SphereMode = 10000080;
-            public const int SolemnJudgment = 41420027;
-            public const int SolemnStrike = 40605147;
-            public const int SolemnWarning = 84749824;
+            // Extra Deck
+            public const int Zero = 76072561; // Sky Striker Ace = Zero
+            public const int Azalea = 98462037; // Sky Striker Ace - Azalea
+            public const int Zeke = 75147529; // Sky Striker Ace - Zeke
+            public const int Camellia = 63013339; // Sky Striker Ace - Camellia
+            public const int Hayate = 8491308; // Sky Striker Ace - Hayate (art 8491309)
+            public const int Amatsu = 25072579; // Prototype Sky Striker Ace - Amatsu
+            public const int Kaina = 12421694; // Sky Striker Ace - Kaina
+            public const int Kagari = 63288573; // Sky Striker Ace - Kagari (art 63288574)
+            public const int Shizuku = 90673288; // Sky Striker Ace - Shizuku (art 90673289)
+            public const int AlbionTheBrandedDragon = 87746184; // Albion the Branded Dragon
+            public const int EcclesiaAndTheDarkDragon = 78397661; // Ecclesia and the Dark Dragon
+            public const int SuperStarslayerTyphon = 93039339; // Super Starslayer TY-PHON - Sky Crisis
 
-            public const int BorrelswordDragon = 85289965;
-            public const int TopologicBomberDragon = 5821478;
-            public const int KnightmareUnicorn = 38342335;
-            public const int KnightmarePhoenix = 2857636;
-            public const int KnightmareCerberus = 75452921;
-            public const int CrystronHalqifibrax = 50588353;
-            public const int Linkuriboh = 41999284;
+            // Side Deck
+            public const int GhostBelle = 73642296; // Ghost Belle & Haunted Mansion
+            public const int PotOfDesires = 35261759; // Pot of Desires
+            public const int TripleTacticsTalent = 25311006; // Triple Tactics Talent
+            public const int HornetDrones = 52340444; // Sky Striker Mecha - Hornet Drones
+            public const int CrossoutDesignator = 65681983; // Crossout Designator
+            public const int ForbiddenDroplet = 24299458; // Forbidden Droplet
+            public const int ForbiddenCrown = 98829635; // Forbidden Crown
+
+            // Other card references
+            public const int Token = 52340445; // Sky Striker Ace Token
+            public const int SharkCannon = 51227866; // Sky Striker Mecha - Shark Cannon
+            public const int Afterburners = 99550630; // Sky Striker Maneuver - Afterburners!
+            public const int JammingWaves = 25955749; // Sky Striker Maneuver - Jamming Waves!
+            public const int Multirole = 24010609; // Sky Striker Mecha Modules - Multirole
+            public const int HerculesBase = 97616504; // Sky Striker Mecharmory - Hercules Base
+            public const int AreaZero = 50005218; // Sky Striker Airspace - Area Zero
+            public const int MulcharmyFuwalos = 42141493; // Mulcharmy Fuwalos
+            public const int GlowUpBulb = 67441435; // Glow-Up Bulb
+            public const int EffectVeiler = 97268402; // Effect Veiler
+            public const int FoolishBurialGoods = 35726888; // Foolish Burial Goods
+            public const int MetalfoesFusion = 73594093; // Metalfoes Fusion
+            public const int TwinTwisters = 43898403; // Twin Twisters
+            public const int DragonThatDevoursTheDogma = 76666602; // The Dragon that Devours the Dogma
+            public const int ElShaddollWinda = 94977269; // El Shaddoll Winda
+            public const int BlueEyesChaosMaxDragon = 55410871; // Blue-Eyes Chaos MAX Dragon
+            public const int AzureEyesSilverDragon = 40908371; // Azure-Eyes Silver Dragon
+            public const int DimensionShifter = 91800273; // Dimension Shifter
+            public const int AriseHeart = 48626373; // Kashtira Arise-Heart
+            public const int ReflectBounder = 2851070; // Reflect Bounder
+            public const int DarkTimeWizard = 40235813; // Dark Time Wizard
+            public const int InsectQueen = 26311506; // The Legendary Insect Queen
+            public const int AlligatorsDragonKnight = 4881365; // Alligator's Dragon Knight
+            public const int InvincibleRocketWarrior = 4040906; // Invincible Rocket Warrior
+            public const int GracefulSkullDice = 76630812; // Graceful & Skull Dice
+            public const int BlueEyesChaosDragon = 20654247; // Blue-Eyes Chaos Dragon
+            public const int MaxMetalmorph = 89812483; // Max Metalmorph
+            public const int HuLi = 6327734; // Hu-Li the Jewel Mikanko
+            public const int NiNi = 54862960; // Ni-Ni the Mirror Mikanko
+            public const int TheHallowedAzamina = 94845588; // The Hallowed Azamina
+            public const int AzaminaDebtors = 20934683; // Azamina Debtors
+            public const int Raigeki = 12580477; // Raigeki
+            public const int LightningStorm = 14532163; // Lightning Storm
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster
+            public const int EvenlyMatched = 15693423; // Evenly Matched
+            public const int SphereMode = 10000080; // The Winged Dragon of Ra - Sphere Mode
+            public const int SolemnJudgment = 41420027; // Solemn Judgment
+            public const int SolemnStrike = 40605147; // Solemn Strike
+            public const int SolemnWarning = 84749824; // Solemn Warning
+            public const int BorrelswordDragon = 85289965; // Borrelsword Dragon
+            public const int TopologicBomberDragon = 5821478; // Topologic Bomber Dragon
+            public const int KnightmareUnicorn = 38342335; // Knightmare Unicorn
+            public const int KnightmarePhoenix = 2857636; // Knightmare Phoenix
+            public const int KnightmareCerberus = 75452921; // Knightmare Cerberus
+            public const int CrystronHalqifibrax = 50588353; // Crystron Halqifibrax
+            public const int Linkuriboh = 41999284; // Linkuriboh
         }
 
         private bool KagariSummoned;
@@ -1987,6 +1995,7 @@ namespace WindBot.Game.AI.Decks
         private readonly List<ClientCard> ForbiddenDropletTargets = new List<ClientCard>();
         private readonly List<ClientCard> UltimateSkyTargets = new List<ClientCard>();
         private readonly List<ClientCard> CurrentChainHandledCards = new List<ClientCard>();
+        private readonly HashSet<ClientCard> StoppedFieldActivations = new HashSet<ClientCard>();
         private readonly List<ClientCard> TurnNegatedCards = new List<ClientCard>();
         private readonly List<ClientCard> MultiroleSetCards = new List<ClientCard>();
         private readonly HashSet<ClientCard> TransferredAttackers = new HashSet<ClientCard>();
@@ -2301,6 +2310,7 @@ namespace WindBot.Game.AI.Decks
                 card.Location != CardLocation.MonsterZone);
             CurrentChainHandledCards.Clear();
             TurnNegatedCards.Clear();
+            StoppedFieldActivations.Clear();
             base.OnNewTurn();
         }
 
@@ -2313,6 +2323,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChaining(int player, ClientCard card)
         {
+            if (player == 1 && card != null) StoppedFieldActivations.Remove(card);
             if (player == 1 && card != null && openingSpell == card)
                 openingLinks.Add(Duel.CurrentChainInfo.Count + 1);
             openingSpell = null;
@@ -2368,6 +2379,21 @@ namespace WindBot.Game.AI.Decks
                 Duel.CurrentChainInfo[chainIndex - 1].ActivatePlayer == 0)
                 Audit("chainResult reportedNegated=" + Duel.NegatedChainIndexList.Contains(chainIndex) +
                     " index=" + chainIndex);
+            // A stopped activation is not a permanent negate. Retain only
+            // the confirmed result for the same face-up spell/trap instance.
+            if (chainIndex > 0 && chainIndex <= Duel.CurrentChainInfo.Count &&
+                Duel.NegatedChainIndexList.Contains(chainIndex))
+            {
+                var stopped = Duel.CurrentChainInfo[chainIndex - 1];
+                var source = stopped.RelatedCard;
+                if (stopped.ActivatePlayer == 1 && stopped.HasLocation(CardLocation.SpellZone) &&
+                    source != null && source.Controller == 1 && source.Location == CardLocation.SpellZone &&
+                    source.IsFaceup() && IsPersistentSpellTrap(source))
+                {
+                    StoppedFieldActivations.Add(source);
+                    Audit("confirmed stopped activation index=" + chainIndex + " source=" + stopped.ActivateId);
+                }
+            }
             if (ScriptConfigured) CheckResolution(chainIndex);
             BattlePlanKey = null;
             RetireSkyStrategicPlan();
@@ -2688,7 +2714,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanBanishWithPower(ClientCard target)
         {
-            return !PendingOwnRemoval(target) && (!target.IsFaceup() || !HasAzureProtection(target) &&
+            return !CoveredRemoval(target) && (!target.IsFaceup() || !HasAzureProtection(target) &&
                 !ProtectedByHuLi(target) && !ProtectedByInsectQueen(target) &&
                 !target.IsShouldNotBeTarget() && !target.IsShouldNotBeSpellTrapTarget());
         }
@@ -2879,6 +2905,8 @@ namespace WindBot.Game.AI.Decks
                 card.Attacked = false;
                 Audit("fresh Ace after earlier attack card=" + card.Id);
             }
+            if (card != null && (currentControler != previousControler || currentLocation != previousLocation))
+                StoppedFieldActivations.Remove(card);
             if (card != null && card == ZeroDestroyTarget &&
                 (currentControler != 1 || currentLocation != previousLocation))
                 ZeroDestroyTarget = null;
@@ -4324,10 +4352,10 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChain.Any(card => card.Controller == 0 &&
                 card.IsCode(CardId.MysticalSpaceTyphoon)))
                 return false;
-            if (Enemy.GetSpells().Any(c => PendingOwnRemoval(c)))
+            if (Enemy.GetSpells().Any(c => CoveredRemoval(c)))
             {
                 // Default MST can otherwise choose the same persistent card.
-                var other = Enemy.GetSpells().Where(c => !PendingOwnRemoval(c) &&
+                var other = Enemy.GetSpells().Where(c => !CoveredRemoval(c) &&
                     !IsCurrentChainHandled(c) && !c.IsShouldNotBeTarget() &&
                     !c.IsShouldNotBeSpellTrapTarget() && !ProtectedByHuLi(c) &&
                     GetSpellTrapDestructionScore(c) >= 3500)
@@ -5018,6 +5046,14 @@ namespace WindBot.Game.AI.Decks
                 GetRemainingEnemyBattleAttack() >= Bot.LifePoints;
             ClientCard destroyTarget = GetBestZeroDestroyTarget();
             int destroyScore = GetZeroDestroyScore(destroyTarget);
+            if (Duel.CurrentChainInfo.Count > 1)
+            {
+                var covered = Duel.CurrentChainInfo.FirstOrDefault(link => link.ActivatePlayer == 1 &&
+                    link.RelatedCard != null && link.RelatedCard.IsOnField() &&
+                    PendingOwnStop(link.RelatedCard) && CoveredRemoval(link.RelatedCard, false));
+                if (covered != null) Audit("Zero skips answered source=" + covered.ActivateId +
+                    " alternative=" + (destroyTarget == null ? 0 : destroyTarget.Id));
+            }
             bool canClearNextTurn = CanPlanZeroExitClearance();
             bool losingZeroInBattle = Duel.Player == 1 && Bot.UnderAttack &&
                 Bot.BattlingMonster != null && Bot.BattlingMonster.IsCode(CardId.Zero) &&
@@ -5309,7 +5345,7 @@ namespace WindBot.Game.AI.Decks
         private int GetZeroDestroyScore(ClientCard target)
         {
             if (target == null || target.Controller != 1 || ResistsDestruction(target) ||
-                PendingOwnRemoval(target, false)) return 0;
+                CoveredRemoval(target, false)) return 0;
             // c76072561 selects any field card without targeting. A set card
             // is low priority unless a complete next-turn line needs clearance.
             if (target.IsFacedown())
@@ -6797,7 +6833,7 @@ namespace WindBot.Game.AI.Decks
                 target.Location == CardLocation.SpellZone) &&
                 !ResistsDestruction(target) && !ProtectedByHuLi(target) &&
                 !target.IsShouldNotBeTarget() && !target.IsShouldNotBeMonsterTarget() &&
-                !IsCurrentChainHandled(target);
+                !CurrentChainHandledCards.Contains(target) && !CoveredRemoval(target);
         }
 
         private int GetAzaleaDestroyScore(ClientCard target)
@@ -9596,6 +9632,67 @@ namespace WindBot.Game.AI.Decks
             return Util.CheckSelectCount(ordered, cards, min, max);
         }
 
+        private bool DirectlyStopsPrevious(ChainInfo response)
+        {
+            if (response.IsActivateCode(CardId.AshBlossom, CardId.GhostBelle)) return true;
+            var modes = ChainKnowledge(response);
+            return modes.Count > 0 && modes.All(e => Regex.IsMatch(e.Operation,
+                @"Duel\.(?:NegateActivation|NegateEffect|ChangeChainOperation)\s*\(\s*ev\s*[,)]"));
+        }
+
+        private bool AnswerThreatened(int answerIndex)
+        {
+            var chain = Duel.CurrentChainInfo;
+            var answer = chain[answerIndex];
+            for (int i = answerIndex + 1; i < chain.Count; ++i)
+            {
+                var counter = chain[i];
+                if (counter.ActivatePlayer != 1 || Duel.NegatedChainIndexList.Contains(i + 1)) continue;
+                if (i == answerIndex + 1 && DirectlyStopsPrevious(counter)) return true;
+                if (counter.IsActivateCode(_CardId.CalledByTheGrave) &&
+                    counter.Targets.Any(t => t.OriginalCodeRule == answer.ActivateOriginalCodeRule)) return true;
+                if (counter.IsActivateCode(CardId.CrossoutDesignator) &&
+                    counter.HasAnnounce(answer.ActivateOriginalCodeRule)) return true;
+            }
+            return false;
+        }
+
+        // Pair a direct response with its exact lower link. A field negate
+        // is instead identified by the actual target in the accepted packet.
+        private bool PendingOwnStop(ClientCard source)
+        {
+            if (source == null || source.Controller != 1) return false;
+            var chain = Duel.CurrentChainInfo;
+            for (int i = chain.Count - 1; i >= 0; --i)
+            {
+                var answer = chain[i];
+                if (answer.ActivatePlayer == 1 && answer.RelatedCard == source) break;
+                if (answer.ActivatePlayer != 0 || Duel.NegatedChainIndexList.Contains(i + 1) ||
+                    Duel.SolvingChainIndex > 0 && i + 1 >= Duel.SolvingChainIndex) continue;
+                bool targeted = answer.Targets.Contains(source) && answer.IsActivateCode(
+                    CardId.InfiniteImpermanence, CardId.WidowAnchor, CardId.EffectVeiler, CardId.UltimateSky);
+                bool direct = i > 0 && chain[i - 1].ActivatePlayer == 1 &&
+                    chain[i - 1].RelatedCard == source && DirectlyStopsPrevious(answer);
+                if ((targeted || direct) && !AnswerThreatened(i)) return true;
+            }
+            return false;
+        }
+
+        private bool CoveredRemoval(ClientCard target, bool includeZero = true)
+        {
+            if (target == null || target.Controller != 1 || !target.IsOnField()) return false;
+            if (PendingOwnRemoval(target, includeZero)) return true;
+            if (!StoppedFieldActivations.Contains(target) && !PendingOwnStop(target)) return false;
+            // Negating one activation does not remove a continuous lock,
+            // an incoming lethal attacker, or a blocker in our attack lane.
+            if (target.IsFaceup() && !target.IsDisabled() && target.IsFloodgate()) return false;
+            if (target.IsMonster() && (OwnBattle || Duel.Player == 0 && Duel.Turn > 1 &&
+                Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase ||
+                Bot.UnderAttack && Enemy.BattlingMonster == target || Duel.Player == 1 &&
+                target.IsAttack() && !target.Attacked && target.Attack >= Bot.LifePoints)) return false;
+            return !ReleasesAttacker(target);
+        }
+
         // Zero does not target at activation. Its planned choice is absent
         // from ChainInfo.Targets until resolution. Reserve the actual object
         // only while the accepted split is still waiting in this chain.
@@ -9612,17 +9709,22 @@ namespace WindBot.Game.AI.Decks
                 if (includeZero && target == ZeroDestroyTarget && link.IsActivateCode(CardId.Zero) &&
                     (link.ActivateDescription <= 0 ||
                         link.ActivateDescription == Util.GetStringId(CardId.Zero, 1))) return true;
+                // Ghost Ogre destroys the source without targeting it.
+                if (i > 0 && link.IsActivateCode(CardId.GhostOgre) &&
+                    Duel.CurrentChainInfo[i - 1].RelatedCard == target && !AnswerThreatened(i)) return true;
                 if (link.Targets.Contains(target) &&
                     link.IsActivateCode(CardId.TheFallenAndTheVirtuous, CardId.MysticalSpaceTyphoon,
                         CardId.PowerOfTheDuelist, CardId.Azalea, CardId.Zeke, CardId.Afterburners,
-                        CardId.JammingWaves)) return true;
+                        CardId.JammingWaves, CardId.Amatsu, CardId.KnightmarePhoenix,
+                        CardId.KnightmareUnicorn, CardId.KnightmareCerberus, CardId.TwinTwisters) &&
+                    !AnswerThreatened(i)) return true;
             }
             return false;
         }
 
         private bool IsCurrentChainHandled(ClientCard card)
         {
-            return card != null && CurrentChainHandledCards.Contains(card);
+            return card != null && (CurrentChainHandledCards.Contains(card) || PendingOwnStop(card));
         }
 
         private void MarkCurrentChainHandled(ClientCard card)
@@ -10003,8 +10105,8 @@ namespace WindBot.Game.AI.Decks
         private bool CanDestroyWithFallen(ClientCard card)
         {
             return IsLiveFallenAndVirtuousDestroyTarget(card) && !card.IsShouldNotBeTarget() &&
-                !card.IsShouldNotBeSpellTrapTarget() && !IsCurrentChainHandled(card) &&
-                !PendingOwnRemoval(card);
+                !card.IsShouldNotBeSpellTrapTarget() && !CurrentChainHandledCards.Contains(card) &&
+                !CoveredRemoval(card);
         }
 
         private ClientCard FindFallenBattleTarget()
@@ -10094,10 +10196,10 @@ namespace WindBot.Game.AI.Decks
         {
             List<ClientCard> ordered = new List<ClientCard>();
             ClientCard intended = FindMatchingOfferedCard(cards, FallenAndVirtuousDestroyTarget);
-            if (intended != null && !PendingOwnRemoval(intended))
+            if (intended != null && !CoveredRemoval(intended))
                 ordered.Add(intended);
             ordered.AddRange(OrderEnemyTargets(cards).Where(card => !ordered.Contains(card))
-                .OrderBy(card => PendingOwnRemoval(card)));
+                .OrderBy(card => CoveredRemoval(card)));
             FallenAndVirtuousDestroyTarget = null;
             if (intended != null && (FallenOpensBattle || ReleasesAttacker(intended)))
                 return Util.CheckSelectCount(ordered, cards, min, max);
