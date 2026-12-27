@@ -2177,6 +2177,38 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(63013339, 0, CardLocation.MonsterZone, 5);
             return f.Handler("StartHayateRecovery", f.Duel.Fields[0].ExtraDeck.Last());
         });
+        Check("Keep the searched starter under a field modifier", "search resolving on an empty monster field", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389) });
+            foreach (int id in new[] { 63288574, 76072561, 8491309 }) f.Add(id, 0, CardLocation.Extra);
+            f.Add(22702055, 1, CardLocation.SpellZone, 5);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            var search = f.Add(63166095, 0, CardLocation.SpellZone);
+            f.Chain(search, 0);
+            if (f.Handler("LinkageEffect", link)) return false;
+            f.Bot.GetType().GetField("NormalSummoned", Flags).SetValue(f.Bot, true);
+            return f.Handler("LinkageEffect", link);
+        });
+        Check("Choose the free draw first", "Engage and Upstart offered together in reverse order", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var main = f.Duel.MainPhase;
+            main.CanBattlePhase = true;
+            f.Duel.Fields[0].Init(3, 0, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841),
+                NamedCard.Get(37351134), NamedCard.Get(26077389) });
+            foreach (int id in new[] { 70368879, 20508881, 98338153 }) f.Add(id, 0, CardLocation.Grave);
+            foreach (int id in new[] { 70368879, 63166095 })
+            {
+                main.ActivableIndexes.Add(main.ActivableCards.Count);
+                main.ActivableCards.Add(f.Add(id, 0, CardLocation.Hand));
+                main.ActivableDescs.Add(0);
+            }
+            f.AI.OnSelectIdleCmd(main);
+            return (string)Read(Read(f.Bot, "committedRoute"), "Name") == "SearchBeforePaidDraw";
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

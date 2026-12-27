@@ -2014,6 +2014,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.WidowAnchor, BreakBeforeCommit);
             AddExecutor(ExecutorType.Activate, CardId.Lemnisgate, BreakBeforeCommit);
             AddExecutor(ExecutorType.SpSummon, CardId.Azalea, OpenReplacementLane);
+            AddExecutor(ExecutorType.Activate, CardId.Engage, SearchBeforePaidDraw);
             AddExecutor(ExecutorType.Activate, CardId.RadiantTyphoonVision, PlannedRefill);
             AddExecutor(ExecutorType.Activate, CardId.PowerOfTheDuelist, PlannedRefill);
             AddExecutor(ExecutorType.Activate, CardId.UpstartGoblin, PlannedRefill);
@@ -6571,6 +6572,19 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool SearchBeforePaidDraw()
+        {
+            // One prompt may offer both draws. Resolve the guaranteed search
+            // with the free draw first, then price the paid draw again.
+            if (InReactionWindow || Duel.CurrentChain.Count != 0 || Duel.Player != 0 ||
+                Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || Bot.Deck.Count < 2 ||
+                !HaveThreeSpellsInGrave() || !DefaultCheckWhetherBotCanDraw() ||
+                !Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.UpstartGoblin) &&
+                    !DefaultCheckWhetherCardIsNegated(c)) || !EngageEffect()) return false;
+            Audit("search and draw before paying LP to opponent");
+            return true;
+        }
+
         private bool EngageEffect()
         {
             if (!EmptyMainMonsterZone() || !DefaultCheckWhetherBotCanSearch() ||
@@ -7641,7 +7655,7 @@ namespace WindBot.Game.AI.Decks
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
                 Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && !NormalSummoned &&
                 !HayateSummoned && !KagariSummoned && !ZeroSummoned && !ZeroEffectSpent &&
-                Bot.GetMonsterCount() == 0 && Enemy.GetMonsterCount() == 1 &&
+                Bot.GetMonsterCount() == 0 && Enemy.GetMonsterCount() <= 1 &&
                 Bot.HasInExtra(CardId.Hayate) && Bot.HasInExtra(CardId.Kagari) &&
                 Bot.HasInExtra(CardId.Zero) && (Bot.HasInHand(new[] { CardId.Raye, CardId.Roze }) ||
                 pending != null && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 &&

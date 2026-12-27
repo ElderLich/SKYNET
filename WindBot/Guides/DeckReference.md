@@ -1340,6 +1340,12 @@ on a later turn. With four spells already in the GY it can convert
 Camellia to Hayate for a battle send and a Main Phase 2 recovery.
 Neither the defender surviving nor the second action is guaranteed.
 
+With a normal summon still available, the executor can hold Linkage
+through a resolving search even after the last monster leaves. A visible
+stat-only field does not require an extra defender. An offered Engage
+with its bonus draw can take priority over Upstart when the planner
+accepts the search. The next prompt checks the new hand and LP again.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its
