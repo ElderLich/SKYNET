@@ -2515,6 +2515,25 @@ internal static class SkyStrikerRecoveryChecks
             Set(defender, "Attack", 2000);
             return f.Handler("AmatsuEffect", body, 1);
         });
+        Check("Price the last defender by direct damage", "750 LP, two recycle pairs, hidden defender", "True", () =>
+        {
+            var f = new Fixture(7, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 750;
+            var body = f.Add(98462037, 0, CardLocation.MonsterZone, 5);
+            var hidden = new ClientCard(0, CardLocation.MonsterZone, 0, (int)CardPosition.FaceDownDefence);
+            hidden.Controller = 1;
+            f.Duel.Fields[1].MonsterZone[0] = hidden;
+            var gate = f.Add(34433770, 0, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(gate);
+            foreach (int id in new[] { 63288574, 8491309, 63166095 }) f.Add(id, 0, CardLocation.Grave);
+            if (f.Handler("LemnisgateEffect", gate)) return false;
+            f.Add(9726841, 0, CardLocation.Grave);
+            if (!f.Handler("LemnisgateEffect", gate) ||
+                f.Handler("UpstartGoblinEffect", f.Add(70368879, 0, CardLocation.Hand))) return false;
+            body.Attacked = true;
+            return !(bool)Call(f.Bot, "ClearsForDirectDamage", hidden);
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

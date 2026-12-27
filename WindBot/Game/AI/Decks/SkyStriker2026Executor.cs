@@ -5623,6 +5623,8 @@ namespace WindBot.Game.AI.Decks
             if (!TryBuildLemnisgatePlan(out pairCount, out usefulBounces,
                 out bounceValue, out recycleCost))
                 return false;
+            if (Enemy.GetMonsters().Any(ClearsForDirectDamage))
+                Audit("return last defender for direct damage");
             if (!ShouldAnswerNow("bounce", Card, bounceValue - recycleCost)) return false;
             LemnisgateRecyclePairCount = pairCount;
 
@@ -5691,6 +5693,8 @@ namespace WindBot.Game.AI.Decks
             recycleCost = Math.Max(0, recycleCost) + 1000;
             if (GetSpellCountInGrave() >= 3 && projectedSpellCount < 3 && HasPlannedSkyStrikerSpell())
                 recycleCost += 1500;
+            if (bounceTargets.Take(bounceCount).Any(ClearsForDirectDamage))
+                return true;
             return ShouldActivateLemnisgateForNetValue(bounceValue, recycleCost);
         }
 
@@ -5786,6 +5790,21 @@ namespace WindBot.Game.AI.Decks
                 .ToList();
         }
 
+        private bool ClearsForDirectDamage(ClientCard blocker)
+        {
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase < DuelPhase.Main1 ||
+                Duel.Phase >= DuelPhase.Main2 || Duel.Phase == DuelPhase.Main1 &&
+                (Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase) ||
+                blocker == null || blocker.Controller != 1 || blocker.Location != CardLocation.MonsterZone ||
+                Enemy.GetMonsterCount() != 1 || !Enemy.GetMonsters().Contains(blocker) ||
+                Enemy.GetSpells().Any(c => !CanPressPastSpell(c))) return false;
+            // Removing the final blocker can be worth the entire grave.
+            // Count only an existing attack, allowing for lost spell ATK.
+            return Bot.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack() && !c.Attacked &&
+                !c.IsDisabled() && IsSkyStrikerAce(c) && !c.IsCode(CardId.Hayate) &&
+                c.Attack - (c.IsCode(CardId.Kagari) ? 300 : 0) >= Enemy.LifePoints);
+        }
+
         private int GetLemnisgateBounceValue(ClientCard card)
         {
             if (card == null)
@@ -5799,6 +5818,7 @@ namespace WindBot.Game.AI.Decks
                 return 0;
             }
 
+            if (ClearsForDirectDamage(card)) return 10000;
             if (card.Location == CardLocation.MonsterZone && BypassLastBlocker() &&
                 Bot.GetMonsters().Any(c => c.IsCode(CardId.Zero) && c.IsFaceup() &&
                     c.IsAttack() && !c.Attacked && !c.IsDisabled()))
@@ -6646,6 +6666,11 @@ namespace WindBot.Game.AI.Decks
         private bool UpstartGoblinEffect()
         {
             if (!DefaultCheckWhetherBotCanDraw() || DefaultCheckWhetherCardIsNegated(Card)) return false;
+            if (Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
+                Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.Lemnisgate) &&
+                    !c.IsDisabled() && !DefaultCheckWhetherCardIsNegated(c)) &&
+                Enemy.GetMonsters().Any(ClearsForDirectDamage) && HasProfitableLemnisgatePlan())
+                return false;
             // Compare the next attack threshold before giving away LP.
             // Reconsider the paid draw after the cheaper option resolves.
             if (Duel.Player == 0 && Duel.MainPhase != null && Duel.Phase == DuelPhase.Main1 &&

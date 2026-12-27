@@ -1379,6 +1379,8 @@ Power tracks the declaration on resolution and checks remaining attributes at di
 
 The supplied Sky Striker notes informed two conditional continuations. The Just Roze line by Mochi uses Shizuku to put an otherwise inaccessible partner in the grave and waits for its search to resolve before Linkage. The Roze and Linkage line by combatant uses Amatsu to cover DARK before Hayate, then checks for a spent Roze and a real Link arrow on the grave trigger. The trigger is optional and its additional attack is excluded from guaranteed damage. These decisions use the existing Alter list and do not import the sheet or add missing cards.
 
+The Lemnisgate check values the last blocker by the damage its removal opens, including an unknown face-down monster. It still requires enough distinct pairs to return a card and discounts Kagari for spells removed. A live bounce that opens the deciding attack takes priority over an LP-granting draw.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its
