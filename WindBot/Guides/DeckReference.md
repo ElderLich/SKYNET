@@ -1377,6 +1377,8 @@ When a set threatens an otherwise sufficient attack, the executor can set a spar
 
 Power tracks the declaration on resolution and checks remaining attributes at dispatch, including fallback sets and the Albion hand choice. A committed Linkage cost may still be set. A live group removal blocks extra replacement attackers. Targeted removal can instead trigger a replacement when a passive defender remains. Engage rechecks a redundant normal summon against the live Linkage option.
 
+The supplied Sky Striker notes informed two conditional continuations. The Just Roze line by Mochi uses Shizuku to put an otherwise inaccessible partner in the grave and waits for its search to resolve before Linkage. The Roze and Linkage line by combatant uses Amatsu to cover DARK before Hayate, then checks for a spent Roze and a real Link arrow on the grave trigger. The trigger is optional and its additional attack is excluded from guaranteed damage. These decisions use the existing Alter list and do not import the sheet or add missing cards.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its

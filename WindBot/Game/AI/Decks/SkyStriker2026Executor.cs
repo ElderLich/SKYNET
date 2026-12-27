@@ -1984,6 +1984,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.UpstartGoblin, DrawForAttackGap);
             AddExecutor(ExecutorType.SpSummon, CardId.Azalea, ClearRiskBeforeBattle);
             AddExecutor(ExecutorType.Repos, RestorePairAttacks);
+            AddExecutor(ExecutorType.SpSummon, CardId.Amatsu, PrepareHayateAttributes);
             AddExecutor(ExecutorType.SpellSet, ReserveBattleRestart);
             AddExecutor(ExecutorType.GoToBattlePhase, BattleLethalToBattle);
 
@@ -2024,6 +2025,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.PowerOfTheDuelist, PlannedRefill);
             AddExecutor(ExecutorType.Activate, CardId.UpstartGoblin, PlannedRefill);
             AddExecutor(ExecutorType.Activate, CardId.PowerOfTheDuelist, PowerEffect);
+            AddExecutor(ExecutorType.Summon, CardId.Roze, RestoreMissingPartner);
+            AddExecutor(ExecutorType.SpSummon, CardId.Shizuku, BankPartnerForZero);
             AddExecutor(ExecutorType.Summon, CardId.Raye, CompleteTransferredAttack);
             AddExecutor(ExecutorType.Summon, CardId.Roze, CompleteTransferredAttack);
             AddExecutor(ExecutorType.Summon, CardId.Raye, OpenRayeAttack);
@@ -2186,6 +2189,7 @@ namespace WindBot.Game.AI.Decks
             plannedLinkageSource = null;
             plannedLinkageDestination = 0;
             PowerAttributes.Clear();
+            resolvedShizuku = null;
             PendingFieldPenalty.Clear();
             VisionSearchSpent = false;
             VisionDrawSpent = false;
@@ -2345,6 +2349,8 @@ namespace WindBot.Game.AI.Decks
             if (chainIndex < 1 || chainIndex > Duel.CurrentChainInfo.Count ||
                 Duel.NegatedChainIndexList.Contains(chainIndex)) return;
             ChainInfo link = Duel.CurrentChainInfo[chainIndex - 1];
+            if (link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Shizuku) && Duel.Phase == DuelPhase.End)
+                resolvedShizuku = link.RelatedCard;
             if (link.ActivatePlayer == 0 && link.IsActivateCode(CardId.PowerOfTheDuelist) &&
                 PowerMode > 0 && PowerDeclaration != null)
             {
@@ -4612,6 +4618,17 @@ namespace WindBot.Game.AI.Decks
                     AmatsuRedirectPending = true;
                 return shouldRedirect;
             }
+            // The declaration is not a spent attack yet. Trading the only
+            // attacker here cancels both the damage and its use by Linkage.
+            ClientCard defender = Enemy.BattlingMonster;
+            if (OwnBattle && Duel.CurrentChain.Count == 0 && Bot.BattlingMonster == Card &&
+                defender != null && defender.IsAttack() && CanPressPastMonster(defender) &&
+                Card.Attack > defender.Attack && Bot.GetMonsterCount() == 1 &&
+                (Card.Attack - defender.Attack >= Enemy.LifePoints || HasUsableLinkage()))
+            {
+                Audit("preserve winning attack before optional trade");
+                return false;
+            }
             // Single optional attack triggers can arrive without a string id.
             return ActivateDescription == Util.GetStringId(CardId.Amatsu, 1) ||
                 ActivateDescription == -1 && AI.SelectingEffectYn && Duel.CurrentChain.Count == 0 &&
@@ -5227,6 +5244,21 @@ namespace WindBot.Game.AI.Decks
                 !Bot.GetMonsters().Concat(Bot.GetSpells()).Any(card => card != Card) ||
                 !Bot.ExtraDeck.Any(IsSkyStrikerAceLink))
                 return false;
+
+            if (Duel.Turn == 1 && Duel.Player == 0 && Duel.Phase == DuelPhase.End &&
+                Duel.CurrentChain.Count == 0 && resolvedShizuku != null && !FieldWillBeLost() &&
+                Bot.GetMonsterCount() == 1 && Bot.GetMonsters().Contains(resolvedShizuku) &&
+                resolvedShizuku.IsFaceup() && resolvedShizuku.IsCode(CardId.Shizuku) &&
+                !ZeroSummoned && Bot.HasInExtra(CardId.Zero) && CanResolveZeroQuickEffect() &&
+                !SpellsSetThisTurn.Contains(Card) && !DefaultCheckWhetherCardIsNegated(Card))
+            {
+                LinkageOtkSendTarget = resolvedShizuku;
+                plannedLinkageSource = Card;
+                plannedLinkageDestination = CardId.Zero;
+                LinkageSetupToZeroPending = true;
+                Audit("after Shizuku search restore Zero interaction");
+                return true;
+            }
 
             ClientCard pending = PendingLinkageSpell(null);
             // A fresh quick-effect prompt after a search has no pending
@@ -6404,6 +6436,39 @@ namespace WindBot.Game.AI.Decks
             return Util.CheckSelectCount(ordered, cards, min, max);
         }
 
+        private ClientCard resolvedShizuku;
+
+        private bool CanBankPartner()
+        {
+            return Duel.Turn == 1 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.MainPhase != null && Duel.CurrentChain.Count == 0 && !ShizukuSummoned &&
+                !ZeroSummoned && !GraveRedirectActive() && !FieldWillBeLost() &&
+                Bot.HasInExtra(CardId.Shizuku) && Bot.HasInExtra(CardId.Zero) &&
+                !Bot.HasInDeck(CardId.Roze) && !Bot.HasInGraveyard(CardId.Roze) &&
+                (Bot.HasInDeck(CardId.Raye) || Bot.HasInGraveyard(CardId.Raye)) &&
+                DefaultCheckWhetherBotCanSearch() && (HasUsableLinkage() ||
+                    Bot.HasInDeck(CardId.Linkage) && !Bot.HasInGraveyard(CardId.Linkage));
+        }
+
+        private bool RestoreMissingPartner()
+        {
+            return !NormalSummoned && Bot.GetMonsterCount() == 0 && CanBankPartner() &&
+                Duel.MainPhase.SummonableCards.Contains(Card) &&
+                !Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.Engage) && !c.IsDisabled());
+        }
+
+        private bool BankPartnerForZero()
+        {
+            if (!CanBankPartner() || Bot.GetMonsterCount() != 1) return false;
+            var material = Bot.GetMonsters().First();
+            if (!material.IsFaceup() || !material.IsCode(CardId.Roze) ||
+                Util.GetBotAvailZonesFromExtraDeck(new[] { material }) == 0) return false;
+            AI.SelectMaterials(new[] { material });
+            SelectSkyStrikerLinkPlace();
+            Audit("bank missing partner before Zero");
+            return true;
+        }
+
         private bool RozeSummon()
         {
             if (CanCompleteControlPair() || !NormalSummoned && Bot.GetMonsterCount() == 0 &&
@@ -7546,6 +7611,16 @@ namespace WindBot.Game.AI.Decks
                     return;
                 }
             }
+            if (OwnBattle && Duel.CurrentChain.Count == 0 && Card.Attacked &&
+                Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 1500 &&
+                Bot.HasInGraveyard(CardId.Lemnisgate) &&
+                Bot.GetMonstersInMainZone().Any(c => c.IsCode(CardId.Roze) && c.Attacked) &&
+                !KainaSummoned && !ShizukuSummoned && Bot.HasInExtra(CardId.Kaina) && Bot.HasInExtra(CardId.Shizuku))
+            {
+                BattleTagTarget = CardId.Kaina;
+                AI.SelectCard(BattleTagTarget);
+                return;
+            }
             if (OwnBattle && (Card.Attacked && Duel.CurrentChain.Count == 0 || escapingTarget) &&
                 !HasUsableLinkage() && !ZeroSummoned && !KagariSummoned &&
                 Bot.HasInExtra(CardId.Zero) && Bot.HasInExtra(CardId.Kagari) &&
@@ -7840,6 +7915,11 @@ namespace WindBot.Game.AI.Decks
                 return CardId.Raye;
             if ((attributes & (int)CardAttribute.Light) == 0 && Bot.HasInDeck(CardId.Roze))
                 return CardId.Roze;
+            int both = (int)(CardAttribute.Dark | CardAttribute.Light);
+            if ((attributes & both) == both && !RayeTagSpent && !ZeroEffectSpent &&
+                !Bot.HasInGraveyard(CardId.Lemnisgate) && Bot.HasInDeck(CardId.Lemnisgate) &&
+                !KainaSummoned && !ShizukuSummoned && Bot.HasInExtra(CardId.Kaina) &&
+                Bot.HasInExtra(CardId.Shizuku)) return CardId.Lemnisgate;
             return 0;
         }
 
@@ -7888,6 +7968,25 @@ namespace WindBot.Game.AI.Decks
             if (Duel.MainPhase.ActivableCards.Any(c => !c.IsDisabled() &&
                 c.IsCode(CardId.Engage))) return null;
             return material;
+        }
+
+        private bool PrepareHayateAttributes()
+        {
+            // Put DARK in the grave before a direct attack can be intercepted.
+            // The send on damage can then cover an extra Link Summon instead.
+            if (AmatsuSummoned || KagariSummoned || HayateSummoned || !CanBridgeWithHayate() ||
+                !Bot.HasInExtra(CardId.Kagari) || !Bot.HasInExtra(CardId.Hayate) ||
+                !Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Hayate)) ||
+                Bot.Graveyard.Any(c => IsSkyStrikerAce(c) && c.HasAttribute(CardAttribute.Dark)) ||
+                GetBattleRoute().CanPress) return false;
+            var material = HayateBridgeMaterial();
+            if (material == null || !material.IsCode(CardId.Roze) ||
+                !Bot.HasInDeck(CardId.Lemnisgate) && !Enemy.GetSpells().Any(c => c.IsFacedown()))
+                return false;
+            AI.SelectMaterials(new[] { material });
+            SelectSkyStrikerLinkPlace();
+            Audit("cover DARK before Hayate");
+            return true;
         }
 
         private bool StartHayateRecovery()
@@ -8030,7 +8129,8 @@ namespace WindBot.Game.AI.Decks
                     .Aggregate(0, (bits, c) => bits | c.Attribute));
                 if (send != 0)
                 {
-                    Audit("Hayate prepares Linkage attribute via " + send);
+                    Audit(send == CardId.Lemnisgate ? "Hayate prepares grave Link" :
+                        "Hayate prepares Linkage attribute via " + send);
                     AI.SelectCard(send);
                     return true;
                 }
@@ -8712,7 +8812,14 @@ namespace WindBot.Game.AI.Decks
         {
             if (DefaultCheckWhetherCardIsNegated(Card))
                 return false;
-            AI.SelectCard(GetSkyStrikerSearchPriority(true));
+            if (Duel.Turn == 1 && Duel.Player == 0 && Duel.Phase == DuelPhase.End &&
+                !HasUsableLinkage() && !ZeroSummoned && Bot.HasInExtra(CardId.Zero) &&
+                Bot.HasInGraveyard(CardId.Roze) && CanResolveZeroQuickEffect() &&
+                !Bot.HasInGraveyard(CardId.Linkage) && Bot.HasInDeck(CardId.Linkage) &&
+                !GraveRedirectActive() && !FieldWillBeLost())
+                AI.SelectCard(CardId.Linkage);
+            else
+                AI.SelectCard(GetSkyStrikerSearchPriority(true));
             return true;
         }
 
@@ -11102,6 +11209,25 @@ namespace WindBot.Game.AI.Decks
         {
             LemnisgateLinkMaterial = null;
             LemnisgateLinkDestination = 0;
+            // Only the actual grave trigger may spend Roze. Keep the fresh
+            // attack in the EMZ and verify a real linked main zone.
+            if (OwnBattle && Duel.Phase < DuelPhase.Battle && !ShizukuSummoned &&
+                Bot.HasInExtra(CardId.Shizuku) && Bot.GetMonsterCount() == 2 &&
+                Enemy.GetMonsterCount() == 0 && !PendingAttackGroupRemoval())
+            {
+                ClientCard spent = Bot.GetMonstersInMainZone().FirstOrDefault(c => c.IsFaceup() &&
+                    c.IsCode(CardId.Roze) && c.Attacked && !c.HasAttribute(CardAttribute.Water));
+                ClientCard fresh = Bot.GetMonsters().FirstOrDefault(c => c.Sequence >= 5 &&
+                    IsSkyStrikerAceLink(c) && c.IsAttack() && c.IsFaceup() && !c.Attacked);
+                if (spent != null && fresh != null && fresh.Attack < Enemy.LifePoints &&
+                    (Util.GetBotAvailZonesFromExtraDeck(new[] { spent }, CardType.Link) & Zones.MainMonsterZones) != 0)
+                {
+                    LemnisgateLinkMaterial = spent;
+                    LemnisgateLinkDestination = CardId.Shizuku;
+                    Audit("spent Roze to Shizuku beside fresh attacker");
+                    return true;
+                }
+            }
             bool main = Duel.Player == 0 &&
                 (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2);
             string reason = main ? "PASS: normal Link is available after this trigger window" :
@@ -13836,6 +13962,7 @@ namespace WindBot.Game.AI.Decks
                         int send = HayateBattleSend(p.GraveAttributes);
                         if (send == CardId.Raye) next.GraveAttributes |= (int)CardAttribute.Dark;
                         if (send == CardId.Roze) next.GraveAttributes |= (int)CardAttribute.Light;
+                        if (send == CardId.Lemnisgate) next.Spells++;
                     }
                     next.Steps.Add(new BattleStep { Kind = "attack", Source = attacker.Card });
                     SearchBattle(next, best, life);

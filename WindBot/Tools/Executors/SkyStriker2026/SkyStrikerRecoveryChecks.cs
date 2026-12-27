@@ -2443,6 +2443,78 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(3431737, 1, CardLocation.MonsterZone);
             return ((int[])Call(f.Bot, "PlanEngageSearch", new[] { 26077387, 9726840 }))[0] == 9726840;
         });
+        Check("Restore the missing partner through Shizuku", "both Roze in hand and no copy in deck", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(9726841) });
+            var roze = f.Add(37351134, 0, CardLocation.Hand);
+            f.Add(37351134, 0, CardLocation.Hand);
+            f.Add(76072561, 0, CardLocation.Extra);
+            var water = f.Add(90673289, 0, CardLocation.Extra);
+            f.Duel.MainPhase.SummonableCards.Add(roze);
+            if (!f.Handler("RestoreMissingPartner", roze)) return false;
+            f.Duel.Fields[0].Hand.Remove(roze);
+            f.Add(37351134, 0, CardLocation.MonsterZone);
+            if (!f.Handler("BankPartnerForZero", water)) return false;
+            f.Duel.Fields[0].MonsterZone[0] = null;
+            f.Add(37351134, 0, CardLocation.Grave);
+            f.Duel.Fields[0].ExtraDeck.Remove(water);
+            var field = f.Add(90673289, 0, CardLocation.MonsterZone, 5);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            f.Duel.Phase = DuelPhase.End;
+            if (f.Handler("LinkageEffect", link)) return false;
+            f.Chain(field, 0);
+            f.Bot.OnChainSolved(1);
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            f.Bot.OnChainEnd();
+            return f.Handler("LinkageEffect", link) && Read(f.Bot, "LinkageOtkSendTarget") == field &&
+                (int)Read(f.Bot, "plannedLinkageDestination") == 76072561;
+        });
+        Check("Prepare both attributes before damage", "Roze, then Amatsu, then an offered Hayate", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(34433770) });
+            f.Add(37351134, 0, CardLocation.MonsterZone);
+            f.Add(9726841, 0, CardLocation.Hand);
+            foreach (int id in new[] { 76072561, 63288574, 90673289, 12421694 }) f.Add(id, 0, CardLocation.Extra);
+            var amatsu = f.Add(25072579, 0, CardLocation.Extra);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(amatsu);
+            if (f.Handler("PrepareHayateAttributes", amatsu)) return false;
+            f.Duel.MainPhase.SpecialSummonableCards.Add(f.Add(8491309, 0, CardLocation.Extra));
+            if (!f.Handler("PrepareHayateAttributes", amatsu)) return false;
+            return (int)Call(f.Bot, "HayateBattleSend", (int)(CardAttribute.Dark | CardAttribute.Light)) == 34433770;
+        });
+        Check("Continue beside an unspent Link", "grave trigger requires a spent Roze and an open arrow", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.IsNewRule = f.Duel.IsNewRule2020 = true;
+            f.Duel.Phase = DuelPhase.BattleStep;
+            var roze = f.Add(37351134, 0, CardLocation.MonsterZone);
+            var fresh = f.Add(12421694, 0, CardLocation.MonsterZone, 5);
+            f.Add(90673289, 0, CardLocation.Extra);
+            var grave = f.Add(34433770, 0, CardLocation.Grave);
+            if (f.Handler("LemnisgateEffect", grave)) return false;
+            roze.Attacked = true;
+            if (f.Handler("LemnisgateEffect", grave)) return false;
+            Set(fresh, "LinkMarker", 4);
+            return f.Handler("LemnisgateEffect", grave) && Read(f.Bot, "LemnisgateLinkMaterial") == roze &&
+                (int)Read(f.Bot, "LemnisgateLinkDestination") == 90673288;
+        });
+        Check("Preserve the live attacker before a voluntary trade", "winning attack with Linkage then losing combat", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.BattleStep;
+            var body = f.Add(25072579, 0, CardLocation.MonsterZone, 5);
+            var defender = f.Add(39552864, 1, CardLocation.MonsterZone);
+            f.Duel.Fields[0].BattlingMonster = body;
+            f.Duel.Fields[1].BattlingMonster = defender;
+            f.Add(9726841, 0, CardLocation.Hand);
+            if (f.Handler("AmatsuEffect", body, 1)) return false;
+            Set(defender, "Attack", 2000);
+            return f.Handler("AmatsuEffect", body, 1);
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })
