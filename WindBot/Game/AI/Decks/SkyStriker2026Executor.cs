@@ -3608,7 +3608,7 @@ namespace WindBot.Game.AI.Decks
             {
                 bool canDiscard = HasVisionPayment(Card != null && Card.IsCode(CardId.RadiantTyphoonVision)
                     ? Card : null);
-                if (drawVision >= 0 && canDiscard)
+                if (drawVision >= 0 && canDiscard && !(searchMst >= 0 && CanCoverKnownPair()))
                     return drawVision;
                 if (searchMst >= 0)
                 {
@@ -4428,9 +4428,24 @@ namespace WindBot.Game.AI.Decks
                 GetBattleRoute().ConditionalFinish;
         }
 
+        private bool CanCoverKnownPair(bool typhoonReady = false)
+        {
+            // A normal summon plus its partner already supplies the send.
+            // At one spell or less both removal and the search still fit
+            // under Camellia's three-spell ceiling.
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                !NormalSummoned && !RozeHandSpent && Bot.GetMonsterCount() == 0 &&
+                !CamelliaSummoned && Bot.HasInExtra(CardId.Camellia) && CanBuildMillPackage() &&
+                Bot.HasInHand(CardId.Raye) && Bot.HasInHand(CardId.Roze) &&
+                GetSpellCountInGrave() <= (typhoonReady ? 2 : 1) && Enemy.GetMonsterCount() == 0 &&
+                Enemy.GetSpells().Any(c => c.IsFacedown()) &&
+                (typhoonReady || !Bot.HasInHandOrInSpellZone(CardId.MysticalSpaceTyphoon));
+        }
+
         private bool ClearRiskWithVision()
         {
-            if (!ExposedBattleLine() || VisionSearchSpent || HasVisionPayment(Card) ||
+            if (!CanCoverKnownPair() && (!ExposedBattleLine() || HasVisionPayment(Card)) ||
+                InReactionWindow || Duel.CurrentChain.Count != 0 || VisionSearchSpent ||
                 !DefaultCheckWhetherBotCanSearch() || DefaultCheckWhetherCardIsNegated(Card) ||
                 Bot.HasInHandOrInSpellZone(CardId.MysticalSpaceTyphoon) ||
                 !(Bot.HasInDeck(CardId.MysticalSpaceTyphoon) || Bot.HasInGraveyard(CardId.MysticalSpaceTyphoon)))
@@ -4441,8 +4456,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool ClearRiskWithTyphoon()
         {
-            return ExposedBattleLine() && !DefaultCheckWhetherCardIsNegated(Card) &&
-                MysticalSpaceTyphoonEffect();
+            return (ExposedBattleLine() || !InReactionWindow && Duel.CurrentChain.Count == 0 &&
+                CanCoverKnownPair(true)) &&
+                !DefaultCheckWhetherCardIsNegated(Card) && MysticalSpaceTyphoonEffect();
         }
 
         private bool SearchBeforeTakingControl()
@@ -4606,6 +4622,13 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.Hand)
             {
+                if (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                    Duel.CurrentChain.Count == 0 && EmptyMainMonsterZone() && HasUsableLinkage() &&
+                    GetBattleRoute().CanPress && GetBattleRoute().Steps.Any(step => step.Kind == "linkage"))
+                {
+                    Audit("hold partner for live replacement attacks");
+                    return false;
+                }
                 if (PlanAcePair() == CardId.Roze)
                 {
                     Audit("pair partner Roze before spending Raye");
@@ -5319,6 +5342,22 @@ namespace WindBot.Game.AI.Decks
             ClientCard pending = PendingLinkageSpell(null);
             // A fresh quick-effect prompt after a search has no pending
             // spell. The new starter still needs the normal summon window.
+            // A friendly quick-play spell is only temporary fuel. Preserve
+            // the last copy when the idle offer still contains a free search
+            // for a normal summon. Actual hostile responses take precedence.
+            if (pending != null && Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && !NormalSummoned &&
+                Bot.GetMonsterCount() == 0 && !ZeroSummoned && !KagariSummoned &&
+                Duel.CurrentChainInfo.All(l => l.ActivatePlayer == 0) &&
+                !pending.IsCode(CardId.Engage) && HaveThreeSpellsInGrave() &&
+                DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Raye) &&
+                Bot.HasInExtra(CardId.Hayate) && Bot.HasInExtra(CardId.Zero) &&
+                Bot.Hand.Any(c => c.IsCode(CardId.Engage) && !c.IsDisabled() &&
+                    Duel.MainPhase.ActivableCards.Contains(c) && !DefaultCheckWhetherCardIsNegated(c)))
+            {
+                Audit("hold Linkage through optional fuel for offered Engage");
+                return false;
+            }
             if (CanUseNormalBeforeLinkage(pending) ||
                 pending != null && Duel.Player == 0 && Duel.Phase < DuelPhase.Main1 &&
                 Duel.LastChainPlayer != 1 && !Util.IsChainTarget(Card)) return false;

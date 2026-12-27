@@ -1389,6 +1389,8 @@ When the starter alone falls short and a real face-down spell can fund the alter
 
 With no known starter and Power available, a lone 1800 DEF effect monster can be set for a future Camellia. Waiting until the next own Main Phase avoids sweeping the defender during the opposing End Phase. The draw remains uncertain and the executor checks the surviving body, flip offer, current spell count and actual hand again.
 
+An available pair can spend Vision on removing a set when both spells fit the mill condition. Roze stays in hand if it would block an existing replacement sequence. The executor also preserves an offered Engage with the bonus draw before turning a friendly spell into Linkage fuel.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its
