@@ -1986,6 +1986,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Repos, RestorePairAttacks);
             AddExecutor(ExecutorType.SpSummon, CardId.Amatsu, PrepareHayateAttributes);
             AddExecutor(ExecutorType.SpellSet, ReserveBattleRestart);
+            AddExecutor(ExecutorType.Activate, CardId.RadiantTyphoonVision, ClearRiskWithVision);
+            AddExecutor(ExecutorType.Activate, CardId.MysticalSpaceTyphoon, ClearRiskWithTyphoon);
+            AddExecutor(ExecutorType.Activate, CardId.Engage, SearchBeforeTakingControl);
             AddExecutor(ExecutorType.GoToBattlePhase, BattleLethalToBattle);
 
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, AshBlossomEffect);
@@ -3590,7 +3593,8 @@ namespace WindBot.Game.AI.Decks
             int searchMst = options.IndexOf(Util.GetStringId(CardId.RadiantTyphoonVision, 3));
             if (drawVision >= 0 || searchMst >= 0)
             {
-                bool canDiscard = HasVisionPayment(null);
+                bool canDiscard = HasVisionPayment(Card != null && Card.IsCode(CardId.RadiantTyphoonVision)
+                    ? Card : null);
                 if (drawVision >= 0 && canDiscard)
                     return drawVision;
                 if (searchMst >= 0)
@@ -4335,6 +4339,8 @@ namespace WindBot.Game.AI.Decks
             return card.IsCode(CardId.Linkage) && !Bot.Hand.Concat(Bot.GetSpells()).Any(c =>
                 c != card && c.IsCode(CardId.Linkage) && !SpellsSetThisTurn.Contains(c) && !c.IsDisabled()) &&
                 (Bot.GetMonsters().Any(IsSkyStrikerAce) ||
+                    Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 &&
+                        (link.IsActivateCode(CardId.Raye) || link.IsActivateCode(CardId.Zero))) ||
                     Bot.HasInHand(new[] { CardId.Raye, CardId.Roze, CardId.Engage }));
         }
 
@@ -4401,6 +4407,43 @@ namespace WindBot.Game.AI.Decks
             return CanConvertBeforeDrawing() || PlanAcePair() != 0;
         }
 
+        private bool ExposedBattleLine()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && !InReactionWindow &&
+                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && Duel.CurrentChain.Count == 0 &&
+                Duel.Turn > 1 && Enemy.GetSpells().Any(c => c.IsFacedown()) &&
+                GetBattleRoute().ConditionalFinish;
+        }
+
+        private bool ClearRiskWithVision()
+        {
+            if (!ExposedBattleLine() || VisionSearchSpent || HasVisionPayment(Card) ||
+                !DefaultCheckWhetherBotCanSearch() || DefaultCheckWhetherCardIsNegated(Card) ||
+                Bot.HasInHandOrInSpellZone(CardId.MysticalSpaceTyphoon) ||
+                !(Bot.HasInDeck(CardId.MysticalSpaceTyphoon) || Bot.HasInGraveyard(CardId.MysticalSpaceTyphoon)))
+                return false;
+            Audit("search removal before exposed attacks");
+            return true;
+        }
+
+        private bool ClearRiskWithTyphoon()
+        {
+            return ExposedBattleLine() && !DefaultCheckWhetherCardIsNegated(Card) &&
+                MysticalSpaceTyphoonEffect();
+        }
+
+        private bool SearchBeforeTakingControl()
+        {
+            if (InReactionWindow || Duel.CurrentChain.Count != 0 || Duel.Player != 0 ||
+                Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !HaveThreeSpellsInGrave() ||
+                !DefaultCheckWhetherBotCanDraw() || Bot.Deck.Count < 2 || !EmptyMainMonsterZone() ||
+                !Enemy.GetMonsters().Any(IsWidowTarget) || !Duel.MainPhase.ActivableCards.Any(c =>
+                    c.IsCode(CardId.WidowAnchor) && !c.IsDisabled()) || GetBattleRoute().Lethal ||
+                !DefaultCheckWhetherBotCanSearch() || DefaultCheckWhetherCardIsNegated(Card)) return false;
+            Audit("use open main zones for bonus draw before control");
+            return CommitEngageSearch();
+        }
+
         private bool RadiantTyphoonVisionEffect()
         {
             if (Card.Location == CardLocation.Grave)
@@ -4426,7 +4469,7 @@ namespace WindBot.Game.AI.Decks
             if (VisionDrawSpent && Duel.Player == 0 && !HasNextAttackAccess() &&
                 Enemy.GetSpellCount() == 0 && !Util.IsChainTarget(Card))
                 return false;
-            if (OwnBattle && (AwaitBattleContinuation() || OwnLinkagePending() ||
+            if (OwnBattle && (PendingAttackGroupRemoval() || AwaitBattleContinuation() || OwnLinkagePending() ||
                 Duel.CurrentChain.Count == 0 && GetBattleRoute().CanPress) && !Util.IsChainTarget(Card))
                 return false;
             // Before Main1 the battle planner cannot yet certify an attack.
@@ -6827,6 +6870,11 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (!StrategicAllows(SkyStrategicActionKind.ActivateEngage))
                 return false;
+            return CommitEngageSearch();
+        }
+
+        private bool CommitEngageSearch()
+        {
             int plannedTarget = GetStrategicSearchTarget(
                 SkyStrategicActionKind.ActivateEngage);
             var preferred = GetSkyStrikerSearchPriority(false);
@@ -13852,10 +13900,16 @@ namespace WindBot.Game.AI.Decks
             if (idleCombatEffects.TryGetValue(id, out result)) return result;
             var effects = ReadRegistrations(id);
             string script = LuaStrip(ReadCardScript(id) ?? "");
-            result = effects.Count > 0 && Regex.Matches(script, @":RegisterEffect\s*\(").Count == effects.Count &&
+            // Count the card's own initial registrations, not equip limits
+            // attached to a different object by a past summon operation.
+            var initial = Regex.Match(script, @"(?m)^\s*function\s+((?:s|c\d+)\.initial_effect)\s*\(");
+            string body = LuaBody(script, initial.Groups[1].Value, new HashSet<string>(), 0);
+            result = effects.Count > 0 && Regex.Matches(body, @":RegisterEffect\s*\(").Count == effects.Count &&
                 !Regex.IsMatch(script, @"Duel\.RegisterEffect|aux\.Add(?!CodeList\b)|\.AddProcedure|\.AddEffect") &&
                 effects.All(e => e.Type == "EFFECT_TYPE_IGNITION" ||
-                    e.Code == "EVENT_SUMMON_SUCCESS" && (e.Type == "EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O" ||
+                    e.Type == "EFFECT_TYPE_FIELD" && e.Code == "EFFECT_SPSUMMON_PROC" && e.Range == "LOCATION_HAND" ||
+                    (e.Code == "EVENT_SUMMON_SUCCESS" || e.Code == "EVENT_SPSUMMON_SUCCESS") &&
+                    (e.Type == "EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O" ||
                     e.Type == "EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F"));
             idleCombatEffects[id] = result;
             return result;

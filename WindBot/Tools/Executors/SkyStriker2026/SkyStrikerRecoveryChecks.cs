@@ -2534,6 +2534,42 @@ internal static class SkyStrikerRecoveryChecks
             body.Attacked = true;
             return !(bool)Call(f.Bot, "ClearsForDirectDamage", hidden);
         });
+        Check("Search for removal before attacking", "only payment would be the last replacement, one hidden spell", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(5318639), NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            var body = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(90673289, 0, CardLocation.Extra);
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(9726841, 0, CardLocation.Hand);
+            var vision = f.Add(20508881, 0, CardLocation.Hand);
+            f.Duel.Fields[1].LifePoints = 1800;
+            if (f.Handler("ClearRiskWithVision", vision)) return false;
+            f.Add(44095762, 1, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            if (!f.Handler("ClearRiskWithVision", vision)) return false;
+            if (f.Bot.OnSelectOption(new[] { 20508881 * 16 + 2, 20508881 * 16 + 3 }) != 1) return false;
+            f.Duel.Fields[0].MonsterZone[body.Sequence] = null;
+            f.Chain(body, 1);
+            return !(bool)Call(f.Bot, "HasVisionPayment", vision);
+        });
+        Check("Draw before occupying a main zone", "three spells and a live control target", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].Init(9, 0, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(26077389) });
+            var engage = f.Add(63166095, 0, CardLocation.Hand);
+            var widow = f.Add(98338153, 0, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(widow);
+            var target = f.Add(876330, 1, CardLocation.MonsterZone);
+            if (!(bool)Call(f.Bot, "CanPressPastMonster", target)) return false;
+            foreach (int id in new[] { 63166095, 5318639 }) f.Add(id, 0, CardLocation.Grave);
+            if (f.Handler("SearchBeforeTakingControl", engage)) return false;
+            f.Add(20508881, 0, CardLocation.Grave);
+            return f.Handler("SearchBeforeTakingControl", engage);
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })
