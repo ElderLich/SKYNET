@@ -917,6 +917,69 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Recheck a blocker after battle", "set, then revealed above replacement ATK", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            zero.Attacked = true;
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(76072561, 0, CardLocation.Extra);
+            var spell = f.Add(9726841, 0, CardLocation.Hand);
+            var guard = f.Add(89631139, 1, CardLocation.MonsterZone);
+            guard.Position = (int)CardPosition.FaceDownDefence;
+            if (Call(f.Bot, "SplitBlocker", zero) != null) return false;
+            guard.Position = (int)CardPosition.FaceUpDefence;
+            return Call(f.Bot, "SplitBlocker", zero) == guard &&
+                !f.Handler("LinkageEffect", spell) && f.Handler("ZeroEffect", zero, 1) &&
+                Read(f.Bot, "ZeroDestroyTarget") == guard;
+        });
+        Check("Compare the LP cost before paying for a draw", "Power under Linkage, no inferred draws", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].Init(12, 0, 0);
+            f.Duel.Fields[1].LifePoints = 8000;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            foreach (int id in new[] { 63288574, 76072561, 90673289 })
+                f.Add(id, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(70368879, 0, CardLocation.Hand);
+            var power = f.Add(71599346, 0, CardLocation.Hand);
+            if (!(bool)Call(f.Bot, "ProjectPowerBridge", (object)null)) return false;
+            var enemy = f.Add(32274490, 1, CardLocation.MonsterZone);
+            if (!f.Handler("PowerEffect", power) || (int)Read(f.Bot, "PowerMode") != 2 ||
+                Read(f.Bot, "PowerTarget") != enemy) return false;
+            f.Duel.Fields[1].LifePoints = 9000;
+            return !(bool)Call(f.Bot, "ProjectPowerBridge", enemy);
+        });
+        Check("Recovering the search leaves another attacker", "Kagari already used, one normal blocker", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(98338153) });
+            f.Add(63288574, 0, CardLocation.MonsterZone, 5);
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            if ((bool)Call(f.Bot, "NeedBattleReplacement")) return false;
+            f.Add(76072561, 0, CardLocation.Extra);
+            return (bool)Call(f.Bot, "NeedBattleReplacement");
+        });
+        Check("Replacement is access only", "unknown defense, then a valid negate target", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            f.Add(90673289, 0, CardLocation.MonsterZone, 5);
+            f.Add(63288574, 0, CardLocation.Extra);
+            var guard = f.Add(26077387, 1, CardLocation.MonsterZone);
+            guard.Position = (int)CardPosition.FaceDownDefence;
+            if (!(bool)Call(f.Bot, "NeedBattleReplacement") ||
+                (bool)Read(Call(f.Bot, "GetBattleRoute", false), "Lethal")) return false;
+            guard.Position = (int)CardPosition.FaceUpAttack;
+            return !(bool)Call(f.Bot, "NeedBattleReplacement");
+        });
         Check("Keep a pending attack against a stat modifier", "avoid a costly self-interruption", "True", () =>
         {
             var f = new Fixture(2, 0);

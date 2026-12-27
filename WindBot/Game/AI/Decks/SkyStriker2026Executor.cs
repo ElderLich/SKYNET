@@ -2359,6 +2359,36 @@ namespace WindBot.Game.AI.Decks
                 Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && !HasLowerCostDraw();
         }
 
+        private bool ProjectPowerBridge(ClientCard target)
+        {
+            if (!OpenAttackLane() || Bot.GetFieldCount() != 0 || NormalSummoned ||
+                Bot.HasInHand(new[] { CardId.Raye, CardId.Roze }) ||
+                !Bot.HasInHand(CardId.Linkage) || !HasUsableLinkage() ||
+                GraveRedirectActive() || HasUnmodeledBattleDefense() ||
+                KagariSummoned || ZeroSummoned || ZeroEffectSpent || RayeTagSpent ||
+                !Bot.HasInExtra(CardId.Kagari) || !Bot.HasInExtra(CardId.Zero) ||
+                Enemy.GetMonsterCount() != (target == null ? 0 : 1) ||
+                target == null && (Bot.Deck.Count < 2 || !DefaultCheckWhetherBotCanDraw()))
+                return false;
+
+            // Power resolves below Linkage. Both spells reach the GY and
+            // Kagari recovers one. Give no credit for a draw or Linkage boost.
+            BattlePosition projected = CreateBattlePosition(false);
+            if (!projected.RayeAccess || !projected.RozeAccess || projected.Linkages < 1)
+                return false;
+            projected.Enemy.Clear();
+            projected.Extra.Remove(CardId.Kagari);
+            projected.Spells++;
+            projected.HandExtension = false;
+            projected.Own.Add(new BattleBody { Id = CardId.Kagari, Extra = true,
+                AttackPosition = true, Attribute = (int)CardAttribute.Fire,
+                Attack = 1500 + projected.Spells * 100 });
+            var route = new BattleRoute();
+            SearchBattle(projected, route, Math.Max(1, Enemy.LifePoints));
+            if (route.Lethal) Audit("conditional Power bridge damage=" + route.Damage);
+            return route.Lethal;
+        }
+
         private bool PowerEffect()
         {
             bool defending = Duel.Player == 1;
@@ -2376,6 +2406,11 @@ namespace WindBot.Game.AI.Decks
             PowerTarget = null;
             PowerMode = 0;
             bool refill = CanRefillBeforeAttack();
+            if (!defending && ProjectPowerBridge(targets.FirstOrDefault()))
+            {
+                PowerTarget = targets.FirstOrDefault();
+                refill = PowerTarget == null;
+            }
             if (Duel.Phase == DuelPhase.End && !refill) return false;
             if (!refill && defending && PowerAttributes.Count < 2)
             {
@@ -4064,6 +4099,13 @@ namespace WindBot.Game.AI.Decks
             bool canResolveExit = CanResolveZeroQuickEffect();
             if (!canResolveExit)
                 return false;
+            ClientCard blocker = SplitBlocker(Card);
+            if (blocker != null)
+            {
+                ZeroDestroyTarget = blocker;
+                Audit("split for surviving blocker power=" + blocker.GetDefensePower());
+                return true;
+            }
             if (Duel.Player == 0 && Duel.Phase > DuelPhase.Main1 &&
                 Duel.Phase < DuelPhase.Main2 && Card.Attacked)
             {
@@ -4324,6 +4366,26 @@ namespace WindBot.Game.AI.Decks
             return null;
         }
 
+        // A failed attack reveals information. Reprice the next attacker using
+        // the surviving public body and the spell count after Kagari recovers.
+        private ClientCard SplitBlocker(ClientCard zero)
+        {
+            if (!OwnBattle || zero == null || !zero.IsFaceup() || zero.IsDisabled() ||
+                ZeroEffectSpent || Duel.CurrentChain.Count != 0 || !EmptyMainMonsterZone() ||
+                Enemy.GetMonsterCount() != 1 || !CanResolveZeroQuickEffect()) return null;
+            ClientCard blocker = Enemy.GetMonsters().First();
+            if (!blocker.IsFaceup() || GetZeroDestroyScore(blocker) <= 0) return null;
+            int power = blocker.GetDefensePower();
+            if (!zero.Attacked)
+                return power >= zero.Attack && !GetBattleRoute().Lethal ? blocker : null;
+            int attributes = Bot.Graveyard.Where(IsSkyStrikerAce)
+                .Aggregate(zero.Attribute, (bits, c) => bits | c.Attribute);
+            int bonus = (attributes & (int)CardAttribute.Light) != 0 &&
+                (attributes & (int)CardAttribute.Dark) != 0 ? 1000 : 0;
+            int nextAttack = 1500 + GetSpellCountInGrave() * 100 + bonus;
+            return power >= nextAttack && !GetBattleRoute().Lethal ? blocker : null;
+        }
+
         private bool CanContinueThroughKagari()
         {
             return OwnBattle && !KagariSummoned && !ZeroSummoned && !ZeroEffectSpent &&
@@ -4381,6 +4443,8 @@ namespace WindBot.Game.AI.Decks
 
             if (Duel.Phase > DuelPhase.Main1 && Duel.Phase < DuelPhase.Main2)
             {
+                if (SplitBlocker(Bot.GetMonsters().FirstOrDefault(c => c.IsCode(CardId.Zero))) != null)
+                    return false;
                 BattleRoute route = GetBattleRoute();
                 BattleStep next = route.Steps.FirstOrDefault();
                 if (next != null && next.Kind == "linkage" && next.Source != null && next.Source.Attacked)
@@ -5512,9 +5576,25 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool NeedBattleReplacement()
+        {
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase ||
+                !EmptyMainMonsterZone() || GraveRedirectActive() || HasUsableLinkage() ||
+                !Bot.HasInDeck(CardId.Linkage) ||
+                (KagariSummoned || !Bot.HasInExtra(CardId.Kagari)) &&
+                (ZeroSummoned || !Bot.HasInExtra(CardId.Zero)) ||
+                Enemy.GetMonsterCount() != 1 || Enemy.GetMonsters().Any(IsWidowTarget) ||
+                Enemy.GetSpells().Any(c => !IsPassiveCombatField(c)) ||
+                CanProfitablySearchLemnisgate()) return false;
+            // This is access to a replacement, never a forecast of hidden DEF.
+            return Bot.GetMonsters().Any(c => IsSkyStrikerAceLink(c) && c.IsFaceup() &&
+                c.IsAttack() && !c.Attacked);
+        }
+
         private void SelectTrainingSearch(int[] priority)
         {
-            if (ProjectReplacementLethal())
+            if (ProjectReplacementLethal() || NeedBattleReplacement())
             {
                 AI.SelectCard(new[] { CardId.Linkage }.Concat(priority).Distinct().ToArray());
                 return;

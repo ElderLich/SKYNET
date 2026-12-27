@@ -723,6 +723,21 @@ not treated as an interruption. Set cards and unrecognized effects
 still prevent a lethal forecast. The bot can preserve a post-attack
 replacement while awaiting the next prompt in those cases.
 
+On an attack turn, an available Ace and one opposing monster without
+a legal negate target can favor searching a replacement. The check
+considers both remaining Kagari and Zero access. It does not count an
+unknown defender as defeated. In battle the bot compares a revealed
+blocker with the next attack after recovery. It can split Zero to
+remove a surviving blocker when the pilots are available. The estimate
+does not predict the opponent's next response or guarantee a kill.
+
+Before an LP-granting draw, the planner can project a pending Power
+activation as Linkage material on an empty friendly field. It charges
+for Kagari recovering Linkage and credits no draw or initial ATK bonus.
+The line depends on the chain resolving and requires new offers for
+each follow-up. The exam counts every shuffled deal, including hands
+without a playable starter.
+
 For a single discard after a draw, the executor compares remaining access
 to a starter, attacker replacement, search and draw. The last two come
 from possible Lua operations when live reading is enabled. Conditional
