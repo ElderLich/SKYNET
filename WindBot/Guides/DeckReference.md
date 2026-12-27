@@ -1895,8 +1895,10 @@ battle turn (T2 going second, T3 going first). Passing without attacking
 uses that window. Dragunity requires 8000 or more opposing LP to zero
 in one own turn. The only exception is a verified no-access hand that
 survives and later wins. Each opening gate requires 20 qualifying games
-out of 20. Then each of the 20 current non-Rush LV3 opponents requires
-at least 15 wins out of 20 on the same build.
+out of 20. Then each non-Rush LV3 opponent requires at least 15 wins
+out of 20 on the same build. The Solo roster at upstream 6873fa7b lists
+45 such decks after excluding SkyStriker2026. The exam reads the current
+roster at startup. Previous panels and smoke duels do not count toward it.
 
 The OTK rate divides qualifying kills by valid games. Survive wins and
 losses have a separate denominator of all verified no-access games.

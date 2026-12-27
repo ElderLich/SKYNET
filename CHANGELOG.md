@@ -75,6 +75,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Sky Striker 2026 Alter** · Check all 45 updated Solo LV3 opponent files and the three opening gates. Keep the board comparison fixture on an eligible training opponent after Mikanko moved to LV4.
 - **WindBot and Arena** · Merge the upstream Solo and executor updates through 6873fa7b into the Sky Striker Alter branch. Preserve the Alter deck, search decisions and battle checks alongside the updated difficulty catalog.
 - **Sky Striker 2026 Alter** · Keep the opening Engage search on plan. Break equal damage ties after the last Linkage with an available Hayate send and recheck it after combat.
 - **Sky Striker 2026 Alter** · Keep Shizuku for a valid End Phase search even when another copy is in hand or set. Use the same material directly for Amatsu when the search would be lost.

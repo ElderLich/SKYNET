@@ -32,10 +32,11 @@ class TrainingTests(unittest.TestCase):
         import sky2026_compare_board as board
         from types import SimpleNamespace
         args = SimpleNamespace(per_group=1, fresh=10, seed=1880000011, fresh_level=3, exclude_plan=[])
+        opponent = next(name for name in m.TRAIN if m.LEVEL[name] == 3)
         for seed, result in enumerate(("loss", "win", "loss")):
             row = dict(game(seed), result=result)
             m.put_game(self.db, seed, 0, row)
-            m.update_hand(self.db, seed, "Mikanko", [row], 1)
+            m.update_hand(self.db, seed, opponent, [row], 1)
         jobs = board.panel(self.db, {"jobs": []}, m.deck(m.NAME)[0], args)
         self.assertEqual([j["seed"] for j in jobs[:2]], [0, 1])
         self.assertEqual(len(jobs), 12)
@@ -319,11 +320,17 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual({j["deck"] for j in test}, set(m.TEST))
 
     def test_solo_levels_and_schedule_coverage(self):
-        self.assertEqual([sum(v == level for v in m.LEVEL.values()) for level in m.LEVELS], [6, 23, 20, 30, 7])
+        self.assertEqual([sum(v == level for v in m.LEVEL.values()) for level in m.LEVELS], [6, 23, 45, 34, 9])
         self.assertNotIn(m.NAME, m.LEVEL)
         self.assertNotIn("RushDragonDragears", m.LEVEL)
         self.assertEqual(m.TRAIN["Level VIII"], "Level8")
         self.assertEqual(m.LEVEL["TheCrimsonKing"], 5)
+        import sky2026_exam as exam
+        self.assertEqual(m.LEVEL["Mikanko"], 4)
+        self.assertEqual(len(set(exam.LV3)), 45)
+        self.assertFalse(set(exam.LV3) & set(exam.GATES))
+        for name in exam.GATES + exam.LV3:
+            m.deck(exam.ROSTER[name])
         state = dict(tests=20, hands=24, seed=1200)
         seen = set()
         for n in range(1, 11):
