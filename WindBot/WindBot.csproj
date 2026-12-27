@@ -190,6 +190,9 @@
       <TargetPath>x64\sqlite3.dll</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <EmbeddedResource Include="Tools\Executors\SkyStriker2026\opponents.txt">
+      <LogicalName>WindBot.SkyStriker2026.Opponents</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="ThirdParty\Mono.Data.Sqlite\resources\SR.resx">
       <LogicalName>SR.resources</LogicalName>
     </EmbeddedResource>

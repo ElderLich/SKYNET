@@ -1171,6 +1171,59 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Preserve flexible interaction against a different starter", "fresh52 16 T6 public Candina prompt", "True", () =>
+        {
+            var f = new Fixture(6, 1);
+            f.Chain(f.Add(61283655, 1, CardLocation.MonsterZone), 0);
+            var ash = f.Add(14558127, 0, CardLocation.Hand);
+            var imperm = f.Add(10045474, 0, CardLocation.SpellZone);
+            imperm.Position = (int)CardPosition.FaceDownDefence;
+            return f.Offer(ash, imperm) == 1;
+        });
+        Check("Learned continuation changes the actual offer", "same search before and after a resolved summon", "True", () =>
+        {
+            foreach (string context in new[] { "fresh", "resolved", "negated", "reset" })
+            {
+                var f = new Fixture(1, 1);
+                if (context != "fresh")
+                {
+                    f.Chain(f.Add(64491754, 1, CardLocation.SpellZone), 0);
+                    f.Duel.SolvingChainIndex = 1;
+                    Call(f.Bot, "ObserveMovement", 1, CardLocation.Deck, 1, CardLocation.MonsterZone);
+                    if (context == "negated") f.Duel.NegatedChainIndexList.Add(1);
+                    f.Bot.OnChainSolved(1);
+                    f.Duel.SolvingChainIndex = 0;
+                    f.Bot.OnChainEnd();
+                    f.Duel.CurrentChain.Clear();
+                    f.Duel.CurrentChainInfo.Clear();
+                    f.Duel.NegatedChainIndexList.Clear();
+                    if (context == "reset") f.Bot.OnNewTurn();
+                }
+                f.Chain(f.Add(19434243, 1, CardLocation.MonsterZone), 1);
+                var ash = f.Add(14558127, 0, CardLocation.Hand);
+                var imperm = f.Add(10045474, 0, CardLocation.Hand);
+                int choice = f.Offer(ash, imperm);
+                if (choice != (context == "resolved" ? 0 : 1)) return false;
+            }
+            return true;
+        });
+        Check("A blind draw supplies no search history", "public movement, no revealed product", "True", () =>
+        {
+            var f = new Fixture(1, 1);
+            f.Chain(f.Add(70368879, 1, CardLocation.SpellZone), 0);
+            f.Duel.SolvingChainIndex = 1;
+            f.Bot.OnDraw(1);
+            f.Bot.OnChainSolved(1);
+            return (int)Read(f.Bot, "lastOpponentMove") == 0;
+        });
+        Check("Continuation cannot invent an option", "only Ash offered despite another card in hand", "True", () =>
+        {
+            var f = new Fixture(1, 1);
+            f.Chain(f.Add(19434243, 1, CardLocation.MonsterZone), 1);
+            var ash = f.Add(14558127, 0, CardLocation.Hand);
+            f.Add(10045474, 0, CardLocation.Hand);
+            return f.Offer(ash) == 0;
+        });
         Check("Stop the search, not just the body", "YGOTac RDA starters", "True", () =>
         {
             foreach (int id in new[] { 19434243, 62991792 })

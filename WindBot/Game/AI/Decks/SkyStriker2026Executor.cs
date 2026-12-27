@@ -2119,6 +2119,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
+            lastOpponentMove = 0;
             PublicHandActivations.Clear();
             PublicFieldExtenders.Clear();
             ForgetChainObservations();
@@ -3537,6 +3538,15 @@ namespace WindBot.Game.AI.Decks
                 ForecastImpact(pending) != BoardChange.Unknown && !LiveResponse(pending))
                 return false;
             ClientCard source = PendingEngineSource();
+            // A field negate also stops this engine while preserving Ash
+            // for a likely follow-up from a hand, spell or graveyard.
+            if (source != null && source.Location == CardLocation.MonsterZone &&
+                IsWidowTarget(source) && OfferedInterruption(CardId.InfiniteImpermanence) &&
+                ContinuationRate(pending, ForecastImpact(pending)) >= 850)
+            {
+                Audit("interrupt preserve Ash for likely continuation");
+                return false;
+            }
             if (source != null && source.Location == CardLocation.SpellZone &&
                 source.HasType(CardType.Continuous | CardType.Field) &&
                 OfferedInterruption(CardId.GhostOgre))
@@ -9613,6 +9623,7 @@ namespace WindBot.Game.AI.Decks
 
         // These are public activations and observed results, never the
         // contents of an opposing hand. Retain them across chains for one turn.
+        private int lastOpponentMove;
         private readonly HashSet<int> PublicHandActivations = new HashSet<int>();
         private readonly HashSet<int> PublicFieldExtenders = new HashSet<int>();
 
@@ -9635,6 +9646,106 @@ namespace WindBot.Game.AI.Decks
             return Regex.Matches(effect.Operation, @"\bDuel\.(" + method +
                 @")\s*\(\s*(e:GetHandler\(\)|\w+)\s*,").Cast<Match>()
                 .Any(call => MovementSource(effect.Operation, call) == "e:GetHandler()");
+        }
+
+        // Frozen at build time. The table contains only effect families,
+        // public source types, preceding outcomes and aggregate counts.
+        private sealed class Continuation
+        {
+            public int Rate, Samples;
+        }
+
+        private static readonly Dictionary<int, Continuation> OpponentModel = ReadOpponentModel();
+
+        private static int ContinuationKey(int kind, int type, int previous)
+        {
+            return kind * 100 + type * 10 + previous + 1;
+        }
+
+        private static Dictionary<int, Continuation> ReadOpponentModel()
+        {
+            var model = new Dictionary<int, Continuation>();
+            using (Stream stream = typeof(SkyStriker2026Executor).Assembly.GetManifestResourceStream(
+                "WindBot.SkyStriker2026.Opponents"))
+            {
+                if (stream == null) return model;
+                using (var reader = new StreamReader(stream))
+                {
+                    if (reader.ReadLine() != "ygotac-v1") return model;
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        string[] parts = line.Split(' ');
+                        int[] v = new int[6];
+                        if (parts.Length != v.Length) return new Dictionary<int, Continuation>();
+                        for (int i = 0; i < parts.Length; i++)
+                            if (!int.TryParse(parts[i], out v[i])) return new Dictionary<int, Continuation>();
+                        int key = ContinuationKey(v[0], v[1], v[2]);
+                        if (v[0] < 1 || v[0] > 5 || v[1] < 0 || v[1] > 9 ||
+                            v[2] < -1 || v[2] > 5 || v[3] < 0 || v[3] > v[4] || v[4] < 8 ||
+                            v[5] < 0 || v[5] > 1000 || model.ContainsKey(key))
+                            return new Dictionary<int, Continuation>();
+                        model.Add(key, new Continuation { Samples = v[4], Rate = v[5] });
+                    }
+                }
+            }
+            return model;
+        }
+
+        private static int OpponentSourceType(int type)
+        {
+            CardType flags = (CardType)type;
+            if ((flags & CardType.Monster) != 0)
+            {
+                if ((flags & CardType.Fusion) != 0) return 2;
+                if ((flags & CardType.Synchro) != 0) return 3;
+                if ((flags & CardType.Xyz) != 0) return 4;
+                if ((flags & CardType.Link) != 0) return 5;
+                return (flags & CardType.Tuner) != 0 ? 6 : 1;
+            }
+            if ((flags & CardType.Spell) != 0)
+                return (flags & (CardType.Continuous | CardType.Equip | CardType.Field)) != 0 ? 8 : 7;
+            return (flags & CardType.Trap) != 0 ? 9 : 0;
+        }
+
+        private static int ContinuationKind(BoardChange change)
+        {
+            switch (change)
+            {
+                case BoardChange.Gain: return 1;
+                case BoardChange.Develop: return 2;
+                case BoardChange.LoadGrave: return 3;
+                case BoardChange.Recover: return 4;
+                case BoardChange.SetFromDeck: return 5;
+                default: return 0;
+            }
+        }
+
+        private bool IsOpponentSearch(ChainInfo link)
+        {
+            var effects = ChainKnowledge(link);
+            return effects.Count > 0 && effects.All(e => e.Operation.Contains("Duel.SendtoHand(") &&
+                !e.Operation.Contains("Duel.Draw("));
+        }
+
+        private int ContinuationRate(ChainInfo link, BoardChange change)
+        {
+            int kind = ContinuationKind(change);
+            if (kind == 0 || link == null || link.ActivatePlayer != 1 || Duel.Player != 1 ||
+                !ScriptConfigured || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2))
+                return -1;
+            int type = OpponentSourceType(link.ActivateType);
+            if (type == 0) return -1;
+            // Gain in the training examples is a search, never a blind draw.
+            if (change == BoardChange.Gain && !IsOpponentSearch(link))
+                return -1;
+            Continuation prediction;
+            if (!OpponentModel.TryGetValue(ContinuationKey(kind, type, lastOpponentMove), out prediction) &&
+                !OpponentModel.TryGetValue(ContinuationKey(kind, type, -1), out prediction) &&
+                !OpponentModel.TryGetValue(ContinuationKey(kind, 0, -1), out prediction)) return -1;
+            Audit("opponent continuation kind=" + change + " sourceType=" + type + " previous=" +
+                lastOpponentMove + " samples=" + prediction.Samples + " perMille=" + prediction.Rate);
+            return prediction.Rate;
         }
 
         private bool LiveResponse(ChainInfo link)
@@ -9689,6 +9800,10 @@ namespace WindBot.Game.AI.Decks
             BoardChange expected, seen;
             bool evaluated = forecasts.TryGetValue(link, out expected);
             observations.TryGetValue(link, out seen);
+            int movement = ContinuationKind(seen);
+            if (movement != 0 && !Duel.NegatedChainIndexList.Contains(index) &&
+                (seen != BoardChange.Gain || IsOpponentSearch(link)))
+                lastOpponentMove = movement;
             if (link.HasLocation(CardLocation.Hand))
                 PublicHandActivations.Add(ArtworkCode(link.ActivateId));
             if (link.HasLocation(CardLocation.MonsterZone) && !Duel.NegatedChainIndexList.Contains(index) &&
@@ -9796,7 +9911,10 @@ namespace WindBot.Game.AI.Decks
                     bool immediate = (change & (BoardChange.LoseHand | BoardChange.LoseField |
                         BoardChange.Disable | BoardChange.StopLink | BoardChange.LockTarget | BoardChange.Damage)) != 0;
                     result.Known = true;
-                    result.PreventedValue = !respond ? 0 : immediate ? 6000 : 3900;
+                    int rate = respond && !immediate && !MayReuseExtender(chain)
+                        ? ContinuationRate(chain, change) : -1;
+                    result.PreventedValue = !respond ? 0 : immediate ? 6000 :
+                        rate < 0 ? 3900 : 2400 + rate * 2;
                     result.Reason = "visible impact " + change;
                 }
             }

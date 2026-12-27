@@ -1121,6 +1121,59 @@ This does not assume a hidden DEF value. During the opposing Main
 Phase, protecting a two-body recovery takes priority over removing a
 field that only changes stats.
 
+**Opponent continuations from YGOTac**
+
+The 27 December 2026 snapshot used the [sitemap](https://ygotac.com/sitemap.xml),
+[deck combos](https://ygotac.com/combo_list/) and [starter routes](https://ygotac.com/route_list/).
+Of 140 content pages, 134 contained steps and six linked to other routes.
+The importer read 7,380 steps in 608 routes, deduplicated 12 routes and
+found 3,656 examples with a single identified effect source and one
+recognized result family. Only numeric aggregates ship with WindBot.
+
+Run from the repository root with Python 3.10+, the Standard card
+database and an MDPro4 install containing `Data/CID_Data/data.json`.
+The first run requires HTTPS. The launcher defaults to `D:\Games\MDPro4`
+and accepts `MDPRO4_ROOT`. It respects robots.txt and uses a 24-hour
+local cache. Use `--refresh` to fetch again or `--offline` for cache only.
+
+```powershell
+$tools = 'WindBot/Tools/Executors/SkyStriker2026'
+& "$tools/Learn-Opponents.cmd"
+& "$tools/Learn-Opponents.cmd" --offline
+python -B "$tools/test_sky2026_opponents.py"
+Get-Content Artifacts/kb-albaz-elfnote/ygotac/coverage.json -Raw
+```
+
+The opt-in refresh writes a candidate `opponents.txt` and a coverage
+report under `Artifacts/kb-albaz-elfnote/ygotac`. The report includes
+page hashes, excluded paths, unresolved CIDs, counts and validation.
+The model is frozen during play. To adopt a reviewed candidate, copy
+only that numeric file to `$tools/opponents.txt`, rebuild WindBot and
+run the live Lua recovery checks. No network or local training data
+is required during play. Set `SKYSTRIKER_SCRIPT_ZIP` to the selected
+script archive or use `MDPRO4_ROOT` for live effect interpretation.
+
+The label records whether an effect product appears as an effect
+source, material, activation or cost within the next three guide steps.
+The lookup uses the public source type, current effect family and last
+recognized opponent movement this turn. It backs off to broader groups
+below eight samples and smooths rates toward the parent group with
+12 prior observations. IDs are used for offline matching only.
+No duplicate route votes twice. Unrecognized markup and ambiguous
+results cannot establish a follow-up. The five-fold split by page
+predicted 3,653 held-out examples with Brier score 0.1614 versus
+0.1747 for the training-fold mean. Lower is better. Guide endings can
+truncate continuations, and the label measures neither optimal play
+nor wins.
+
+During opposing Main Phases, a live field negate can preserve Ash
+when the estimated continuation rate is at least 85% and both are
+offered. The estimate also adjusts optional negation scores. Direct
+threats retain priority, a blind draw does not set search history and
+negated links do not advance it. With no supported signal, use the
+existing handler. Search the decision trace for `opponent continuation`
+and `preserve Ash` to inspect the input and actual choice.
+
 On an attack turn, an available Ace and one opposing monster without
 a legal negate target can favor searching a replacement. The check
 considers both remaining Kagari and Zero access. It does not count an
