@@ -308,6 +308,23 @@ internal static class SkyStrikerRecoveryChecks
             return (bool)Call(f.Bot, "RecoverForExtraDamage") &&
                 !(bool)Read(Call(f.Bot, "GetBattleRoute", true), "Lethal");
         });
+        Check("Protect planned Engage replacement", "first search, offered ROTA, spent normal and live attacker", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(26077389) });
+            f.Add(76072561, 0, CardLocation.Extra);
+            if ((bool)Call(f.Bot, "RetainPlannedReplacement", 9726840)) return false;
+            var rota = f.Add(32807848, 0, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(rota);
+            if (!(bool)Call(f.Bot, "RetainPlannedReplacement", 9726840)) return false;
+            f.Duel.MainPhase.ActivableCards.Clear();
+            f.Bot.GetType().GetField("NormalSummoned", Flags).SetValue(f.Bot, true);
+            f.Add(63288574, 0, CardLocation.MonsterZone, 5);
+            if (!(bool)Call(f.Bot, "RetainPlannedReplacement", 9726840)) return false;
+            f.Add(9726841, 0, CardLocation.Hand);
+            return !(bool)Call(f.Bot, "RetainPlannedReplacement", 9726840);
+        });
         Check("Set one Power alongside Widow and Imperm", "Daru T1, alternate artwork", "True", () =>
         {
             var f = new Fixture(1, 0);

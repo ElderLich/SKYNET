@@ -1240,7 +1240,10 @@ size. These counts help sequence Vision before a search. They do not
 establish legality or prove that an opponent holds a hand trap. When
 access is missing, independent Upstart copies retain separate discard
 value and a duplicate settable Quick-Play can be held for Vision.
-Engage checks for a missing normal starter before learned preferences.
+Engage checks for a missing normal starter before learned preferences. It
+can retain a planned Linkage when an offered Reinforcement already
+covers Raye, or the normal summon was spent and a live Link attacker
+is ready. See `search missing=replacement` in Debug logs.
 
 At the opponent's End Phase, Zero can trade for the last defender
 when a Linkage attack is available next turn. The executor checks

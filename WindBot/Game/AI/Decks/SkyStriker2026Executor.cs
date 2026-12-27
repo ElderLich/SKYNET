@@ -6284,8 +6284,33 @@ namespace WindBot.Game.AI.Decks
                 VisiblePressure() < Bot.LifePoints;
         }
 
+        private bool RetainPlannedReplacement(int planned)
+        {
+            if (planned != CardId.Linkage || Duel.Player != 0 || Duel.Turn <= 1 ||
+                Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase ||
+                HasUsableLinkage() || !Bot.HasInDeck(CardId.Linkage) || GraveRedirectActive() ||
+                !Bot.ExtraDeck.Any(IsSkyStrikerAceLink)) return false;
+
+            // The broad learned context does not encode normal-summon usage
+            // or a second, already offered search. Do not buy the same role
+            // twice at the expense of our only replacement attack.
+            if (NormalSummoned)
+                return EmptyMainMonsterZone() && Bot.GetMonsters().Any(c =>
+                    c.IsFaceup() && IsSkyStrikerAceLink(c) && c.IsAttack() && !c.Attacked);
+            return Bot.HasInHand(CardId.Raye) || DefaultCheckWhetherBotCanSearch() &&
+                Bot.HasInDeck(CardId.Raye) && Duel.MainPhase.ActivableCards.Any(c =>
+                    c.IsCode(CardId.ReinforcementOfTheArmy) && !c.IsDisabled() &&
+                    !DefaultCheckWhetherCardIsNegated(c));
+        }
+
         private void SelectTrainingSearch(int[] priority)
         {
+            if (RetainPlannedReplacement(priority.FirstOrDefault()))
+            {
+                Audit("search missing=replacement keep=" + CardId.Linkage);
+                AI.SelectCard(priority);
+                return;
+            }
             if (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
                 Enemy.LifePoints > 9000 && Bot.HasInMonstersZone(CardId.Kagari) &&
                 !HasUsableLinkage() && Bot.HasInDeck(CardId.Linkage) &&
