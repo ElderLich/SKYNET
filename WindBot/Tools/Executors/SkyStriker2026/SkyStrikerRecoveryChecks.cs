@@ -1486,13 +1486,15 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.MainPhase.CanBattlePhase = true;
             f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(63166095) });
             var mill = f.Add(63013339, 0, CardLocation.Extra);
+            f.Add(98338153, 0, CardLocation.Hand);
             foreach (int id in new[] { 76072561, 63288574, 8491309 }) f.Add(id, 0, CardLocation.Extra);
             var roze = f.Add(37351134, 0, CardLocation.Hand);
             var raye = f.Add(26077389, 0, CardLocation.Hand);
             f.Duel.MainPhase.SummonableCards.Add(roze);
             f.Duel.MainPhase.SummonableCards.Add(raye);
             f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
-            if (Read(Read(f.Bot, "committedRoute"), "Offer") != raye) return false;
+            if (Read(Read(f.Bot, "committedRoute"), "Offer") != raye ||
+                (double)Read(Read(f.Bot, "StrategicPlan"), "Score") == double.MinValue) return false;
             f.Duel.Fields[0].Hand.Remove(raye);
             f.Duel.MainPhase.SummonableCards.Clear();
             f.Add(26077389, 0, CardLocation.MonsterZone, 0);
@@ -2208,6 +2210,27 @@ internal static class SkyStrikerRecoveryChecks
             }
             f.AI.OnSelectIdleCmd(main);
             return (string)Read(Read(f.Bot, "committedRoute"), "Name") == "SearchBeforePaidDraw";
+        });
+        Check("Price the spell after recovery", "Camellia only upgrades to Engage with the bonus draw", "True", () =>
+        {
+            foreach (int count in new[] { 2, 3 })
+            {
+                var f = new Fixture(2, 0);
+                f.Duel.MainPhase.CanBattlePhase = true;
+                f.Duel.Fields[0].Init(4, 0, 0);
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(63166095),
+                    NamedCard.Get(9726841), NamedCard.Get(37351134), NamedCard.Get(26077389) });
+                f.Add(63288574, 0, CardLocation.Extra);
+                for (int i = 0; i < count; i++) f.Add(20508881, 0, CardLocation.Grave);
+                var source = f.Add(63013339, 0, CardLocation.MonsterZone, 5);
+                f.Chain(source, 0);
+                f.Duel.SolvingChainIndex = 1;
+                var targets = new List<ClientCard> { new ClientCard(9726841, CardLocation.Deck, 1, 0),
+                    new ClientCard(63166095, CardLocation.Deck, 2, 0) };
+                var pick = f.Bot.OnSelectCard(targets, 1, 1, HintMsg.ToGrave, false);
+                if (pick.Single() != targets[count - 2]) return false;
+            }
+            return true;
         });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {

@@ -3154,6 +3154,14 @@ namespace WindBot.Game.AI.Decks
             if (solving != null && solving.ActivatePlayer == 0 && solving.IsActivateCode(CardId.Camellia) &&
                 hint == HintMsg.ToGrave)
             {
+                // Count spells remaining after the proposed recovery. At
+                // three, Engage can fetch the same Linkage and draw once.
+                if (CanMillForBonusDraw() && cards.Any(c => c.IsCode(CardId.Engage)))
+                {
+                    Audit("mill Engage for replacement and bonus draw");
+                    return Util.CheckSelectCount(OrderCardsById(cards,
+                        new[] { CardId.Engage, CardId.Linkage }, false), cards, min, max);
+                }
                 List<ClientCard> ordered = OrderCardsById(cards, new[]
                 {
                     CardId.Linkage,
@@ -6676,7 +6684,8 @@ namespace WindBot.Game.AI.Decks
                 return priority;
             }
             if (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
-                Enemy.LifePoints > 9000 && Bot.HasInMonstersZone(CardId.Kagari) &&
+                (Enemy.LifePoints > 9000 || CamelliaSummoned && GetSpellCountInGrave() >= 3) &&
+                Bot.HasInMonstersZone(CardId.Kagari) &&
                 !HasUsableLinkage() && Bot.HasInDeck(CardId.Linkage) &&
                 Bot.HasInExtra(CardId.Hayate) && Bot.HasInExtra(CardId.Zero) &&
                 !ZeroSummoned && !HayateSummoned && !GraveRedirectActive())
@@ -7449,12 +7458,25 @@ namespace WindBot.Game.AI.Decks
                     CardId.Kagari, CardId.Hayate);
         }
 
+        private bool CanMillForBonusDraw()
+        {
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && !KagariSummoned &&
+                Bot.HasInExtra(CardId.Kagari) && Bot.HasInDeck(CardId.Linkage) &&
+                !HasUsableLinkage() && !GraveRedirectActive() && EmptyMainMonsterZone() &&
+                GetSpellCountInGrave() == 3 && Bot.Deck.Count >= 3 &&
+                DefaultCheckWhetherBotCanSearch() && DefaultCheckWhetherBotCanDraw();
+        }
+
         private bool CanRecoverBattleSpell()
         {
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
-                Bot.HasInGraveyard(CardId.Linkage) && !HasUsableLinkage() && !GraveRedirectActive() &&
+                !HasUsableLinkage() && !GraveRedirectActive() &&
                 !ZeroSummoned && Bot.HasInExtra(CardId.Zero) &&
-                (Bot.HasInMonstersZone(CardId.Camellia) || CanRecoverFromStalledBody());
+                (Bot.HasInGraveyard(CardId.Linkage) && (Bot.HasInMonstersZone(CardId.Camellia) ||
+                    CanRecoverFromStalledBody()) || Bot.HasInMonstersZone(CardId.Camellia) &&
+                    Bot.HasInGraveyard(CardId.Engage) && GetSpellCountInGrave() >= 4 &&
+                    DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Linkage));
         }
 
         private bool CanRecoverFromStalledBody()
@@ -7562,7 +7584,7 @@ namespace WindBot.Game.AI.Decks
             // With insufficient damage, prefer an actual extra draw
             // only if the returned search still has three spells behind it.
             if (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
-                Enemy.LifePoints > 9000 && EmptyMainMonsterZone() &&
+                (Enemy.LifePoints > 9000 || CamelliaSummoned) && EmptyMainMonsterZone() &&
                 Bot.HasInGraveyard(CardId.Engage) && Bot.HasInDeck(CardId.Linkage) &&
                 GetSpellCountInGrave() >= 4 && DefaultCheckWhetherBotCanSearch() &&
                 DefaultCheckWhetherBotCanDraw() && !GetBattleRoute(true).CanPress)
@@ -12695,7 +12717,7 @@ namespace WindBot.Game.AI.Decks
                 return risk;
             }
 
-            private static double Evaluate(SkyStrategicState state)
+            public static double Evaluate(SkyStrategicState state)
             {
                 if (state == null)
                     return double.MinValue;
@@ -12896,7 +12918,9 @@ namespace WindBot.Game.AI.Decks
             plan.Steps.Add(next);
             plan.Outcome = "Route";
             plan.Reason = "preserve free partner and check the mill before spending Kagari";
-            plan.Score = SkyStrategicPlanner.EvaluateTerminal(next.After);
+            // A pending partner prompt is an intermediate node. Keep the
+            // terminal guard against leaving spells locked in the main zone.
+            plan.Score = SkyStrategicPlanner.Evaluate(next.After);
             Audit("pair plan=" + kind + " spells=" + GetSpellCountInGrave());
         }
 

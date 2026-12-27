@@ -1346,6 +1346,12 @@ stat-only field does not require an extra defender. An offered Engage
 with its bonus draw can take priority over Upstart when the planner
 accepts the search. The next prompt checks the new hand and LP again.
 
+For the first summon of a two-Ace line the planner uses an intermediate
+score. It still rejects a terminal state with a required spell locked
+behind an occupied main zone. With three spells already in the graveyard
+and search and draw available, Camellia can send Engage for recovery.
+Kagari and Engage are checked again against the actual offers.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its
