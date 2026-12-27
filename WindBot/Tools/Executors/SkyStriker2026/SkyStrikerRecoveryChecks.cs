@@ -510,6 +510,28 @@ internal static class SkyStrikerRecoveryChecks
                 !f.Handler("ZeroEffect", source, 1) && f.Handler("LinkageEffect", link) &&
                 (int)Read(f.Bot, "BattleSummonTarget") == 63288573;
         });
+        Check("Fourth spell disables only the mill", "survivor still clears the main zone", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            var link = f.Add(63013339, 0, CardLocation.Extra);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(76072561, 0, CardLocation.Extra);
+            var first = f.Add(59438930, 0, CardLocation.MonsterZone);
+            first.Position = (int)CardPosition.FaceUpDefence;
+            var second = f.Add(14558127, 0, CardLocation.Hand);
+            f.Duel.MainPhase.SummonableCards.Add(second);
+            var draw = f.Add(70368879, 0, CardLocation.Hand);
+            for (int i = 0; i < 3; ++i) f.Add(30271097, 0, CardLocation.Grave);
+            if (f.Handler("UpstartGoblinEffect", draw)) return false;
+            f.Add(20508881, 0, CardLocation.Grave);
+            if (!f.Handler("CompleteRecoveryPair", second)) return false;
+            f.Duel.Fields[0].Hand.Remove(second);
+            f.Duel.MainPhase.SummonableCards.Clear();
+            f.Add(14558127, 0, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(link);
+            return f.Handler("ConvertRecoveryPair", link) && !f.Handler("CamelliaEffect", link);
+        });
         Check("Pair recovers its battle spell", "Camellia to Kagari after the send", "True", () =>
         {
             var f = new Fixture(3, 0);
@@ -1301,6 +1323,34 @@ internal static class SkyStrikerRecoveryChecks
             if (f.Handler("RespondToSummonWindow", draw)) return false;
             f.Add(59438930, 0, CardLocation.Hand);
             return f.Handler("RespondToSummonWindow", draw);
+        });
+        Check("Race a set without certifying lethal", "recheck when the set is revealed", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 2000;
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            var back = f.Add(47355498, 1, CardLocation.SpellZone);
+            back.Position = (int)CardPosition.FaceDownDefence;
+            object line = Call(f.Bot, "GetBattleRoute", false);
+            if ((bool)Read(line, "Lethal") || !(bool)Read(line, "ConditionalFinish") ||
+                !(bool)Call(f.Bot, "BattleLethalToBattle")) return false;
+            back.Position = (int)CardPosition.FaceUpAttack;
+            return !(bool)Read(Call(f.Bot, "GetBattleRoute", false), "ConditionalFinish");
+        });
+        Check("Hold the Raye tag against back row", "search after attack, recheck a new blocker", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+            foreach (int id in new[] { 76072561, 63288574, 8491309 }) f.Add(id, 0, CardLocation.Extra);
+            f.Add(62265044, 1, CardLocation.SpellZone, 5);
+            f.Add(57103969, 1, CardLocation.SpellZone, 0);
+            f.Add(10045474, 1, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            if (!(bool)Call(f.Bot, "RayeAttackWindow") || f.Handler("RayeEffect", raye)) return false;
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            return !(bool)Call(f.Bot, "RayeAttackWindow");
         });
         Check("Separate stat modifiers from unknown protection", "visible field script, then hidden back row", "True", () =>
         {

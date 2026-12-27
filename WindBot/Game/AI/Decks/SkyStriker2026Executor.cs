@@ -1655,7 +1655,7 @@ namespace WindBot.Game.AI.Decks
         {
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
                 Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
-                !Enemy.GetSpells().Any(c => c.IsFaceup() && !IsPassiveCombatField(c)) &&
+                Enemy.GetSpells().All(CanPressPastSpell) &&
                 Enemy.GetMonsterCount() <= 1 &&
                 Enemy.GetMonsters().All(c => c.IsFaceup() && c.IsAttack() && c.Attack < 1500 &&
                     !c.IsMonsterDangerous() && !c.IsMonsterInvincible());
@@ -1680,7 +1680,7 @@ namespace WindBot.Game.AI.Decks
         // body is never returned as an offer or added to the engine field.
         private bool ProjectReplacementLethal()
         {
-            if (!OpenAttackLane() || HasUnmodeledBattleDefense() || GraveRedirectActive() ||
+            if (!OpenAttackLane() || BlocksBattleProjection() || GraveRedirectActive() ||
                 !EmptyMainMonsterZone() || !DefaultCheckWhetherBotCanSearch() ||
                 !Bot.HasInDeck(CardId.Linkage) || HasUsableLinkage() ||
                 !Bot.GetMonsters().Any(c => c.IsFaceup() && !c.Attacked && IsSkyStrikerAceLink(c)) ||
@@ -1703,7 +1703,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (!searching && ProjectReplacementLethal()) return true;
             if (!OpenAttackLane() || NormalSummoned || Bot.GetMonsterCount() != 0 ||
-                RayeTagSpent || GraveRedirectActive() || HasUnmodeledBattleDefense())
+                RayeTagSpent || GraveRedirectActive() || BlocksBattleProjection())
                 return false;
             var main = Duel.MainPhase;
             bool inHand = Bot.HasInHand(CardId.Raye);
@@ -1731,7 +1731,7 @@ namespace WindBot.Game.AI.Decks
             if (!OpenAttackLane() || Duel.CurrentChain.Count > 0 || RayeTagSpent ||
                 !HasUsableLinkage() && (!CanSearchBattleLinkage() ||
                     !Bot.HasInHand(CardId.Raye) && !Bot.HasInMonstersZone(CardId.Raye) ||
-                    Bot.HasInHand(CardId.Engage) || HasUnmodeledBattleDefense() ||
+                    Bot.HasInHand(CardId.Engage) || BlocksBattleProjection() ||
                     Enemy.LifePoints + Enemy.GetMonsters().Sum(c => c.Attack) > 8500 + 100 * GetSpellCountInGrave()) ||
                 !Bot.HasInExtra(CardId.Zero) || !Bot.HasInExtra(CardId.Kagari) || !Bot.HasInExtra(CardId.Hayate) ||
                 ZeroSummoned || KagariSummoned || HayateSummoned)
@@ -3160,7 +3160,7 @@ namespace WindBot.Game.AI.Decks
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
             BattleRoute route = GetBattleRoute();
-            BattleStep step = route.Lethal ? route.Steps.FirstOrDefault() : null;
+            BattleStep step = route.CanPress ? route.Steps.FirstOrDefault() : null;
             if (step != null && step.Kind == "attack" && attackers.Contains(step.Source) &&
                 (step.Target == null && (defenders.Count == 0 || step.Source.CanDirectAttack) ||
                     step.Target != null && defenders.Contains(step.Target)))
@@ -3531,7 +3531,7 @@ namespace WindBot.Game.AI.Decks
             // Standby. Wait for the normal summon and removal offers.
             if (Duel.Player == 0 && Duel.CurrentChain.Count == 0 &&
                 Enemy.GetMonsters().All(c => !c.IsFaceup() || !c.HasType(CardType.Effect)) &&
-                Enemy.GetSpells().All(c => !c.IsFaceup() || IsOnlyStatChange(c)) &&
+                Enemy.GetSpells().All(c => CanPressPastSpell(c) || IsOnlyStatChange(c)) &&
                 (Duel.Phase < DuelPhase.Main1 || Duel.Phase == DuelPhase.Main1 &&
                 (HasBetterZeroStarterThanLinkage() || Duel.MainPhase != null &&
                     Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.PowerOfTheDuelist,
@@ -4073,7 +4073,7 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetSpellCount() == 0 && !Util.IsChainTarget(Card))
                 return false;
             if (OwnBattle && (AwaitBattleContinuation() || OwnLinkagePending() ||
-                Duel.CurrentChain.Count == 0 && GetBattleRoute().Lethal) && !Util.IsChainTarget(Card))
+                Duel.CurrentChain.Count == 0 && GetBattleRoute().CanPress) && !Util.IsChainTarget(Card))
                 return false;
             // Before Main1 the battle planner cannot yet certify an attack.
             // Recheck a proactive draw after entering Main1, before paying with a finisher.
@@ -4081,7 +4081,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (Duel.Phase < DuelPhase.Main1 && HasUsableLinkage())
                     return false;
-                if (Duel.Phase < DuelPhase.Main2 && (GetBattleRoute().Lethal || ProjectStarterLethal(false) ||
+                if (Duel.Phase < DuelPhase.Main2 && (GetBattleRoute().CanPress || ProjectStarterLethal(false) ||
                     OpenAttackLane() && !NormalSummoned && Bot.Hand.Any(IsLastBattleLinkage)))
                     return false;
             }
@@ -4207,7 +4207,7 @@ namespace WindBot.Game.AI.Decks
                     Bot.HasInMonstersZone(CardId.Zero) && !ZeroEffectSpent && CanResolveZeroQuickEffect())
                     return false;
                 if (Bot.HasInMonstersZone(CardId.Raye) && (RayeAttackWindow() ||
-                    CanStartAgainstStatField() || CanBridgeWithHayate() || GetBattleRoute().Lethal))
+                    CanStartAgainstStatField() || CanBridgeWithHayate() || GetBattleRoute().CanPress))
                     return false;
                 if ((SkyWindow || OwnBattle) && (HasUsableLinkage() ||
                     Bot.HasInMonstersZone(CardId.Kagari) && Bot.HasInGraveyard(CardId.Linkage)) &&
@@ -4258,7 +4258,7 @@ namespace WindBot.Game.AI.Decks
                     ((RayeTagSpent && !KagariSummoned && Bot.HasInExtra(CardId.Kagari)) ||
                         !CanResolveZeroQuickEffect() && CanReplaceAttacker()) &&
                     CanSearchBattleLinkage() && !DefaultCheckWhetherCardIsNegated(Card) &&
-                    !GetBattleRoute().Lethal)
+                    !GetBattleRoute().CanPress)
                 {
                     ZeroSearchPending = false;
                     StrategicSearchTargetPending = CardId.Linkage;
@@ -4274,7 +4274,7 @@ namespace WindBot.Game.AI.Decks
                     SkyStrategicActionKind.ResolveZeroSearch);
                 ZeroSearchPending = false;
                 bool activateSearch = LinkageOtk != LinkageOtkStage.ZeroReady &&
-                    !DefaultCheckWhetherCardIsNegated(Card) && !GetBattleRoute().Lethal;
+                    !DefaultCheckWhetherCardIsNegated(Card) && !GetBattleRoute().CanPress;
                 Logger.DebugWriteLine("[SkyStriker2026] Zero summon search desc=" +
                     ActivateDescription.ToString() + " activate=" + activateSearch.ToString());
                 return activateSearch;
@@ -5308,6 +5308,28 @@ namespace WindBot.Game.AI.Decks
                 GetSpellCountInGrave() <= 3 && Bot.GetMonstersExtraZoneCount() == 0;
         }
 
+        // Three spells limits the mill, not the Link Summon. A surviving
+        // non-Ace must still be convertible after a fourth spell resolves.
+        private bool CanClearRecoveryPair()
+        {
+            return Duel.Turn > 1 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.MainPhase != null && Duel.CurrentChain.Count == 0 &&
+                !CamelliaSummoned && Bot.HasInExtra(CardId.Camellia) &&
+                Bot.GetMonstersExtraZoneCount() == 0 &&
+                Bot.GetMonstersInMainZone().Any(c => LowLevelMaterial(c) && !IsSkyStrikerAce(c));
+        }
+
+        private bool CanConvertBeforeDrawing()
+        {
+            if (!CanBuildRecoveryPair() || !CanClearRecoveryPair()) return false;
+            var bodies = Bot.GetMonstersInMainZone();
+            if (bodies.Count == 2)
+                return Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Camellia));
+            return bodies.Count == 1 && (bodies[0].IsFaceup() ||
+                Duel.MainPhase.ReposableCards.Contains(bodies[0])) &&
+                Duel.MainPhase.SummonableCards.Any(LowLevelMaterial);
+        }
+
         private static bool LowLevelMaterial(ClientCard c)
         {
             return c != null && c.IsMonster() && c.HasType(CardType.Effect) && c.Level > 0 && c.Level <= 4;
@@ -5371,7 +5393,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool RevealPairMaterial()
         {
-            return Duel.Turn > 1 && CanBuildRecoveryPair() && Card.IsFacedown() &&
+            return CanClearRecoveryPair() && Card.IsFacedown() &&
                 LowLevelMaterial(Card) && (Bot.GetMonstersInMainZone().Any(c => c != Card &&
                     c.IsFaceup() && c.HasType(CardType.Effect)) ||
                     Duel.MainPhase.SummonableCards.Any(LowLevelMaterial));
@@ -5379,7 +5401,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool CompleteRecoveryPair()
         {
-            if (Duel.Turn <= 1 || !CanBuildRecoveryPair() || !LowLevelMaterial(Card)) return false;
+            if (!CanClearRecoveryPair() || !LowLevelMaterial(Card)) return false;
             var bodies = Bot.GetMonstersInMainZone();
             if (bodies.Count != 1 || !bodies[0].IsFaceup() || IsSkyStrikerAce(bodies[0]) ||
                 !bodies[0].HasType(CardType.Effect)) return false;
@@ -5393,11 +5415,11 @@ namespace WindBot.Game.AI.Decks
 
         private bool ConvertRecoveryPair()
         {
-            if (Duel.Turn <= 1 || !CanBuildRecoveryPair()) return false;
+            if (!CanClearRecoveryPair()) return false;
             var bodies = Bot.GetMonstersInMainZone();
             if (bodies.Count != 2 || bodies.All(IsSkyStrikerAce) ||
                 bodies.Any(c => ControlledEnemyCards.Contains(c) || !LowLevelMaterial(c))) return false;
-            var materials = MaterialsForCamelliaSummon();
+            var materials = GetModernLinkTwoMaterials(c => c.HasType(CardType.Effect), false);
             if (materials == null) return false;
             AI.SelectMaterials(materials);
             SelectSkyStrikerLinkPlace();
@@ -5708,12 +5730,12 @@ namespace WindBot.Game.AI.Decks
             // Compare the next attack threshold before giving away LP.
             // Reconsider the paid draw after the cheaper option resolves.
             if (Duel.Player == 0 && Duel.MainPhase != null && Duel.Phase == DuelPhase.Main1 &&
-                (HasLowerCostDraw() || HasAttackSequence() || CanReservePairInsteadOfDraw() ||
+                (HasLowerCostDraw() || HasAttackSequence() || CanConvertBeforeDrawing() || CanReservePairInsteadOfDraw() ||
                 CanSendDrawForFinish() || Duel.Turn == 1 && (HasNextAttackAccess() ||
                     CanReserveRefill() && (Bot.HasInSpellZone(CardId.PowerOfTheDuelist) ||
                         Duel.MainPhase.SpellSetableCards.Any(c => c.IsCode(CardId.PowerOfTheDuelist))))))
                 return false;
-            return !GetBattleRoute().Lethal && !ProjectStarterLethal(false) &&
+            return !GetBattleRoute().CanPress && !ProjectStarterLethal(false) &&
                 !ShouldReserveKagariForLinkageOtk() && !ShouldPrepareWidowLinkageOtk();
         }
 
@@ -6446,7 +6468,7 @@ namespace WindBot.Game.AI.Decks
             }
 
             BattleRoute battleRoute = GetBattleRoute();
-            if (battleRoute.Lethal && battleRoute.Steps.Count > 0)
+            if (battleRoute.CanPress && battleRoute.Steps.Count > 0)
             {
                 BattleStep next = battleRoute.Steps[0];
                 if (next.Kind != "raye-tag" || next.Source != Card)
@@ -6493,7 +6515,7 @@ namespace WindBot.Game.AI.Decks
         {
             SelectSkyStrikerLinkPlace();
             BattleRoute route = GetBattleRoute();
-            BattleStep step = route.Lethal ? route.Steps.FirstOrDefault() : null;
+            BattleStep step = route.CanPress ? route.Steps.FirstOrDefault() : null;
             if (step != null && step.Kind == "raye-tag")
             {
                 AI.SelectCard(step.Summon);
@@ -6650,12 +6672,12 @@ namespace WindBot.Game.AI.Decks
                 Enemy.LifePoints > 9000 && EmptyMainMonsterZone() &&
                 Bot.HasInGraveyard(CardId.Engage) && Bot.HasInDeck(CardId.Linkage) &&
                 GetSpellCountInGrave() >= 4 && DefaultCheckWhetherBotCanSearch() &&
-                DefaultCheckWhetherBotCanDraw() && !GetBattleRoute(true).Lethal)
+                DefaultCheckWhetherBotCanDraw() && !GetBattleRoute(true).CanPress)
             {
                 AI.SelectCard(CardId.Engage);
                 return true;
             }
-            if (Bot.HasInGraveyard(CardId.Linkage) && (GetBattleRoute(true).Lethal ||
+            if (Bot.HasInGraveyard(CardId.Linkage) && (GetBattleRoute(true).CanPress ||
                 CanPrepareDirectBridge() && !HasUsableLinkage() ||
                 Duel.Turn == 1 && Duel.Player == 0 && Bot.HasInExtra(CardId.Kagari) &&
                 Bot.HasInExtra(CardId.Hayate) && Bot.HasInExtra(CardId.Zero) && !HasUsableLinkage() ||
@@ -6742,7 +6764,7 @@ namespace WindBot.Game.AI.Decks
                 pending != null && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 &&
                     (link.IsActivateCode(CardId.Engage) || link.IsActivateCode(CardId.ReinforcementOfTheArmy))) &&
                 DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Raye)) &&
-                Enemy.GetSpells().All(c => !c.IsFaceup() || IsOnlyStatChange(c)) &&
+                Enemy.GetSpells().All(c => CanPressPastSpell(c) || IsOnlyStatChange(c)) &&
                 Duel.LastChainPlayer != 1 && !Util.IsChainTarget(Card);
         }
 
@@ -6752,7 +6774,7 @@ namespace WindBot.Game.AI.Decks
                 Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && Duel.CurrentChain.Count == 0 &&
                 !ZeroSummoned && !ZeroEffectSpent && !RayeTagSpent && !GraveRedirectActive() &&
                 Bot.HasInExtra(CardId.Zero) && HasUsableLinkage() && Enemy.GetMonsterCount() <= 1 &&
-                Enemy.GetSpells().All(c => !c.IsFaceup() || IsOnlyStatChange(c)) &&
+                Enemy.GetSpells().All(c => CanPressPastSpell(c) || IsOnlyStatChange(c)) &&
                 (Bot.HasInDeck(CardId.Raye) || Bot.HasInGraveyard(CardId.Raye) ||
                     Bot.HasInMonstersZone(CardId.Raye) || Bot.HasInHand(CardId.Raye)) &&
                 (Bot.HasInDeck(CardId.Roze) || Bot.HasInGraveyard(CardId.Roze) ||
@@ -8452,7 +8474,7 @@ namespace WindBot.Game.AI.Decks
                 !ZeroSummoned && !ZeroEffectSpent && !HayateSummoned && !RayeTagSpent &&
                 Bot.HasInExtra(CardId.Hayate) && Bot.HasInExtra(CardId.Zero) &&
                 Bot.HasInDeck(CardId.Raye) && Enemy.GetMonsterCount() == 1 &&
-                Enemy.GetSpells().All(IsOnlyStatChange) &&
+                Enemy.GetSpells().All(c => CanPressPastSpell(c) || IsOnlyStatChange(c)) &&
                 Enemy.GetMonsters().All(c => !c.IsFaceup() || !c.HasType(CardType.Effect));
         }
 
@@ -12043,6 +12065,8 @@ namespace WindBot.Game.AI.Decks
             public List<BattleStep> Steps = new List<BattleStep>();
             public int Damage, Expanded;
             public bool Lethal;
+            public bool ConditionalFinish;
+            public bool CanPress { get { return Lethal || ConditionalFinish; } }
             public string Reason;
         }
 
@@ -12097,9 +12121,41 @@ namespace WindBot.Game.AI.Decks
             return passive;
         }
 
+        // A set spell can interrupt but does not occupy a monster zone.
+        // Project damage without assigning any identity to the set card.
+        private bool CanPressPastSpell(ClientCard card)
+        {
+            if (card == null || !card.IsFaceup() || IsPassiveCombatField(card)) return true;
+            if (!ScriptConfigured || !card.IsSpell() || !IsPersistentSpellTrap(card)) return false;
+            int id = SkyCardCode(card);
+            bool result;
+            if (pressureSpells.TryGetValue(id, out result)) return result;
+            var effects = ReadRegistrations(id);
+            string script = LuaStrip(ReadCardScript(id) ?? "");
+            result = effects.Count > 0 && Regex.Matches(script, @":RegisterEffect\s*\(").Count == effects.Count &&
+                !script.Contains("Duel.RegisterEffect") && effects.All(e =>
+                {
+                    int value;
+                    return e.Type == "EFFECT_TYPE_ACTIVATE" || e.Type == "EFFECT_TYPE_IGNITION" ||
+                        e.Type == "EFFECT_TYPE_FIELD" &&
+                        (e.Code == "EFFECT_UPDATE_ATTACK" || e.Code == "EFFECT_UPDATE_DEFENSE") &&
+                        int.TryParse(e.Value, out value) && value >= 0;
+                });
+            pressureSpells[id] = result;
+            return result;
+        }
+
+        private readonly Dictionary<int, bool> pressureSpells = new Dictionary<int, bool>();
+
         private bool HasUnmodeledBattleDefense(ClientCard removed = null)
         {
             return Enemy.GetSpells().Any(c => !IsPassiveCombatField(c)) ||
+                BlocksBattleProjection(removed);
+        }
+
+        private bool BlocksBattleProjection(ClientCard removed = null)
+        {
+            return Enemy.GetSpells().Any(c => !CanPressPastSpell(c)) ||
                 Enemy.GetMonsters().Where(c => c != removed).Any(c =>
                 c.Id == 0 || !c.IsFaceup() || c.HasType(CardType.Effect) ||
                 c.IsMonsterInvincible() || c.IsMonsterDangerous()) ||
@@ -12153,13 +12209,20 @@ namespace WindBot.Game.AI.Decks
             if (removed == null && key == BattlePlanKey && CachedBattleRoute != null)
                 return CachedBattleRoute;
             var result = new BattleRoute { Reason = "no lethal within supported observed-state search" };
-            if (HasUnmodeledBattleDefense(removed))
+            if (BlocksBattleProjection(removed))
                 result.Reason = "unknown/unsupported defense; no lethal certificate";
             else
             {
                 BattlePosition root = CreateBattlePosition(recoverLinkage);
                 if (removed != null) root.Enemy.RemoveAll(c => c.Card == removed);
                 SearchBattle(root, result, Math.Max(1, Enemy.LifePoints));
+                if (result.Lethal && HasUnmodeledBattleDefense(removed))
+                {
+                    result.Lethal = false;
+                    result.ConditionalFinish = true;
+                    result.Reason = "damage available if back row does not interrupt";
+                    Audit("conditional pressure damage=" + result.Damage + " next=" + result.Steps.FirstOrDefault());
+                }
             }
             if (removed != null) return result;
             BattlePlanKey = key;
@@ -12331,7 +12394,7 @@ namespace WindBot.Game.AI.Decks
         private bool BattleLethalToBattle()
         {
             BattleRoute route = GetBattleRoute();
-            if (route.Lethal)
+            if (route.CanPress)
                 return route.Steps.Count > 0 && route.Steps[0].Kind == "attack";
             if (CanAddBattlePartner()) return false;
             if (CanBridgeWithHayate() && Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) &&
