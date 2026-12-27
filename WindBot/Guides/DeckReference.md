@@ -1352,6 +1352,13 @@ behind an occupied main zone. With three spells already in the graveyard
 and search and draw available, Camellia can send Engage for recovery.
 Kagari and Engage are checked again against the actual offers.
 
+When the opponent has no monsters, two Aces in defense may have a
+finish if both position changes are offered. A conditional attack line
+against set cards can give way to Azalea if the spell count preserves
+the attacker. At attack declaration the target can still be marked
+unspent. Replanning a Linkage response removes that attack from the
+damage projection and requires an additional attack after replacement.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its

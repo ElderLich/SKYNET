@@ -1981,6 +1981,8 @@ namespace WindBot.Game.AI.Decks
             ConfigureScriptReader();
             AddExecutor(ExecutorType.GoToBattlePhase, EvenlyMatchedToBattle);
             AddExecutor(ExecutorType.Activate, CardId.UpstartGoblin, DrawForAttackGap);
+            AddExecutor(ExecutorType.SpSummon, CardId.Azalea, ClearRiskBeforeBattle);
+            AddExecutor(ExecutorType.Repos, RestorePairAttacks);
             AddExecutor(ExecutorType.GoToBattlePhase, BattleLethalToBattle);
 
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, AshBlossomEffect);
@@ -1990,6 +1992,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.GhostOgre, GhostOgreEffect);
             AddExecutor(ExecutorType.Activate, CardId.EffectVeiler, DefaultEffectVeiler);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ImpermanenceEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Linkage, ReplaceTargetedAttacker);
             AddExecutor(ExecutorType.Activate, CardId.Linkage, ReplaceThreatenedZero);
             AddExecutor(ExecutorType.Activate, CardId.Zero, EscapeWithZero);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, RespondToSummonWindow);
@@ -4580,6 +4583,35 @@ namespace WindBot.Game.AI.Decks
                 Bot.BattlingMonster == Card && Enemy.BattlingMonster != null;
         }
 
+        private bool ReplaceTargetedAttacker()
+        {
+            // At attack declaration Attacked can still be false. Model loss
+            // of this attack only. Never count the intercepted damage.
+            if (!OwnBattle || Duel.LastChainPlayer != 1 || Duel.CurrentChainInfo.Count != 1 ||
+                !ReactionOffers.Contains(Card) || ReactionStateKey != GetDecisionObservationKey() ||
+                DefaultCheckWhetherCardIsNegated(Card) || SpellsSetThisTurn.Contains(Card) ||
+                !EmptyMainMonsterZone() || Bot.GetMonsterCount() != 1 || GraveRedirectActive() ||
+                OwnLinkagePending() || Enemy.GetMonsterCount() != 0) return false;
+            var threat = Duel.CurrentChainInfo[0];
+            if (threat.Targets.Count != 1) return false;
+            var source = threat.Targets.First();
+            if (!Bot.GetMonsters().Contains(source) || source.IsCode(CardId.Zero) ||
+                !source.IsFaceup() || !IsSkyStrikerAceLink(source) ||
+                !IsThreatenedByPendingRemoval(source)) return false;
+            BattlePosition after = CreateBattlePosition(false);
+            after.Own[0].Spent = true;
+            var line = new BattleRoute();
+            SearchBattle(after, line, Enemy.LifePoints);
+            var step = line.Steps.FirstOrDefault();
+            if (step == null || step.Kind != "linkage" || step.Source != source ||
+                !line.Steps.Any(x => x.Kind == "attack")) return false;
+            BattleSummonTarget = step.Summon;
+            LinkageOtkSendTarget = source;
+            Audit("replace fixed target source=" + source.Id + " summon=" + step.Summon +
+                " remaining damage=" + line.Damage);
+            return true;
+        }
+
         private bool ReplaceThreatenedZero()
         {
             // A fixed target leaves the replacement untouched. A group wipe
@@ -4860,6 +4892,40 @@ namespace WindBot.Game.AI.Decks
             return blocker;
         }
 
+        private bool ClearRiskBeforeBattle()
+        {
+            // A conditional finish may assume a set will not respond. Spend
+            // a removal first when the replacement line covers the same LP.
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                Enemy.GetMonsterCount() == 0 && Enemy.GetSpells().Any(c => c.IsFacedown()) &&
+                Bot.GetMonstersInMainZone().Count == 2 && GetSpellCountInGrave() >= 4 &&
+                GetBattleRoute().ConditionalFinish && OpenReplacementLane();
+        }
+
+        private bool RestorePairAttacks()
+        {
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || Duel.CurrentChain.Count != 0 ||
+                !Card.IsFaceup() || !Card.IsDefense() || Card.Attacked || Card.Attack <= 0 ||
+                !Card.IsCode(CardId.Raye, CardId.Roze) || Enemy.GetMonsterCount() != 0 ||
+                BlocksBattleProjection() || Bot.GetMonsterCount() != 2 ||
+                !Bot.HasInMonstersZone(CardId.Raye) || !Bot.HasInMonstersZone(CardId.Roze) ||
+                GetBattleRoute().CanPress) return false;
+            BattlePosition restored = CreateBattlePosition(false);
+            foreach (var body in restored.Own.Where(x => !x.AttackPosition))
+            {
+                if (body.Card.Attacked || !body.Card.IsFaceup() ||
+                    !Duel.MainPhase.ReposableCards.Contains(body.Card)) return false;
+                body.AttackPosition = true;
+                body.Spent = false;
+            }
+            var line = new BattleRoute();
+            SearchBattle(restored, line, Enemy.LifePoints);
+            if (!line.Lethal) return false;
+            Audit("restore offered attacks before converting pair damage=" + line.Damage);
+            return true;
+        }
+
         private bool OpenReplacementLane()
         {
             // Recheck both materials and the host's real Extra Deck offer.
@@ -4869,7 +4935,7 @@ namespace WindBot.Game.AI.Decks
                 AzaleaSummoned || KagariSummoned || ZeroSummoned || ZeroEffectSpent ||
                 Bot.GetMonsterCount() != 2 || Bot.GetMonstersInMainZone().Count != 2 ||
                 !Bot.HasInMonstersZone(CardId.Raye) || !Bot.HasInMonstersZone(CardId.Roze) ||
-                !HasReplacementPackage(true) || GetBattleRoute().CanPress)
+                !HasReplacementPackage(true) || GetBattleRoute().Lethal)
                 return false;
             var obstacles = Enemy.GetMonsters().Concat(Enemy.GetSpells().Where(c =>
                 !CanLeaveFieldForPair(c))).ToList();

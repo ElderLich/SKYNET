@@ -2232,6 +2232,56 @@ internal static class SkyStrikerRecoveryChecks
             }
             return true;
         });
+        Check("Restore both defensive Aces", "one missing reposition offer blocks the projected finish", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone, 0);
+            var roze = f.Add(37351134, 0, CardLocation.MonsterZone, 1);
+            raye.Position = roze.Position = (int)CardPosition.FaceUpDefence;
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Duel.MainPhase.ReposableCards.Add(raye);
+            f.Bot.SetCard(ExecutorType.Repos, raye, -1);
+            if ((bool)Call(f.Bot, "RestorePairAttacks")) return false;
+            f.Duel.MainPhase.ReposableCards.Add(roze);
+            return (bool)Call(f.Bot, "RestorePairAttacks");
+        });
+        Check("Preserve replacement at declaration", "Hayate targeted before damage, Kagari already spent", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            var body = f.Add(8491309, 0, CardLocation.MonsterZone, 5);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(90673289, 0, CardLocation.Extra);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            f.Chain(f.Add(70342110, 1, CardLocation.SpellZone), 0, body);
+            f.Duel.ChainTargets.Add(body);
+            return f.Offer(link) == 0 && !body.Attacked && Read(f.Bot, "LinkageOtkSendTarget") == body &&
+                (int)Read(f.Bot, "BattleSummonTarget") == 76072561;
+        });
+        Check("Price a set before committing attacks", "four spells preserve Azalea, three do not", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            f.Add(26077389, 0, CardLocation.MonsterZone, 0);
+            f.Add(37351134, 0, CardLocation.MonsterZone, 1);
+            var hidden = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence);
+            hidden.Controller = 1;
+            f.Duel.Fields[1].SpellZone[1] = hidden;
+            var azalea = f.Add(98462037, 0, CardLocation.Extra);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Add(9726841, 0, CardLocation.Hand);
+            foreach (int id in new[] { 63166095, 98338153, 9726841 }) f.Add(id, 0, CardLocation.Grave);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(azalea);
+            f.Bot.SetCard(ExecutorType.SpSummon, azalea, -1);
+            if ((bool)Call(f.Bot, "ClearRiskBeforeBattle")) return false;
+            f.Add(20508881, 0, CardLocation.Grave);
+            return (bool)Call(f.Bot, "ClearRiskBeforeBattle") && Read(f.Bot, "AzaleaDestroyTarget") == hidden;
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })
