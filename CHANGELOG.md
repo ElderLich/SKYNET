@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Sky Striker 2026 Alter** · Price stranded back row and the fourth spell before spending removal during recovery.
 - **Sky Striker 2026 Alter** · Budget the removal spell before Camellia and preserve a legal Linkage line through optional triggers.
 - **Sky Striker 2026 Alter** · Keep a defensive material across turns when Power can dig for the missing partner in Main Phase.
 - **Sky Striker 2026 Alter** · Compare the Raye starter and an available Linkage conversion at the same LP before committing Engage.

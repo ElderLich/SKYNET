@@ -2530,6 +2530,9 @@ namespace WindBot.Game.AI.Decks
                     c.IsCode(CardId.UpstartGoblin) && !c.IsDisabled())) return false;
             return Bot.GetSpells().All(c => c == Card || c.IsFacedown() &&
                 (c.IsCode(CardId.WidowAnchor, CardId.InfiniteImpermanence) ||
+                 c.IsCode(CardId.UltimateSky) && Enemy.GetMonsterCount() == 0 &&
+                    !Duel.MainPhase.ActivableCards.Contains(c) && !Enemy.Graveyard.Any(g =>
+                        GetPublicGraveDisruptionValue(g) > 0) ||
                  c.IsCode(CardId.TheFallenAndTheVirtuous) &&
                  GetFallenAndVirtuousDestroyScore(GetFallenAndVirtuousDestroyTarget()) == 0 &&
                  GetBestFallenAndVirtuousReviveTarget() == null));
@@ -4527,6 +4530,16 @@ namespace WindBot.Game.AI.Decks
         private bool FallenAndVirtuousEffect()
         {
             if (HoldPairedRemovalUntilMain()) return false;
+            if (Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.CurrentChain.Count == 0 &&
+                GetSpellCountInGrave() == 3 && !HasUsableLinkage() && !Util.IsChainTarget(Card) &&
+                Enemy.GetMonsters().All(c => c.IsFaceup() && CanPressPastMonster(c)) &&
+                (CanConvertBeforeDrawing() || Bot.HasInMonstersZone(CardId.Camellia) &&
+                    Duel.MainPhase != null && Duel.MainPhase.ActivableCards.Any(c =>
+                        c.IsCode(CardId.Camellia) && !c.IsDisabled())))
+            {
+                Audit("delay removal until Camellia sends");
+                return false;
+            }
             // Do not spend the removal on a field modifier in Draw or
             // Standby before we can assess the attack and replacement line.
             if (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase < DuelPhase.Main1 &&
@@ -6315,7 +6328,10 @@ namespace WindBot.Game.AI.Decks
             // Wait until our Main Phase so the penalty cannot sweep it first.
             if (choices.Count == 1)
             {
-                if (!bankDraw || !CanBuildRecoveryPair() || GetSpellCountInGrave() >= 3 ||
+                bool covered = Duel.Turn == 1 && Bot.Hand.Concat(Bot.GetSpells()).Count(c =>
+                    c.IsCode(CardId.WidowAnchor, CardId.InfiniteImpermanence, CardId.TheFallenAndTheVirtuous,
+                        CardId.UltimateSky)) >= 3 && Bot.HasInHandOrInSpellZone(CardId.TheFallenAndTheVirtuous);
+                if (!(bankDraw || covered) || !CanBuildRecoveryPair() || GetSpellCountInGrave() >= 3 ||
                     choices[0].Defense < 1800 || !Bot.HasInDeck(CardId.Raye)) return false;
             }
             else if (bankDraw && !CanReservePairInsteadOfDraw()) return false;
@@ -10268,6 +10284,12 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetMonsters().Any(c => CanDestroyWithFallen(c) &&
                     (c.IsFacedown() || c.IsDefense() || c.Attack >= 1000)) &&
                 Bot.HasInExtra(CardId.AlbionTheBrandedDragon);
+            // A fourth spell can extinguish the only path to Linkage.
+            // Preserve space for this draw and a possible search. Prefer a
+            // redundant trap over a spell when the other roles tie.
+            bool keepMill = !pressure && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                WaitingForRefillPartner() && !HasUsableLinkage() && CanBuildMillPackage() &&
+                depth > 0 && Bot.HasInHand(CardId.WidowAnchor);
             var scores = new Dictionary<ClientCard, int>();
             foreach (ClientCard payment in ranked)
             {
@@ -10288,6 +10310,7 @@ namespace WindBot.Game.AI.Decks
                 if (needRemoval && !pressure && payment != removal[0]) scores[payment]++;
                 if (depth > 0 && !access)
                     scores[payment] += 2 * Math.Min(depth, digs.Count - (digs.Contains(payment) ? 1 : 0));
+                if (keepMill && payment.IsCode(CardId.InfiniteImpermanence)) scores[payment]++;
                 if (nextDraw && drawsLeft == 0 && digs.Contains(payment))
                     scores[payment] += 2;
             }

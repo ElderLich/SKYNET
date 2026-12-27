@@ -2679,6 +2679,37 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.MainPhase.ActivableCards.Clear();
             return f.Handler("LinkageEffect", link);
         });
+        Check("An idle set must not block the only draw", "Ultimate Sky on an empty opposing board", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].Init(15, 0, 0);
+            var idle = f.Add(38817296, 0, CardLocation.SpellZone);
+            idle.Position = (int)CardPosition.FaceDownDefence;
+            var power = f.Add(71599346, 0, CardLocation.Hand);
+            if (!f.Handler("PowerEffect", power) || (int)Read(f.Bot, "PowerMode") != 3) return false;
+            f.Duel.MainPhase.ActivableCards.Add(idle);
+            return !f.Handler("PowerEffect", power);
+        });
+        Check("Preserve the last spell slot while digging", "keep removal and the draw, spend a spare trap", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].Init(15, 0, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(9726841) });
+            foreach (int id in new[] { 63013339, 76072561, 63288574, 87746184 }) f.Add(id, 0, CardLocation.Extra);
+            var ash = f.Add(14558127, 0, CardLocation.MonsterZone);
+            ash.Position = (int)CardPosition.FaceUpDefence;
+            f.Add(39552864, 1, CardLocation.MonsterZone);
+            var trap = f.Add(10045474, 0, CardLocation.Hand);
+            var fallen = f.Add(30271097, 0, CardLocation.Hand);
+            var choices = new List<ClientCard> { f.Add(38817296, 0, CardLocation.Hand),
+                f.Add(70368879, 0, CardLocation.Hand), f.Add(98338153, 0, CardLocation.Hand), trap, fallen };
+            if (((List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", choices, 1, 1)).First() != trap) return false;
+            foreach (int id in new[] { 71599346, 70368879, 32807848 }) f.Add(id, 0, CardLocation.Grave);
+            f.Duel.MainPhase.SummonableCards.Add(f.Add(26077389, 0, CardLocation.Hand));
+            return !f.Handler("FallenAndVirtuousEffect", fallen);
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

@@ -1391,6 +1391,8 @@ With no known starter and Power available, a lone 1800 DEF effect monster can be
 
 An available pair can spend Vision on removing a set when both spells fit the mill condition. Roze stays in hand if it would block an existing replacement sequence. The executor also preserves an offered Engage with the bonus draw before turning a friendly spell into Linkage fuel.
 
+The recovery line can dig past an idle Ultimate Sky on a clear field. It prefers a redundant trap payment when the remaining draw needs room for a search. With three spells and an available pair it defers voluntary removal until Camellia has sent its card, then rechecks the field. Defensive coverage can also support a single durable set when there is no starter.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its
