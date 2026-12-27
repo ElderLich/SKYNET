@@ -6509,16 +6509,16 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanFinishThroughOfferedHayate()
         {
-            if (!KagariSummoned || !HasUsableLinkage() || !CanSearchBattleLinkage() ||
-                Duel.MainPhase == null || !Duel.MainPhase.SpecialSummonableCards.Any(c =>
-                    c.IsCode(CardId.Hayate)) || BlocksBattleProjection() ||
-                Enemy.GetMonsters().Any(c => !c.IsAttack()) ||
-                Enemy.GetSpells().Any(c => !IsOnlyStatChange(c))) return false;
+            if (!HasUsableLinkage() || Duel.MainPhase == null ||
+                !Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Hayate)) ||
+                BlocksBattleProjection() || Enemy.GetMonsters().Any(c => !c.IsAttack())) return false;
             ClientCard material = HayateBridgeMaterial();
             if (material == null) return false;
             BattlePosition position = CreateBattlePosition(false);
             if (!position.Extra.Remove(CardId.Hayate)) return false;
             position.GraveAttributes |= material.Attribute;
+            if (material.IsCode(CardId.Raye)) position.RayeAccess = true;
+            if (material.IsCode(CardId.Roze)) position.RozeAccess = true;
             position.Own.Clear();
             position.Own.Add(new BattleBody { Id = CardId.Hayate, Attack = 1500,
                 Attribute = (int)CardAttribute.Wind, AttackPosition = true, Extra = true });
@@ -11198,6 +11198,13 @@ namespace WindBot.Game.AI.Decks
                 target.IsShouldNotBeTarget() || target.IsShouldNotBeSpellTrapTarget())
                 return null;
 
+            if (Duel.Player == 0 && Duel.CurrentChain.Count == 0 && Duel.Phase < DuelPhase.Main2 &&
+                HasUsableLinkage() && (GetBattleRoute().CanPress ||
+                Duel.Phase == DuelPhase.Main1 && CanFinishThroughOfferedHayate()))
+            {
+                Audit("hold voluntary control for replacement attacks");
+                return null;
+            }
             bool emergencyControl = HaveThreeSpellsInGrave() &&
                 ShouldTakeControlForEmergencyDefense(target);
             // Deny the opponent material during their Main Phase when taking
@@ -13611,18 +13618,42 @@ namespace WindBot.Game.AI.Decks
 
         private readonly Dictionary<int, bool> pressureSpells = new Dictionary<int, bool>();
 
+        private readonly Dictionary<int, bool> idleCombatEffects = new Dictionary<int, bool>();
+
+        private bool CanPressPastMonster(ClientCard card)
+        {
+            if (card.Id == 0 || !card.IsFaceup() || card.IsMonsterInvincible() ||
+                card.IsMonsterDangerous() || card.IsFloodgate()) return false;
+            if (!card.HasType(CardType.Effect)) return true;
+            // Opposing ignition effects are not usable during our Battle
+            // Phase. Require the complete printed registration list and
+            // keep even this projection conditional on the next offer.
+            if (!ScriptConfigured || Duel.Player != 0) return false;
+            int id = SkyCardCode(card);
+            bool result;
+            if (idleCombatEffects.TryGetValue(id, out result)) return result;
+            var effects = ReadRegistrations(id);
+            string script = LuaStrip(ReadCardScript(id) ?? "");
+            result = effects.Count > 0 && Regex.Matches(script, @":RegisterEffect\s*\(").Count == effects.Count &&
+                !Regex.IsMatch(script, @"Duel\.RegisterEffect|aux\.Add(?!CodeList\b)|\.AddProcedure|\.AddEffect") &&
+                effects.All(e => e.Type == "EFFECT_TYPE_IGNITION" ||
+                    e.Code == "EVENT_SUMMON_SUCCESS" && (e.Type == "EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O" ||
+                    e.Type == "EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F"));
+            idleCombatEffects[id] = result;
+            return result;
+        }
+
         private bool HasUnmodeledBattleDefense(ClientCard removed = null)
         {
             return Enemy.GetSpells().Any(c => !IsPassiveCombatField(c)) ||
+                Enemy.GetMonsters().Any(c => c != removed && c.HasType(CardType.Effect)) ||
                 BlocksBattleProjection(removed);
         }
 
         private bool BlocksBattleProjection(ClientCard removed = null)
         {
             return Enemy.GetSpells().Any(c => !CanPressPastSpell(c)) ||
-                Enemy.GetMonsters().Where(c => c != removed).Any(c =>
-                c.Id == 0 || !c.IsFaceup() || c.HasType(CardType.Effect) ||
-                c.IsMonsterInvincible() || c.IsMonsterDangerous()) ||
+                Enemy.GetMonsters().Any(c => c != removed && !CanPressPastMonster(c)) ||
                 Enemy.Graveyard.Any(c => GetPublicGraveDisruptionValue(c) > 0);
         }
 
@@ -13687,7 +13718,7 @@ namespace WindBot.Game.AI.Decks
                     result.Lethal = false;
                     result.ConditionalFinish = true;
                     result.Reason = needsAttackOffer ? "awaiting a transferred attack offer" :
-                        "damage available if back row does not interrupt";
+                        "damage available if public effects and back row do not interrupt";
                     if (removed == null && !recoverLinkage)
                         Audit("conditional pressure damage=" + result.Damage + " next=" + result.Steps.FirstOrDefault());
                 }

@@ -1371,6 +1371,8 @@ search can precede committing a spell as material. A friendly spell
 chain on the Raye summon does not by itself make the partner safe to
 summon. The executor checks the replacement again after the chain.
 
+The battle search may project through a face-up Effect Monster when its parsed registrations contain only ignition or normal-summon triggers. This is conditional damage. Unresolved scripts, dangerous defenders and face-down monsters still block the projection. Before using Upstart or taking control voluntarily, the executor checks an offered Hayate conversion and counts the departing Ace as grave access. A response or changed offer requires a fresh decision.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its
