@@ -2688,9 +2688,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanBanishWithPower(ClientCard target)
         {
-            return !target.IsFaceup() || !HasAzureProtection(target) &&
+            return !PendingOwnRemoval(target) && (!target.IsFaceup() || !HasAzureProtection(target) &&
                 !ProtectedByHuLi(target) && !ProtectedByInsectQueen(target) &&
-                !target.IsShouldNotBeTarget() && !target.IsShouldNotBeSpellTrapTarget();
+                !target.IsShouldNotBeTarget() && !target.IsShouldNotBeSpellTrapTarget());
         }
 
         private bool PowerEffect()
@@ -2879,6 +2879,9 @@ namespace WindBot.Game.AI.Decks
                 card.Attacked = false;
                 Audit("fresh Ace after earlier attack card=" + card.Id);
             }
+            if (card != null && card == ZeroDestroyTarget &&
+                (currentControler != 1 || currentLocation != previousLocation))
+                ZeroDestroyTarget = null;
             if (card != null && card == openingSpell) openingSpell = null;
             if (card != null && currentControler == 0 && Duel.Turn >= 1 && Duel.Turn <= 3 &&
                 (currentLocation == (int)CardLocation.Hand ||
@@ -4321,6 +4324,18 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChain.Any(card => card.Controller == 0 &&
                 card.IsCode(CardId.MysticalSpaceTyphoon)))
                 return false;
+            if (Enemy.GetSpells().Any(c => PendingOwnRemoval(c)))
+            {
+                // Default MST can otherwise choose the same persistent card.
+                var other = Enemy.GetSpells().Where(c => !PendingOwnRemoval(c) &&
+                    !IsCurrentChainHandled(c) && !c.IsShouldNotBeTarget() &&
+                    !c.IsShouldNotBeSpellTrapTarget() && !ProtectedByHuLi(c) &&
+                    GetSpellTrapDestructionScore(c) >= 3500)
+                    .OrderByDescending(GetSpellTrapDestructionScore).FirstOrDefault();
+                if (other == null) return false;
+                AI.SelectCard(other);
+                return true;
+            }
             ClientCard azaminaResource = Enemy.GetSpells()
                 .Where(IsAzaminaFusionResourceDisruption)
                 .OrderByDescending(GetSpellTrapDestructionScore)
@@ -4635,6 +4650,8 @@ namespace WindBot.Game.AI.Decks
                 Bot.HasInExtra(CardId.EcclesiaAndTheDarkDragon);
             FallenAndVirtuousDestroyTarget = canPayDestroyCost ? FindFallenBattleTarget() : null;
             FallenOpensBattle = FallenAndVirtuousDestroyTarget != null;
+            if (canPayDestroyCost && PendingOwnRemoval(ZeroDestroyTarget))
+                Audit("Fallen excludes pending Zero removal card=" + ZeroDestroyTarget.Id);
             if (!FallenOpensBattle && canPayDestroyCost)
                 FallenAndVirtuousDestroyTarget = GetFallenAndVirtuousDestroyTarget();
             int destroyScore = GetFallenAndVirtuousDestroyScore(FallenAndVirtuousDestroyTarget);
@@ -5291,8 +5308,8 @@ namespace WindBot.Game.AI.Decks
 
         private int GetZeroDestroyScore(ClientCard target)
         {
-            if (target == null || target.Controller != 1 || ResistsDestruction(target))
-                return 0;
+            if (target == null || target.Controller != 1 || ResistsDestruction(target) ||
+                PendingOwnRemoval(target, false)) return 0;
             // c76072561 selects any field card without targeting. A set card
             // is low priority unless a complete next-turn line needs clearance.
             if (target.IsFacedown())
@@ -7907,6 +7924,33 @@ namespace WindBot.Game.AI.Decks
                 (!ZeroSummoned && Bot.HasInExtra(CardId.Zero));
         }
 
+        private int[] AvailableShizukuSearches()
+        {
+            if (!DefaultCheckWhetherBotCanSearch()) return new int[0];
+            // Shizuku checks the name in our GY, including other artwork.
+            // Consult remaining counts, never the order of the deck.
+            return GetSkyStrikerSearchPriority(true).Where(id =>
+                id != CardId.Raye && id != CardId.Roze &&
+                Bot.HasInDeck(id) && !Bot.HasInGraveyard(id)).ToArray();
+        }
+
+        private bool TagForEndPhaseSearch()
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.End ||
+                Duel.CurrentChain.Count != 0 || Duel.SolvingChainIndex != 0 ||
+                Card.Location != CardLocation.MonsterZone || !Card.IsFaceup() ||
+                RayeTagSpent || ShizukuSummoned || !Bot.HasInExtra(CardId.Shizuku) ||
+                Bot.GetMonstersExtraZoneCount() != 0 ||
+                Duel.IsNewRule && (Util.GetBotAvailZonesFromExtraDeck(Card, CardType.Link) &
+                    Zones.ExtraMonsterZones) == 0) return false;
+            var options = AvailableShizukuSearches();
+            if (options.Length == 0) return false;
+            SelectSkyStrikerLinkPlace();
+            AI.SelectCard(CardId.Shizuku);
+            Audit("Raye to Shizuku in opposing End Phase, available search=" + options[0]);
+            return true;
+        }
+
         private bool RayeEffect()
         {
             if (DefaultCheckWhetherCardIsNegated(Card))
@@ -7922,6 +7966,8 @@ namespace WindBot.Game.AI.Decks
                 AI.SelectPosition(Duel.Player == 0 ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence);
                 return true;
             }
+
+            if (TagForEndPhaseSearch()) return true;
 
             BattleRoute battleRoute = GetBattleRoute();
             if (battleRoute.CanPress && battleRoute.Steps.Count > 0)
@@ -9217,6 +9263,14 @@ namespace WindBot.Game.AI.Decks
         {
             if (DefaultCheckWhetherCardIsNegated(Card))
                 return false;
+            if (Duel.Player == 1 && Duel.Phase == DuelPhase.End)
+            {
+                var options = AvailableShizukuSearches();
+                if (options.Length == 0) return false;
+                AI.SelectCard(options);
+                Audit("Shizuku rechecked opposing End Phase search=" + options[0]);
+                return true;
+            }
             if (Duel.Turn == 1 && Duel.Player == 0 && Duel.Phase == DuelPhase.End &&
                 !HasUsableLinkage() && !ZeroSummoned && Bot.HasInExtra(CardId.Zero) &&
                 Bot.HasInGraveyard(CardId.Roze) && CanResolveZeroQuickEffect() &&
@@ -9503,6 +9557,30 @@ namespace WindBot.Game.AI.Decks
             ordered.AddRange(OrderEnemyTargets(cards).Where(card => !ordered.Contains(card)));
             ForbiddenDropletTargets.Clear();
             return Util.CheckSelectCount(ordered, cards, min, max);
+        }
+
+        // Zero does not target at activation. Its planned choice is absent
+        // from ChainInfo.Targets until resolution. Reserve the actual object
+        // only while the accepted split is still waiting in this chain.
+        private bool PendingOwnRemoval(ClientCard target, bool includeZero = true)
+        {
+            if (target == null || target.Controller != 1 || !target.IsOnField()) return false;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; ++i)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 0 || Duel.NegatedChainIndexList.Contains(i + 1) ||
+                    Duel.SolvingChainIndex > 0 && i + 1 >= Duel.SolvingChainIndex) continue;
+                // Only the split assigns ZeroDestroyTarget. Some hosts
+                // omit the description in the accepted chain packet.
+                if (includeZero && target == ZeroDestroyTarget && link.IsActivateCode(CardId.Zero) &&
+                    (link.ActivateDescription <= 0 ||
+                        link.ActivateDescription == Util.GetStringId(CardId.Zero, 1))) return true;
+                if (link.Targets.Contains(target) &&
+                    link.IsActivateCode(CardId.TheFallenAndTheVirtuous, CardId.MysticalSpaceTyphoon,
+                        CardId.PowerOfTheDuelist, CardId.Azalea, CardId.Zeke, CardId.Afterburners,
+                        CardId.JammingWaves)) return true;
+            }
+            return false;
         }
 
         private bool IsCurrentChainHandled(ClientCard card)
@@ -9888,7 +9966,8 @@ namespace WindBot.Game.AI.Decks
         private bool CanDestroyWithFallen(ClientCard card)
         {
             return IsLiveFallenAndVirtuousDestroyTarget(card) && !card.IsShouldNotBeTarget() &&
-                !card.IsShouldNotBeSpellTrapTarget() && !IsCurrentChainHandled(card);
+                !card.IsShouldNotBeSpellTrapTarget() && !IsCurrentChainHandled(card) &&
+                !PendingOwnRemoval(card);
         }
 
         private ClientCard FindFallenBattleTarget()
@@ -9978,9 +10057,10 @@ namespace WindBot.Game.AI.Decks
         {
             List<ClientCard> ordered = new List<ClientCard>();
             ClientCard intended = FindMatchingOfferedCard(cards, FallenAndVirtuousDestroyTarget);
-            if (intended != null)
+            if (intended != null && !PendingOwnRemoval(intended))
                 ordered.Add(intended);
-            ordered.AddRange(OrderEnemyTargets(cards).Where(card => !ordered.Contains(card)));
+            ordered.AddRange(OrderEnemyTargets(cards).Where(card => !ordered.Contains(card))
+                .OrderBy(card => PendingOwnRemoval(card)));
             FallenAndVirtuousDestroyTarget = null;
             if (intended != null && (FallenOpensBattle || ReleasesAttacker(intended)))
                 return Util.CheckSelectCount(ordered, cards, min, max);

@@ -3041,6 +3041,124 @@ internal static class SkyStrikerRecoveryChecks
             f.Bot.GetType().GetField("NormalSummoned", Flags).SetValue(f.Bot, true);
             return !(bool)Call(f.Bot, "CanAddBattlePartner");
         });
+        Check("Respect the unresolved Zero removal", "opposing field, CL2 split, then a fresh Fallen offer", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(87746184, 0, CardLocation.Extra);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134), NamedCard.Get(30271097) });
+            var fallen = f.Add(30271097, 0, CardLocation.SpellZone);
+            fallen.Position = (int)CardPosition.FaceDownDefence;
+            var field = f.Add(62265044, 1, CardLocation.SpellZone, 5);
+            f.Duel.Fields[1].SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0,
+                (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            f.Chain(field, 0);
+            int decision = f.AI.OnSelectChain(new[] { fallen, zero },
+                new[] { 0, zero.Id * 16 + 1 }, new[] { false, false });
+            if (decision != 1 || Read(f.Bot, "ZeroDestroyTarget") != field)
+                throw new Exception("expected split before a second removal");
+            f.Bot.OnChaining(0, zero);
+            f.Chain(zero, 1);
+            f.Duel.Fields[0].MonsterZone[5] = null;
+            zero.Location = CardLocation.Grave;
+            f.Duel.Fields[0].Graveyard.Add(zero);
+            f.Bot.OnMove(zero, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+            if (f.AI.OnSelectChain(new[] { fallen }, new[] { 0 }, new[] { false }) != -1) throw new Exception("spent Fallen on the planned destruction");
+            if (!(bool)f.Bot.OnSelectYesNo(76072561 * 16 + 2)) return false;
+            var offered = new List<ClientCard> { f.Duel.Fields[1].SpellZone[0], field };
+            return ((IList<ClientCard>)Call(f.Bot, "SelectZeroDestroyTarget", offered, 1, 1)).Single() == field;
+        });
+        Check("Take the opposing End Phase search", "after a split and an empty chain, alternate artwork in grave", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+            f.Add(37351134, 0, CardLocation.MonsterZone, 1);
+            f.Add(76072561, 0, CardLocation.Grave);
+            f.Add(63166095, 0, CardLocation.Grave);
+            f.Add(9726841, 0, CardLocation.Grave);
+            var shizuku = f.Add(90673289, 0, CardLocation.Extra);
+            var amatsu = f.Add(25072579, 0, CardLocation.Extra);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(63166095),
+                NamedCard.Get(9726841), NamedCard.Get(98338153), NamedCard.Get(34433770) });
+            f.Bot.GetType().GetField("ZeroExitClearancePending", Flags).SetValue(f.Bot, true);
+            f.Bot.GetType().GetField("ZeroEffectSpent", Flags).SetValue(f.Bot, true);
+            if (f.Offer(raye) != -1) return false;
+            f.Duel.Phase = DuelPhase.End;
+            f.Chain(f.Add(87746184, 0, CardLocation.Grave), 0);
+            if (f.Offer(raye) != -1) return false;
+            f.Bot.OnChainEnd();
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            if (f.Offer(raye) != 0) throw new Exception("passed the open search window");
+            return f.AI.GetSelectedCards().Select(new List<ClientCard> { amatsu, shizuku }, 1, 1).Single() == shizuku;
+        });
+        Check("Release the planned removal on negation", "same object, another copy and a negated split", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            var target = f.Add(57103969, 1, CardLocation.SpellZone, 0);
+            var fallen = f.Add(30271097, 0, CardLocation.SpellZone);
+            fallen.Position = (int)CardPosition.FaceDownDefence;
+            f.Add(87746184, 0, CardLocation.Extra);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(30271097) });
+            f.Chain(target, 0);
+            f.Bot.GetType().GetField("ZeroDestroyTarget", Flags).SetValue(f.Bot, target);
+            if (!(bool)Call(f.Bot, "CanDestroyWithFallen", target)) return false;
+            f.Chain(zero, 1);
+            var other = f.Add(57103969, 1, CardLocation.SpellZone, 1);
+            if ((bool)Call(f.Bot, "CanDestroyWithFallen", target) ||
+                !(bool)Call(f.Bot, "CanDestroyWithFallen", other)) return false;
+            if (((IList<ClientCard>)Call(f.Bot, "SelectFallenAndVirtuousDestroyTarget",
+                new List<ClientCard> { target, other }, 1, 1)).Single() != other) return false;
+            f.Duel.Fields[1].SpellZone[1] = null;
+            f.Duel.NegatedChainIndexList.Add(2);
+            return f.Handler("FallenAndVirtuousEffect", fallen) &&
+                Read(f.Bot, "FallenAndVirtuousDestroyTarget") == target;
+        });
+        Check("Respect accepted removal in both directions", "a pending targeted removal leaves Zero another choice", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            var field = f.Add(62265044, 1, CardLocation.SpellZone, 5);
+            var other = f.Add(89631139, 1, CardLocation.MonsterZone);
+            f.Chain(field, 0);
+            f.Chain(f.Add(30271097, 0, CardLocation.SpellZone), 0, field);
+            if (Call(f.Bot, "GetBestZeroDestroyTarget") != other) return false;
+            f.Duel.NegatedChainIndexList.Add(2);
+            return Call(f.Bot, "GetBestZeroDestroyTarget") == field;
+        });
+        Check("Do not spend Raye without a legal search", "no name, closed EMZ, spent Shizuku or search lock", "True", () =>
+        {
+            foreach (string reason in new[] { "GY", "zone", "spent", "locked" })
+            {
+                var f = new Fixture(2, 1);
+                f.Duel.Phase = DuelPhase.End;
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(63166095),
+                    NamedCard.Get(26077389), NamedCard.Get(37351134) });
+                var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+                f.Add(90673289, 0, CardLocation.Extra);
+                if (reason == "GY") f.Add(63166095, 0, CardLocation.Grave);
+                if (reason == "zone") f.Add(8491309, 0, CardLocation.MonsterZone, 5);
+                if (reason == "spent") f.Bot.GetType().GetField("ShizukuSummoned", Flags).SetValue(f.Bot, true);
+                if (reason == "locked") f.Add(71564252, 1, CardLocation.MonsterZone);
+                if (f.Offer(raye) != -1) throw new Exception("tagged despite " + reason);
+            }
+            return true;
+        });
+        Check("Recheck Shizuku after the tag", "a once-available spell now shares a grave name", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Duel.Phase = DuelPhase.End;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(63166095),
+                NamedCard.Get(98338153), NamedCard.Get(9726841) });
+            var shizuku = f.Add(90673289, 0, CardLocation.MonsterZone, 5);
+            f.Add(63166095, 0, CardLocation.Grave);
+            f.Add(9726841, 0, CardLocation.Grave);
+            var options = (int[])Call(f.Bot, "AvailableShizukuSearches");
+            if (options.Length != 1 || options[0] != 98338152 || !f.Handler("ShizukuEffect", shizuku)) return false;
+            f.Add(98338153, 0, CardLocation.Grave);
+            return !f.Handler("ShizukuEffect", shizuku);
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })
