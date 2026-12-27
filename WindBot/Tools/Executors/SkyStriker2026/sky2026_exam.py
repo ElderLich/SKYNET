@@ -37,6 +37,7 @@ def survival_evidence(prefix, hand, first_attack):
     pool = Counter(map(int, hand))
     draws = Counter()
     pending = 0
+    direct_link = False
     for event in re.finditer(
             r"\(0 draw (\d+) card\)|own draw resolved source=(\d+) hand=([\d,]+)"
             r"|own access card=(\d+) zone=(\w+) previous=(\d+)", prefix):
@@ -52,24 +53,40 @@ def survival_evidence(prefix, hand, first_attack):
             pool.update(ids[-pending:])
             draws[int(source)] += pending
             pending = 0
-        elif prior != "0" or zone == "MonsterZone" and int(card) not in BODIES:
+        elif prior != "0":
             return None
+        elif zone == "MonsterZone" and int(card) not in BODIES:
+            if int(card) != 8491309 or direct_link:
+                return None
+            direct_link = True
         elif zone == "Hand" and int(card) not in SUPPORT:
             return None
     if pending or not draws[0] or not set(pool) <= BODIES | SUPPORT | set(DRAW_COSTS):
         return None
     # No unused dig is excused. A turn-one Roze can supply an End Phase
     # search. Two bodies across two normal summons can access Camellia.
-    if any(draws[k] < pool[k] * n for k, n in DRAW_COSTS.items()):
-        return None
+    for code, size in DRAW_COSTS.items():
+        # Power has a turn limit. Vision registers a per-mode turn flag.
+        # Only going second gives exactly one own turn before the gate.
+        copies = pool[code]
+        if first_attack == 2 and code != 70368879:
+            copies = min(copies, 1)
+        if draws[code] < copies * size:
+            return None
     if first_attack == 3 and (pool[37351134] or sum(pool[i] for i in BODIES) >= 2):
         return None
     # No line is assumed dead when conversion of enemy bodies is possible.
-    if "from Grave move to MonsterZone" in prefix or "from Extra move to MonsterZone" in prefix:
+    extra = prefix.count("from Extra move to MonsterZone")
+    if "from Grave move to MonsterZone" in prefix or extra != int(direct_link):
+        return None
+    if direct_link and (first_attack != 2 or not pool[37351134]):
+        return None
+    if (pool[98338153] or direct_link) and ("opening material risk=False" not in prefix or
+                                            "opening material risk=True" in prefix):
         return None
     if pool[98338153] and re.search(r"\(1 's .*? activate effect from MonsterZone", prefix):
         return None
-    return dict(rule="no-access-v1", seen=dict(pool), drawnBy=dict(draws),
+    return dict(rule="no-access-v2", seen=dict(pool), drawnBy=dict(draws),
                 reason="No engine access after resolved draws or two-turn material pair")
 
 
@@ -220,7 +237,7 @@ def main():
         shutil.copyfile(cfg.data / name, inputs / name)
     os.environ["SKYSTRIKER_SCRIPT_ZIP"] = str(inputs / "script.zip")
     os.environ["SKYSTRIKER_LIVE_LUA"] = "1"
-    summary = dict(grading="alter-survival-v1", scorer=sha(Path(__file__)), bot=sha(BOT), deck=sha(TRAINING_DECK), server=sha(cfg.server),
+    summary = dict(grading="alter-survival-v2", scorer=sha(Path(__file__)), bot=sha(BOT), deck=sha(TRAINING_DECK), server=sha(cfg.server),
                    scripts=sha(inputs / "script.zip"), db=sha(inputs / "cards.cdb"),
                    noShuffle=False, training=False, planned=GATES + LV3, games=cfg.games, stages=[])
     report(cfg, summary)

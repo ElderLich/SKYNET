@@ -1,7 +1,7 @@
 """Offline checks for the Sky Striker exam scorer, never used to seed rooms."""
 import unittest
 
-from sky2026_exam import GATES, grade, metrics
+from sky2026_exam import GATES, grade, metrics, survival_evidence
 
 
 class ExamScoring(unittest.TestCase):
@@ -15,6 +15,7 @@ class ExamScoring(unittest.TestCase):
                 lines.append("(0 draw 1 card)")
                 code = 26077389 if engine else 14558127
                 lines.append(f"own draw resolved source=0 hand={hand},{code}")
+                lines.append("opening material risk=False")
                 if opening_target:
                     lines.append(f"own access card={opening_target} zone=Hand previous=0")
         if won:
@@ -35,6 +36,26 @@ class ExamScoring(unittest.TestCase):
         self.assertTrue(recovery["surviveWin"])
         self.assertFalse(recovery["otk"])
         self.assertTrue(self.record(engine=True, deck=GATES[2])["otk"])
+
+    def test_draw_limits_and_single_material(self):
+        cards = [34433770, 30271097, 37351134, 20508881, 71599346]
+        log = """
+(0 draw 1 card)
+own draw resolved source=0 hand=98338153
+(0 draw 2 card)
+own draw resolved source=20508881 hand=30271097,71599346
+(0 draw 2 card)
+own draw resolved source=71599346 hand=20508881,14558127
+opening material risk=False
+own access card=37351134 zone=MonsterZone previous=0
+(0 's Hayate from Extra move to MonsterZone)
+own access card=8491309 zone=MonsterZone previous=0
+"""
+        self.assertIsNotNone(survival_evidence(log, cards, 2))
+        self.assertIsNone(survival_evidence(log, cards, 3))
+        self.assertIsNone(survival_evidence(log.replace("False", "True"), cards, 2))
+        self.assertIsNone(survival_evidence(log.replace("71599346 hand", "0 hand"), cards, 2))
+        self.assertIsNone(survival_evidence(log.replace("14558127", "9726841"), cards, 2))
 
     def test_no_unsupported_excuse(self):
         self.assertFalse(self.record(opening_target=9726841)["passed"])

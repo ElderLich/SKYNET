@@ -333,6 +333,56 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(59438930, 0, CardLocation.Hand);
             return !f.Handler("UpstartGoblinEffect", draw);
         });
+        Check("Do not overwrite a searched starter", "new quick prompt after the prior chain closed", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            foreach (int id in new[] { 63288574, 76072561, 8491309 })
+                f.Add(id, 0, CardLocation.Extra);
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            f.Add(26077389, 0, CardLocation.Hand);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(10045474, 0, CardLocation.SpellZone);
+            return !f.Handler("LinkageEffect", link) &&
+                (bool)Call(f.Bot, "CanUseNormalBeforeLinkage", (object)null);
+        });
+        Check("Keep a direct attacker replaceable", "hand extender waits for the final replacement", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(8491309, 0, CardLocation.MonsterZone, 5);
+            f.Add(9726841, 0, CardLocation.Hand);
+            return !f.Handler("RozeEffect", f.Add(37351134, 0, CardLocation.Hand));
+        });
+        Check("Do not cover the pending search with a voluntary negate", "preserve Linkage through a nested chain", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389) });
+            foreach (int id in new[] { 63288574, 76072561, 8491309 })
+                f.Add(id, 0, CardLocation.Extra);
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            f.Add(87430998, 1, CardLocation.SpellZone, 5);
+            var linkage = f.Add(9726841, 0, CardLocation.Hand);
+            f.Chain(f.Add(63166095, 0, CardLocation.SpellZone), 0);
+            if (f.Handler("UltimateSkyEffect", f.Add(38817296, 0, CardLocation.Hand))) return false;
+            f.Chain(f.Add(38817296, 0, CardLocation.SpellZone, 1), 0);
+            return !f.Handler("LinkageEffect", linkage);
+        });
+        Check("Prepare a direct attack over one defender", "require recovery, an unused direct attacker and an empty path", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389) });
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            if ((bool)Call(f.Bot, "CanPrepareDirectBridge")) return false;
+            f.Add(8491309, 0, CardLocation.Extra);
+            if (!(bool)Call(f.Bot, "CanPrepareDirectBridge")) return false;
+            f.Add(32274490, 1, CardLocation.MonsterZone, 1);
+            return !(bool)Call(f.Bot, "CanPrepareDirectBridge");
+        });
         Check("Reserve space while recovering Linkage", "hold Roze on the Kagari chain", "True", () =>
         {
             var f = new Fixture(2, 0);
@@ -1237,6 +1287,28 @@ internal static class SkyStrikerRecoveryChecks
             var other = f.Add(47355498, 1, CardLocation.SpellZone);
             return !(bool)Call(f.Bot, "IsPassiveCombatField", other);
         });
+        Check("Preserve a two-card refill before a paid draw", "enough deck to resolve two draws", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Duel.Fields[0].Init(12, 0, 0);
+            var power = f.Add(71599346, 0, CardLocation.Hand);
+            var negate = f.Add(98338153, 0, CardLocation.Hand);
+            f.Add(70368879, 0, CardLocation.Hand);
+            var offers = new List<ClientCard> { power, negate };
+            return ((List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", offers, 1, 1)).First() == negate;
+        });
+        Check("A defender costs an attack", "return a set blocker over a public stat field", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(9726841, 0, CardLocation.Hand);
+            var field = f.Add(87430998, 1, CardLocation.SpellZone, 5);
+            var body = f.Add(32274490, 1, CardLocation.MonsterZone);
+            body.Position = (int)CardPosition.FaceDownDefence;
+            return (int)Call(f.Bot, "GetLemnisgateBounceValue", field) == 0 &&
+                (int)Call(f.Bot, "GetLemnisgateBounceValue", body) >= 2500;
+        });
         Check("Discard preserves the last draw, a second draw frees it", "live Lua and remaining hand", "True", () =>
         {
             var f = new Fixture(2, 0);
@@ -1436,6 +1508,22 @@ internal static class SkyStrikerRecoveryChecks
 
     private static void RouteChecks()
     {
+        Check("Vision waits for the first draw and preserves refill", "second copy in hand", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            var first = f.Add(20508881, 0, CardLocation.SpellZone);
+            var next = f.Add(20508881, 0, CardLocation.Hand);
+            var spare = f.Add(30271097, 0, CardLocation.Hand);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(63166095), NamedCard.Get(63166095) });
+            f.Chain(first, 0);
+            if (f.Handler("RadiantTyphoonVisionEffect", next)) return false;
+            var offers = new List<ClientCard> { next, spare };
+            if (((List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", offers, 1, 1)).First() != spare)
+                return false;
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            return f.Handler("RadiantTyphoonVisionEffect", next);
+        });
         Check("Vision protects last Linkage before attack planning", "draw phase with Zero", "True", () =>
         {
             var f = new Fixture(3, 0);

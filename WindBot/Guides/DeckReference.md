@@ -1101,6 +1101,13 @@ stats, Ultimate Sky waits for the main phase before committing resources.
 Variable or negative ATK modifiers still block a lethal forecast when
 their impact on a future attacker is unknown.
 
+A new quick-effect window after a search rechecks whether the normal
+summon is still available. Roze waits in hand while the sole direct
+attacker needs Linkage, including the turn Kagari recovers it.
+Ultimate Sky accounts for a pending search across nested links.
+Vision waits for a prior copy to resolve before spending another
+mode. Lemnisgate prefers a blocker over an inert stat modifier.
+
 With an empty monster zone, the planner compares resolving removal and
 a set spell as possible Linkage material before using an LP-granting draw.
 Two offered effect monsters can instead be reserved over two turns.
@@ -1174,7 +1181,9 @@ toward the overall win rate. An invalid room blocks the gate.
 The offline scorer uses the opening and resolved draw log through the
 first attack window. It recognizes a narrow subset without starter
 access, an unspent draw or a two-turn material pair. It rejects extra
-material, missing observations and unsupported lines. An unsuccessful
+material, missing observations and unsupported lines. Version 2
+checks draw-mode limits on T2 and allows an observed lone Roze into
+Hayate only with no evidence of opposing material access. An unsuccessful
 planner search alone cannot qualify. This is a conservative check for
 this Alter list, not a general proof for arbitrary decks. Run
 `python -B WindBot/Tools/Executors/SkyStriker2026/test_sky2026_exam.py`
