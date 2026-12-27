@@ -1375,6 +1375,8 @@ The battle search may project through a face-up Effect Monster when its parsed r
 
 When a set threatens an otherwise sufficient attack, the executor can set a spare Upstart only if the modeled Kagari restart still reaches current LP without the attacker. It rechecks the actual empty board and the remaining spell before selecting fuel. This models a single interruption and does not identify the set or assume another response will succeed.
 
+Power tracks the declaration on resolution and checks remaining attributes at dispatch, including fallback sets and the Albion hand choice. A committed Linkage cost may still be set. A live group removal blocks extra replacement attackers. Targeted removal can instead trigger a replacement when a passive defender remains. Engage rechecks a redundant normal summon against the live Linkage option.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its

@@ -2389,6 +2389,60 @@ internal static class SkyStrikerRecoveryChecks
             return f.Offer(link) == 0 && Read(f.Bot, "LinkageOtkSendTarget") == fuel &&
                 (int)Read(f.Bot, "BattleSummonTarget") == 63288573;
         });
+        Check("Unmet Power declaration blocks fallback sets", "Main 2 dispatch before and after confirming attributes", "True", () =>
+        {
+            foreach (bool covered in new[] { false, true })
+            {
+                var f = new Fixture(2, 0);
+                f.Duel.Phase = DuelPhase.Main2;
+                f.Duel.MainPhase.CanEndPhase = true;
+                var needed = (List<CardAttribute>)Read(f.Bot, "PendingFieldPenalty");
+                needed.AddRange(new[] { CardAttribute.Dark, CardAttribute.Light, CardAttribute.Fire });
+                if (covered) ((List<CardAttribute>)Read(f.Bot, "PowerAttributes")).AddRange(needed);
+                foreach (int id in new[] { 98338153, 10045474, 71599346 })
+                    f.Duel.MainPhase.SpellSetableCards.Add(f.Add(id, 0, CardLocation.Hand));
+                var cmd = f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+                if ((cmd.Action == MainPhaseAction.MainAction.SetSpell) != covered) return false;
+                f.Duel.Phase = DuelPhase.End;
+                if (!covered && (bool)Call(f.Bot, "ShouldSetFallenAndVirtuousFromAlbion")) return false;
+            }
+            return true;
+        });
+        Check("Do not summon another attacker into pending group removal", "own spell above the opponent response", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Chain(f.Add(44095762, 1, CardLocation.SpellZone), 0);
+            f.Chain(f.Add(20508881, 0, CardLocation.SpellZone), 0);
+            return !f.Handler("LinkageEffect", f.Add(9726841, 0, CardLocation.Hand));
+        });
+        Check("Preserve a replacement against one passive defender", "targeted before the first hit", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(37351134) });
+            var body = f.Add(8491309, 0, CardLocation.MonsterZone, 5);
+            f.Add(3431737, 1, CardLocation.MonsterZone);
+            f.Add(37351134, 0, CardLocation.Grave);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(90673289, 0, CardLocation.Extra);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            f.Chain(f.Add(70342110, 1, CardLocation.SpellZone), 0, body);
+            f.Duel.ChainTargets.Add(body);
+            return f.Offer(link) == 0 && Read(f.Bot, "LinkageOtkSendTarget") == body;
+        });
+        Check("Do not search a second normal summon", "an active Link can use the replacement spell", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(9726841) });
+            f.Bot.GetType().GetField("NormalSummoned", Flags).SetValue(f.Bot, true);
+            f.Add(63288574, 0, CardLocation.MonsterZone, 5);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(3431737, 1, CardLocation.MonsterZone);
+            return ((int[])Call(f.Bot, "PlanEngageSearch", new[] { 26077387, 9726840 }))[0] == 9726840;
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

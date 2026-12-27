@@ -2350,6 +2350,8 @@ namespace WindBot.Game.AI.Decks
             {
                 PendingFieldPenalty.Clear();
                 PendingFieldPenalty.AddRange(PowerDeclaration.Take(PowerMode));
+                Audit("Power resolved declared=" + string.Join(",", PendingFieldPenalty) +
+                    " outstanding=" + string.Join(",", PendingFieldPenalty.Except(PowerAttributes)));
             }
             if (link.IsActivateCode(CardId.DimensionShifter))
                 ShifterThroughTurn = Duel.Turn + 1;
@@ -4066,9 +4068,14 @@ namespace WindBot.Game.AI.Decks
                 (!Duel.MainPhase.CanBattlePhase || !Bot.HasAttackingMonster());
         }
 
+        private bool FieldWillBeLost()
+        {
+            return PendingFieldPenalty.Any(bit => !PowerAttributes.Contains(bit));
+        }
+
         private bool CanSetInteraction()
         {
-            return (Util.IsTurn1OrMain2() || ClosingWithoutBattle()) && Bot.GetSpellCountWithoutField() < 4;
+            return !FieldWillBeLost() && (Util.IsTurn1OrMain2() || ClosingWithoutBattle()) && Bot.GetSpellCountWithoutField() < 4;
         }
 
         private bool TripleTacticsTalentEffect()
@@ -4484,6 +4491,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool ShouldSetFallenAndVirtuousFromAlbion()
         {
+            if (FieldWillBeLost()) return false;
             if (Duel.Phase != DuelPhase.End || Bot.GetSpellCountWithoutField() >= 4 ||
                 Bot.HasInSpellZone(CardId.TheFallenAndTheVirtuous))
                 return false;
@@ -4618,7 +4626,7 @@ namespace WindBot.Game.AI.Decks
                 !ReactionOffers.Contains(Card) || ReactionStateKey != GetDecisionObservationKey() ||
                 DefaultCheckWhetherCardIsNegated(Card) || SpellsSetThisTurn.Contains(Card) ||
                 !EmptyMainMonsterZone() || Bot.GetMonsterCount() != 1 || GraveRedirectActive() ||
-                OwnLinkagePending() || Enemy.GetMonsterCount() != 0) return false;
+                OwnLinkagePending() || Enemy.GetMonsters().Any(c => !CanPressPastMonster(c))) return false;
             var threat = Duel.CurrentChainInfo[0];
             if (threat.Targets.Count != 1) return false;
             var source = threat.Targets.First();
@@ -5213,7 +5221,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             // A second unresolved copy cannot reuse the first copy's fuel or
             // empty Extra Monster Zone. Battle replacements are separate chains.
-            if (OwnLinkagePending())
+            if (OwnLinkagePending() || PendingAttackGroupRemoval())
                 return false;
             if (!EmptyMainMonsterZone() ||
                 !Bot.GetMonsters().Concat(Bot.GetSpells()).Any(card => card != Card) ||
@@ -6893,6 +6901,18 @@ namespace WindBot.Game.AI.Decks
                         id == CardId.WidowAnchor || id == CardId.Lemnisgate && CanProfitablySearchLemnisgate()));
                     priority = priority.OrderByDescending(id => id == search).ToArray();
                 }
+            }
+            // A second Raye in hand cannot use the normal summon already
+            // spent on this turn. Keep a real follow-up on the live Link,
+            // even when the learned order still asks for another starter.
+            if (NormalSummoned && RetainPlannedReplacement(CardId.Linkage) &&
+                !GetBattleRoute().CanPress && !CanProfitablySearchLemnisgate() &&
+                (Bot.HasInExtra(CardId.Kagari) && !KagariSummoned ||
+                    Bot.HasInExtra(CardId.Zero) && !ZeroSummoned) &&
+                priority.FirstOrDefault(id => Bot.HasInDeck(id)) == CardId.Raye)
+            {
+                Audit("search missing=replacement normal spent");
+                return new[] { CardId.Linkage }.Concat(priority).Distinct().ToArray();
             }
             return priority;
         }
@@ -11932,7 +11952,7 @@ namespace WindBot.Game.AI.Decks
             var result = new List<GuardedRoute>();
             // Check again after each resolution. Meeting the declaration
             // restores the closing sets, as does starting a new turn.
-            if (PendingFieldPenalty.Any(bit => !PowerAttributes.Contains(bit))) return result;
+            if (FieldWillBeLost()) return result;
             bool reserveRefill = CanReserveRefill() &&
                 (Bot.HasInSpellZone(CardId.PowerOfTheDuelist) ||
                     routes.Any(r => r.Name == nameof(SetPower) && r.Offer != null &&
@@ -12026,6 +12046,12 @@ namespace WindBot.Game.AI.Decks
 
             // A closing set can never pre-empt a play or a committed Linkage
             // cost. Recheck its slot and hand constraints at the current prompt.
+            // An early return from PlanClosingSets leaves RoutineSet unset.
+            // Guard fallback dispatch too, but keep immediate costs available.
+            if (branch.Handler.Type == ExecutorType.SpellSet && FieldWillBeLost() &&
+                branch.Name != nameof(SetUrgentLinkageFuel) && branch.Name != nameof(SetPlannedLinkageFuel) &&
+                branch.Name != nameof(ReserveBattleRestart) && branch.Name != nameof(AreaZeroSetForJammingWaves))
+                return false;
             if (branch.RoutineSet && StrategicPlan != null &&
                 StrategicPlan.Alternatives == promptRoutes && StrategicPlan.ClosingSets != null)
             {
