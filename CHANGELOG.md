@@ -1,13 +1,119 @@
 # MDPro4 Duel AI · Changelog
 
+[Play a deck](WindBot/README.md) · [Explore cards](DeckWorkshop/README.md) · [Compare bots](Arena/README.md) · [Train SKYNET](SKYNET/README.md)
+
+**[Latest changes](#latest-changes)** · [2026 highlights](#2026-highlights) · [Inherited WindBot releases](WindBot/CHANGELOG.md)
+
 ## Latest changes
 
 ### 27 December 2026
 
+**[21 more Solo opponents](WindBot/CHANGELOG.md#december-2026-solo-deck-guide)** · [11 launch aliases](WindBot/README.md#executor-names-across-imports) · [Refreshed card library](DeckWorkshop/README.md#included-data-and-provenance)
+
+Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
+
 <!-- newest first -->
+- **Sky Striker 2026 Alter** · Integrates the December WindBot core and Solo roster while retaining the Alter executor, deck and local decision checks.
 - **Sky Striker 2026 Alter** · Preserves summon space through tribute costs and keeps a second Kagari available for the attack turn.
 - **Sky Striker 2026 Alter** · Uses direct attacks to prepare Linkage attributes, checks removal under a pending summon and compares paid draws with material already available. Holds Maxx "C" until there is public summon evidence.
 - **Sky Striker 2026 Alter** · Rechecks a surviving blocker before replacing Zero and searches for a fresh attacker when a negate has no target. Checks whether Power can fund a finish before granting LP.
 - **Sky Striker 2026 Alter** · Keeps artwork checks compatible with both raw and normalized card IDs after the WindBot identity change.
 - **Sky Striker 2026 Alter** · Distinguishes visible field stat bonuses from unresolved defenses and saves attacks and removal for actual blockers.
 - **Sky Striker 2026 Alter** · Protects a draw for the next attack turn, checks whether a split can actually summon both pilots and prioritizes a reachable finish before spending the normal summon.
+- **[WindBot import history](WindBot/README.md#review-windbot-updates)** · Look up all 46 ports and 14 skipped revisions through `9be8d61`. Cat Synchro was the last new executor.
+- **Duel client** · A Side Deck size error now reports a deck issue instead of naming a card.
+- **Dragon Knight** · A face-down card with cached stats no longer gets picked as a visible threat. Debug logs hide its identity.
+- **Duel client** · If the host requires an undo, the bot now returns an offered card and keeps its next planned selection.
+- **The Crimson King** · Both printings of Quetzacoatl now match the planned revival without confusing it with the negate.
+- **Shaddoll** · A missing database, deck or executable during evidence collection now fails the check.
+- **Rush** · Alternate Yamiruler keeps its Trap Hole protection, and different Monster Reborn printings count together.
+- **Witchcraft 2026** · The planner sees both alternate-art Link Monsters and can still turn I:P into the offered S:P.
+- **Mikanko** · Run the [post-Storm scenario](WindBot/Guides/DeckReference.md#mikanko-executor) with the bundled deck using `--synthetic-storm`.
+- **Solo** · The new opponents use familiar card names in the German, Spanish, Italian, Portuguese and both Chinese menus.
+- **Documentation** · The SQLite source notes render with their original line spacing.
+- **Shaddoll** · Check when to save the last Flip monster, when to summon Winda and when a negate has a live target.
+- **[PR #11](https://github.com/ElderLich/SKYNET/pull/11)** · Improve Shaddoll openings, Winda control and recovery.
+- **[PR #10](https://github.com/ElderLich/SKYNET/pull/10)** · Give Toon recovery lines and battle finishes after a missed FTK.
+- **[PR #9](https://github.com/ElderLich/SKYNET/pull/9)** · Use Witchcrafter protection and graveyard resources in 2026 lines.
+- **[PR #8](https://github.com/ElderLich/SKYNET/pull/8)** · Plan Mikanko continuations around Cyber Slash.
+- **Bakura** · [Destiny Board](WindBot/Guides/DeckReference.md#bakura--destiny-board) now plays the released Ruler of Demise (`90249148`) directly from Standard data.
+- **Workshop** · Explore 15,250 Standard cards and 4,264 Rush cards with [refreshed scripts and relationships](DeckWorkshop/README.md#included-data-and-provenance).
+- **Solo** · Choose Chaos, HERO Beat, Monarch and Cyberse by name. [Older launch commands](WindBot/README.md#executor-names-across-imports) still work.
+- **Contributors** · Follow each update here. New commits are checked for a changelog entry in [validation](CONTRIBUTING.md#record-each-change).
+
+<details>
+<summary>WindBot imports · Open the individual changes and source commits</summary>
+
+<!-- WindBot imports -->
+- [0206175](https://github.com/IceYGO/windbot/commit/0206175923e34c444f0798d90a3de2c07e801ed8) · Identify the Winter Raven cards in all eleven Ashtra menu descriptions.
+- [9be8d61](https://github.com/IceYGO/windbot/commit/9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4) · Find the new opponents and the level changes in the [December deck guide](WindBot/CHANGELOG.md#december-2026-solo-deck-guide).
+- [de58768](https://github.com/IceYGO/windbot/commit/de58768030f5c4d895b645fd6ea240c09c2b8b45) · [Classic card effects](WindBot/README.md#classic-card-effects) for Rescue Cat, Dark Strike Fighter, Goyo Guardian and Brionac.
+- [b67791d](https://github.com/IceYGO/windbot/commit/b67791dc6907a015cca7894f624903e65035bb33) · Add Cat Synchro and its Rescue Cat lines.
+- [bbd328b](https://github.com/IceYGO/windbot/commit/bbd328bf460e6828949896cc34cecce85b472724) · Refresh Debris Plant and move three Xyz and Synchro bots to level 3.
+- [a7fdc98](https://github.com/IceYGO/windbot/commit/a7fdc98c5a3e8558505abad4eb250385a479d030) · Add Dragon Ruler, Inzektor and Legendary Six Samurai.
+- [0fc60dc](https://github.com/IceYGO/windbot/commit/0fc60dcbd59bc0063e7b0038bce39b394b65fbab) · Add Classic Good Stuff, Advanced Ritual Art and Zombie Swarm.
+- [46d7157](https://github.com/IceYGO/windbot/commit/46d7157b410fe1f837c8d9914cfe902b623c3c2a) · Seed independent bot workers with system randomness.
+- [4440504](https://github.com/IceYGO/windbot/commit/444050497e72df91b46ffc71a1144f19290faa46) · Separate artwork IDs, current names and original rule names.
+- [770bebf](https://github.com/IceYGO/windbot/commit/770bebfdc988c2bc1f468010435b2c1607cb5aab) · Keep a discard for Lubellion when choosing Albaz materials.
+- [d0b214f](https://github.com/IceYGO/windbot/commit/d0b214fbc4768ef19696bda7ee0356b7abc83108) · Improve Dragon Knight draws and classic deck responses.
+- [f5723a3](https://github.com/IceYGO/windbot/commit/f5723a35cf5cfc8ac9d216544c7ca059886a9ef6) · Fall back to printed types when live card data is missing.
+- [e4a72fe](https://github.com/IceYGO/windbot/commit/e4a72feb89a2bee064c2d8f3443e6cbd7e84f18c) · Add Amazoness and its Fusion routes to Solo.
+- [d3d7184](https://github.com/IceYGO/windbot/commit/d3d71845ac1267b2dddccdf294d39b627e2c70dc) · Use the actual effect source in later selection callbacks.
+- [9975d77](https://github.com/IceYGO/windbot/commit/9975d77b4ae1ff087ad21f9032da5d0b6dfae7c2) · Refine Crackdown timing and Link removal priorities.
+- [1ce3cc8](https://github.com/IceYGO/windbot/commit/1ce3cc8d8a591af8853db7c3ef2ce67dac5f97cd) · Allow a repeatable random seed for standalone bot choices.
+- [36ef576](https://github.com/IceYGO/windbot/commit/36ef5769e84201c883a486563be809e009b4f276) · Support GoFirst for standalone and HTTP launches.
+- [c11d08b](https://github.com/IceYGO/windbot/commit/c11d08b55be99dcccd20a2e460c193c863f8571f) · Choose first by default and honor deck-specific opening choices.
+- [8c432e4](https://github.com/IceYGO/windbot/commit/8c432e437f75056f543b9b447ece0e04d740279b) · Order fallback selections by hint and card location.
+- [1f77b51](https://github.com/IceYGO/windbot/commit/1f77b51eedb62b2d12340e64e8981fd93ded780f) · Clarify WindBot chain timing and activation checks.
+- [082e259](https://github.com/IceYGO/windbot/commit/082e259c40c1534fcda4c1bfafe3bd6dcd184422) · Align Solo rule compatibility for the updated deck lists.
+- [55cb8f4](https://github.com/IceYGO/windbot/commit/55cb8f4cb6de62bbb7be7307df16078c736f04be) · Add Agents, Six Samurai and five more classic opponents.
+- [a4a6a9b](https://github.com/IceYGO/windbot/commit/a4a6a9b7d00e10ecd42ba03577a499e010e5fbf3) · Open six rebuilt decks for Solo and refresh Cyberse and Mathmech.
+- [8f850e2](https://github.com/IceYGO/windbot/commit/8f850e2a0c3151fbc43f2b7f9ba6be8d4a898117) · Reserve deck space for Lightsworn mills and revise classic plays.
+- [673e1d9](https://github.com/IceYGO/windbot/commit/673e1d92dfefa78cea7544bb901c95d2728f0df1) · Respect Mudragon and Barrier protection on opposing boards.
+- [b292a3c](https://github.com/IceYGO/windbot/commit/b292a3c01a792bd76d33cf5de73d12d0b1a1b3be) · Track Salamangreat restrictions and refine material selection.
+- [e44ee4e](https://github.com/IceYGO/windbot/commit/e44ee4eb2b475a446d905749c8c5be7ba2f85f5b) · Account for freed zones when summoning from the Extra Deck.
+- [6c17d36](https://github.com/IceYGO/windbot/commit/6c17d362cebbfc2af2ed332891f959738400c23d) · Compare current card names when choosing materials.
+- [29f3304](https://github.com/IceYGO/windbot/commit/29f33044ba8635926eaa5fc0e3959b305750d0b4) · Restore missing handlers and share Knightmare and Borreload plays.
+- [0c56a15](https://github.com/IceYGO/windbot/commit/0c56a15f3590af7f381d633ffde55ea89336ea11) · Avoid protected targets in shared removal and Lightsworn plays.
+- [88021f1](https://github.com/IceYGO/windbot/commit/88021f12a73a95d86f0135aa9695499a0c64b49d) · Replan attacks after a battle replay changes the defenders.
+- [a79e8cb](https://github.com/IceYGO/windbot/commit/a79e8cb2367b041491d79e86b03fd87f7bbdd9a3) · Share Forbidden Lance and Monster Reborn decisions.
+- [3a1084d](https://github.com/IceYGO/windbot/commit/3a1084d22df4132210dc168d7bcf2efdb03c562b) · Improve Rank V targeting and classic Solo plays.
+- [5d764a2](https://github.com/IceYGO/windbot/commit/5d764a26e65860fdceddfa10fd6e481cb891e581) · Refine Book of Moon, Torrential Tribute and Dark Hole timing.
+- [19fd9a3](https://github.com/IceYGO/windbot/commit/19fd9a3549bbfae040eca93926d3c196a4a421a7) · Recognize targeting protection from other cards on the field.
+- [cf3983d](https://github.com/IceYGO/windbot/commit/cf3983dfb90b5dd823df97de1e8ae00474276986) · Preserve activation indexes in both action menus.
+- [75c37c2](https://github.com/IceYGO/windbot/commit/75c37c24cdb77f784d061405ac72901863c951a5) · Document the bundled SQLite sources and YGOSharp boundaries.
+- [afba8fe](https://github.com/IceYGO/windbot/commit/afba8fe1b90f10c01fd020c052d850351c3e31a5) · Exit promptly when WindBot cannot find its card database.
+- [804a012](https://github.com/IceYGO/windbot/commit/804a012fa976a4729ae9abbc7ea021b9a4af819f) · Open quoted database paths without creating missing files.
+- [628c6b1](https://github.com/IceYGO/windbot/commit/628c6b148f8e7853b912b51ec4f98d4981c2effe) · Isolate standalone bot randomness by worker thread.
+- [5e952a2](https://github.com/IceYGO/windbot/commit/5e952a200e64f95a2b465fc6d7fab282d4c53da2) · Move Ashtra and Labrynth to Solo level 5.
+- [9a321ac](https://github.com/IceYGO/windbot/commit/9a321ac73d767f1915ca93bd632cbb0b0a0dce86) · Give Ashtra its Winter Raven opening and recovery lines.
+- [8ccba1f](https://github.com/IceYGO/windbot/commit/8ccba1f34f49fd719becab61ec1251fa2b2adff7) · Allow a finishable selection to end before the first pick.
+- [84e33f8](https://github.com/IceYGO/windbot/commit/84e33f8db5072d9c4cfd12facf97da945643365d) · Separate Dragon Knight decisions from the older Magician bot.
+- [a3f0d72](https://github.com/IceYGO/windbot/commit/a3f0d726b96cffbf1ae43030a10912ff04baff36) · Bring the merged Dark Magician list to Dragon Knight.
+- [83134f5](https://github.com/IceYGO/windbot/commit/83134f5fd78de82b8a6a37ae4758b367fdd8450c) · Complete Ashtra’s Lilith package from the merged list.
+
+</details>
+
+## 2026 highlights
+
+### December · More matchups
+
+- **Solo** · Mikanko replans attack targets when the field changes. The experimental Toon FTK bot joins the Classic group. [Mikanko](https://github.com/ElderLich/SKYNET/pull/6) · [Toon](https://github.com/ElderLich/SKYNET/pull/7)
+- **WindBot** · Witchcraft finds its best pair without sorting every candidate. The Crimson King launcher supports Unity 6.7 and the sync tool finds the renamed game checkout. [December maintenance](https://github.com/ElderLich/SKYNET/compare/1a0af5c2...af05bf32)
+
+### November · From a deck list to a live duel
+
+| Date | What changed |
+| --- | --- |
+| 26 Nov | **Solo** gained eleven coordinated menus, translated Rush decks, a safe sync path for game assets and a dedicated Rush section. Dark Magician the Dragon Knight took its current name. Raise Moon stayed available for explicit testing. [Solo sync](WindBot/README.md#sync-the-mdpro4-solo-bots) |
+| 26 Nov | **Arena** gained duel traces and a Shaddoll challenge. Rush decisions now use public battle information. Pull requests gained build summaries, packages and issue forms. [Duel traces](WindBot/README.md#duel-traces) |
+| 15–26 Nov | **Community decks** brought Witchcraft 2026, Sky Striker 2026, Blue-Eyes improvements and Shaddoll 2025. [Deck notes and checks](WindBot/Guides/DeckReference.md) |
+| 2–3 Nov | **Deck Workshop** made Standard and Rush card text and Lua available offline. A Standard deck can become a C# starter. Bakura brought Destiny Board to Solo. [Open the example](README.md#first-visit-open-the-example-deck) |
+| 2 Nov | **WindBot** returned alongside SKYNET and Arena as a separate client. The Crimson King set the planner pattern. Dark Magician, Raise Moon, Metalmorph and Odion joined the collection, followed by Voiceless route and recovery work. [Workspace split](https://github.com/ElderLich/SKYNET/commit/e8f1121d) · [First imports](https://github.com/ElderLich/SKYNET/commit/4e4e7748) |
+
+### October · First experiments
+
+- **20 Oct · SKYNET** began as Asterion. The project introduced a policy for legal choices, opt-in episode capture, offline learning and frozen evaluation. [First commit](https://github.com/ElderLich/SKYNET/commit/a221624a) · [Learning workflow](SKYNET/README.md#can-it-teach-itself)
+- **20 Oct · Arena** added native matches, deck profiles, decision explanations and comparison runs. Old School, Swordsoul Tenyi and Chimera supplied early test cases. [Policy notes](SKYNET/Research/PolicyNotes.md) · [October history](https://github.com/ElderLich/SKYNET/compare/a221624a...57abaf7f)
+
+The highlights summarize the repository before per-commit entries began. The [original WindBot changelog](WindBot/CHANGELOG.md) covers the inherited client through Elfnote. Upstream links on newer entries identify the exact source of each port.

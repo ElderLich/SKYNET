@@ -40,9 +40,12 @@ namespace WindBot.Game.AI
             return Program.Rand.Next(1, 4);
         }
 
+        /// <summary>
+        /// Go first as default behavior
+        /// </summary>
         public virtual bool OnSelectHand()
         {
-            return Program.Rand.Next(2) > 0;
+            return true;
         }
 
         /// <summary>
@@ -401,7 +404,7 @@ namespace WindBot.Game.AI
 
         private bool DefaultNoExecutor()
         {
-            return Executors.All(exec => exec.Type != Type || !Card.IsOriginalCode(exec.CardId));
+            return Executors.All(exec => exec.Type != Type || Card.Id != exec.CardId);
         }
     }
 }

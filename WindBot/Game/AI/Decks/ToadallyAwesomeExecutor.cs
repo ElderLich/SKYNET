@@ -1,5 +1,6 @@
 ﻿using YGOSharp.OCGWrapper.Enums;
 using System.Collections.Generic;
+using System.Linq;
 using WindBot;
 using WindBot.Game;
 using WindBot.Game.AI;
@@ -107,11 +108,6 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, OtherMonsterEffect);
         }
 
-        public override bool OnSelectHand()
-        {
-            return true;
-        }
-
         public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
         {
             if (!defender.IsMonsterHasPreventActivationEffectInBattle())
@@ -148,7 +144,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool SurfaceEffect()
         {
-            AI.SelectCard(
+            int[] targets = {
                 CardId.ToadallyAwesome,
                 CardId.HeraldOfTheArcLight,
                 CardId.SwapFrog,
@@ -157,7 +153,10 @@ namespace WindBot.Game.AI.Decks
                 CardId.DupeFrog,
                 CardId.Ronintoadin,
                 CardId.GraydleSlimeJr
-                );
+            };
+            if (Card.IsCode(CardId.MonsterReborn))
+                return DefaultMonsterReborn(targets);
+            AI.SelectCard(targets);
             return true;
         }
 
@@ -385,7 +384,7 @@ namespace WindBot.Game.AI.Decks
             else if (Duel.Phase == DuelPhase.Standby)
             {
                 if (DefaultCheckWhetherCardIsNegated(Card)) return false;
-                SelectXYZDetach(Card.Overlays);
+                SelectXYZDetach(Card.Overlays.ToList());
                 if (Duel.Player == 0)
                 {
                     AI.SelectNextCard(
@@ -438,7 +437,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (monster.IsCode(CardId.ToadallyAwesome) && monster.Attack <= 2200)
                 {
-                    SelectXYZDetach(Card.Overlays);
+                    SelectXYZDetach(Card.Overlays.ToList());
                     AI.SelectNextCard(monster);
                     return true;
                 }
@@ -447,7 +446,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (monster.IsCode(CardId.SkyCavalryCentaurea) && monster.Attack <= 2000)
                 {
-                    SelectXYZDetach(Card.Overlays);
+                    SelectXYZDetach(Card.Overlays.ToList());
                     AI.SelectNextCard(monster);
                     return true;
                 }
@@ -456,7 +455,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (monster.IsCode(CardId.DaigustoPhoenix) && monster.Attack <= 1500)
                 {
-                    SelectXYZDetach(Card.Overlays);
+                    SelectXYZDetach(Card.Overlays.ToList());
                     AI.SelectNextCard(monster);
                     return true;
                 }
@@ -525,7 +524,7 @@ namespace WindBot.Game.AI.Decks
         {
             foreach (CardExecutor exec in Executors)
             {
-                if (exec.Type == Type && Card.IsOriginalCode(exec.CardId))
+                if (exec.Type == Type && Card.Id == exec.CardId)
                     return false;
             }
             return Card.IsSpell();
@@ -535,7 +534,7 @@ namespace WindBot.Game.AI.Decks
         {
             foreach (CardExecutor exec in Executors)
             {
-                if (exec.Type == Type && Card.IsOriginalCode(exec.CardId))
+                if (exec.Type == Type && Card.Id == exec.CardId)
                     return false;
             }
             return Card.IsTrap() && DefaultTrap();
@@ -545,13 +544,13 @@ namespace WindBot.Game.AI.Decks
         {
             foreach (CardExecutor exec in Executors)
             {
-                if (exec.Type == Type && Card.IsOriginalCode(exec.CardId))
+                if (exec.Type == Type && Card.Id == exec.CardId)
                     return false;
             }
             return Card.IsMonster();
         }
 
-        private void SelectXYZDetach(List<int> Overlays)
+        private void SelectXYZDetach(IEnumerable<int> Overlays)
         {
             if (Overlays.Contains(CardId.GraydleSlimeJr) && Bot.HasInHand(CardId.GraydleSlimeJr) && !Bot.HasInGraveyard(CardId.GraydleSlimeJr))
                 AI.SelectCard(CardId.GraydleSlimeJr);

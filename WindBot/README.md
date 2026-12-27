@@ -61,9 +61,21 @@ regression harness with the matching database:
 Tools\Executors\Toon\Test-ToonFTK.bat "PATH_TO_CARDS.CDB"
 ```
 
-These fixtures are not native duel tests. The original experimental branch
-was tested in Arena; the isolated integration into current main requires
-a fresh build and regression/duel validation.
+The limited-Table #320 fixture holds the remaining Table and checks the
+Bookmark search. The World reset checks distinguish the limited route
+from the three-Table #43 route, which saves the reset during Magician's
+search. See [Toon routes and validation](Guides/DeckReference.md#toon)
+for the native scenarios, test results and limits.
+
+### Toon Extra Deck options
+
+The normal burn line takes priority. With battle available the bot projects
+direct damage, including Ultimate and a possible Main Phase 2 Cannon finish.
+Control can turn a spent Rabbit into Ultimate for pressure or recovery while
+retaining an interruption. Spare bodies can make I:P into S:P or Dharc.
+The last-resort Tornado, Exciton, S:P and Zeus lines retain their separate
+resource checks. The bot has no dedicated Karmael, Ophion or Dark Rebellion
+route and does not plan Zeus's optional overlay refill.
 
 ## Duel traces
 
@@ -92,9 +104,16 @@ When launching `WindBot.exe` directly, pass `Key=Value` arguments. Quote the ent
 | `Host`, `Port`, `HostInfo`, `Version` | Set the duel server, port, room password and protocol version. |
 | `DbPath`, `Config` | Set the card database or load additional options from a file. Command-line values take precedence. |
 | `Debug`, `LogPath`, `Chat` | Enable detailed diagnostics, append a log to an explicit path, or control bot chat. Use a Debug build for movement and start/result messages. |
+| `GoFirst` | Use `GoFirst=True` or HTTP `gofirst=true` to choose first when offered. False leaves the choice to the executor. |
+| `Seed` | Set a nonzero integer (HTTP `seed`) for the standalone bot’s random decisions. Zero chooses a fresh seed. This leaves the duel engine and opponent independent. |
+| `UsePreErrataEffects` | Leave this off for the bundled scripts. On a host running historical scripts, `UsePreErrataEffects=True` enables matching decisions in supported classic decks. [Classic card effects](#classic-card-effects) |
 | `Hand` | Force the rock-paper-scissors choice for a fixture. Use 1 for scissors, 2 for rock or 3 for paper. |
 | `TraceData`, `TraceRoom`, `TraceMatchOrder` | Enable structured capture in an absolute, non-root directory and optionally identify the room and match order. Capture is off by default. |
 | `ServerMode`, `ServerPort`, `ServerBindAddress` | Start the HTTP launcher, choose its port and select the local address it listens on. |
+
+### Classic card effects
+
+The duel host runs the card scripts. To reproduce the 2008 Cat Synchro combinations, the host needs the original effects of Rescue Cat and Dark Strike Fighter. The 2009 Blackwing lines depend on the older effects of Goyo Guardian and Brionac, Dragon of the Ice Barrier. The command-line flag only changes the bot’s decisions. It does not install scripts or change the host’s rules.
 
 ## Server mode
 
@@ -138,9 +157,47 @@ Use the same menu order in every language. Put Standard entries before `# Rush S
 
 To withhold an unfinished bot, register it as `NotFinished`, add its ID and reason to `SOLO_EXCLUSIONS`, and remove its entries from every roster. Sync removes previously published entries for those IDs. Raise Moon is currently withheld and remains available to developers through `Deck=RaiseMoon`. [Solo roster exclusions](Tools/Sync/rosters.py)
 
-The sync also migrates published deck renames. For Dark Magician the Dragon Knight, it carries the original Unity GUID to the renamed executor and removes the superseded deck file from both checkouts. If you edited either retired file locally, the preview identifies the file to reconcile before publishing.
+### Executor names across imports
 
-Bakura's Destiny Board list uses unrestricted rules and prerelease card `100268007`. The game checkout's `Expansions/ygopro-super-pre.ypk` supplies its card data and script. A standalone host needs compatible data as well. [Bakura setup](Guides/DeckReference.md#bakura--destiny-board)
+Use the local name for `Deck=`, `<Name>Executor.cs` and `AI_<Name>.ydk` when applying upstream changes. Older `Deck=` commands still select the same bot. Only the local registration enters the random pool. An explicit `DeckFile` path still needs to point to a real file.
+
+| Upstream or former name | Local name | Solo deck |
+| --- | --- | --- |
+| `Agents1103` | `Agents` | Agents (2011) |
+| `Chaos408` | `Chaos` | Chaos (2004) |
+| `GoodStuff506` | `ClassicGoodStuff` | Classic Good Stuff (2007) |
+| `HeroBeat1103` | `HeroBeat` | HERO Beat (2011) |
+| `LSixSamurai` | `LegendarySixSamurai` | Legendary Six Samurai |
+| `Monarch506` | `Monarch` | Monarch (2007) |
+| `RitualArt506` | `AdvancedRitualArt` | Advanced Ritual Art (2007) |
+| `SirokamiDarkMagician` | `DarkMagicianTheDragonKnight` | Dark Magician the Dragon Knight |
+| `SixSamurai506` | `SixSamurai` | Six Samurai (2007) |
+| `Zombie506` | `ZombieSwarm` | Zombie Swarm (2007) |
+| `ST1732` | `Cyberse` | Cyberse |
+
+Keep [launch aliases](Game/AI/DecksManager.cs) and [sync migrations](Tools/Sync/rosters.py) together. The sync replaces old Solo entries, keeps the Unity asset GUID and retires known copies of the old source and deck files. Preview reports locally edited files or conflicting metadata for manual reconciliation. The sync tests above check the aliases against the shipped registrations and resources.
+
+Bakura's Destiny Board list uses unrestricted rules. The bundled Standard database and scripts now include Dark Necrofear, the Ruler of Demise (`90249148`). Use the same Standard snapshot on the bot and duel host. [Bakura setup](Guides/DeckReference.md#bakura--destiny-board)
+
+## Review WindBot updates
+
+The [import receipt](executor-provenance.json) maps **46 accepted revisions** to their individual SKYNET commits and explains **14 skips** from the [60-commit review](https://github.com/IceYGO/windbot/compare/dec0535...9be8d61). The review reached [9be8d61](https://github.com/IceYGO/windbot/commit/9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4) on 27 December 2026. [Cat Synchro](https://github.com/IceYGO/windbot/commit/b67791dc6907a015cca7894f624903e65035bb33) was the last executor addition. An earlier Ashtra description was reconciled after the release notes. Resume from the reviewed upstream tip, even if a local fix or an earlier port landed later.
+
+For the next review, use Git and PowerShell from the workspace root with a current read-only sibling checkout of [IceYGO/windbot](https://github.com/IceYGO/windbot). Compare its local `master` with the remote SHA before listing new changes.
+
+```powershell
+$sync = (Get-Content -Raw WindBot/executor-provenance.json | ConvertFrom-Json).windbot_sync
+git -C ../windbot ls-remote origin refs/heads/master
+git -C ../windbot rev-parse master
+git -C ../windbot log --reverse --oneline "$($sync.last_reviewed)..master"
+git log --first-parent --format="%h %s %(trailers:key=WindBot-Upstream,valueonly)" --grep="^WindBot-Upstream:"
+```
+
+1. Check each diff against local gameplay, traces, launch options and the [executor name map](#executor-names-across-imports). Leave `52f273f` out. Keep the local Voiceless Voice executor and deck intact, including in mixed updates.
+2. Port each accepted revision in its own commit with its original author, a descriptive body, a full `WindBot-Upstream:` trailer and a [changelog entry](../CONTRIBUTING.md#record-each-change). Commit local improvements separately.
+3. Build both configurations, run the affected checks and [preview the Solo sync](#sync-the-mdpro4-solo-bots). Record the range, source-to-local mappings, adaptations and skip reasons in a new `windbot_sync.reviews` entry. Update the tip fields only after accounting for the whole range.
+
+The Solo menus place Gravekeepers, Evilswarm and Graydle in the local anti-meta group. These are provisional menu choices. The original PR snapshots in the receipt describe the first imports. See [executor origins](Guides/DeckReference.md#executor-origins) for current names and deck sizes.
 
 ## BotWrapper
 
@@ -160,5 +217,7 @@ The repository includes the selected MDPro4 dialogs and roster. `Dialogs/default
 | Frozen Arena matches | Results against the recorded opponents with the recorded settings. Keep match counts and individual duels separate. |
 
 Multiple effects can queue selections in one chain. When debugging a wrong target, verify which effect owns the prompt and whether a queued selection was left behind. [Selection contract](Guides/ExecutorAuthoring.md#route-each-prompt-at-its-actual-stage)
+
+The client uses [YGOSharp.Network](YGOSharp.Network/) for packet framing, [OCGWrapper](YGOSharp.OCGWrapper/) for card records and [shared enums](YGOSharp.OCGWrapper.Enums/) for protocol constants. See the [Mono.Data.Sqlite source notes](ThirdParty/Mono.Data.Sqlite/README.md) and [bundled SQLite hashes](ThirdParty/sqlite/README.md).
 
 WindBot derives from the YGOPro/WindBot ecosystem and retains its original attribution. [License](LICENSE) · [YGOPro](https://github.com/Fluorohydride/ygopro) · [YGOSharp](https://github.com/IceYGO/ygosharp) · [SRVPro](https://github.com/mycard/srvpro) · [Upstream WindBot Arena](https://github.com/mercury233/windbot-arena) · [Original template generator](https://mercury233.me/windbot/gen.html)

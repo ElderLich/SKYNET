@@ -7,15 +7,254 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | Deck or topic | What you can check |
 | --- | --- |
 | [The Crimson King](#the-crimson-king) | RDA planner scheduling, fixed hands and frozen memory settings |
+| [Toon](#toon) | FTK priority, Ultimate damage, Mind Scan and Link decisions |
+| [Mikanko](#mikanko-executor) | Ohime continuations, post-Storm and Cyber Slash scenarios |
 | [Rush Duel](#rush-duel) | Eight registrations, card effects, prompt allocations and rematch cleanup |
 | [Metalmorph and Odion](#personal-executor-checks) | Effect selection, prompt ownership and the rejected Odion candidate |
 | [Witchcraft 2026](#witchcraft-2026-executor) | Planner, graveyard effects and fixed-opening guide |
 | [Voiceless](#voiceless-voice-routes-and-recovery) | Ritual setup and recovery after interruption |
 | [Sky Striker 2026](#sky-striker-2026-executor) | Planner, battle, recovery and mirror fixtures |
-| [Destiny Board](#bakura--destiny-board) | Bakura's prerelease database overlay and native scenarios |
+| [Destiny Board](#bakura--destiny-board) | Bakura's Standard data and native scenarios |
 | [Blue-Eyes 2025](#blue-eyes-2025) | Spirit revival targets, Tyrant Dragon trap selection and callback checks |
 | [Shaddoll 2025](#shaddoll-2025-executor) | Lev/Void routes, quick Fusions, suite and match records |
 | [Import provenance](#executor-origins) · [Recorded comparisons](#recorded-validation-and-arena-results) | Revisions, tested binaries and opponent-specific results |
+
+## Toon
+
+Use the experimental `Toon` registration with the supplied three-Table
+`AI_Toon.ydk`. Build with Visual Studio MSBuild for .NET Framework 4.8.
+The isolated smoke runner needs 64-bit Python 3.11+, a compatible Windows
+x64 MDPro4 server and its matching Data directory, including `script.zip`
+and `locales/en-US/cards.cdb`. From the workspace root, run the following
+commands with a fresh output directory and your installed game paths.
+
+```powershell
+msbuild WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+msbuild WindBot/WindBot.sln /p:Configuration=Release /p:Platform="Any CPU"
+WindBot/Tools/Executors/Toon/Test-ToonFTK.bat "D:/YourGame/Data/locales/en-US/cards.cdb"
+python WindBot/Tools/Executors/Toon/toon_native_smoke.py --server "D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --data-root "D:/YourGame/Data" --output-dir Artifacts/toon-validation
+```
+
+The executor keeps the opening burn plan first. If Ash stops Funny Dark
+Rabbit, the next idle menu determines whether Rabbit can still place
+Perfect Toon World. With no placement available, the bot can spend a
+search spell such as Toon Bookmark to get World and use the extra Normal
+Summon on Animimicat. Only a confirmed placement counts toward the loop.
+
+When World is missing, the current summon and activation menu determines
+whether Rabbit can place it. The bot tries available burn, revival and
+search actions before spending Cat to bring out a fresh Rabbit. That
+fallback needs a Rabbit in hand or deck and a World still in the deck.
+It can replace a spent Rabbit to keep Cat for the opponent's turn.
+Restoring World enables Box and Terror even after the last World search.
+A disabled Perfect Toon World no longer counts as a working field. If
+the first search was stopped, the next menu determines whether the field
+can still find a starter. When it cannot, Eyes and Box can switch to
+control. Before committing Cat or Magician to the burn route, the bot
+checks for remaining access to spells after exhausting the World searches.
+It preserves pending searches and possible recoveries. This check is
+conservative and does not prove that the remaining line can win.
+
+If the burn planner predicts only partial damage and its final step is
+Table for the first Blue, Toon can take an offered Terror instead when it
+can set and support it and battle is unavailable. The rule leaves lethal
+lines and the second Blue for fusion intact.
+The bot checks the next offer after each resolution. Opposing effects
+can still interrupt the recovery.
+
+When the last World is already face up, control checks what Rabbit could
+do next before World or Bookmark spends a search. If there is a monster
+to tribute, Toon can take Cat first. Rabbit still has value if Box can
+recycle World, the extra summon enables Cat or Cannon can finish. Cat
+can bring out Blue when Rabbit has no follow-up and Box is unavailable.
+With two other materials including Blue, an already used Cat can become
+Ultimate before battle if Terror is in hand or recoverable from the
+graveyard. The script must still offer the summon and recovery.
+
+On battle turns the bot checks whether Ultimate and the remaining
+attackers can finish, including an available Cannon line. Outside the burn
+route, Toon checks whether an offered deck search can supply the missing
+material before taking Rabbit. It rebuilds the recipe at the next actual
+summon offer. A recipe that spends Cannon must finish with battle damage
+alone. The bot prefers to retain Cannon when another recipe deals enough
+battle damage. The battle estimate also pairs non-direct attackers with
+weaker face-up attack-position monsters, using each target once and
+applying the usual battle safety checks. This greedy estimate excludes
+Blue from attacks over blockers, ignores piercing and does not anticipate
+responses. Battle selection checks the board again before targeting.
+
+The 16:04 observed-state fixture checks a second Blue from World, keeping
+Cannon through the fusion, Ultimate attacking directly for 4500 and Dark
+Magician of Destruction attacking Cross-Sheep for 2100. Cannon needs an
+actual Main Phase 2 summon offer and three bodies including itself to
+cover the remaining 1400 LP. The fixture checks that decision. The native
+suite does not reproduce this particular board.
+
+A newly summoned Blue-Eyes Toon Dragon contributes no attack damage that turn, even with
+Ultimate on the field. When a fresh Blue, a spent Rabbit and Cat would
+otherwise have to fuse together, Table can search a second Blue to keep
+Cat. The next idle menu must still offer Ultimate. When a direct attack
+or useful battle is unavailable, Toon can make a Link before battle.
+After checking other actions it can skip battle against known blockers.
+Debug logs list the attackers passed to Toon when the battle AI receives
+a nonempty attacker list. It checks LP and the actual summon offers again in
+Main Phase 2. Control can spend Rabbit while retaining Cat, recover Eyes
+for Mind Scan, or set a drawn Mind Scan. I:P can turn spare monsters into
+S:P on the opposing turn. If World is lost, I:P can use an unused Cat
+as material for S:P.
+Without that play, Cat can escape targeting by tributing itself for Blue
+when offered. Dharc requires a visible DARK revival prospect.
+Ultimate can dodge successive attacks even when the server asks a generic
+yes/no question on the second attack. That fallback requires an opposing
+battle phase and a face-up Toon defender. These local decisions cannot
+predict future responses or guarantee the projected damage.
+
+Mind Scan ranks revealed hand cards, face-up effect monsters and
+face-up continuous, field and equip cards by turn, phase and resources.
+It can preempt repeatable removal or a search before the opponent's Main
+Phase. The checks distinguish activation-only searches, some equip and
+monster requirements, and hand-only discard effects. Mind Scan can cover
+an opening spell during the opponent's Standby Phase. It skips names
+already on the chain and tracks
+some once-per-turn uses separately from other effects on the same card.
+If Cat can tribute the lone opposing starter, Mind can cover another name.
+Debug logs show the priority and the subsequent legal declaration.
+
+Use the English card database for effect recognition. Toon looks for
+wording that indicates searches, removal, Fusion Summons and quick
+negates. It checks some costs such as Xyz materials. It also keeps
+explicit rules for familiar hand traps and the bot's own cards. These
+estimates can miss alternate wording, conditions or modes. Unrecognized
+text alone does not trigger a Mind Scan declaration. The opposing deck
+name and unknown hand identities play no part in these choices.
+
+On the first turn, Toon can hold Ash against an opening search when the
+opponent has several cards left and Toon has Impermanence. It considers
+whether spending a monster would strand One for One. Against a search
+on summon it can prefer an offered negate over Ghost Ogre because
+destroying the source may still let the opponent search.
+
+On its own turn Toon can save World's dodge against a targeted return
+of Rabbit. It tracks Rabbit's extra Normal Summon and looks for a visible
+targeted negate or a way to summon Cat with One for One. The next legal
+menu determines whether it can replay Rabbit or use the backup. The
+16:52 position with Dramatic Rescue and Swordmaster and a second version
+with Compulsory Evacuation Device and Chixiao are executor fixtures.
+These checks cover the decisions before and after the return. The native
+games below do not recreate either chain.
+
+The declaration takes effect only after that copy resolves successfully.
+A higher chain link can still require a response. While the same Mind
+Scan remains active this turn, Toon saves Terror and Ash against the
+covered name, and saves Impermanence when it would target that name.
+Other chain links and different targets remain eligible. The declaration
+also affects our own cards. Cat can chain above a pending declaration,
+but Toon skips the matching activation after resolution. Removing or
+setting Mind Scan clears the declaration. The bot cannot predict whether
+a later chain link will remove protection.
+
+The native runner uses isolated no-shuffle, no-deck-check games, alternating
+the requested seats in each pair. The single fresh-Blue game uses reduced
+decks padded to 40 cards with Blue-Eyes White Dragons. The opponent
+summons a single Rabbit. On turn two Cat trades it for Blue. The runner
+checks that Table finds the second Blue, Ultimate uses both Blues plus
+Rabbit and deals 4500 while Cat remains. This isolates the play from the
+12:31 duel. The observed-state checks include that duel's three blockers.
+
+The first pair recreates the 09:53
+opening of December 19. Both Toon clients start with Rabbit, Bookmark,
+Animimicat, Ash and Terror in different orders. The runner checks the first
+player's log for Ash stopping Rabbit, Bookmark finding World, Cat entering
+play, Rabbit returning and activating again, and lethal damage before the
+next Draw Phase. The opponent is another Toon client with the same build.
+
+The second pair uses the 10:05 opening of Table, Animimicat, Ash,
+Blue-Eyes Toon Dragon and Evil Box against a fixed Toon opponent holding
+Ghost Ogre, Rabbit, Animimicat, Terror and Bookmark. Only the game where
+Table goes first reproduces the interruption. The runner checks that
+Ogre removes World, Cat brings out Rabbit, World returns and Dark-Eyes
+restores Cat. It then checks Box and Terror, the three responses on turn
+two and Ultimate's finishing attack on turn three. The opposing hand and
+subsequent draws are fixture choices. This recreates the decision point
+without replaying the entire live duel.
+
+The Rabbit and December 19 replay openings
+face a passive deck of Blue-Eyes White Dragons. The replay case reproduces
+the opening hand only. The pressure and control decks replace Warlock with
+a vanilla monster, and the Link opponent also replaces Box. Those changes
+exist only in generated fixtures. The runner checks that Mind Scan names
+Table in Standby in one game and opposing Cat in the other. Our Cat
+removes Rabbit in both. In the second game it verifies the held negates
+and a later Terror response.
+
+The last-World game uses a single World, a Blue and Terror in hand
+against one opposing Rabbit. The runner checks that World searches Cat,
+Cat tributes Rabbit and summons a second Blue, Ultimate attacks directly
+for 4500 and Terror is set. In the observed 14:46 Bookmark position,
+the first Blue and Terror were in the graveyard. The executor checks
+cover the choice of Cat, the tribute of Georgius, the three materials
+and the recovery of Terror. They assume no further interruption.
+
+The Cannon pair uses a reduced deck against the passive opponent. The
+first player starts with Cannon, two Blues, Toon Dark Magician and World.
+The runner checks that World retrieves a Blue on turn three, Cannon goes
+back to the deck as material, and both Ultimates attack directly for the
+win. The December 19 live position at 14:21 had an Ultimate in the graveyard
+and three opposing monsters. That specific search and fusion, the repeat
+dodge and the Swordmaster decisions are observed-state checks only.
+
+The last pair uses the original deck order
+against the replay opening. Check each `result.json` for completion and
+input hashes, then inspect the client logs for turn order and actual plays.
+The core RNG seed is unknown.
+
+On 2026-12-19 Debug and Release built successfully. Both builds
+passed 169/169 observed-state checks. All seventeen Debug games completed
+without forced cleanup, with twelve wins and five losses for the tested
+seat. In the last-World game, build 378bd8da searched Rabbit, traded it
+in battle and lost. The new build searched Cat and won on turn four.
+In the Cannon opening going first, the pre-Cannon build dealt 5600
+on turn three and won on turn five. The updated bot won on turn three
+with two Ultimate attacks. In the reduced fresh-Blue game the prior bot dealt
+1100 with Rabbit on turn two. The updated bot dealt 4500 with Ultimate
+and kept Cat. Both Ash openings recovered through Bookmark
+and dealt 8000 on turn one. With Table going first against Ogre, the prior
+build passed with Cat alone and lost. The updated bot ended with World,
+Rabbit, Cat, Box and set Terror, held Ash, then won on turn three with
+Ultimate. With seats reversed the Ogre hand won by turn-one burn.
+Against the passive opponent each of the two
+openings burned 8000 on turn one going first and on turn two going second.
+The pressure case won after converting a spent Rabbit into Ultimate.
+Control split its two games against Link. In the first game, Link used
+Mind Scan for Table and Cat for Rabbit. In the reverse opening Control
+named opposing Cat and tributed Rabbit. The previous build spent Terror
+on the already covered Cat. The updated build kept Terror and Ash, then
+used Terror against the opponent's Mind Scan on turn three.
+The original order lost twice against the replay opening. I:P into S:P,
+Dharc and Formation protection were checked with observed-state fixtures
+only in this run. These fixed games do not measure
+competitive strength.
+
+A separate shuffled run on December 19 used the same Toon executor on
+the development branch before integration with upstream. It used the
+same server and English database, with deck checks off and normal
+rock-paper-scissors decisions.
+It used one game per LV3, LV4 and LV5 entry in `BotWrapper/bot.conf`,
+including the Toon mirror. The runner was a local copy of
+`SKYNET/Tools/Skynet/native_smoke.py` with the server arguments
+`0 0 0 0 5 T F 8000 5 1 0 0`, `noShuffle` set to false and `Hand=0`.
+The fixed runner above still uses its original no-shuffle settings.
+The final Debug build won 14/14, 25/31 and 4/4 respectively. It won
+34/35 going first with 25 turn-one wins, and 9/14 going second.
+Opening hands and turn order differed across builds. A single game
+per matchup cannot establish an improvement in win rate.
+
+In the Archfiend game, Toon switched to control after Ash stopped World.
+Against Rank 8 it abandoned burn and used Mind Scan on a face-up field
+spell. It lost both games. The precise last-Table choice, replacement of
+a disabled World, equip removal and I:P with an unused Cat after losing
+World were checked with executor fixtures. These checks verify choices
+on supplied menus and do not predict the rest of a duel.
 
 ## Rush Duel
 
@@ -27,7 +266,7 @@ The MDPro4 roster has eight Rush registrations. Pass the exact name to `--deck`.
 | `AI_RD2` | `BusterBlader`, `DinocarriageDynarmix`, `Mituzi`, `SaikyoBattleFlag`, `TheLegend` |
 | `AI_RD3` | `Excutie`, `ObsidianMagical` |
 
-Build WindBot and run the offline checks for all eight decks together. The suite loads every listed card, exercises the effect callbacks and records allocated bytes over 12,000 prompts per deck. It also checks that completed duel objects can be collected and that a failed launch releases the client.
+Build WindBot and run the offline checks for all eight decks together. The suite loads every listed card, exercises the effect callbacks and records allocated bytes over 12,000 prompts per deck. It also checks that completed duel objects can be collected and that a failed launch releases the client. A local loopback socket on an automatically assigned port verifies the response bytes for mandatory undo, finish and cancel prompts. No duel server is required.
 
 ```powershell
 python WindBot/Tools/bot_tool.py build --configuration Release
@@ -54,11 +293,11 @@ These imports use the English `Universal.EN` dialog. Dark Magician the Dragon Kn
 
 | Roster name | `Deck=` | Source |
 | --- | --- | --- |
-| Dark Magician the Dragon Knight | `DarkMagicianTheDragonKnight` | [PR #296](https://github.com/IceYGO/windbot/pull/296), pinned `12d5270` |
+| Dark Magician the Dragon Knight | `DarkMagicianTheDragonKnight` | [PR #296](https://github.com/IceYGO/windbot/pull/296), first imported at `12d5270`, reconciled at `a3f0d72` |
 | Raise Moon (development only) | `RaiseMoon` | [PR #297](https://github.com/IceYGO/windbot/pull/297), pinned `12a1d1b` |
 | Metalmorph | `Metalmorph` | Supplied personal source and deck |
 | Odion | `Odion` | Supplied personal source and deck |
-| Bakura - Destiny Board | `DestinyBoard` | Workspace implementation; unrestricted, selected prerelease Necrofear |
+| Bakura - Destiny Board | `DestinyBoard` | Workspace implementation with unrestricted rules and released Necrofear |
 
 For Solo random draft, Bakura and Dragon Knight start at `AI_LV2`. Bakura won four of its 80 recorded final-version matches. Dragon Knight has a recorded completion against OldSchool and limited matchup evidence. Metalmorph and Odion start at `AI_LV3` based on their mixed results against RDA and Swordsoul. These are provisional menu tiers. [Recorded match comparisons](#recorded-validation-and-arena-results)
 
@@ -71,7 +310,10 @@ mapped to released cards `76636978` and `27118421`, respectively, using the sele
 database and matching Lua scripts. Both `.ydk` files and their handlers use those IDs.
 
 The personal executors have a follow-up script and callback audit described below.
-Coverage is bounded; large untested branches remain. Sirokami's upstream combo gate is disabled in its submitted code.
+Coverage is limited to the recorded scenarios.
+
+**Dragon Knight on 27 December 2026.** The original 40/11 receipt describes the early PR. The merged deck has 40 Main and 15 Extra Deck cards. The executor now calls `PickLine` each turn. The [import history](../README.md#review-windbot-updates) includes subsequent corrections from `84e33f8`, `c11d08b`, `d0b214f` and `4440504`. Keep using `Deck=DarkMagicianTheDragonKnight` for this deck.
+
 RaiseMoon's optional lexical script helper accepts `SHENGYUE_SCRIPT_DIR` or a
 runtime-local `script/` directory, with bounded reads; it does not inspect an
 engine's private state or extract `script.zip`. Its guesses are not rule simulation.
@@ -162,6 +404,21 @@ and 256 candidates per expansion. The guide uses Walpurgis, the low-Witch ladder
 Marka/Dragoon, Terracottan/Pupils/Rilliona, Vice and Edel revival. Fieldless
 Lacrima/Maid access and interrupted-route recovery are modeled separately.
 
+The 2026-12-19 integration brings the Witchcraft changes from `2bd701ab`,
+`3f864d92`, `9d501955` and `8882f526` into the single-file executor on
+`af05bf32`. It retains the upstream Celebration pair scan and its tie,
+single-choice and cancellation behavior. Maid Genni can move the exact
+threatened Spellcaster out of the way of an offered targeted interruption,
+including Veiler or Imperm on Terracottan during the bot's Main Phase.
+The planner accounts for selected face-up summon and activation restrictions
+and checks resources before crediting a usable negate under draw pressure.
+
+After Maxx "C" or Fuwalos resolves, the planner tracks successful summon
+groups across replans. Fuwalos counts groups involving Deck or Extra Deck
+summons. Rilliona can choose a hand-only group. Visible lethal pressure can
+justify one base draw penalty for a defensive upgrade. Further draws remain
+increasingly expensive. This estimate uses visible ATK and cannot guarantee survival.
+
 The executor's `OpponentAwareness` helper records reviewed public effects and observed usage;
 unknown identities, costs and outcomes remain uncertain. Chain forecasts separate
 removal from negation, preserve paid costs and reselect actual resolution targets.
@@ -179,6 +436,31 @@ Marka/Rilliona/Luluwalilith use real engine-offered triggers. Luluwalilith has
 **no qualifying recruit in the current Main Deck**; its native fixture uses
 Effect Veiler only as a test input. Lacrima has no own GY activation.
 
+The planner checks the opponent's face-up Dragunity Lord - Georgius and its
+actual face-up Dragunity Equip cards on each observation. While the lock is
+active, it excludes monster activations in the GY from every projected step.
+GY Spells, Traps and material use remain available. Debug logs show
+`gy-monster-lock` with the source and Equip slots. A later Luin re-equip
+is handled when observed. The planner does not predict that optional chain.
+For Genni copying Celebration, a mode must be available without Genni at
+activation. Genni can then be selected as banished material after paying cost.
+
+The review of the 11:08:02 duel on 2026-12-19 added four decision checks.
+
+- Vice-Madame considers destruction and recruitment on either turn, with a
+  reservation for unresolved summons such as Edel reviving Dragoon.
+- Celebration can be Set for the opposing turn. The planner discounts its
+  interruptible End Phase return, shares discard resources between Verre and
+  Haine and compares the Set with drawing, fusing and stopping. Once Set,
+  it compares paired destruction, Fusion and passing on an actual offer.
+- Marka ranks the offered tribute choices again at resolution. Public usage
+  of the Amazoness Spellcaster search and Fusion are tracked separately, along
+  with Fighter and Harpie Lady triggers. The tribute scores appear in the log.
+- The Main Phase compares I:P, S:P, Cross-Sheep, Selene and additional DARK
+  materials for Dark Magician of Destruction. Link routes start at the current
+  offer and replan after summoning. The audit lists `modeled-special` IDs.
+  Material and arrow predictions are bounded and the engine controls selection.
+
 Known limits: heuristic draw valuation, finite action coverage, partial public
 effect profiles, aggregated same-name model resources, no automatic side decking,
 and no guarantee of a globally optimal line. Pittore deliberately passes with a
@@ -194,7 +476,11 @@ WindBot\Tools\Executors\Witchcraft2026\Run-Witchcraft2026.bat --build-only
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026PlannerChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/witch-planner
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-WitchcraftOpponentChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/witch-opponent
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/witch-guide -AllowVerifiedLethal
+./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/witch-pittore -Scenario Pittore
 python WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario seed --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output Artifacts/witch-seed.json
+foreach ($case in 'georgius-equipped','georgius-bare','genni-celebration-short','genni-celebration','verre-bystreet','verre-hand','verre-walpurgis','haine-bystreet','haine-hand','haine-walpurgis') {
+    python -B WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario $case --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output "Artifacts/witch-$case.json"
+}
 ```
 
 Use fresh receipt paths, Python 3.11+ and the installed scripts and CDB selected
@@ -202,6 +488,77 @@ for the native host. Both 2026 Windows launchers build Debug, accept a CDB as
 their third argument and a room password as their fourth. With the CDB omitted
 they use the bundled `DeckWorkshop/Data/standard/cards.cdb`. Each launch writes a
 timestamped decision log under `Artifacts/executor-logs/`.
+
+The 13:37:58 review on 2026-12-19 covers Verre and Haine costs. On our turn,
+active Walpurgis enables a Witchcrafter Spell or Trap from the Deck other
+than Walpurgis. Otherwise the bot prefers a Spell in hand to preserve
+Bystreet's protection, unless the opponent targets Bystreet. A face-up
+Bystreet can pay even with no Spell in hand. Field payment and End Phase
+recovery share a turn limit. The engine's cost list controls the final choice.
+The opponent suite reconstructs the Amazoness Fusion decision separately
+from the complete duel.
+
+Debug and Release each passed 239/239 opponent and 111/111 planner checks.
+The previous build missed nine opponent checks and one planner check.
+Debug passed 14/14 RDA checks. Six installed-core cost scenarios passed
+12 assertions. Against passive Default, four fixed hands won with 14/14
+Pittore and 39/44 strict guide assertions. Duel 1 of Guide finished by
+verified lethal before the last five steps. Two fixed openings with the
+registered deck's multiset also won against TheCrimsonKing.
+
+To isolate field payments in a full client, run the following from the
+workspace root with the same installed host, Python and Debug build.
+These synthetic decks use the host's no-deck-check mode. Each contains
+Maid Genni, Bystreet, 37 inert Battle Ox copies and one boss. Both probes
+lost to TheCrimsonKing but recorded the expected backrow payment. They
+test callbacks and do not estimate win rates. Opponent actions may vary.
+
+```powershell
+foreach ($boss in '21522601','84523092') {
+    $fixture = "Artifacts/witch-$boss.ydk"
+    [IO.File]::WriteAllLines([IO.Path]::GetFullPath($fixture), (@('#main','7656689','83289866') + @('5053103') * 37 + @($boss,'#extra','!side')), [Text.UTF8Encoding]::new($false))
+    python -B SKYNET/Tools/Skynet/native_smoke.py --server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll --data-root D:/YourGame/Data --bot-exe WindBot/bin/Debug/WindBot.exe --policy Witchcraft2026 --opponent-policy TheCrimsonKing --deck $fixture --opponent-deck WindBot/Decks/AI_TheCrimsonKing.ydk --games 1 --timeout 65 --output-dir "Artifacts/witch-boss-$boss"
+    Select-String -Path "Artifacts/witch-boss-$boss/duel-01/client-0.log" -Pattern "payment: source=$boss card=83289866 zone=Backrow","Bystreet from SpellZone move to Grave"
+}
+```
+
+The 13:25:03 review on 2026-12-19 protects Madame Verre and Pupils in face-up
+defence unless their damage is needed for an open-field finish in Main Phase 1.
+Before entering Battle, the executor considers face-up monsters the engine
+offers for repositioning, including Vice-Madame. It changes one position
+and recalculates. The estimate excludes optional boosts and assumes the
+current attackers can attack. Battle prompts determine actual attacks.
+The old log lacks the complete reposition offer, so the opponent checks
+exercise the finish both with and without Vice available. An idle Link summon
+is checked at completion before a subsequent trigger can add further monsters.
+
+Debug and Release passed 195/195 opponent and 106/106 planner checks with
+the installed English CDB. The previous build at `e9e74995` missed 23 of
+the 195 opponent checks. Debug passed 14/14 RDA checks. Four fixed-hand games
+against passive Default ended in wins. Pittore passed 14/14 assertions and
+recorded Vice changing to attack and attacking directly. Guide passed 39/44
+strict assertions with a separately verified early lethal in duel 1.
+
+For the 11:08:02 update on 2026-12-19, Debug and Release each passed 106/106
+planner and 160/160 opponent/GY checks against the installed MDPro4 English CDB.
+The reconstructed post-Purge idle prompt selected Set Celebration in GameAI.
+The Marka test separately reconstructed the public chain and release choices.
+Debug passed 14/14 RDA checks. Against passive Default the two Pittore duels
+passed 14/14 checks, including the five-card start and the sixth-card Creation
+route. The two guide duels passed 42/44 strict checks. Duel 1 finished by
+verified lethal before recovering and setting Distortion. All four games ended
+in wins. These fixed hands do not replay the Amazoness opponent or establish
+competitive results. Planner search timing can vary the route.
+
+On 2026-12-19, the Georgius update passed 106/106 planner and 134/134
+opponent/GY checks for both Debug and Release with the installed MDPro4 English
+CDB (use `D:/YourGame/Data/locales/en-US/cards.cdb` for `-Database`). The
+same opponent/GY suite failed 11 checks on `52f811e4`. The turn-three
+fixture reconstructs the relevant public Equip and Witchcrafter resources
+from session 101256. It does not replay the whole duel. The installed core
+passed 50 assertions in 24 grave scenarios. Debug passed 14/14 RDA checks.
+Two fixed-opening Debug duels against passive Default using the installed
+host passed 44/44 strict guide milestones. These runs did not measure Arena strength.
 
 Upstream-based branch validation (2026-11-15): Debug/Release builds; 90/90 planner,
 119/119 opponent/GY and 14/14 RDA regression assertions. Full-bot guide: two
@@ -577,11 +934,11 @@ alternatives per hand.
 
 | Solo level | Training opponents | Reserved evaluation opponents | Win target |
 | --- | ---: | --- | ---: |
-| 1 | 5 | Frog, Horus | 100% |
-| 2 | 10 | Dragunity, HeroBeat1103 | 100% |
-| 3 | 12 | Orcust, Odion | 75% |
-| 4 | 29 | Swordsoul, Labrynth | 50% |
-| 5 | 3 | ChaosRitual | 50% |
+| 1 | 4 | Frog, Horus | 100% |
+| 2 | 21 | Dragunity, HeroBeat | 100% |
+| 3 | 18 | Orcust, Odion | 75% |
+| 4 | 29 | Swordsoul | 50% |
+| 5 | 5 | Labrynth, ChaosRitual | 50% |
 
 Matched prefix
 comparisons reward a real turn-two kill first, then terminal result, net
@@ -712,9 +1069,8 @@ quiet board the shared Link-1 material filter also checks whether a
 rotation would forfeit a pending End Phase search.
 
 The artwork checks compare the original selection ID with the physical
-print (RawId on newer clients, Id on older clients). The executor uses
-the existing artwork alias rule for comparisons and leaves the server's
-card instance intact. The ten artwork cases also check effect indexes.
+print. The executor compares normalized Id values and keeps RawId
+for opening evidence. The ten artwork cases also check effect indexes.
 
 When live Lua reading recognizes a face-up Field Spell that only applies
 static stat modifiers with nonnegative ATK updates, the planner keeps
@@ -1016,13 +1372,58 @@ python WindBot/Tools/bot_tool.py check --configuration Release --database DeckWo
 .\WindBot\Tools\Executors\Mikanko\Invoke-MikankoChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -Deck WindBot/Decks/AI_Mikanko.ydk -OutputDirectory Artifacts/mikanko-focused-checks
 ```
 
+The continuation search compares Ohime's search and discard, Noble Twins' mill
+and Set, and Hidden Armory's Equip access with and without the Normal Summon.
+It models up to five follow-up steps from public state and tracked own card
+counts. It checks Noble's shared once-per-turn limit, overlay cost, Extra Deck
+lock, and the delayed availability of a newly Set Quick-Play. Water and Sword
+account for an observed live Destroyer Phoenix Enforcer. The executor reevaluates
+the actual offers after each chain. The search covers the core routes listed
+above and uses the existing handlers for specialized lines such as Diviner.
+
+For a native continuation check, use 64-bit Python 3.11+, a Debug build and a
+matching MDPro4 server and Data folder. Start at the workspace root with a
+fresh output directory. This Harpie example uses the bundled Diviner list.
+
+```powershell
+python WindBot/Tools/Executors/Mikanko/mikanko_continuation_native.py `
+  --bot-exe WindBot/bin/Debug/WindBot.exe `
+  --server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll `
+  --data-root D:/YourGame/Data --deck WindBot/Decks/AI_Mikanko.ydk `
+  --harpie --output-dir Artifacts/mikanko-harpie
+```
+
+For the post-Lightning Storm position, replace `--harpie` with
+`--synthetic-storm` and choose another output directory. The private 40/15
+fixture replaces two Ash Blossoms and Maxx "C" with Hidden Armory, Lightning
+Storm and Nibiru. The playable deck stays unchanged. The receipt records the
+source and staged deck hashes. To replay the original list instead, supply
+that historic deck as `--deck` and omit both scenario flags.
+
+Add `--respond` for the post-Storm opponent that actually chains DPE, and use
+`--baseline path/to/Debug/WindBot.exe` to compare an older build. The setup
+reconstructs the public position and ends the duel at the next End Phase if play
+has not already terminated. In the verified response branch, the original build
+discarded Noble and ended with an empty monster zone. The revised build kept
+Noble, summoned Ha-Re with Fire Dance, revived the spent DPE disabled on the
+opposing field, and reached zero opposing LP with Double-Edged Sword. In the
+hold-response branch it equipped Hu-Li and took DPE with Reflection Rondo.
+These are fixed-position results. The original HERO opening and its choices
+remain outside the fixture.
+
+In the Harpie replay, Cyber Slash can bounce an unprotected Water host in response
+to a Spell/Trap effect. The revised executor checks that risk in its route and
+target decisions, and can send N'tss with Nadir before committing the Equip
+engine. The native fixture verifies Nadir before Water, removal of Cyber Slash
+and the legal Ceremony summon of Ohime from the reconstructed position.
+
 Development Arena evidence (2026-11-30): six randomized runs, 780 matches across
 revisions. The final run recorded 110/150 match wins and 245/370 duel wins
 against 30 decks, with no invalid attack-target, invalid card-selection, tick,
 run, or Battle Phase loop warnings in the Mikanko logs. Sixteen target replans
-and two intentional attack cancellations were logged. The 90 synthetic checks
-and this upstream-based integration still require fresh build and execution;
-the randomized runs are not a fixed-seed comparison.
+and two intentional attack cancellations were logged. The current continuation
+revision passed 102 focused checks. The
+historical Arena runs predate this change.
 
 ## Recorded validation and Arena results
 
@@ -1087,26 +1488,25 @@ validation receipts are retained in [Voiceless provenance](../voiceless-provenan
 
 `Deck=DestinyBoard` loads `Decks/AI_DestinyBoard.ydk`: the selected Bakura-focused
 40-card Main / 15-card Extra Deck, using unrestricted/custom rules. It includes
-three Pot of Greed and Graceful Charity, two Evil Lord - Zorc (`73320394`), and
-two prerelease Dark Necrofear, the Ruler of Demise (`100268007`). This list is not
+three copies each of Pot of Greed and Graceful Charity, two Dark Lord Zorc
+(`73320394`) and two Dark Necrofear, the Ruler of Demise (`90249148`). This list is not
 legal under ordinary tournament banlists. The original Necrofear, Curse, both
 Dark Spirits, Spirit Shield and full Board package retain the Bakura theme.
 
-Prepare the selected prerelease data without changing your installed game:
+Prepare matching Standard data and check the executor from the workspace root.
 
 ```sh
-python DeckWorkshop/prepare_runtime.py --expansion DeckWorkshop/Expansions/bakura-prerelease --output Artifacts/bakura-data
+python DeckWorkshop/prepare_runtime.py --output Artifacts/bakura-data
 python WindBot/Tools/bot_tool.py build
 python WindBot/Tools/bot_tool.py check --suite runtime --database Artifacts/bakura-data/locales/en-US/cards.cdb --deck WindBot/Decks/AI_DestinyBoard.ydk --registration DestinyBoard --output Artifacts/bakura-runtime-check
 python WindBot/Tools/bot_tool.py check --suite destiny-board --database Artifacts/bakura-data/locales/en-US/cards.cdb --deck WindBot/Decks/AI_DestinyBoard.ydk --output Artifacts/bakura-decision-check
 ```
 
 Use `python3` on Linux and follow the Mono prerequisites above. Output directories
-must be new. The bot and duel host must load the same prepared CDB; the host must
-also load the prepared `script.zip`. The base Workshop catalog remains released
-Standard; the optional prerelease snapshot and its provenance are under
-`DeckWorkshop/Expansions/bakura-prerelease/`. The exporter refuses future ID
-collisions rather than silently replacing a released card.
+must be new. The bot and duel host must load the same prepared CDB. Load the
+prepared `script.zip` on the host as well. If you have an older custom Bakura
+list, replace both copies of the prerelease Ruler with `90249148`. Leave Dark
+Lord Zorc at `73320394`. Skip the former Bakura expansion when preparing data.
 
 For an explicitly configured compatible duel server, replace host/port/version
 with its actual settings:
@@ -1185,14 +1585,15 @@ checks establish specified decisions, native scenarios establish those observed
 routes, and Arena results measure only the recorded matchups. Exact validation
 and source identities are recorded in `destiny-board-provenance.json`.
 
-Validated the final executor with Debug/Release and C# 6 builds, 63 focused
-checks, and 10 real-script native scenarios containing 66 assertions. These
+On 2026-12-27 the released Ruler migration passed isolated Debug and Release
+builds, 63 focused checks and 10 native scenarios containing 66 assertions. These
 include actual natural/accelerated Board wins, Muckraker revival and Fiend lock,
 Darius into Machinex, four interruption cases, and Ruler control plus 1000 burn.
 Windows runtime checks loaded the database, all 55 deck copies and registration.
 
-The frozen Arena comparison completed 20 best-of-three matches per opponent
-for each version. Scores below are match wins-losses:
+The November 2026 Arena comparison used the prerelease card. It completed 20
+best-of-three matches per opponent for each version. The table shows match
+wins and losses. The released ID migration did not repeat this comparison.
 
 | Frozen opponent | Initial v7 | Final v8 |
 | --- | --- | --- |
@@ -1248,6 +1649,25 @@ The first check verifies SQLite, the card IDs and the compiled registration. The
 | Recovery | Which continuation remains after a search is negated, a material leaves play, or a Fusion target is unavailable. |
 
 Tournament provenance for this exact list is unconfirmed. The deck database entry and strategy profile document related Shaddoll builds, and the Belen result used a different shell. The deck's scripts and the host's actual offers determine legal play. [Konami deck database](https://www.db.yugioh-card.com/yugiohdb/member_deck.action?cgid=417886d4321be901de816ca475c25137&dno=6&request_locale=en) · [TW03 profile](https://ygorganization.com/cdp_shaddolltw03/) · [Belen result](https://ygoprodeck.com/tournament/belen-wcq-regional-5175) · [Lev combo](https://www.masterduelmeta.com/combo/6a6d325cb3d5c9618637712e) · [Shaddoll guide](https://www.masterduelmeta.com/articles/guides/shaddoll-pancakes)
+
+### Shaddoll control and recovery · 2026-12-27
+
+[PR #11](https://github.com/ElderLich/SKYNET/pull/11) by DaruKani
+(`505148d9`) revises the Lev, Void and Meshachrer openings. At resolution,
+Schism checks the offered Fusions and materials again. With a spare DARK
+material and another Shaddoll in the Graveyard, it can establish Winda
+without banishing Wendikuruhu’s last face-down Flip monster.
+
+The original checks passed 84 of 87 on the imported executor. The updated
+fixtures distinguish a spare pair from a board where the last Flip is the
+only DARK material. They also give Apkallone a live effect to negate and
+exercise Faimena’s Fusion prompt only after accepting the activation and
+paying its discard. A lone Blue-Eyes White Dragon has no effect to negate.
+
+The focused command above passed all 91 checks in both Debug and Release
+using the refreshed Standard database. The suite also checks Faimena’s
+last defensive window before battle and Dragon’s target after a revealed
+set card returns to unknown. These are synthetic client-state tests.
 
 ### Checks after the PR #4 review
 

@@ -18,7 +18,7 @@ internal static class DestinyBoardChecks
 {
     private const int Board = 94212438, Sanctuary = 16625614, Sentence = 40771118, Mastery = 14386013;
     private const int LetterI = 31893528, LetterN = 67287533, LetterA = 94772232, LetterL = 30170981;
-    private const int Ruler = 100268007, Zorc = 73320394, Rhino = 81035362, Tour = 10802915, Doomdog = 58616392;
+    private const int Ruler = 90249148, Zorc = 73320394, Rhino = 81035362, Tour = 10802915, Doomdog = 58616392;
     private const int Necrofear = 31829185, Curse = 14509651, Malice = 87988305, Banishment = 51993760;
     private const int Cherubini = 58699500, Muckraker = 71607202, Dharc = 8264361, Phoenix = 2857636;
     private const int Unicorn = 38342335, Rage = 21419436, Abomination = 29479265, Goddess = 98127546;
@@ -340,14 +340,14 @@ internal static class DestinyBoardChecks
             var f = new Fixture();
             f.Duel.Phase = DuelPhase.Standby;
             var machinex = f.Add(Machinex, CardLocation.MonsterZone);
-            machinex.Overlays.AddRange(new[] { Darius, Tour, Doomdog });
+            machinex.RawOverlays.AddRange(new[] { Darius, Tour, Doomdog });
             Require(!f.Activate(machinex, 3), "Machinex moved itself to an unusable Pendulum Zone");
         });
         Run("Machinex accepts its actual absorption description on an enemy activation", () =>
         {
             var f = new Fixture();
             var machinex = f.Add(Machinex, CardLocation.MonsterZone);
-            machinex.Overlays.AddRange(new[] { Darius, Tour, Doomdog });
+            machinex.RawOverlays.AddRange(new[] { Darius, Tour, Doomdog });
             var enemy = f.Add(Baronne, CardLocation.MonsterZone, 1);
             f.Chain(enemy, Desc(Baronne, 0));
             Require(f.Activate(machinex, 2), "Machinex absorption rejected");
@@ -493,7 +493,7 @@ internal static class DestinyBoardChecks
             f.Bot.MonsterZone[dog.Sequence] = null;
             f.AI.OnSpSummoning();
             var darius = f.Add(Darius, CardLocation.MonsterZone);
-            darius.Overlays.AddRange(new[] { Tour, Doomdog });
+            darius.RawOverlays.AddRange(new[] { Tour, Doomdog });
             Require(f.Summon(Machinex), "Darius failed to become Machinex");
             Is(f.Select(HintMsg.XyzMaterial, darius), darius, "Machinex material was not its D/D/D bridge");
         });
@@ -762,7 +762,7 @@ internal static class DestinyBoardChecks
             f.Duel.Phase = DuelPhase.Battle;
             f.Bot.LifePoints = 8000;
             var darius = f.Add(Darius, CardLocation.MonsterZone);
-            darius.Overlays.AddRange(new[] { Tour, Doomdog });
+            darius.RawOverlays.AddRange(new[] { Tour, Doomdog });
             f.Add(89631139, CardLocation.MonsterZone, 1);
             var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
             battle.AttackableCards.Add(darius);
@@ -777,7 +777,7 @@ internal static class DestinyBoardChecks
             f.Duel.Phase = DuelPhase.Battle;
             f.Bot.LifePoints = 500;
             var darius = f.Add(Darius, CardLocation.MonsterZone);
-            darius.Overlays.AddRange(new[] { Tour, Doomdog });
+            darius.RawOverlays.AddRange(new[] { Tour, Doomdog });
             f.Add(89631139, CardLocation.MonsterZone, 1);
             var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
             battle.AttackableCards.Add(darius);
@@ -791,7 +791,7 @@ internal static class DestinyBoardChecks
             f.Duel.Turn = 3;
             f.Bot.LifePoints = 500;
             var darius = f.Add(Darius, CardLocation.MonsterZone);
-            darius.Overlays.AddRange(new[] { Tour, Doomdog });
+            darius.RawOverlays.AddRange(new[] { Tour, Doomdog });
             f.Add(89631139, CardLocation.MonsterZone, 1);
             Require(f.Summon(Machinex), "Machinex waited for an unusable lethal-damage Darius battle");
         });
@@ -985,7 +985,7 @@ internal static class DestinyBoardChecks
     {
         if (args.Length != 3 || ExecutorClass == null) return 2;
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
-        typeof(Executor).Assembly.GetType("WindBot.Program").GetField("Rand", Flags).SetValue(null, new Random(20261102));
+        typeof(Executor).Assembly.GetType("WindBot.Program").GetProperty("Rand", Flags).SetValue(null, new Random(20261102));
         bool extra = false;
         foreach (string raw in File.ReadAllLines(args[1]))
         {

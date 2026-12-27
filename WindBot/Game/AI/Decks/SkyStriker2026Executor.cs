@@ -21,8 +21,8 @@ namespace WindBot.Game.AI.Decks
         // a physical card, its offered index, or an unrelated rule-name alias.
         private static int SkyCardCode(ClientCard card)
         {
-            // Older clients expose the print in Id. New clients already normalize it.
-            return NamedCard.IsAltartAlias(card.Id, card.Alias) ? card.Alias : card.Id;
+            // WindBot normalizes artwork when it receives a card.
+            return card.Id;
         }
 
         private static int ArtworkCode(int id)
@@ -2122,7 +2122,7 @@ namespace WindBot.Game.AI.Decks
             ForgetChainObservations();
             Audit("turn start=" + Duel.Turn + " player=" + Duel.Player);
             Audit("turn state=" + Duel.Turn + " enemyLP=" + Enemy.LifePoints +
-                " hand=" + string.Join(",", Bot.Hand.Select(c => c.Id)));
+                " hand=" + string.Join(",", Bot.Hand.Select(c => c.RawId)));
             if (Duel.Turn == 1)
             {
                 AzureProtection.Clear();
@@ -2629,7 +2629,7 @@ namespace WindBot.Game.AI.Decks
             if (card != null && currentControler == 0 && Duel.Turn >= 1 && Duel.Turn <= 3 &&
                 (currentLocation == (int)CardLocation.Hand ||
                  currentLocation == (int)CardLocation.MonsterZone))
-                Audit("own access card=" + card.Id + " zone=" + (CardLocation)currentLocation +
+                Audit("own access card=" + card.RawId + " zone=" + (CardLocation)currentLocation +
                     " previous=" + previousControler);
             if (card != null && Duel.SolvingChainIndex == 0 && previousControler == 1 && currentControler == 1 &&
                 previousLocation == (int)CardLocation.Hand && currentLocation == (int)CardLocation.SpellZone &&
@@ -5368,10 +5368,10 @@ namespace WindBot.Game.AI.Decks
 
         private bool SuperStarslayerTyphonEffect()
         {
-            if (DefaultCheckWhetherCardIsNegated(Card) || Card.Overlays.Count == 0 ||
+            if (DefaultCheckWhetherCardIsNegated(Card) || Card.OverlayCount == 0 ||
                 !Enemy.GetMonsters().Any())
                 return false;
-            AI.SelectCard(Card.Overlays);
+            AI.SelectCard(Card.Overlays.ToList());
             return true;
         }
 
@@ -9388,8 +9388,8 @@ namespace WindBot.Game.AI.Decks
             // The exam observes only our resolved cards. The packet appends
             // the new cards before this callback. Never inspect deck order.
             if (player == 0 && Duel.Turn >= 1 && Duel.Turn <= 3)
-                Audit("own draw resolved source=" + (source == null ? 0 : source.ActivateId) +
-                    " hand=" + string.Join(",", Bot.Hand.Select(c => c.Id)));
+                Audit("own draw resolved source=" + (source == null ? 0 : source.ActivateRawId) +
+                    " hand=" + string.Join(",", Bot.Hand.Select(c => c.RawId)));
             if (player == 0 && source != null && source.ActivatePlayer == 0 &&
                 source.IsActivateCode(CardId.RadiantTyphoonVision))
                 VisionDrawSpent = true;

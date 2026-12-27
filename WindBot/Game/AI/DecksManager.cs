@@ -22,12 +22,32 @@ namespace WindBot.Game.AI
 
         private static Dictionary<string, DeckInstance> _decks;
         private static List<DeckInstance> _list;
-        private static Random _rand;
+
+        // Resolve old launch commands without adding a second entry to the random pool.
+        private static readonly Dictionary<string, string> DeckAliases = new Dictionary<string, string>
+        {
+            { "Agents1103", "Agents" },
+            { "Chaos408", "Chaos" },
+            { "GoodStuff506", "ClassicGoodStuff" },
+            { "HeroBeat1103", "HeroBeat" },
+            { "LSixSamurai", "LegendarySixSamurai" },
+            { "Monarch506", "Monarch" },
+            { "RitualArt506", "AdvancedRitualArt" },
+            { "SirokamiDarkMagician", "DarkMagicianTheDragonKnight" },
+            { "SixSamurai506", "SixSamurai" },
+            { "Zombie506", "ZombieSwarm" },
+            { "ST1732", "Cyberse" }
+        };
+
+        private static string ResolveName(string name)
+        {
+            string canonical;
+            return name != null && DeckAliases.TryGetValue(name, out canonical) ? canonical : name;
+        }
 
         public static void Init()
         {
             _decks = new Dictionary<string, DeckInstance>();
-            _rand = new Random();
 
             Assembly asm = Assembly.GetExecutingAssembly();
             Type[] types = asm.GetTypes();
@@ -56,15 +76,13 @@ namespace WindBot.Game.AI
         {
             DeckInstance infos;
 
-            string deck = ai.Game.Deck;
+            string deck = ResolveName(ai.Game.Deck);
 
-            if (deck != null && _decks.ContainsKey(deck))
-                infos = _decks[deck];
-            else
+            if (deck == null || !_decks.TryGetValue(deck, out infos))
             {
                 do
                 {
-                    infos = _list[_rand.Next(_list.Count)];
+                    infos = _list[Program.Rand.Next(_list.Count)];
                 }
                 while (infos.Level != "Normal");
             }
@@ -76,7 +94,7 @@ namespace WindBot.Game.AI
 
         public static bool HasDeck(string name)
         {
-            return _decks.ContainsKey(name);
+            return name != null && _decks.ContainsKey(ResolveName(name));
         }
     }
 }

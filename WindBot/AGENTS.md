@@ -93,7 +93,8 @@ real cross-deck use. Keep card definitions separate from dynamic duel properties
 `GameAI` traverses registered handlers first, then offered candidates; the first
 matching handler returning `true` wins. Registration order is behavior. Put
 specific urgent handlers before general fallbacks. `AddExecutor(type, cardId)`
-accepts every matching legal offer, so use it only when that is always suitable.
+accepts matching offers at deck level. Shared checks such as OnPreActivate
+still run. Register this way only if no extra deck-specific condition is needed.
 Phase changes and surrender can have no card context.
 
 The engine owns legality. Decide whether an offered action is worthwhile and
@@ -131,10 +132,29 @@ arguments, chain snapshots or narrowly maintained prompt state.
 - A description of `-1` means unknown. Distinguish effects by reliable location,
   event and phase context when available; do not silently interpret it as effect
   zero or use `ActivateDescription` to answer an effect's later option prompt.
+- Compare CurrentCode for current card names, including effects that change
+  a name. Compare the activation snapshot when the question concerns a past link.
 - Maintain turn, chain, summon-attempt and usage state at the corresponding
   lifecycle hook, including `OnMove` when necessary. Preserve relevant base hooks.
   Do not clear `CurrentChain`, chain targets or other protocol-owned collections
   merely to hide stale callback context.
+
+## Card identity and names
+
+Use the non-alternate artwork ID for executor registrations, effect IDs,
+card constants and deck counts. Use these comparisons for different questions.
+
+| Question | Comparison |
+| --- | --- |
+| Which card implements this effect? | ClientCard.Id or IsCode(id). Alternate art shares the ID. Tokens also match their rule name via IsCode. |
+| Does this material currently have the required name? | CurrentCode, including temporary renaming. Lua Card.IsCode generally asks this question. |
+| What is the original name for a negate? | OriginalCodeRule, or ActivateOriginalCodeRule on the chain snapshot. Use HasInDeckByOriginalCodeRule to check the deck by that name. |
+| Which card activated? | ChainInfo.IsActivateCode(id) uses ActivateId. RelatedCard can change after activation. |
+| Which exact printing was sent? | RawId, ActivateRawId and RawOverlays preserve the wire values. Prefer OverlayCount and Overlays for decisions. |
+
+An alias can represent artwork or a distinct script with the same rule name.
+Use Game/CardIdentity.cs and the configured database. Keep Alias and
+IsOriginalCode available for older local executors.
 
 ## Selection ownership
 
@@ -148,6 +168,9 @@ only when accepting the action. For contextual prompts, use the matching callbac
 Choose one owner for each prompt; returning a callback selection while leaving a
 duplicate preselection queued can contaminate a later effect.
 
+- Inside OnChaining(player, card), use those arguments for the new link.
+  GameBehavior appends it after this callback. GetCurrentChainCard() still
+  points at the previous link or returns null on the first link.
 - At activation/cost/target time, identify the latest chain card with
   `GetCurrentChainCard`, and check its controller plus the actual hint/zones.
 - During resolution, use `GetCurrentSolvingChainInfo` and its activation snapshot
@@ -206,5 +229,7 @@ The detailed architecture and callback guidance above is translated and adapted
 from the user-selected `D:/Programs/GitHub/windbot/AGENTS.md` (last recorded file
 commit `3ac567cad95d0b2d3cedaefa14937e1660e72e33`, imported file SHA-256
 `6261d7e4c834ae8bc96a2af3bf20c0140ddad1b2a4e04cad6a1567cfd6c15d27`).
+Reviewed the changes through IceYGO/windbot
+444050497e72df91b46ffc71a1144f19290faa46 for callback timing and card identity.
 This version retains our RDA planning, separate SKYNET/Arena ownership, explicit
 resource imports, validation tools and repository commit/push requirements.

@@ -33,7 +33,7 @@ DEFAULT_OUTPUT = ROOT / "Artifacts/Sky2026-CrossTurn"
 TARGETS = {1: 100, 2: 100, 3: 75, 4: 50, 5: 50}
 LEVELS = tuple(TARGETS)
 # These opponents never supply training votes, including in pre-ladder sessions.
-HOLDOUT = {"Frog", "Horus", "Dragunity", "HeroBeat1103", "Orcust", "Odion",
+HOLDOUT = {"Frog", "Horus", "Dragunity", "HeroBeat", "Orcust", "Odion",
            "Swordsoul", "Labrynth", "ChaosRitual"}
 VERSION = "wind26-cross-turn-v4"
 EMPTY = hashlib.sha256(b"").hexdigest()
