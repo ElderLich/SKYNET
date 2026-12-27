@@ -6245,7 +6245,9 @@ namespace WindBot.Game.AI.Decks
                 Bot.HasInExtra(CardId.Hayate) && Bot.HasInExtra(CardId.Kagari) &&
                 Bot.HasInDeck(CardId.Engage) && !Bot.HasInGraveyard(CardId.Engage) &&
                 Bot.GetSpellCountWithoutField() < 5;
-            if (NormalSummoned || Bot.GetMonsterCount() != 0 ||
+            // A face-down material cannot survive our own pending sweep.
+            // Keep the hand effect until the declaration is actually covered.
+            if (FieldWillBeLost() || NormalSummoned || Bot.GetMonsterCount() != 0 ||
                 !(CanBuildRecoveryPair() || rebuild) || HasNextAttackAccess() ||
                 CanReserveRefill() && Bot.HasInHandOrInSpellZone(CardId.PowerOfTheDuelist) &&
                 !CanReservePairInsteadOfDraw())

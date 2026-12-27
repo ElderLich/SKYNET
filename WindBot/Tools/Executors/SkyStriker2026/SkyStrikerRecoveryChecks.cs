@@ -2570,6 +2570,20 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(20508881, 0, CardLocation.Grave);
             return f.Handler("SearchBeforeTakingControl", engage);
         });
+        Check("Keep next turn's material through a pending sweep", "two hand effects do not justify a doomed set", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841), NamedCard.Get(63166095) });
+            foreach (int id in new[] { 63013339, 8491309, 76072561, 63288574 }) f.Add(id, 0, CardLocation.Extra);
+            foreach (int id in new[] { 71599346, 71599346, 70368879, 70368879 }) f.Add(id, 0, CardLocation.Grave);
+            var body = f.Add(14558127, 0, CardLocation.Hand);
+            f.Duel.MainPhase.MonsterSetableCards.Add(body);
+            f.Duel.MainPhase.MonsterSetableCards.Add(f.Add(94145021, 0, CardLocation.Hand));
+            ((List<CardAttribute>)Read(f.Bot, "PendingFieldPenalty")).Add(CardAttribute.Light);
+            if (f.Handler("SavePairMaterial", body)) return false;
+            ((List<CardAttribute>)Read(f.Bot, "PowerAttributes")).Add(CardAttribute.Light);
+            return f.Handler("SavePairMaterial", body);
+        });
         Check("A starter can still fall short", "real idle priority, live blocker and lower LP", "True", () =>
         {
             foreach (int life in new[] { 8000, 7000 })

@@ -1383,6 +1383,8 @@ The Lemnisgate check values the last blocker by the damage its removal opens, in
 
 An exposed attack can spend Vision on Mystical Space Typhoon before battle when drawing would cost the last replacement. The executor keeps that replacement while its Ace leaves as cost, including mixed chains. It also checks the live Engage bonus before voluntary control. The conditional combat check recognizes summon-only procedures and self summon triggers from initial Lua registrations.
 
+Face-down monster material is also subject to the pending Power sweep. The executor keeps it in hand until the last declared attribute is confirmed, then checks the legal pair again.
+
 The idle planner commits a Linkage destination to that activation. The
 Extra Deck prompt checks the actual offers. A missing target is logged as
 `Linkage replan unavailable`. Engage resolves its ranked list against its
