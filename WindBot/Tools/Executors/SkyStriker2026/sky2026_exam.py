@@ -119,6 +119,8 @@ def behavior_review(text):
     answered = False
     raye = roze = False
     flags = []
+    declared = set()
+    returned = None
 
     def flag(line, kind):
         flags.append({"turn": turn, "line": line, "kind": kind})
@@ -135,6 +137,8 @@ def behavior_review(text):
             answered = False
         if "turn start=" in event:
             turn = int(event.split("turn start=")[1].split()[0])
+            declared.clear()
+            returned = None
             plan = pending = power = search = None
             raye = roze = False
         if "observed-line lethal damage=" in event or "conditional pressure damage=" in event:
@@ -181,10 +185,26 @@ def behavior_review(text):
         if power and "movement=LoseField" in event:
             flag(power, "Power passed before field loss")
             power = None
-        if "review alternative projected=" in event:
+        if "review alternative projected=ResolveZeroSearch handler=FinishMainForEnd" in event:
+            flag(line, "ended main while waiting for Zero search")
+        elif "review alternative projected=" in event:
             flag(line, "check tactical override")
-        if "review returned control card=" in event and "attacked=False" in event:
-            flag(line, "returned control without attack")
+        # GameBehavior resets Attacked at phase changes. Check public attack
+        # declarations during the transfer before raising a review flag.
+        move = re.search(r"\(([01]) 's (.+) from MonsterZone move to MonsterZone\)$", event)
+        if move:
+            if move[1] == "1":
+                declared.discard(move[2])
+            else:
+                returned = move[2]
+        attack = re.search(r"\(0 's (.+?) attack  1 's .+\)$|\((.+) direct attack!!\)$", event)
+        if attack:
+            declared.add(attack[1] or attack[2])
+        if "review returned control card=" in event:
+            if ("attacked=False" in event and "attackOffered=True" in event
+                    and returned and returned != "UnKnowCard" and returned not in declared):
+                flag(line, "returned control without observed attack")
+            returned = None
     return flags
 
 

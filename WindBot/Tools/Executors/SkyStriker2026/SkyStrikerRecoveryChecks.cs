@@ -4091,6 +4091,37 @@ internal static class SkyStrikerRecoveryChecks
                 steps.Contains("zero-search") && steps.Count(step => step == "hand-extension") == 1 &&
                 (int)Read(route, "Damage") == 9500;
         });
+        Check("Respect a lingering name negate in a projected finish", "attack remains legal, effects return after expiry", "True", () =>
+        {
+            foreach (int stopped in new[] { 76072561, 63288574, 26077389 })
+            {
+                var f = new Fixture(2, 1);
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+                var removed = f.Add(stopped, 0, CardLocation.Removed);
+                f.Chain(f.Add(24224830, 1, CardLocation.SpellZone), 0, removed);
+                f.Duel.SolvingChainIndex = 1;
+                f.Bot.OnMove(removed, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+                f.Bot.OnChainSolved(1);
+                f.Bot.OnChainEnd();
+                f.Duel.CurrentChain.Clear();
+                f.Duel.CurrentChainInfo.Clear();
+                f.Duel.SolvingChainIndex = 0;
+                f.Duel.Fields[1].SpellZone[0] = null;
+                f.Duel.Player = 0;
+                f.Duel.Turn = 3;
+                f.Bot.OnNewTurn();
+                var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+                Set(raye, "Attack", 1500);
+                foreach (int id in new[] { 76072561, 63288574, 8491309 }) f.Add(id, 0, CardLocation.Extra);
+                var route = Call(f.Bot, "GetBattleRoute", false);
+                if ((bool)Read(route, "Lethal") || (int)Read(route, "Damage") < 1500) return false;
+                if (stopped == 76072561 && (bool)Call(f.Bot, "CanSearchBattleLinkage")) return false;
+                f.Duel.Turn = 4;
+                f.Bot.OnNewTurn();
+                if (!(bool)Read(Call(f.Bot, "GetBattleRoute", false), "Lethal")) return false;
+            }
+            return true;
+        });
         Check("Raye searches the missing Battle Linkage", "Zero search consumes split", "True", () =>
         {
             var f = new Fixture(2, 0);
@@ -4262,6 +4293,45 @@ internal static class SkyStrikerRecoveryChecks
             f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
             object selected = Read(Read(f.Bot, "StrategicPlan"), "Selected");
             return Read(selected, "Offer") == typhon && (string)Read(selected, "Name") == "SuperStarslayerTyphonSummon";
+        });
+        Check("Zero shares its search and split allowance", "legal Link still clears the zone after a split", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Bot.OnChaining(0, f.Add(76072561, 0, CardLocation.Grave));
+            f.Add(37351134, 0, CardLocation.MonsterZone);
+            f.Add(63288574, 0, CardLocation.MonsterZone, 5);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(f.Add(76072561, 0, CardLocation.Extra));
+            var moves = Project(f);
+            return moves.Count == 1 && !(bool)Read(Read(moves[0], "After"), "PendingZeroSearch");
+        });
+        Check("Use offered Engage when Zero has no search", "spent split, skipped trigger and live summon prompt", "True", () =>
+        {
+            foreach (string mode in new[] { "spent", "skipped", "live" })
+            {
+                var f = new Fixture(3, 0);
+                f.Duel.Phase = DuelPhase.Main2;
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> {
+                    NamedCard.Get(98338153), NamedCard.Get(63166095), NamedCard.Get(9726841) });
+                if (mode == "spent") f.Bot.OnChaining(0, f.Add(76072561, 0, CardLocation.Grave));
+                var engage = f.Add(63166095, 0, CardLocation.Hand);
+                var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+                f.Bot.OnMove(zero, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+                if ((bool)Read(f.Bot, "ZeroSearchPending") != (mode != "spent")) return false;
+                if (mode == "live")
+                {
+                    if (!f.AI.OnSelectEffectYn(zero, -1) || (bool)Read(f.Bot, "ZeroSearchPending")) return false;
+                    continue;
+                }
+                var main = f.Duel.MainPhase;
+                main.CanEndPhase = true;
+                main.ActivableCards.Add(engage);
+                main.ActivableDescs.Add(0);
+                main.ActivableIndexes.Add(0);
+                if (f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.Activate ||
+                    Read(f.Bot, "pendingEngageSource") != engage || (bool)Read(f.Bot, "ZeroSearchPending")) return false;
+            }
+            return true;
         });
         Check("Roze plus an existing Link projects Zero and frees the MMZ", "Games 5/16/17/18/20/23/27", "True", () =>
         {

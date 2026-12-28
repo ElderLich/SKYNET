@@ -1975,6 +1975,17 @@ also checks for exposed Aces and for control changes that block spells.
 Inspect the Review column and the matching turn and line in each client
 log, including wins. A tactical override may be an earlier lethal battle
 offer. A passed Power before a field loss does not prove it was targeted.
+A pending Zero search ends when the host returns to an idle menu. The
+simulator shares the once-per-turn allowance across Zero copies and across
+its two effects. A name under a lingering negate may still attack. The
+battle planner discounts its unavailable effects, including Kagari recovery,
+Raye's tag and Zero's search or split. Recheck availability when the turn changes.
+
+Review a returned monster only when the server offered that attacker and
+the log contains no corresponding declaration. Match direct and targeted
+attacks before the phase change clears the attack marker. Older logs
+without offer evidence cannot establish a missed attack. Simultaneous
+copies with the same public name may be indistinguishable in the log.
 Review flags have no effect on the grade or training reward. The report
 cannot reconstruct unseen legal branches or certify optimal play.
 

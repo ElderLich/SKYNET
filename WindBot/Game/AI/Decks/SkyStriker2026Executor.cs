@@ -1679,8 +1679,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanSearchBattleLinkage()
         {
-            return !ZeroEffectSpent && !GraveRedirectActive() && DefaultCheckWhetherBotCanSearch() &&
-                Bot.HasInDeck(CardId.Linkage);
+            return !ZeroEffectSpent && !DefaultCheckWhetherCardIdIsNegated(CardId.Zero) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Linkage) && !GraveRedirectActive() &&
+                DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Linkage);
         }
 
         // Use the same attack search before committing a draw. The projected
@@ -2001,6 +2002,7 @@ namespace WindBot.Game.AI.Decks
         private readonly List<ClientCard> TurnNegatedCards = new List<ClientCard>();
         private readonly List<ClientCard> MultiroleSetCards = new List<ClientCard>();
         private readonly HashSet<ClientCard> TransferredAttackers = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> OfferedControlAttacks = new HashSet<ClientCard>();
         private readonly List<ClientCard> ControlledEnemyCards = new List<ClientCard>();
         private readonly Dictionary<ClientCard, int> AzureProtection = new Dictionary<ClientCard, int>();
         private int ShifterThroughTurn;
@@ -2272,6 +2274,7 @@ namespace WindBot.Game.AI.Decks
             BattlePlanKey = null;
             SpellsSetThisTurn.Clear();
             TransferredAttackers.Clear();
+            OfferedControlAttacks.Clear();
             BattleDecisionTraces.Clear();
             LemnisgateLinkMaterial = null;
             LemnisgateLinkDestination = 0;
@@ -2339,7 +2342,12 @@ namespace WindBot.Game.AI.Decks
             if (player == 0 && card != null)
                 TraceOwnPlay("Activate", card);
             RecordAcceptedOutcome(player, card);
-            if (player == 0 && card.IsCode(CardId.Zero)) ZeroEffectSpent = true;
+            if (player == 0 && card.IsCode(CardId.Zero))
+            {
+                // Search and split share a once-per-turn activation across copies.
+                ZeroEffectSpent = true;
+                ZeroSearchPending = false;
+            }
             if (player == 0 && card.IsCode(CardId.Roze) && card.Location == CardLocation.Hand)
                 RozeHandSpent = true;
             CardAttribute attribute;
@@ -3022,7 +3030,9 @@ namespace WindBot.Game.AI.Decks
                 (currentLocation & (int)CardLocation.MonsterZone) == 0))
             {
                 if (currentControler == 1 && currentLocation == (int)CardLocation.MonsterZone)
-                    Audit("review returned control card=" + card.Id + " attacked=" + card.Attacked);
+                    Audit("review returned control card=" + card.Id + " attacked=" + card.Attacked +
+                        " attackOffered=" + OfferedControlAttacks.Contains(card));
+                OfferedControlAttacks.Remove(card);
                 TransferredAttackers.Remove(card);
                 ControlledEnemyCards.Remove(card);
             }
@@ -3093,7 +3103,7 @@ namespace WindBot.Game.AI.Decks
                         RayeToZeroSetupPending || LinkageSetupToZeroPending ||
                         ZeroExitClearancePending;
                     ZeroSummoned = true;
-                    ZeroSearchPending = true;
+                    ZeroSearchPending = !ZeroEffectSpent && !DefaultCheckWhetherCardIsNegated(card);
                     LinkageSetupToZeroPending = false;
                     ZeroExitClearancePending = false;
                     if (HornetSetupStage == HornetZeroSetupStage.NeedZero)
@@ -3588,6 +3598,10 @@ namespace WindBot.Game.AI.Decks
 
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
+            // Track the physical offer rather than guessing from the phase or controller.
+            if (Duel.Player == 0 && ControlledEnemyCards.Count > 0)
+                foreach (ClientCard attacker in attackers)
+                    if (ControlledEnemyCards.Contains(attacker)) OfferedControlAttacks.Add(attacker);
             BattleRoute route = GetBattleRoute();
             BattleStep step = route.CanPress ? route.Steps.FirstOrDefault() : null;
             if (step != null && step.Kind == "attack" && attackers.Contains(step.Source) &&
@@ -13002,6 +13016,9 @@ namespace WindBot.Game.AI.Decks
             public bool ExtraShizuku;
             public bool ZeroUsed;
             public bool KagariUsed;
+            public bool ZeroAbilityUnavailable;
+            public bool KagariNegated;
+            public bool RayeTagUnavailable;
             public bool PendingZeroSearch;
             public bool HornetSetup;
             public int EnemyMonsters;
@@ -13079,7 +13096,8 @@ namespace WindBot.Game.AI.Decks
                     ExtraBridge ? "1" : "0", ExtraShizuku ? "1" : "0",
                     ExtraHayate ? "1" : "0",
                     ZeroUsed ? "1" : "0", KagariUsed ? "1" : "0",
-                    PendingZeroSearch ? "1" : "0", HornetSetup ? "1" : "0",
+                    KagariNegated ? "1" : "0", RayeTagUnavailable ? "1" : "0",
+                    ZeroAbilityUnavailable ? "1" : "0", PendingZeroSearch ? "1" : "0", HornetSetup ? "1" : "0",
                     EnemyMonsters.ToString(), EnemyField.ToString(), EnemyLife.ToString(),
                     DeckCount.ToString(), Advantage.ToString(), PotRisk.ToString(),
                     ResourceCost.ToString(), Step.ToString()
@@ -13220,6 +13238,14 @@ namespace WindBot.Game.AI.Decks
             {
                 if (!ReferenceEquals(routeMain, Duel.MainPhase) || promptRoutes == null)
                 {
+                    // An idle menu means the optional summon trigger window closed.
+                    // Chain and effect-yes/no prompts are handled outside this block.
+                    if (ZeroSearchPending)
+                    {
+                        ZeroSearchPending = false;
+                        RetireSkyStrategicPlan();
+                        Audit("Zero search window closed before main offer");
+                    }
                     ResetPromptRoutes();
                     routeMain = Duel.MainPhase;
                     promptRoutes = SkyStrategicPlanner.BindMain(skyHandlers, routeMain);
@@ -13577,7 +13603,7 @@ namespace WindBot.Game.AI.Decks
                     after.ExtraKind = SkyStrategicExtraKind.Zero;
                     after.ExtraZero = false;
                     after.ZeroUsed = true;
-                    after.PendingZeroSearch = true;
+                    after.PendingZeroSearch = !after.ZeroAbilityUnavailable;
                     yield return Move(SkyStrategicActionKind.ActivateUltimateLinkage,
                         "Ultimate Sky -> chain Linkage -> Zero", after);
                 }
@@ -13641,7 +13667,7 @@ namespace WindBot.Game.AI.Decks
                     after.ExtraKind = SkyStrategicExtraKind.Zero;
                     after.ExtraZero = false;
                     after.ZeroUsed = true;
-                    after.PendingZeroSearch = true;
+                    after.PendingZeroSearch = !after.ZeroAbilityUnavailable;
                     yield return Move(SkyStrategicActionKind.ActivateLinkage,
                         "Linkage fuel -> Zero", after);
                 }
@@ -13689,19 +13715,20 @@ namespace WindBot.Game.AI.Decks
                             ? "Hornet token starter" : "Hornet second token", after);
                 }
 
-                if (state.Main1 && state.MainCount == 1 && state.MainRaye == 1 &&
+                if (state.Main1 && !state.RayeTagUnavailable && state.MainCount == 1 && state.MainRaye == 1 &&
                     (state.Turn1 || state.EnemyMonsters == 0) &&
                     state.ExtraKind == SkyStrategicExtraKind.None && state.ExtraZero &&
                     !state.ZeroUsed)
                 {
                     SkyStrategicState after = Next(state);
                     after.MainRaye = 0;
+                    after.RayeTagUnavailable = true;
                     after.GraveAceMonsters++;
                     after.GraveRaye = true;
                     after.ExtraKind = SkyStrategicExtraKind.Zero;
                     after.ExtraZero = false;
                     after.ZeroUsed = true;
-                    after.PendingZeroSearch = true;
+                    after.PendingZeroSearch = !after.ZeroAbilityUnavailable;
                     yield return Move(SkyStrategicActionKind.RayeTagZero,
                         "Raye tag -> Zero", after);
                 }
@@ -13777,7 +13804,7 @@ namespace WindBot.Game.AI.Decks
                     yield return Move(SkyStrategicActionKind.NormalRoze,
                         "Normal Roze alongside Ace", after);
                 }
-                if (fieldAce && state.EmptyMainZone && state.ExtraKagari && !state.KagariUsed &&
+                if (fieldAce && state.EmptyMainZone && state.ExtraKagari && !state.KagariUsed && !state.KagariNegated &&
                     state.ExtraAceId != CardId.Kagari && state.GraveEngage &&
                     !state.ExtraFire && (state.Turn1 || !state.Main1 || state.EnemyField > 0))
                 {
@@ -13831,7 +13858,7 @@ namespace WindBot.Game.AI.Decks
                     after.BattleStarterAttack = 0;
                     after.ExtraZero = false;
                     after.ZeroUsed = true;
-                    after.PendingZeroSearch = true;
+                    after.PendingZeroSearch = !after.ZeroAbilityUnavailable;
                     yield return Move(SkyStrategicActionKind.LinkZero,
                         aceZero ? "Ace + main material -> Zero" : "clear both Main Zones -> Zero", after);
                 }
@@ -13889,6 +13916,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     SkyStrategicState after = Next(state);
                     after.PendingZeroSearch = false;
+                    after.ZeroAbilityUnavailable = true;
                     AddSearchTarget(after, target, true);
                     yield return Move(SkyStrategicActionKind.ResolveZeroSearch,
                         "Zero search -> " + GetCardLabel(target), after, target);
@@ -14005,6 +14033,7 @@ namespace WindBot.Game.AI.Decks
 
             public static void ProjectKagariRecovery(SkyStrategicState after)
             {
+                if (after.KagariNegated) return;
                 if (after.HornetSetup && after.GraveHornet)
                 {
                     after.GraveHornet = false;
@@ -14078,7 +14107,8 @@ namespace WindBot.Game.AI.Decks
                     state.ExtraKind == SkyStrategicExtraKind.None ||
                     state.ExtraKind == SkyStrategicExtraKind.Zero ||
                     state.ExtraKind == SkyStrategicExtraKind.Kagari ||
-                    !state.ExtraKagari || !state.ExtraZero || state.KagariUsed ||
+                    !state.ExtraKagari || !state.ExtraZero || state.KagariUsed || state.KagariNegated ||
+                    state.ZeroAbilityUnavailable ||
                     state.ZeroUsed || !(state.DeckRaye || state.GraveRaye) ||
                     !(state.DeckRoze || state.GraveRoze))
                     return 0;
@@ -14551,7 +14581,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     after.ExtraZero = false;
                     after.ZeroUsed = true;
-                    after.PendingZeroSearch = true;
+                    after.PendingZeroSearch = !after.ZeroAbilityUnavailable;
                 }
                 if (id == CardId.Kagari)
                 {
@@ -14647,7 +14677,7 @@ namespace WindBot.Game.AI.Decks
                 RootActionMask = CurrentRootMask(),
                 Main1 = Duel.Phase == DuelPhase.Main1,
                 Turn1 = Duel.Turn == 1,
-                CanExtendRoze = !RozeHandSpent && Bot.Hand.Any(c => c.IsCode(CardId.Roze) && !c.IsDisabled()),
+                CanExtendRoze = !RozeHandSpent && Bot.Hand.Any(c => c.IsCode(CardId.Roze) && !DefaultCheckWhetherCardIsNegated(c)),
                 NormalAvailable = !NormalSummoned,
                 CanSearch = DefaultCheckWhetherBotCanSearch(),
                 CanDraw = DefaultCheckWhetherBotCanDraw(),
@@ -14712,7 +14742,10 @@ namespace WindBot.Game.AI.Decks
                 ExtraShizuku = !ShizukuSummoned && Bot.HasInExtra(CardId.Shizuku),
                 ZeroUsed = ZeroSummoned,
                 KagariUsed = KagariSummoned,
-                PendingZeroSearch = ZeroSearchPending,
+                ZeroAbilityUnavailable = ZeroEffectSpent || DefaultCheckWhetherCardIdIsNegated(CardId.Zero),
+                KagariNegated = DefaultCheckWhetherCardIdIsNegated(CardId.Kagari),
+                RayeTagUnavailable = RayeTagSpent || DefaultCheckWhetherCardIdIsNegated(CardId.Raye),
+                PendingZeroSearch = ZeroSearchPending && !ZeroEffectSpent,
                 HornetSetup = HornetSetupStage != HornetZeroSetupStage.None,
                 EnemyMonsters = Enemy.GetMonsterCount(),
                 EnemyField = Enemy.GetFieldCount(),
@@ -14830,7 +14863,7 @@ namespace WindBot.Game.AI.Decks
                 Defense = Math.Max(0, c.Defense), Attribute = c.Attribute,
                 Extra = c.Sequence >= 5, Spent = c.Attacked || !c.IsAttack() ||
                     ControlledEnemyCards.Contains(c) && !TransferredAttackers.Contains(c),
-                AttackPosition = c.IsAttack(), Disabled = c.IsDisabled() };
+                AttackPosition = c.IsAttack(), Disabled = DefaultCheckWhetherCardIsNegated(c) };
         }
 
         private readonly Dictionary<int, bool> passiveCombatFields = new Dictionary<int, bool>();
@@ -14959,13 +14992,15 @@ namespace WindBot.Game.AI.Decks
                 Own = Bot.GetMonsters().Select(ObserveBattleBody).ToList(),
                 Enemy = Enemy.GetMonsters().Select(ObserveBattleBody).ToList(),
                 Linkages = Bot.Hand.Concat(Bot.GetSpells()).Count(c => c.IsCode(CardId.Linkage) &&
-                    !SpellsSetThisTurn.Contains(c) && !c.IsDisabled()) +
-                    (recoverLinkage ? 1 : 0),
+                    !SpellsSetThisTurn.Contains(c) && !DefaultCheckWhetherCardIsNegated(c)) +
+                    (recoverLinkage && !DefaultCheckWhetherCardIdIsNegated(CardId.Linkage) ? 1 : 0),
                 Spells = Math.Max(0, GetSpellCountInGrave() - (recoverLinkage ? 1 : 0)),
                 GraveAttributes = Bot.Graveyard.Where(IsSkyStrikerAce)
                     .Aggregate(0, (bits, c) => bits | c.Attribute),
-                ZeroSpent = ZeroEffectSpent, RayeSpent = RayeTagSpent,
-                HandExtension = !RozeHandSpent && Bot.HasInHand(CardId.Roze),
+                ZeroSpent = ZeroEffectSpent || DefaultCheckWhetherCardIdIsNegated(CardId.Zero),
+                RayeSpent = RayeTagSpent || DefaultCheckWhetherCardIdIsNegated(CardId.Raye),
+                HandExtension = !RozeHandSpent && Bot.HasInHand(CardId.Roze) &&
+                    !DefaultCheckWhetherCardIdIsNegated(CardId.Roze),
                 RayeAccess = Bot.HasInDeck(CardId.Raye) || Bot.HasInGraveyard(CardId.Raye),
                 RozeAccess = Bot.HasInDeck(CardId.Roze) || Bot.HasInGraveyard(CardId.Roze),
                 Removal = Duel.Phase == DuelPhase.Main1 && EmptyMainMonsterZone() &&
@@ -15149,14 +15184,17 @@ namespace WindBot.Game.AI.Decks
                     int boost = linkage && (attrs & (int)CardAttribute.Light) != 0 &&
                         (attrs & (int)CardAttribute.Dark) != 0 ? 1000 : 0;
                     int attack = id == CardId.Zero ? 2000 : 1500;
-                    if (id == CardId.Kagari)
+                    // Lingering negation follows the name onto a newly summoned copy.
+                    // Preserve the body and external boosts, but omit its own effects.
+                    bool negated = DefaultCheckWhetherCardIdIsNegated(id);
+                    if (id == CardId.Kagari && !negated)
                     {
                         // Recover the spent Linkage, not an imaginary extra card.
                         if (linkage) { next.Linkages++; next.Spells--; }
                         attack += Math.Max(0, next.Spells) * 100;
                     }
                     next.Own.Add(new BattleBody { Id = id, Attack = attack + boost,
-                        Extra = true, AttackPosition = true, Attribute = attribute });
+                        Extra = true, AttackPosition = true, Attribute = attribute, Disabled = negated });
                     next.Steps.Add(new BattleStep { Kind = linkage ? "linkage" : "raye-tag",
                         Source = material.Card, Summon = id });
                     SearchBattle(next, best, life);

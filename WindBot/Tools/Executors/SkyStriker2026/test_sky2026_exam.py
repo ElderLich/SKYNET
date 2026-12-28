@@ -38,6 +38,26 @@ Duel finished result: Win"""
         clean = clean.replace("live result", "route handler=Activate/71599345/PowerEffect desc=0 committed=True\nlive result")
         self.assertEqual(behavior_review(clean), [])
 
+    def test_returned_control_requires_attack_offer(self):
+        log = """turn start=2 player=1
+review returned control card=99 attacked=False
+turn start=3 player=0
+(A direct attack!!)
+(0 's B attack  1 's Defender)
+(Go to Main2)
+(0 's A from MonsterZone move to MonsterZone)
+review returned control card=99 attacked=False attackOffered=True
+(0 's B from MonsterZone move to MonsterZone)
+review returned control card=98 attacked=False attackOffered=True
+(0 's C from MonsterZone move to MonsterZone)
+review returned control card=97 attacked=False attackOffered=True
+(0 's D from MonsterZone move to MonsterZone)
+review returned control card=96 attacked=False attackOffered=False
+review alternative projected=ResolveZeroSearch handler=FinishMainForEnd"""
+        self.assertEqual([(r["line"], r["kind"]) for r in behavior_review(log)], [
+            (12, "returned control without observed attack"),
+            (15, "ended main while waiting for Zero search")])
+
     def test_review_missed_finish_before_later_win(self):
         log = """turn start=2 player=0
 conditional pressure damage=8900 next=attack:76072561>0
