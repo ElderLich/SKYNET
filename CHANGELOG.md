@@ -75,6 +75,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Sky Striker 2026 Alter** · Record the build 103 room decisions, missing Fusion script and defensive windows for follow-up in the deck guide.
 - **Sky Striker 2026 Alter** · Check which effect is already being stopped before spending removal. Reassess a challenged answer, distinguish separate copies and keep a confirmed spell interruption through the next decision.
 - **Sky Striker 2026 Alter** · Check all 45 updated Solo LV3 opponent files and the three opening gates. Keep the board comparison fixture on an eligible training opponent after Mikanko moved to LV4.
 - **WindBot and Arena** · Merge the upstream Solo and executor updates through 6873fa7b into the Sky Striker Alter branch. Preserve the Alter deck, search decisions and battle checks alongside the updated difficulty catalog.

@@ -1925,6 +1925,23 @@ Inspect `index.html`,
 `exam.json` and the linked raw logs. Exit 1 indicates a failed threshold
 and 2 an invalid stage. A sample cannot guarantee every possible deal.
 
+#### Sky Striker 103 room review, 28 December 2026
+
+Open issues from build `d84c93cb`, Alter 40+15, loss on turn 4 with the opponent at 8,000 LP. No policy changes or qualification results. The numbered evidence is local to this checkout. From its root, open it in PowerShell with `$i = 0; Get-Content -LiteralPath 'Artifacts/kb-albaz-elfnote/room103-20261228-002505.log' | ForEach-Object { $i++; "$i $_" }`.
+
+**Decisions to reproduce first**
+
+- **T1, lines 70–119 and 183–191.** Engage committed to Raye for a normal summon and tag. Linkage resolved first and already summoned Zero. Engage still fetched Raye, then Reinforcement of the Army took Roze. Recheck the missing role at the actual search prompt. Compare the branch where Linkage is stopped and Raye is still needed.
+- **T2, lines 345–378.** Mystical Space Typhoon targeted Widow Anchor. Both Widow and Ash were offered against Swiftwind Panther Warrior at chain link 4. Ash stopped the effect and Widow went to the grave unused. Compare legal answers by the cards left after resolution. Also check the cost of using Droll after Maxx “C” drew two cards at lines 318–342.
+- **T2, lines 370–405.** Zero correctly held during Ash. In the next chain, `break-pair=True` bypassed the 3,000 threshold with a score of 1,000. A Sheep Token took the destruction and Panther stayed. Account for visible replacement effects before splitting. Check the defensive value of committing another Roze from hand when Raye and Roze are already present.
+- **T3, lines 836–856.** Card `101308066` appeared as unknown even after activation. Hayate became Fusion Material for Red-Eyes Black Dragon Exceed. The selected base archive lacks the script. The local `Expansions/ygopro-super-pre.ypk` contains `script/c101308066.lua`. Check script coverage and response timing only after public reveal. Replacing Hayate with another face-up monster need not prevent the Fusion.
+
+**Alternatives to verify before changing priorities**
+
+- **T3, lines 719–765.** Widow planned to take Panther for Zeke. Ghost Ogre removed Panther but its effect still summoned Alligator’s Dragon Knight. Compare removal with preserving the steal if the original target survives. Distinguish destroying a source from stopping its effect.
+- **T3, lines 898–993.** Power banished Jinzo. Exceed resists activated monster and Spell effects. Check the trade between Shizuku’s search and Amatsu, then compare setting the last Linkage with keeping it in hand. A set was offered in Main Phase 2. Check for a real payment and an open main zone on the next turn.
+- **T4, lines 1112–1150.** After the direct hit, 4,100 LP remained. Graceful & Skull Dice targeted Kaina. Lemnisgate was offered from the grave before and after Kaina responded, and both windows passed despite a predicted field loss. Kaina stopped Insect Queen, Dice destroyed Kaina and Exceed attacked directly. Verify the available Link destinations and remaining damage before claiming a save.
+
 #### Comparing Sky Striker board decisions against a frozen leader
 
 Use an isolated candidate checkout. Keep the reference build, trainer
