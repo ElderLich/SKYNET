@@ -2057,6 +2057,17 @@ The seven checks follow the public board and the current server offer.
 6. Recognize a revealed Fusion operation that merges the opposing monster group into its material pool. A face-up replacement can still be consumed. With two confirmed attributes Power can contest the lone visible partner. Other materials may remain.
 7. Keep the last Linkage available for defense with a legal payment. Let Kaina stop the attack before spending graveyard Lemnisgate to leave a targeted zone. Recheck available Link destinations. The original Amatsu exchange did interrupt a recovery and revive Raye, so the trade remains available.
 
+#### Sky Striker battle responses and ownership
+
+Run the expanded recovery and planner commands below in fresh output directories.
+The recovery fixtures exercise the following decisions from the next room game.
+
+- Compare current ATK with Raye's battle position before tagging. Equal positive ATK trades in attack position. Equal DEF survives. A targeted effect can still justify leaving.
+- Reserve a planned Kaina attack stop only while the accepted tag can answer the attacker. Keep a second answer available if the first is challenged. After resolution, track the affected monster through the opponent's turn, dropping the stop on leaving the field or turning face down. A stop still permits monster effects. Check the debug entries `hold tag through safe battle` and `attack stopped card=` against the subsequent actions. Resolution is inferred from the visible target and reported negation, so an unreported immunity can still invalidate it.
+- An Ace transferred from our field or graveyard does not by itself establish an opposing Sky Striker deck.
+
+These are synthetic callbacks. Confirm subsequent attacks, removals and End Phase returns separately in game logs.
+
 From the repository root, use a Debug or Release build, matching English database, base scripts and a standard expansion containing the public Fusion example. These PowerShell commands run the expanded fixtures in a fresh shell. Use fresh output directories.
 
 ```powershell

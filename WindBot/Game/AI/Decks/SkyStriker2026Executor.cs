@@ -1468,7 +1468,7 @@ namespace WindBot.Game.AI.Decks
         private int VisiblePressure()
         {
             return Enemy.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack() &&
-                !(Duel.Player == 1 && c.Attacked && c != Enemy.BattlingMonster))
+                !AttackCovered(c) && !(Duel.Player == 1 && c.Attacked && c != Enemy.BattlingMonster))
                 .Sum(c => Math.Max(0, c.Attack));
         }
 
@@ -2004,6 +2004,8 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> TransferredAttackers = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> OfferedControlAttacks = new HashSet<ClientCard>();
         private readonly List<ClientCard> ControlledEnemyCards = new List<ClientCard>();
+        // Kaina stops attacks through the end of the opponent's turn, not effects.
+        private readonly HashSet<ClientCard> StoppedAttackers = new HashSet<ClientCard>();
         private readonly Dictionary<ClientCard, int> AzureProtection = new Dictionary<ClientCard, int>();
         private int ShifterThroughTurn;
 
@@ -2208,6 +2210,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
+            if (Duel.Player == 0 || Duel.Turn == 1) StoppedAttackers.Clear();
             FreshMaterials.Clear();
             lastOpponentMove = 0;
             PublicHandActivations.Clear();
@@ -2413,6 +2416,13 @@ namespace WindBot.Game.AI.Decks
             if (chainIndex < 1 || chainIndex > Duel.CurrentChainInfo.Count ||
                 Duel.NegatedChainIndexList.Contains(chainIndex)) return;
             ChainInfo link = Duel.CurrentChainInfo[chainIndex - 1];
+            if (link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Kaina) &&
+                !DefaultCheckWhetherCardIsNegated(link.RelatedCard))
+            {
+                foreach (var target in link.Targets.Where(t => t != null && t.IsFaceup() &&
+                    Enemy.MonsterZone.Contains(t)))
+                    if (StoppedAttackers.Add(target)) Audit("attack stopped card=" + target.Id);
+            }
             if (link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Shizuku) && Duel.Phase == DuelPhase.End)
                 resolvedShizuku = link.RelatedCard;
             if (link.ActivatePlayer == 0 && link.IsActivateCode(CardId.PowerOfTheDuelist) &&
@@ -2750,7 +2760,8 @@ namespace WindBot.Game.AI.Decks
                 SpellsSetThisTurn.Contains(Card) ||
                 (Card.Location != CardLocation.Hand && Card.Location != CardLocation.SpellZone) ||
                 DefaultCheckWhetherCardIsNegated(Card)) return false;
-            var targets = Enemy.GetMonsters().Where(CanBanishWithPower)
+            var legal = Enemy.GetMonsters().Where(CanBanishWithPower).ToList();
+            var targets = legal.Where(c => contestFusion || !SaveBattleRemoval(c))
                 .OrderByDescending(c => defending && Bot.UnderAttack && c == Enemy.BattlingMonster)
                 .ThenByDescending(c => c.IsFaceup() ? GetRemovalThreatScore(c) : 1200).ToList();
             PowerTarget = null;
@@ -2788,7 +2799,7 @@ namespace WindBot.Game.AI.Decks
                 int damage = blocker == null ? attacker.Attack :
                     blocker.IsAttack() ? Math.Max(0, attacker.Attack - blocker.Attack) : 0;
                 int incoming = damage + Enemy.GetMonsters().Where(c => c != attacker &&
-                    c.IsFaceup() && c.IsAttack() && !c.Attacked).Sum(c => Math.Max(0, c.Attack));
+                    c.IsFaceup() && c.IsAttack() && !c.Attacked && !AttackCovered(c)).Sum(c => Math.Max(0, c.Attack));
                 if (damage < Bot.LifePoints && (damage <= 0 ||
                     incoming < Bot.LifePoints && (Bot.GetFieldCount() != 1 ||
                     !HasNextAttackAccess() || damage * 2 < Bot.LifePoints)))
@@ -2816,6 +2827,11 @@ namespace WindBot.Game.AI.Decks
             {
                 PowerMode = 2;
                 PowerTarget = targets[0];
+            }
+            else if (legal.Count > 0 && targets.Count == 0)
+            {
+                Audit("Power holds after battle check");
+                return false;
             }
             else if (PowerAttributes.Count >= 3 && Bot.Deck.Count >= 2 && DefaultCheckWhetherBotCanDraw())
                 PowerMode = 3;
@@ -2992,7 +3008,10 @@ namespace WindBot.Game.AI.Decks
             }
             ObserveMovement(previousControler, (CardLocation)previousLocation, currentControler, (CardLocation)currentLocation);
             if (card != null && currentLocation != (int)CardLocation.MonsterZone)
+            {
                 AzureProtection.Remove(card);
+                StoppedAttackers.Remove(card);
+            }
             BattlePlanKey = null;
             if (card != null)
             {
@@ -3013,7 +3032,8 @@ namespace WindBot.Game.AI.Decks
                     "a card from Main Deck to hand outside the Draw Phase.");
             }
 
-            if (currentControler == 1)
+            if (currentControler == 1 && (card == null || card.Owner == 1 ||
+                previousControler == 1 || previousLocation == 0))
                 ObserveSkyStrikerMirror(card, IsPublicOpponentLocation(card, currentLocation));
             ChainInfo solving = Duel.GetCurrentSolvingChainInfo();
             if (solving != null && solving.ActivatePlayer == 0 &&
@@ -4459,7 +4479,10 @@ namespace WindBot.Game.AI.Decks
             }
             base.OnPosChange(card, previousPosition, currentPosition);
             if (card != null && (currentPosition & (int)CardPosition.FaceDown) != 0)
+            {
                 AzureProtection.Remove(card);
+                StoppedAttackers.Remove(card);
+            }
         }
 
         private bool HasAzureProtection(ClientCard target)
@@ -4927,7 +4950,7 @@ namespace WindBot.Game.AI.Decks
                     // only against visible lethal after existing defense positions.
                     int blockers = Bot.GetMonsters().Count(c => c.IsDefense());
                     var attacks = Enemy.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack() &&
-                        (!c.Attacked || c == Enemy.BattlingMonster) && c.Attack > 0)
+                        (!c.Attacked || c == Enemy.BattlingMonster) && c.Attack > 0 && !AttackCovered(c))
                         .Select(c => c.Attack).OrderByDescending(power => power).ToList();
                     int exposed = Duel.Turn > 1 && Duel.Phase < DuelPhase.Main2 ?
                         attacks.Take(Math.Max(0, attacks.Count - blockers)).Sum() : 0;
@@ -7907,7 +7930,7 @@ namespace WindBot.Game.AI.Decks
         private bool ShouldTakeControlForEmergencyDefense(ClientCard target)
         {
             if (Duel.Player != 1 || target == null || !Bot.UnderAttack ||
-                target != Enemy.BattlingMonster)
+                target != Enemy.BattlingMonster || AttackCovered(target))
                 return false;
             int defendingPower = Bot.BattlingMonster == null
                 ? 0 : Bot.BattlingMonster.GetDefensePower();
@@ -8244,7 +8267,7 @@ namespace WindBot.Game.AI.Decks
             }
 
             bool shouldTag = Util.IsChainTarget(Card) ||
-                Card == Bot.BattlingMonster && Duel.Player == 1 ||
+                RayeNeedsBattleEscape() ||
                 Duel.Player == 0 && Duel.Phase == DuelPhase.Main2;
 
             if (Duel.Player == 0 && Duel.Phase > DuelPhase.Main1 && Duel.Phase < DuelPhase.Main2 && Card.Attacked)
@@ -8259,6 +8282,23 @@ namespace WindBot.Game.AI.Decks
                 return false;
             RayeSelectTarget();
             return true;
+        }
+
+        private static bool LosesBattle(ClientCard defender, ClientCard attacker)
+        {
+            return attacker.Attack > defender.GetDefensePower() ||
+                defender.IsAttack() && attacker.Attack == defender.Attack && defender.Attack > 0;
+        }
+
+        private bool RayeNeedsBattleEscape()
+        {
+            if (Duel.Player != 1 || Card != Bot.BattlingMonster) return false;
+            var attacker = Enemy.BattlingMonster;
+            if (attacker == null || !Enemy.MonsterZone.Contains(attacker) ||
+                StoppedAttackers.Contains(attacker)) return false;
+            if (LosesBattle(Card, attacker) || IsThreatenedByPendingRemoval(Card)) return true;
+            Audit("hold tag through safe battle atk=" + attacker.Attack + " power=" + Card.GetDefensePower());
+            return false;
         }
 
         private void RayeSelectTarget()
@@ -8355,8 +8395,9 @@ namespace WindBot.Game.AI.Decks
                 Duel.Phase > DuelPhase.Main1 && Duel.Phase < DuelPhase.Main2;
             bool battleDefense = defending && GetBestKainaTarget(Enemy.GetMonsters()
                 .Where(c => c.IsAttack() && (!c.Attacked || c == Enemy.BattlingMonster))) != null;
-            if (battleDefense && !KainaSummoned && Bot.HasInExtra(CardId.Kaina))
+            if (battleDefense && CanTagToKaina())
             {
+                BattleTagTarget = CardId.Kaina;
                 AI.SelectCard(CardId.Kaina, CardId.Amatsu, CardId.Shizuku,
                     CardId.Kagari, CardId.Hayate);
                 return;
@@ -8920,11 +8961,56 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanTagToKaina()
+        {
+            return !KainaSummoned && Bot.HasInExtra(CardId.Kaina) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Kaina);
+        }
+
+        // A tag is only a provisional answer to the active attacker. A counter,
+        // lost target or unavailable destination must leave a backup available.
+        private bool AttackCovered(ClientCard target)
+        {
+            if (StoppedAttackers.Contains(target)) return true;
+            for (int i = Duel.CurrentChainInfo.Count - 1; i >= 0; --i)
+            {
+                var link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 0 || Duel.NegatedChainIndexList.Contains(i + 1) ||
+                    Duel.SolvingChainIndex > 0 && i + 1 >= Duel.SolvingChainIndex) continue;
+                if (link.IsActivateCode(CardId.Kaina) && link.Targets.Contains(target) &&
+                    !DefaultCheckWhetherCardIsNegated(link.RelatedCard) && !AnswerThreatened(i)) return true;
+                if (!Bot.UnderAttack || target != Enemy.BattlingMonster || !target.IsAttack()) continue;
+                bool tag = BattleTagTarget == CardId.Kaina && link.IsActivateCode(CardId.Raye) &&
+                        link.HasLocation(CardLocation.MonsterZone) ||
+                    BattleSummonTarget == CardId.Kaina && link.IsActivateCode(CardId.Linkage) ||
+                    LemnisgateLinkDestination == CardId.Kaina && link.IsActivateCode(CardId.Lemnisgate) &&
+                        link.HasLocation(CardLocation.Grave);
+                if (tag && CanTagToKaina() && CanTargetWithMonsterEffect(target) && !AnswerThreatened(i))
+                    return true;
+            }
+            return false;
+        }
+
+        private bool SaveBattleRemoval(ClientCard target)
+        {
+            if (Duel.Player != 1 || !target.IsMonster()) return false;
+            var defender = Bot.BattlingMonster;
+            bool harmless = Bot.UnderAttack && target == Enemy.BattlingMonster && defender != null &&
+                Bot.MonsterZone.Contains(defender) && !LosesBattle(defender, target);
+            if (!harmless && !AttackCovered(target)) return false;
+            // Stopping an attack does not stop an effect or protect our back row.
+            return (target.IsDisabled() || !target.IsFloodgate() && PossibleChainDamage(target) == 0) &&
+                !IsThreatenedByPendingRemoval(Card) &&
+                !Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.RelatedCard == target);
+        }
+
         private ClientCard GetBestKainaTarget(IEnumerable<ClientCard> cards)
         {
             return cards.Where(card => card != null && card.Controller == 1 &&
-                card.IsFaceup() && card.IsMonster() && CanTargetWithMonsterEffect(card))
-                .OrderByDescending(card => !card.Attacked && card.IsAttack() ? 1 : 0)
+                card.IsFaceup() && card.IsMonster() && CanTargetWithMonsterEffect(card) &&
+                !StoppedAttackers.Contains(card) && !PendingOwnRemoval(card))
+                .OrderByDescending(card => Duel.Player == 1 && Bot.UnderAttack && card == Enemy.BattlingMonster)
+                .ThenByDescending(card => !card.Attacked && card.IsAttack() ? 1 : 0)
                 .ThenByDescending(card => card.Attack)
                 .ThenByDescending(GetObservedThreatScore)
                 .FirstOrDefault();
@@ -9800,7 +9886,7 @@ namespace WindBot.Game.AI.Decks
                 Duel.Phase >= DuelPhase.Main2)
                 return 0;
             return Enemy.GetMonsters()
-                .Where(card => card.IsFaceup() && card.IsAttack() && !card.Attacked)
+                .Where(card => card.IsFaceup() && card.IsAttack() && !card.Attacked && !AttackCovered(card))
                 .Sum(card => Math.Max(0, card.Attack));
         }
 
@@ -10784,7 +10870,7 @@ namespace WindBot.Game.AI.Decks
 
         private void ObserveSkyStrikerMirror(ClientCard card, bool isPublic)
         {
-            if (SkyStrikerMirrorObserved || !isPublic || card == null || card.Id == 0 ||
+            if (SkyStrikerMirrorObserved || !isPublic || card == null || card.Owner == 0 || card.Id == 0 ||
                 !IsSkyStrikerCard(card))
                 return;
             SkyStrikerMirrorObserved = true;
@@ -12561,7 +12647,7 @@ namespace WindBot.Game.AI.Decks
 
             int remainingAttack = GetRemainingEnemyBattleAttack();
             int preventedDamage = targets
-                .Where(target => target.IsAttack() && !target.Attacked)
+                .Where(target => target.IsAttack() && !target.Attacked && !AttackCovered(target))
                 .Sum(target => Math.Max(0, target.Attack / 2));
             bool preventsLethal = remainingAttack >= Bot.LifePoints &&
                 remainingAttack - preventedDamage < Bot.LifePoints;
@@ -12601,7 +12687,7 @@ namespace WindBot.Game.AI.Decks
             List<ClientCard> candidates = Enemy.GetMonsters()
                 .Where(card => card.IsFaceup() && card.HasType(CardType.Effect) &&
                     !card.IsDisabled() && !IsCurrentChainHandled(card) &&
-                    (!requireTargetable || IsWidowTarget(card)))
+                    (!requireTargetable || IsWidowTarget(card)) && !SaveBattleRemoval(card))
                 .ToList();
             if (candidates.Count == 0)
                 return null;
@@ -12676,7 +12762,7 @@ namespace WindBot.Game.AI.Decks
             ClientCard last = Util.GetLastChainCard();
             if (Duel.LastChainPlayer == 1 && last == card)
                 score += 1600;
-            if (Bot.UnderAttack && Enemy.BattlingMonster == card)
+            if (Bot.UnderAttack && Enemy.BattlingMonster == card && !AttackCovered(card))
                 score += card.Attack >= Bot.LifePoints ? 7000 : Math.Min(2200, card.Attack / 2);
             return score;
         }
@@ -12767,7 +12853,7 @@ namespace WindBot.Game.AI.Decks
 
         private int GetFallenAndVirtuousDestroyScore(ClientCard target)
         {
-            if (!IsLiveFallenAndVirtuousDestroyTarget(target))
+            if (!IsLiveFallenAndVirtuousDestroyTarget(target) || SaveBattleRemoval(target))
                 return 0;
             int score;
             if (target.IsMonster())
@@ -12780,9 +12866,13 @@ namespace WindBot.Game.AI.Decks
                     Bot.Hand.Any(LowLevelMaterial) && Bot.HasInExtra(CardId.Camellia))
                     score = Math.Max(score, 4500);
                 if (Duel.Player == 1 && Bot.UnderAttack && target == Enemy.BattlingMonster &&
-                    Bot.BattlingMonster != null && target.GetDefensePower() >= Bot.BattlingMonster.GetDefensePower() &&
-                    (IsSkyStrikerAce(Bot.BattlingMonster) || LowLevelMaterial(Bot.BattlingMonster)))
-                    score = Math.Max(score, 5400);
+                    !AttackCovered(target) && Bot.BattlingMonster != null)
+                {
+                    var defender = Bot.BattlingMonster;
+                    if (Bot.MonsterZone.Contains(defender) && LosesBattle(defender, target) &&
+                        (IsSkyStrikerAce(defender) || LowLevelMaterial(defender)))
+                        score = Math.Max(score, 5400);
+                }
                 // Measure damage forfeited to the blocker even when its own
                 // effects are harmless. Re-evaluate after actual removal.
                 if (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&

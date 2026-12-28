@@ -3302,6 +3302,134 @@ internal static class SkyStrikerRecoveryChecks
             f.Bot.GetType().GetField("NormalSummoned", Flags).SetValue(f.Bot, true);
             return !(bool)Call(f.Bot, "CanAddBattlePartner");
         });
+        Check("Separate ownership from control", "Camellia lent to opponent, then opposing Striker", "True", () =>
+        {
+            var f = new Fixture(4, 1);
+            var borrowed = f.Add(63013339, 1, CardLocation.MonsterZone);
+            f.Bot.OnMove(borrowed, 0, (int)CardLocation.Grave, 1, (int)CardLocation.MonsterZone);
+            if ((bool)Read(f.Bot, "SkyStrikerMirrorObserved")) return false;
+            Set(borrowed, "Owner", 0);
+            f.Bot.OnChaining(1, borrowed);
+            if ((bool)Read(f.Bot, "SkyStrikerMirrorObserved")) return false;
+            var theirs = f.Add(26077389, 1, CardLocation.MonsterZone, 1);
+            Set(theirs, "Owner", 1);
+            f.Bot.OnMove(theirs, 1, (int)CardLocation.Hand, 1, (int)CardLocation.MonsterZone);
+            return (bool)Read(f.Bot, "SkyStrikerMirrorObserved");
+        });
+        Check("Keep Raye through a harmless attack", "tie in DEF, tie in ATK, losing battle, actual targeting", "True", () =>
+        {
+            foreach (string mode in new[] { "tie", "trade", "weaker", "losing", "targeted" })
+            {
+                var f = new Fixture(4, 1);
+                f.Duel.Phase = DuelPhase.BattleStart;
+                var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+                if (mode != "trade") raye.Position = (int)CardPosition.FaceUpDefence;
+                var attacker = f.Add(mode == "losing" ? 70781052 : mode == "weaker" ? 27288416 : 63013339,
+                    1, CardLocation.MonsterZone);
+                f.Duel.Fields[0].UnderAttack = true;
+                f.Duel.Fields[0].BattlingMonster = raye;
+                f.Duel.Fields[1].BattlingMonster = attacker;
+                f.Add(25072579, 0, CardLocation.Extra);
+                f.Add(90673289, 0, CardLocation.Extra);
+                if (mode == "targeted")
+                {
+                    f.Chain(f.Add(10045474, 1, CardLocation.SpellZone), 0, raye);
+                    f.Duel.ChainTargets.Add(raye);
+                }
+                if (mode == "tie" || mode == "weaker")
+                {
+                    var power = f.Add(71599346, 0, CardLocation.SpellZone);
+                    power.Position = (int)CardPosition.FaceDownDefence;
+                    ((List<CardAttribute>)Read(f.Bot, "PowerAttributes")).AddRange(
+                        new[] { CardAttribute.Dark, CardAttribute.Light });
+                    if (f.Handler("PowerEffect", power) ||
+                        (int)Call(f.Bot, "GetFallenAndVirtuousDestroyScore", attacker) != 0) return false;
+                }
+                bool use = f.Offer(raye) == 0;
+                if (use != (mode != "tie" && mode != "weaker"))
+                    throw new Exception("Raye battle " + mode + " used=" + use);
+            }
+            return true;
+        });
+        Check("Do not race a pending attack stop", "field Raye paid, live Kaina or interrupted tag", "True", () =>
+        {
+            foreach (string mode in new[] { "live", "negated", "challenged", "missing", "other" })
+            {
+                var f = new Fixture(2, 1);
+                f.Duel.Phase = DuelPhase.BattleStart;
+                var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+                var attacker = f.Add(70781052, 1, CardLocation.MonsterZone);
+                f.Duel.Fields[0].UnderAttack = true;
+                f.Duel.Fields[0].BattlingMonster = raye;
+                f.Duel.Fields[1].BattlingMonster = attacker;
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(30271097) });
+                f.Add(87746184, 0, CardLocation.Extra);
+                f.Add(90673289, 0, CardLocation.Extra);
+                if (mode != "missing") f.Add(12421694, 0, CardLocation.Extra);
+                var fallen = f.Add(30271097, 0, CardLocation.SpellZone);
+                fallen.Position = (int)CardPosition.FaceDownDefence;
+                if (!f.Handler("RayeEffect", raye)) throw new Exception("No Raye tag " + mode);
+                f.Bot.OnChaining(0, raye);
+                f.Chain(raye, 0);
+                f.Duel.Fields[0].MonsterZone[0] = null;
+                raye.Location = CardLocation.Grave;
+                f.Duel.Fields[0].Graveyard.Add(raye);
+                f.Bot.OnMove(raye, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+                if (mode == "negated") f.Duel.NegatedChainIndexList.Add(1);
+                if (mode == "challenged") f.Chain(f.Add(24224830, 1, CardLocation.SpellZone), 0, raye);
+                ClientCard other = mode == "other" ? f.Add(77585513, 1, CardLocation.MonsterZone, 1) : null;
+                bool use = f.Offer(fallen) == 0;
+                if (use != (mode != "live") || other != null && Read(f.Bot, "FallenAndVirtuousDestroyTarget") != other)
+                    throw new Exception("Fallen competition " + mode + " used=" + use);
+            }
+            return true;
+        });
+        Check("Retain Power after an attack stop", "resolution, negation, reset, expiry and distinct copy", "True", () =>
+        {
+            foreach (string mode in new[] { "live", "negated", "reset", "expired", "copy", "ownTurn", "effect", "departed" })
+            {
+                var f = new Fixture(2, mode == "ownTurn" ? 0 : 1);
+                f.Duel.Phase = DuelPhase.BattleStart;
+                var kaina = f.Add(12421694, 0, CardLocation.MonsterZone, 5);
+                var threat = f.Add(28803166, 1, CardLocation.MonsterZone);
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(90673289) });
+                var power = f.Add(71599346, 0, CardLocation.SpellZone);
+                power.Position = (int)CardPosition.FaceDownDefence;
+                f.Chain(kaina, 0, threat);
+                f.Duel.SolvingChainIndex = 1;
+                if (mode == "negated") f.Duel.NegatedChainIndexList.Add(1);
+                f.Bot.OnChainSolved(1);
+                f.Bot.OnChainEnd();
+                f.Duel.CurrentChain.Clear();
+                f.Duel.CurrentChainInfo.Clear();
+                f.Duel.NegatedChainIndexList.Clear();
+                f.Duel.SolvingChainIndex = 0;
+                if (mode == "expired" || mode == "ownTurn")
+                {
+                    f.Duel.Turn++;
+                    f.Duel.Player = 1 - f.Duel.Player;
+                    f.Bot.OnNewTurn();
+                    if (mode == "expired") { f.Duel.Turn++; f.Duel.Player = 1; f.Bot.OnNewTurn(); }
+                }
+                if (mode == "reset") f.Bot.OnPosChange(threat, threat.Position, (int)CardPosition.FaceDownDefence);
+                if (mode == "departed")
+                {
+                    f.Bot.OnMove(threat, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+                    f.Bot.OnMove(threat, 1, (int)CardLocation.Grave, 1, (int)CardLocation.MonsterZone);
+                }
+                if (mode == "effect") f.Chain(threat, 0);
+                if (mode == "live" && ((int)Call(f.Bot, "VisiblePressure") != 0 ||
+                    (int)Call(f.Bot, "GetRemainingEnemyBattleAttack") != 0)) return false;
+                var other = mode == "copy" ? f.Add(28803166, 1, CardLocation.MonsterZone, 1) : null;
+                ((List<CardAttribute>)Read(f.Bot, "PowerAttributes")).AddRange(
+                    new[] { CardAttribute.Dark, CardAttribute.Light, CardAttribute.Earth });
+                bool use = f.Handler("PowerEffect", power);
+                if (use != (mode != "live" && mode != "ownTurn") ||
+                    other != null && Read(f.Bot, "PowerTarget") != other)
+                    throw new Exception("Power after Kaina " + mode + " used=" + use);
+            }
+            return true;
+        });
         Check("Respect the unresolved Zero removal", "opposing field, CL2 split, then a fresh Fallen offer", "True", () =>
         {
             var f = new Fixture(2, 1);

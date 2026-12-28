@@ -8,6 +8,7 @@
 
 ### 28 December 2026
 
+- **Sky Striker 2026 Alter** · Keep Raye in safe battles and save removal when Kaina covers the attack. Check ownership before treating a transferred Ace as evidence of a mirror match.
 - **Sky Striker 2026 Alter** · Stop waiting for expired Zero searches, respect lingering negation in battle routes and verify attack offers before flagging returned monsters.
 - **Sky Striker 2026 Alter** · Merge the single-file executor back into the development build. Prefer refreshed opponent statistics when the training resource is present.
 - **Sky Striker 2026 Alter** · [Recheck the board after a chain](WindBot/Guides/DeckReference.md#sky-striker-104-room-decisions), read public replacement and Fusion effects, and preserve useful interruptions and defensive plays.
