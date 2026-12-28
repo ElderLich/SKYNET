@@ -16,7 +16,7 @@ DECK_ATTRIBUTE = re.compile(
 # Unfinished executors may still be launched by developers using an explicit Deck=.
 SOLO_EXCLUSIONS = {
     "BES": "The Vic Viper and Gray Layer list lacks a full guide for its alternate starts and recovery.",
-    "TimeWizard": "The current list lacks a complete guide for its coin-toss and recovery branches.",
+    "DarkTimeWizard": "The current list lacks a complete guide for its coin-toss and recovery branches.",
 }
 RUSH_START = "# Rush Support Start"
 RUSH_END = "# Rush Support End"
@@ -29,13 +29,17 @@ class DeckRename:
     old_deck_hashes: tuple
 
 
-# SHA-256 of published UTF-8 text without a BOM and with LF endings.
+# SHA-256 of known pre-rename UTF-8 text without a BOM and with LF endings.
 # Only known originals may be retired. Both Sirokami deck header revisions shipped.
 RENAMED_DECKS = {
     "Agents1103": DeckRename(
         "Agents",
         "add460da785112be773fa2a52516681b30b788248fdeaf873aa2dfc7237a8ace",
         ("7f103b39dde170a11ea3c1a8d3b7a9bc28a642fd0d03a6da001b3f79537c3111",)),
+    "BE2025": DeckRename(
+        "Blue-Eyes_2025",
+        "95c0dab69f38fb3a7fa18a10172008b9a4f2c8c9708cade96dcf22a40a341bce",
+        ("2e444a5633e69b3b846afd5f3a71d2bffb79ae3c3f531d4348c4522eb02124cc",)),
     "Chaos408": DeckRename(
         "Chaos",
         "bcd128e5cbf1946a441f069e45bb327533b09009509102f0364a3edec7a6ae5d",
@@ -64,6 +68,10 @@ RENAMED_DECKS = {
         "AdvancedRitualArt",
         "3f149afda90d2445fa486a45545fb01d41d3860c080a01b449e40fba787643ab",
         ("c3c5a3456c619269f04ff63cafe3da0d2ee8770da1e07430c0a06f7038c30cc8",)),
+    "Shaddoll2025": DeckRename(
+        "Shaddoll_2025",
+        "311a12c7d853a03b63547a33626fd29138481de54e6aab108d9677a9b309ce81",
+        ("7ff0f6e208f82ecd7309f6c330bc29906c30e6657226a8a5b1eb641e8af5e0ed",)),
     "SirokamiDarkMagician": DeckRename(
         "DarkMagicianTheDragonKnight",
         "9cbd50dae2562a7ea3422a940a8c1516a622a19819513c302aac74740b24afc5",
@@ -73,6 +81,14 @@ RENAMED_DECKS = {
         "SixSamurai",
         "be8817f05c6751aaac6ca0f7a057c25e0001a65b0c6506dc43d635d6301a51c3",
         ("bfd91cdd98a4e8731624e7a2df3ab6013085d37feb7d6cfb407be3b401275c3d",)),
+    "TimeWizard": DeckRename(
+        "DarkTimeWizard",
+        "1fb078e43d0abe7753fb17228f1745bdafbc61e524732f81168aa4b3564952fa",
+        ("fdc2953515eb23352300e138bac8eafae064f3bfc292c54db3d556537711d056",)),
+    "Umi": DeckRename(
+        "Kairyu-Shin",
+        "744616882d74f7b6a04426767a57dce32f71b4b63712a02992c3c352c4cbc213",
+        ("b93a9f240cd35bf2ebf758661893c0f3cd498f6b6cc4fe6862b1aab5bc886c80",)),
     "Zombie506": DeckRename(
         "ZombieSwarm",
         "df493c1a3ca3b4caeb561163155945a3c5b7812a19c211812fd012e30ba73622",

@@ -28,6 +28,7 @@ namespace WindBot.Game.AI
         private static readonly Dictionary<string, string> DeckAliases = new Dictionary<string, string>
         {
             { "Agents1103", "Agents" },
+            { "BE2025", "Blue-Eyes_2025" },
             { "Chaos408", "Chaos" },
             { "GoodStuff506", "ClassicGoodStuff" },
             { "HeroBeat1103", "HeroBeat" },
@@ -35,8 +36,11 @@ namespace WindBot.Game.AI
             { "Monarch506", "Monarch" },
             { "Neko", "Yummy" },
             { "RitualArt506", "AdvancedRitualArt" },
+            { "Shaddoll2025", "Shaddoll_2025" },
             { "SirokamiDarkMagician", "DarkMagicianTheDragonKnight" },
             { "SixSamurai506", "SixSamurai" },
+            { "TimeWizard", "DarkTimeWizard" },
+            { "Umi", "Kairyu-Shin" },
             { "Zombie506", "ZombieSwarm" },
             { "ST1732", "Cyberse" }
         };

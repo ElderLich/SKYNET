@@ -24,6 +24,7 @@ import {
     NTooltip,
     useMessage,
 } from 'naive-ui';
+import { bulkSelection, filterDecks, selectionSummary } from './deck-selection.mjs';
 import './deck-workshop.css';
 
 const SettingsModal = defineAsyncComponent(() => import('./SettingsModal.vue'));
@@ -75,6 +76,7 @@ const remoteTarget = computed(() => challenger.value?.mode === 'remote'
     ? `${challenger.value.host}:${challenger.value.port}` : '');
 watch([remoteTarget, deckVariant, challengerVersion], () => { confirmedRemote.value = ''; });
 const deckListExpanded = ref(true);
+const deckSearch = ref('');
 const gamesPerMatchup = ref(20);
 const stopAfterMinutes = ref(60);
 const timerRunId = ref('');
@@ -101,6 +103,7 @@ const stopping = ref(false);
 const refreshingDecks = ref(false);
 const liveConnected = ref(false);
 const settingsOpen = ref(false);
+const settingsTab = ref('windbots');
 const settingsRecord = ref(null);
 const savingSettings = ref(false);
 const inspectorOpen = ref(false);
@@ -158,49 +161,28 @@ const runKindLabels = {
     ranking: 'Ranking',
     tag: 'Tag smoke test',
 };
-const runKindIndexes = {
-    regression: '01',
-    challenge: '02',
-    tag: '03',
-    ranking: '04',
-};
 const runKindDescriptions = {
-    regression: 'Compare candidate and baseline policies on matching deck profiles for a fixed number of best-of-three matches.',
-    challenge: 'Challenge selected opponents in sequence with one deck. Each matchup ends after the requested number of best-of-three matches.',
-    tag: 'Form random tag teams until stopped. Room creation runs at half speed; this checks stability without scoring wins.',
-    ranking: 'Play best-of-three matches between random pairings from the selected decks until stopped.',
+    regression: 'Compare the candidate and baseline in best-of-three matches on each shared deck you select.',
+    challenge: 'Play one challenger against each selected candidate deck in best-of-three matches.',
+    tag: 'Test random WindBot teams at half speed until stopped. Arena counts launches only.',
+    ranking: 'Rank candidate decks in random best-of-three matches until stopped.',
 };
 
-const regressionDeckOptions = computed(() => (system.value?.configuration.decks || []).map((item) => ({
-    aiLevel: item.aiLevel,
-    currentLabel: item.currentLabel,
-    format: item.format,
-    value: item.deck,
-})).filter((item) => item.format !== 'rush'));
-const currentDeckOptions = computed(() => (system.value?.configuration.currentDecks || []).map((item) => ({
-    aiLevel: item.aiLevel,
-    currentLabel: item.currentLabel,
-    format: item.format,
-    value: item.deck,
-})).filter((item) => item.format !== 'rush'));
-const oldDeckOptions = computed(() => (system.value?.configuration.oldDecks || []).map((item) => ({
-    aiLevel: item.aiLevel,
-    currentLabel: item.currentLabel,
-    format: item.format,
-    value: item.deck,
-})).filter((item) => item.format !== 'rush'));
+function standardDeckOptions(catalog) {
+    return computed(() => (system.value?.configuration[catalog] || [])
+        .filter(item => item.format !== 'rush')
+        .map(({ aiLevel, currentLabel, deck }) => ({ aiLevel, currentLabel, value: deck })));
+}
+const regressionDeckOptions = standardDeckOptions('decks');
+const currentDeckOptions = standardDeckOptions('currentDecks');
+const oldDeckOptions = standardDeckOptions('oldDecks');
 const catalogDeckOptions = computed(() => (
     experimentKind.value === 'regression' ? regressionDeckOptions.value : currentDeckOptions.value
 ));
+const catalogDeckNames = computed(() => new Set(catalogDeckOptions.value.map(option => option.value)));
 const targetDeckOptions = computed(() => {
-    const query = String(targetDeck.value || '').trim().toLocaleLowerCase();
     const options = challengerVersion.value === 'old' ? oldDeckOptions.value : currentDeckOptions.value;
-    return options
-        .filter((option) => (
-            query === ''
-            || option.value.toLocaleLowerCase().includes(query)
-            || option.currentLabel.toLocaleLowerCase().includes(query)
-        ))
+    return filterDecks(options, targetDeck.value || '')
         .map((option) => ({
             displayLabel: option.currentLabel === option.value
                 ? option.value
@@ -224,7 +206,7 @@ const deckOptions = computed(() => {
         return 0;
     });
 });
-const bulkDeckCount = computed(() => deckOptions.value.filter((item) => item.aiLevel !== 1).length);
+const visibleDecks = computed(() => filterDecks(deckOptions.value, deckSearch.value));
 const availableAiLevels = computed(() => [...new Set(
     deckOptions.value
         .map((option) => option.aiLevel)
@@ -238,21 +220,12 @@ const availableAiLevels = computed(() => [...new Set(
     }
     return right - left;
 }));
-const effectiveSelectedDeckSet = computed(() => {
-    if (!allDecks.value) {
-        return new Set(selectedDecks.value);
-    }
-    const target = String(targetDeck.value || '').trim();
-    return new Set(deckOptions.value
-        .filter((option) => option.aiLevel !== 1
-            && (experimentKind.value !== 'challenge' || option.value !== target))
-        .map((option) => option.value));
-});
-const allDeckCount = computed(() => {
-    if (experimentKind.value !== 'challenge') return bulkDeckCount.value;
-    const target = String(targetDeck.value || '').trim();
-    return deckOptions.value.filter((item) => item.aiLevel !== 1 && item.value !== target).length;
-});
+const effectiveSelectedDeckSet = computed(() => allDecks.value
+    ? bulkSelection(deckOptions.value, experimentKind.value === 'challenge' ? targetDeck.value || '' : '')
+    : new Set(selectedDecks.value));
+const selection = computed(() => selectionSummary(
+    experimentKind.value, effectiveSelectedDeckSet.value.size, configuredGamesPerMatchup.value,
+));
 const displayedRun = computed(() => selectedRun.value);
 const historyPageCount = computed(() => Math.max(1, Math.ceil(
     historyTotal.value / historyPageSize,
@@ -267,7 +240,9 @@ const selectedSrvpro = computed(() => (
 ));
 const selectedSrvproDisplay = computed(() => (
     selectedSrvpro.value
-        ? `${selectedSrvpro.value.name} · ${selectedSrvpro.value.host}:${selectedSrvpro.value.duelPort}`
+        ? selectedSrvpro.value.host
+            ? `${selectedSrvpro.value.name} · ${selectedSrvpro.value.host}:${selectedSrvpro.value.duelPort}`
+            : `${selectedSrvpro.value.name} · Not configured`
         : '—'
 ));
 const activeRun = computed(() => (
@@ -333,25 +308,22 @@ const inspectorTitle = computed(() => (
         ? `${selectedSrvpro.value?.name || 'SRVPro'} Rooms (${inspectorRooms.value.length})`
         : `${inspectorKind.value === 'current' ? 'Candidate' : 'Baseline'} agent output`
 ));
-const canStart = computed(() => {
-    if (!selectedSrvpro.value || !configurationReady.value || activeRun.value) {
-        return false;
-    }
-    const selectedCount = allDecks.value ? bulkDeckCount.value : new Set(selectedDecks.value).size;
+const launchIssue = computed(() => {
+    if (!selectedSrvpro.value || !configurationReady.value) return 'Complete setup in Settings.';
     if (experimentKind.value === 'challenge') {
-        if (deckVariant.value && (!deckVariant.value.code || challenger.value?.mode === 'skynet'
-            || (remoteTarget.value && confirmedRemote.value !== remoteTarget.value))) return false;
-        return String(targetDeck.value || '').trim() !== ''
-            && (allDecks.value || selectedCount > 0)
-            && Number.isInteger(challengeGamesPerMatchup.value);
+        if (deckVariant.value) {
+            if (!deckVariant.value.code) return 'Reattach your Workshop list or use the default deck.';
+            if (challenger.value?.mode === 'skynet') return 'Select a WindBot challenger.';
+            if (remoteTarget.value && confirmedRemote.value !== remoteTarget.value) {
+                return 'Confirm sending your list to the remote host.';
+            }
+        }
+        if (!targetDeck.value?.trim()) return 'Choose a challenger deck.';
     }
-    if (experimentKind.value === 'ranking') {
-        return selectedCount >= 2;
+    if (!allDecks.value && selectedDecks.value.some(deck => !catalogDeckNames.value.has(deck))) {
+        return 'Some selected decks are unavailable. Clear the selection and choose again.';
     }
-    if (experimentKind.value === 'tag') {
-        return selectedCount >= 1;
-    }
-    return selectedCount > 0 && Number.isInteger(gamesPerMatchup.value);
+    return selection.value.issue;
 });
 const progress = computed(() => {
     const run = displayedRun.value;
@@ -500,6 +472,7 @@ async function api(path, options) {
 }
 
 async function applyRunConfiguration(run) {
+    deckSearch.value = '';
     experimentKind.value = run.kind;
     await nextTick();
     deckVariant.value = run.config?.variant || null;
@@ -696,9 +669,10 @@ function shouldConfirmRunDeletion(run) {
         && !shortTerminalRun;
 }
 
-async function openSettings() {
+async function openSettings(tab = 'windbots') {
     try {
         settingsRecord.value = await api('/api/settings');
+        settingsTab.value = tab;
         settingsOpen.value = true;
     } catch (error) {
         message.error(error.message);
@@ -858,6 +832,7 @@ async function prepareChallenge({ name, variant }) {
         return;
     }
     runSelectionRequest++;
+    deckSearch.value = '';
     experimentKind.value = 'challenge';
     await nextTick();
     challengerVersion.value = version;
@@ -873,6 +848,7 @@ async function prepareChallenge({ name, variant }) {
 }
 
 async function startRun() {
+    if (starting.value || activeRun.value || launchIssue.value) return;
     starting.value = true;
     try {
         const requestedDecks = allDecks.value ? [] : [...selectedDecks.value];
@@ -1276,6 +1252,7 @@ function handleDeckSelection(deck, checked) {
 }
 
 function selectRegressionRetestDecks() {
+    deckSearch.value = '';
     allDecks.value = false;
     selectedDecks.value = [...regressionRetestDecks.value];
     deckListExpanded.value = true;
@@ -1323,21 +1300,20 @@ function handleAiLevelSelection(aiLevel, checked) {
         .map((option) => option.value);
 }
 
-watch(catalogDeckOptions, (options) => {
+watch(catalogDeckNames, (available) => {
     if (!system.value?.configuration?.valid || recentDecksValidated) {
         return;
     }
-    const available = new Set(options.map((option) => option.value));
     recentDecks.value = recentDecks.value.filter((deck) => available.has(deck));
     selectedDecks.value = [...recentDecks.value];
     recentDecksValidated = true;
 });
 
 watch(experimentKind, () => {
+    deckSearch.value = '';
     deckVariant.value = null;
     allDecks.value = false;
-    const available = new Set(catalogDeckOptions.value.map((option) => option.value));
-    selectedDecks.value = selectedDecks.value.filter((deck) => available.has(deck));
+    selectedDecks.value = selectedDecks.value.filter((deck) => catalogDeckNames.value.has(deck));
 });
 
 onMounted(async () => {
@@ -1409,7 +1385,7 @@ onBeforeUnmount(() => {
                         <path d="M20.6 15.7A9 9 0 0 1 8.3 3.4 9 9 0 1 0 20.6 15.7Z"></path>
                     </svg>
                 </div>
-                <n-button size="small" quaternary @click="openSettings">Settings</n-button>
+                <n-button size="small" quaternary @click="openSettings()">Settings</n-button>
             </div>
         </header>
 
@@ -1418,54 +1394,25 @@ onBeforeUnmount(() => {
             <DuelReview v-else-if="reviewOpen" @settings="openSettings" />
         </KeepAlive>
         <main v-show="arenaOpen">
-            <section class="hero">
-                <div class="hero-copy">
-                    <span class="eyebrow">DUEL EXPERIMENT LAB</span>
-                    <h1>Better decisions.<br><em>Measured in duels.</em></h1>
-                    <p>Compare policies, challenge opponents, and follow every result. Build evidence for a stronger SKYNET.</p>
+            <div class="dashboard-title">
+                <h1>Duel experiments</h1>
+                <div class="live-state" :class="{ connected: liveConnected }" role="status">
+                    <span class="live-dot"></span>
+                    {{ liveConnected ? 'Live updates' : 'Reconnecting…' }}
                 </div>
-                <div class="system-readout">
-                    <div>
-                        <div class="readout-heading">
-                            <span>SRVPRO</span>
-                        </div>
-                        <strong :title="selectedSrvpro ? selectedSrvproDisplay : undefined">
-                            {{ selectedSrvproDisplay }}
-                        </strong>
-                        <button class="readout-action" type="button" aria-label="View SRVPro rooms" @click="openInspector('srvpro')">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <circle cx="11" cy="11" r="6"></circle>
-                                <path d="m16 16 4 4"></path>
-                            </svg>
-                            View rooms
-                        </button>
-                    </div>
-                    <div>
-                        <div class="readout-heading">
-                            <span>CANDIDATE AGENT</span>
-                        </div>
-                        <strong>{{ formatWindBotEndpoint(system?.windbots.current) }}</strong>
-                        <button class="readout-action" type="button" @click="openInspector('current')">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <circle cx="11" cy="11" r="6"></circle>
-                                <path d="m16 16 4 4"></path>
-                            </svg>
-                            Candidate output
-                        </button>
-                    </div>
-                    <div>
-                        <div class="readout-heading">
-                            <span>BASELINE AGENT</span>
-                        </div>
-                        <strong>{{ formatWindBotEndpoint(system?.windbots.old) }}</strong>
-                        <button class="readout-action" type="button" @click="openInspector('old')">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <circle cx="11" cy="11" r="6"></circle>
-                                <path d="m16 16 4 4"></path>
-                            </svg>
-                            Baseline output
-                        </button>
-                    </div>
+            </div>
+            <section class="system-readout" aria-label="Server and agents">
+                <div>
+                    <span>Duel server</span>
+                    <strong>{{ selectedSrvproDisplay }}</strong>
+                    <button class="readout-action" type="button" :disabled="!selectedSrvpro?.host"
+                        aria-label="View SRVPro rooms" @click="openInspector('srvpro')">View rooms</button>
+                </div>
+                <div v-for="(label, key) in { current: 'Candidate', old: 'Baseline' }" :key="key">
+                    <span>{{ label }} agent</span>
+                    <strong>{{ formatWindBotEndpoint(system?.windbots[key]) }}</strong>
+                    <button class="readout-action" type="button" :disabled="!system"
+                        @click="openInspector(key)">{{ label }} output</button>
                 </div>
             </section>
 
@@ -1476,6 +1423,7 @@ onBeforeUnmount(() => {
                             <n-radio-group
                                 v-model:value="experimentKind"
                                 class="experiment-tabs"
+                                aria-label="Experiment type"
                                 name="experiment-kind"
                                 :disabled="!!activeRun"
                             >
@@ -1484,6 +1432,7 @@ onBeforeUnmount(() => {
                                 <n-radio-button value="tag">Tag smoke test</n-radio-button>
                                 <n-radio-button value="ranking">Ranking</n-radio-button>
                             </n-radio-group>
+                            <p class="mode-description">{{ runKindDescriptions[experimentKind] }}</p>
                             <n-alert
                                 v-if="system && !configurationReady"
                                 class="configuration-alert"
@@ -1494,27 +1443,13 @@ onBeforeUnmount(() => {
                                 <ul class="issue-list">
                                     <li v-for="issue in modeConfiguration.issues" :key="issue">{{ issue }}</li>
                                 </ul>
-                                <n-button size="small" type="primary" ghost @click="openSettings">Open settings</n-button>
+                                <n-space>
+                                    <n-button size="small" type="primary" ghost @click="openSettings('srvpro')">SRVPro settings</n-button>
+                                    <n-button size="small" type="primary" ghost @click="openSettings()">Agent settings</n-button>
+                                </n-space>
                             </n-alert>
-                            <div class="panel-heading">
-                                <div>
-                                    <span class="section-index">{{ runKindIndexes[experimentKind] }}</span>
-                                    <div>
-                                        <div class="results-title-line">
-                                            <h2>{{ runKindLabels[experimentKind] }}</h2>
-                                            <n-tag v-if="!activeRun" size="small">Ready</n-tag>
-                                            <n-tag
-                                                v-else-if="displayedRun?.id !== activeRun.id"
-                                                size="small"
-                                                type="warning"
-                                            >
-                                                History
-                                            </n-tag>
-                                        </div>
-                                        <p>{{ runKindDescriptions[experimentKind] }}</p>
-                                    </div>
-                                </div>
-                            </div>
+                            <n-button v-if="launchPanelState === 'terminal'" text type="primary"
+                                @click="selectRun(activeRun.id)">Return to active experiment</n-button>
 
                             <div class="launch-form">
                                 <label
@@ -1538,7 +1473,7 @@ onBeforeUnmount(() => {
                                             :options="targetDeckOptions"
                                             :render-label="(option) => option.displayLabel"
                                             clearable
-                                            placeholder="Choose a profile or enter a WindBot executor name"
+                                            placeholder="Deck or executor name"
                                         />
                                     </label>
                                     <div class="field challenger-version-field">
@@ -1579,31 +1514,36 @@ onBeforeUnmount(() => {
                                     <div class="field-heading">
                                         <span>{{ experimentKind === 'challenge' ? 'Opponent decks' : 'Test decks' }}</span>
                                         <div class="field-heading-actions">
+                                            <n-button v-if="effectiveSelectedDeckSet.size || allDecks"
+                                                text type="primary" size="small" :disabled="!!activeRun"
+                                                @click="allDecks = false; selectedDecks = []">
+                                                Clear selection
+                                            </n-button>
                                             <n-button
                                                 v-if="experimentKind === 'regression'
                                                     && displayedRun?.kind === 'regression'
                                                     && terminalStatuses.has(displayedRun.status)"
                                                 text
                                                 type="primary"
-                                                size="tiny"
+                                                size="small"
                                                 :disabled="!!activeRun || regressionRetestDecks.length === 0"
                                                 @click="selectRegressionRetestDecks"
                                             >
                                                 Retest outliers
                                             </n-button>
                                             <n-button
+                                                v-if="recentDecks.length"
                                                 text
                                                 type="primary"
-                                                size="tiny"
-                                                :disabled="recentDecks.length === 0"
+                                                size="small"
                                                 @click="clearRecentDecks"
                                             >
-                                                Clear recent decks
+                                                Forget recent decks
                                             </n-button>
                                             <n-button
                                                 text
                                                 type="primary"
-                                                size="tiny"
+                                                size="small"
                                                 :loading="refreshingDecks"
                                                 @click="refreshBotConfigs"
                                             >
@@ -1619,49 +1559,48 @@ onBeforeUnmount(() => {
                                             aria-controls="deck-options"
                                             @click="deckListExpanded = !deckListExpanded"
                                         >
-                                            <span>
-                                                {{ allDecks
-                                                    ? `All decks (excluding LV1; ${allDeckCount})`
-                                                    : selectedDecks.length
-                                                        ? `Selected ${selectedDecks.length} / ${deckOptions.length}`
-                                                        : `Choose decks (${deckOptions.length})` }}
-                                            </span>
+                                            <span>{{ effectiveSelectedDeckSet.size }} of {{ deckOptions.length }} selected</span>
                                             <small>{{ deckListExpanded ? 'Collapse' : 'Expand' }}</small>
                                         </button>
-                                        <div v-show="deckListExpanded" id="deck-options" class="deck-options">
-                                            <n-checkbox
-                                                v-for="option in deckOptions"
-                                                :key="option.value"
-                                                class="deck-option"
-                                                :checked="allDecks
-                                                    ? option.aiLevel !== 1
-                                                        && (experimentKind !== 'challenge'
-                                                            || String(targetDeck || '').trim() !== option.value)
-                                                    : selectedDecks.includes(option.value)"
-                                                :disabled="allDecks || !!activeRun"
-                                                @update:checked="handleDeckSelection(option.value, $event)"
-                                            >
-                                                <span class="deck-option-main">
-                                                    <strong>{{ option.value }}</strong>
-                                                    <small>{{ option.currentLabel }}</small>
+                                        <div v-show="deckListExpanded" id="deck-options">
+                                            <div v-if="deckOptions.length" class="deck-search">
+                                                <n-input v-model:value="deckSearch" clearable size="small"
+                                                    :input-props="{ 'aria-label': 'Filter decks by name or executor' }"
+                                                    placeholder="Filter by name or executor" />
+                                                <small v-if="deckSearch.trim()" role="status">{{ visibleDecks.length }} shown</small>
+                                            </div>
+                                            <div class="deck-options">
+                                                <n-checkbox
+                                                    v-for="option in visibleDecks"
+                                                    :key="option.value"
+                                                    class="deck-option"
+                                                    :checked="effectiveSelectedDeckSet.has(option.value)"
+                                                    :disabled="allDecks || !!activeRun"
+                                                    @update:checked="handleDeckSelection(option.value, $event)"
+                                                >
+                                                    <span class="deck-option-main">
+                                                        <strong>{{ option.value }}</strong>
+                                                        <small v-if="option.currentLabel !== option.value">{{ option.currentLabel }}</small>
+                                                    </span>
+                                                    <span class="deck-option-tags">
+                                                        <span v-if="recentDeckSet.has(option.value)" class="recent-deck">Recent</span>
+                                                        <span v-if="option.aiLevel" class="ai-level">LV{{ option.aiLevel }}</span>
+                                                    </span>
+                                                </n-checkbox>
+                                                <span v-if="!visibleDecks.length" class="deck-options-empty">
+                                                    {{ deckOptions.length ? 'No matching decks. Try another name.' : 'No Standard decks available.' }}
                                                 </span>
-                                                <span class="deck-option-tags">
-                                                    <span v-if="recentDeckSet.has(option.value)" class="recent-deck">Recent</span>
-                                                    <span v-if="option.aiLevel" class="ai-level">LV{{ option.aiLevel }}</span>
-                                                </span>
-                                            </n-checkbox>
-                                            <span v-if="deckOptions.length === 0" class="deck-options-empty">
-                                                No deck profiles available
-                                            </span>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="deck-bulk-controls">
+                                    <small v-if="deckSearch.trim()">The choices below include decks hidden by your search.</small>
                                     <n-checkbox
                                         v-model:checked="allDecks"
                                         :disabled="!!activeRun"
                                     >
-                                        {{ experimentKind === 'regression' ? 'All matching profiles' : 'All candidate decks' }}
+                                        {{ experimentKind === 'challenge' ? 'All except LV1 and challenger' : 'All except LV1' }}
                                     </n-checkbox>
                                     <span class="ai-level-controls">
                                         <n-checkbox
@@ -1677,6 +1616,9 @@ onBeforeUnmount(() => {
                                     </span>
                                 </div>
                                 <div class="launch-actions">
+                                    <span v-if="!activeRun" class="launch-summary" role="status">
+                                        {{ launchIssue || selection.summary }}
+                                    </span>
                                     <label
                                         v-if="!['ranking', 'tag'].includes(experimentKind)"
                                         class="field games-field"
@@ -1693,7 +1635,7 @@ onBeforeUnmount(() => {
                                     <n-button
                                         v-if="launchPanelState === 'ready'"
                                         type="primary"
-                                        :disabled="!canStart"
+                                        :disabled="!!launchIssue"
                                         :loading="starting"
                                         @click="startRun"
                                     >
@@ -2030,9 +1972,6 @@ onBeforeUnmount(() => {
                             </div>
                         </article>
 
-                        <article v-else class="panel empty-panel">
-                            <n-empty description="No experiments yet. Configure your agents and start a comparison." />
-                        </article>
                     </div>
 
                     <aside class="side-column">
@@ -2117,7 +2056,7 @@ onBeforeUnmount(() => {
                                     Next
                                 </n-button>
                             </div>
-                            <n-empty v-if="!runs.length" size="small" description="No previous experiments" />
+                            <p v-if="!runs.length" class="history-empty">Your runs will appear here. Select a run to review results or reuse its setup.</p>
                         </article>
 
                         <article v-if="displayedRun" class="panel event-panel">
@@ -2147,28 +2086,16 @@ onBeforeUnmount(() => {
                             </div>
                         </article>
 
-                        <article class="future-panel">
-                            <span>EXTENSIBLE CORE</span>
-                            <strong>A repeatable path to improvement</strong>
-                            <p>Choose a deck, a policy, and an opponent. Save results before promoting a new model.</p>
-                        </article>
                     </aside>
                 </section>
             </n-spin>
         </main>
 
         <footer>
-            <span>SKYNET ARENA / MDPRO4 AI SYSTEMS</span>
-            <div class="footer-status">
-                <span>
-                    {{ hasActiveRuns ? `${activeRuns.length} active experiments` : 'Selected experiment' }}:
-                    {{ formatDate(displayedRun?.latestRankAt, true) }}
-                </span>
-                <div class="live-state" :class="{ connected: liveConnected }" role="status">
-                    <span class="live-dot"></span>
-                    {{ liveConnected ? 'Live updates connected' : 'Reconnecting' }}
-                </div>
-            </div>
+            <span>Skynet Arena · MDPro4</span>
+            <span v-if="arenaOpen && displayedRun?.latestRankAt">
+                Rankings updated {{ formatDate(displayedRun.latestRankAt, true) }}
+            </span>
         </footer>
 
         <n-modal
@@ -2226,6 +2153,7 @@ onBeforeUnmount(() => {
 
         <settings-modal
             v-model:show="settingsOpen"
+            :initial-tab="settingsTab"
             :disabled="hasActiveRuns"
             :record="settingsRecord"
             :saving="savingSettings"

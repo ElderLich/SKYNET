@@ -48,6 +48,14 @@ overwrite external game settings. Preserve the WindBot/YGOSharp licenses and
 attribution. Do not automatically compile downloaded or source-indexed research.
 External repositories are read-only references unless separately authorized.
 
+Keep working prompts, resume instructions and short progress tables in the
+ignored root `Handoff/` folder. Leave downloaded `Combo Sheets/` in place.
+Treat past handoffs as context unless the owner explicitly resumes one.
+Keep local run evidence under `Artifacts/<Deck>/<run>/` using the exact
+registration. Use `Artifacts/Batches/<run>/` for comparisons across decks
+and `Artifacts/<project>/<run>/` for shared tools. Keep existing run IDs,
+frozen inputs and test receipts intact when resuming.
+
 ## Validation and collaboration
 
 Use agents to help on each task. Give them independent checks or distinct edit
@@ -77,18 +85,22 @@ regressions, protocol smoke tests and real duel outcomes as separate evidence;
 none proves competitive playing strength. Keep training opt-in and evaluation
 frozen; no automatic checkpoint promotion.
 
-Add a meaningful entry to the root `CHANGELOG.md` in every new commit, including
-merges. Follow [the changelog checks](CONTRIBUTING.md#record-each-change).
+Commit each independent change, bug fix or feature separately. Give every
+commit a clear title and a body describing what changed and why. Add a concise
+root `CHANGELOG.md` entry for each completed change, import and merge. Keep
+unfinished bot work in local progress records and use the
+[deck-only WIP convention](CONTRIBUTING.md#record-each-change) for its commits.
+Announce the bot change once, when complete.
 Port each accepted WindBot source commit in its own local commit. Include its full
 `WindBot-Upstream:` SHA in the commit body and describe any local adaptations.
 Keep local follow-up improvements separate. Record skipped revisions and the
 last reviewed tip in [the WindBot receipt](WindBot/executor-provenance.json).
-Follow [the import workflow](WindBot/README.md#review-windbot-updates) and
+Follow [the import workflow](WindBot/AGENTS.md#review-windbot-updates) and
 preserve the listed exclusions during later ports.
 
-Preserve user changes and use explicit staged paths. The owner requests a commit
-with a clear title and descriptive body for each completed update and a push to
-the private SKYNET repository. Companion game commits remain local unless asked.
+Preserve user changes and use explicit staged paths. Push completed updates to
+the private SKYNET repository unless the owner reserves the push. Companion
+game commits remain local unless asked.
 Use the root [README](README.md) to direct readers to each project. Update the
 owning guide with prerequisites, working directory, exact commands and actual
 limits. When moving a section, update its inbound links and heading fragments. Do not add standalone design documents unless requested. Read

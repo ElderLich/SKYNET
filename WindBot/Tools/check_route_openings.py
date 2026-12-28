@@ -8,15 +8,16 @@ deck order changes. The matching YDK's real printings and Extra Deck are kept.
 import argparse
 from collections import Counter
 import concurrent.futures
-from datetime import datetime
+import filecmp
 import json
 from pathlib import Path
 import re
 import shutil
 import sqlite3
 import sys
-import tempfile
 from types import SimpleNamespace
+
+import bot_tool
 
 
 TOOLS = Path(__file__).resolve().parent
@@ -85,6 +86,19 @@ def check_trace(log, case):
     return board
 
 
+def remove_server_copies(directory):
+    """Keep the original inputs and any server files changed during the duel."""
+    for relative in ("cards.cdb", "Data/script.zip"):
+        copy = directory / "server" / relative
+        original = directory.parent / "inputs" / copy.name
+        try:
+            if filecmp.cmp(original, copy, shallow=False):
+                copy.unlink()
+        except OSError as error:
+            # A locked staging file must not turn a verified opening into a failure.
+            print(f"Skipped cleanup of {copy}: {error}", file=sys.stderr)
+
+
 def run_case(number, name, case, args, folder, names):
     source = DECKS / f"AI_{name}.ydk"
     fixture = folder / "inputs" / f"opening-{number:02d}.ydk"
@@ -109,6 +123,8 @@ def run_case(number, name, case, args, folder, names):
                 raise ValueError(f"{path} reported {failure.group()}")
         result["board"] = check_trace(logs[f"client-{(number - 1) % 2}.log"], case)
         result["passed"] = True
+        if row["serverExitCode"] == 0 and not row["forcedCleanup"]:
+            remove_server_copies(directory)
     except (OSError, KeyError, ValueError) as error:
         result["error"] = str(error)
     return result
@@ -124,15 +140,14 @@ def main():
     args = parser.parse_args()
     version = json.loads((ROOT / "DeckWorkshop/data-provenance.json").read_text(encoding="utf-8-sig"))
     provenance = version["formats"]["standard"]
-    cases = [(name, case) for name in dict.fromkeys(args.deck or files)
+    decks = list(dict.fromkeys(args.deck or files))
+    cases = [(name, case) for name in decks
              for case in json.loads(files[name].read_text(encoding="utf-8-sig"))]
     if not cases or args.timeout < 1:
         parser.error("Choose at least one opening and a positive timeout")
     report = {"duels": [], "botSha256": smoke.digest(args.bot_exe), "serverSha256": smoke.digest(args.server),
               "harnessSha256": smoke.digest(Path(smoke.__file__)), "opponentSha256": smoke.digest(DECKS / "AI_OldSchool.ydk")}
-    base = ROOT / "Artifacts/route-openings"
-    base.mkdir(parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=base))
+    folder = bot_tool.new_artifact_directory("openings", decks)
     inputs = folder / "inputs"
     inputs.mkdir()
     print(folder, flush=True)

@@ -30,11 +30,14 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - name: Require a changelog entry for each update
+      - name: Check release notes for completed changes
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           TIP: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python Tools/check_changelog.py "$env:BASE" "$env:TIP"
+        run: |
+          python Tools/test_check_changelog.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python Tools/check_changelog.py "$env:BASE" "$env:TIP"
       - uses: microsoft/setup-msbuild@v3
       - name: Build WindBot Debug
         run: msbuild WindBot/WindBot.sln /t:Build /p:Configuration=Debug /p:Platform="Any CPU"
@@ -61,12 +64,12 @@ jobs:
       - name: Stage explicit product payload
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path Artifacts/package/Data -Force | Out-Null
-          ./SKYNET/Tools/Skynet/Install-MDPro4.ps1 -GameRoot Artifacts/package -Configuration Release
+          New-Item -ItemType Directory -Path Artifacts/SKYNET/package/Data -Force | Out-Null
+          ./SKYNET/Tools/Skynet/Install-MDPro4.ps1 -GameRoot Artifacts/SKYNET/package -Configuration Release
       - uses: actions/upload-artifact@v6
         with:
           name: SKYNET-windows
-          path: Artifacts/package/Data/Skynet/
+          path: Artifacts/SKYNET/package/Data/Skynet/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         with:
