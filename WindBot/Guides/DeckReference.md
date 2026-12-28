@@ -1761,10 +1761,14 @@ against a single blocker. It preserves the Main Monster Zone while
 Kagari recovers a replacement. Early-turn diagnostic logs record the
 bot's resolved draws and cards entering its own hand or monster zone.
 
-Maxx "C" looks for a public summon operation in the opponent's latest
-chain link or at least two face-up materials during their main phase.
-A speculative activation preserves the last partner for a surviving
-body. An inherent summon from an empty board can still go unanswered.
+When both are offered, Droll takes priority over Maxx "C" after an observed
+opposing search or draw outside the Draw Phase. This includes windows after
+Maxx "C" has resolved. A resolved Droll prevents further draw commitments.
+A negated Droll leaves the next summon window available. Maxx "C" requires
+a public summon operation in the latest live opposing chain link or two
+face-up materials including a fresh arrival in the current opposing Main Phase.
+The speculative play preserves the last partner for a surviving body.
+An inherent summon from an empty board can still go unanswered.
 
 For a single discard after a draw, the executor compares remaining access
 to a starter, attacker replacement, search and draw. The last two come
@@ -2029,6 +2033,35 @@ Open issues from build `d84c93cb`, Alter 40+15, loss on turn 4 with the opponent
 - **T3, lines 719–765.** Widow planned to take Panther for Zeke. Ghost Ogre removed Panther but its effect still summoned Alligator’s Dragon Knight. Compare removal with preserving the steal if the original target survives. Distinguish destroying a source from stopping its effect.
 - **T3, lines 898–993.** Power banished Jinzo. Exceed resists activated monster and Spell effects. Check the trade between Shizuku’s search and Amatsu, then compare setting the last Linkage with keeping it in hand. A set was offered in Main Phase 2. Check for a real payment and an open main zone on the next turn.
 - **T4, lines 1112–1150.** After the direct hit, 4,100 LP remained. Graceful & Skull Dice targeted Kaina. Lemnisgate was offered from the grave before and after Kaina responded, and both windows passed despite a predicted field loss. Kaina stopped Insect Queen, Dice destroyed Kaina and Exceed attacked directly. Verify the available Link destinations and remaining damage before claiming a save.
+
+#### Sky Striker 104 room decisions
+
+The seven checks follow the public board and the current server offer.
+
+1. Reprice a starter search when an Ace has arrived before Engage resolves. Preserve access if the intervening summon failed.
+2. Spend a threatened Widow on a live effect before sacrificing another answer. Recheck targets already covered by an interruption.
+3. Prefer Droll over a competing draw window and wait for fresh summon evidence before committing Maxx “C”.
+4. Track a destruction substitute on the token created by the observed effect. A split that already supplied both pilots needs a further Roze only against visible lethal through the existing defenders.
+5. Keep a pending control target alive when destroying its source would still let the effect resolve. Release that protection if the steal is challenged.
+6. Recognize a revealed Fusion operation that merges the opposing monster group into its material pool. A face-up replacement can still be consumed. With two confirmed attributes Power can contest the lone visible partner. Other materials may remain.
+7. Keep the last Linkage available for defense with a legal payment. Let Kaina stop the attack before spending graveyard Lemnisgate to leave a targeted zone. Recheck available Link destinations. The original Amatsu exchange did interrupt a recovery and revive Raye, so the trade remains available.
+
+From the repository root, use a Debug or Release build, matching English database, base scripts and a standard expansion containing the public Fusion example. These PowerShell commands run the expanded fixtures in a fresh shell. Use fresh output directories.
+
+```powershell
+$env:MDPRO4_ROOT = 'D:/Games/MDPro4'
+$env:SKYSTRIKER_SCRIPT_ZIP = "$env:MDPRO4_ROOT/Data/script.zip"
+$env:SKYSTRIKER_LIVE_EXPANSIONS = '1'
+$tools = 'WindBot/Tools/Executors/SkyStriker2026'
+$db = "$env:MDPRO4_ROOT/Data/locales/en-US/cards.cdb"
+& "$tools/Invoke-SkyStrikerRecoveryChecks.ps1" -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase $db -OutputDirectory Artifacts/SkyStriker2026/room104-check/recovery -LiveLua
+& "$tools/Invoke-SkyStrikerPlannerChecks.ps1" -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase $db -OutputDirectory Artifacts/SkyStriker2026/room104-check/planner
+$env:SKYSTRIKER_LIVE_EXPANSIONS = '0'
+```
+
+The room launcher opts into the configured game expansions even with a copied base archive. Set `SKYSTRIKER_LIVE_EXPANSIONS=0` for frozen runs. A copied archive alone stays isolated by default. The reader inspects Lua text without executing it. It recognizes specific operation patterns, including a single token creation with an explicit listed-code replacement. Unsupported callbacks and ambiguous recipes can remain unknown.
+
+The build 103 executable missed 11 checks on the same expanded suite. Build 104 passed all 284 recovery and 106 planner checks in Debug and Release. A separate native diagnostic used eight shuffled single duels per opponent, both seats, unchanged Alter 40+15 and frozen base scripts. Results were 8/8 each against MokeyMokey, MokeyMokeyKing and Dragunity, 2/8 against DarkTimeWizard, 5/8 against Orcust and 4/8 against Salamangreat. Across these games 11 wins were first-attack OTKs, two of two qualifying survival games were won and 22 wins were later finishes without a proven brick. The reader matched 77 activations whose impact remained unclassified. This sample neither qualifies the three gates nor establishes a Solo level. No promotion or training was performed.
 
 #### Comparing Sky Striker board decisions against a frozen leader
 

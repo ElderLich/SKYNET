@@ -1397,6 +1397,139 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Reprice Engage after a higher link", "resolved starter, negated starter and limited offer", "True", () =>
+        {
+            for (int mode = 0; mode < 3; mode++)
+            {
+                var f = new Fixture(1, 0);
+                f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(98338153) });
+                f.Add(32807848, 0, CardLocation.Hand);
+                var engage = f.Add(63166095, 0, CardLocation.Hand);
+                if (!f.Handler("CommitEngageSearch", engage) ||
+                    ((int[])Read(f.Bot, "pendingEngageOrder")).First(id => id == 26077387 || id == 98338152) != 26077387)
+                    return false;
+                f.Chain(engage, 0);
+                f.Chain(f.Add(9726841, 0, CardLocation.SpellZone), 0);
+                if (mode == 1) f.Duel.NegatedChainIndexList.Add(2);
+                else f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+                f.Duel.SolvingChainIndex = 1;
+                var raye = f.Add(26077389, 0, CardLocation.Deck);
+                var widow = f.Add(98338153, 0, CardLocation.Deck);
+                var offered = new List<ClientCard> { raye };
+                if (mode != 2) offered.Insert(0, widow);
+                if (f.Bot.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single() !=
+                    (mode == 0 ? widow : raye) || Read(f.Bot, "pendingEngageOrder") != null) return false;
+            }
+            return true;
+        });
+        if (Environment.GetEnvironmentVariable("SKYSTRIKER_LIVE_EXPANSIONS") == "1")
+            Check("Public Fusion material pool", "live expansion, grave effect, wrong phase and declaration budget", "True", () =>
+            {
+                for (int mode = 0; mode < 5; mode++)
+                {
+                    var f = new Fixture(3, 0);
+                    if (mode != 2) f.Duel.Phase = DuelPhase.BattleStart;
+                    var activation = new ClientCard(101308066, mode == 1 ? CardLocation.Grave : CardLocation.SpellZone,
+                        0, (int)CardPosition.FaceUpAttack) { Controller = 1 };
+                    var enemy = f.Add(26077389, 1, CardLocation.MonsterZone);
+                    f.Add(8491309, 0, CardLocation.MonsterZone, 5);
+                    f.Add(63288574, 0, CardLocation.Extra);
+                    var chain = f.Chain(activation, mode == 1 ? 1 : 0);
+                    if (mode == 4) f.Duel.NegatedChainIndexList.Add(1);
+                    bool threat = mode == 0 || mode == 3;
+                    if (mode != 4 && Call(f.Bot, "ForecastImpact", chain).ToString().Contains("FusionMaterial") != threat)
+                        return false;
+                    var linkage = f.Add(9726841, 0, CardLocation.Hand);
+                    if (threat && f.Handler("LinkageEffect", linkage)) return false;
+                    var paid = (List<CardAttribute>)Read(f.Bot, "PowerAttributes");
+                    paid.Add(CardAttribute.Fire);
+                    if (mode != 3) paid.Add(CardAttribute.Dark);
+                    var power = f.Add(71599346, 0, CardLocation.Hand);
+                    if (threat)
+                    {
+                        if (f.Offer(linkage, power) != (mode == 0 ? 1 : -1) ||
+                            mode == 0 && Read(f.Bot, "PowerTarget") != enemy) return false;
+                    }
+                    else if (f.Handler("PowerEffect", power)) return false;
+                }
+                return true;
+            });
+        Check("Visible token replaces destruction of listed monsters", "guard follows the resolving token only", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            var attacker = f.Add(77482666, 1, CardLocation.MonsterZone);
+            Set(attacker, "Attack", 2100);
+            Set(attacker, "Disabled", 1);
+            var spell = f.Add(3129527, 1, CardLocation.SpellZone);
+            f.Chain(spell, 0);
+            f.Duel.SolvingChainIndex = 1;
+            var token = f.Add(3129528, 1, CardLocation.MonsterZone, 1);
+            Set(token, "Position", (int)CardPosition.FaceUpDefence);
+            f.Bot.OnMove(token, 1, 0, 1, (int)CardLocation.MonsterZone);
+            f.Duel.SolvingChainIndex = 0;
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            f.Duel.Fields[1].SpellZone[0] = null;
+            if (!(bool)Call(f.Bot, "ResistsDestruction", attacker) ||
+                f.Handler("ZeroEffect", zero, 1)) return false;
+            var other = f.Add(89631139, 1, CardLocation.MonsterZone, 2);
+            if ((bool)Call(f.Bot, "ResistsDestruction", other)) return false;
+            Set(token, "Disabled", 1);
+            if ((bool)Call(f.Bot, "ResistsDestruction", attacker)) return false;
+            Set(token, "Disabled", 0);
+            f.Bot.OnMove(token, 1, (int)CardLocation.MonsterZone, 1, 0);
+            return !(bool)Call(f.Bot, "ResistsDestruction", attacker);
+        });
+        Check("Reserve the last Linkage only with live payment", "Main 2 closing plan, then occupied main zone", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Duel.MainPhase.CanEndPhase = true;
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Duel.MainPhase.SpellSetableCards.Add(f.Add(9726841, 0, CardLocation.Hand));
+            if ((bool)Call(f.Bot, "SetLinkage")) return false;
+            f.Add(25072579, 0, CardLocation.MonsterZone, 5);
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SetSpell)
+                return false;
+            f.Add(26077389, 0, CardLocation.MonsterZone);
+            return !(bool)Call(f.Bot, "SetLinkage");
+        });
+        Check("Set Linkage replaces a fixed target", "single-target banish, then negated", "True", () =>
+        {
+            var f = new Fixture(4);
+            var link = f.Add(9726841, 0, CardLocation.SpellZone);
+            link.Position = (int)CardPosition.FaceDownDefence;
+            var body = f.Add(25072579, 0, CardLocation.MonsterZone, 5);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Chain(f.Add(4779823, 1, CardLocation.MonsterZone), 0, body);
+            if (f.Offer(link) != 0 || Read(f.Bot, "LinkageOtkSendTarget") != body ||
+                (int)Read(f.Bot, "BattleSummonTarget") != 76072561) return false;
+            f.Duel.NegatedChainIndexList.Add(1);
+            return !f.Handler("LinkageEffect", link);
+        });
+        Check("Use the attack stop before escaping removal", "room 103 T4, one Kagari left, no Shizuku", "True", () =>
+        {
+            var f = new Fixture(4);
+            f.Duel.IsNewRule = f.Duel.IsNewRule2020 = true;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[0].LifePoints = 4100;
+            var kaina = f.Add(12421694, 0, CardLocation.MonsterZone, 5);
+            var attacker = f.Add(89631139, 1, CardLocation.MonsterZone);
+            var grave = f.Add(34433770, 0, CardLocation.Grave);
+            f.Add(63288574, 0, CardLocation.Extra);
+            f.Chain(f.Add(76630812, 1, CardLocation.Grave), 1, kaina);
+            if (f.Offer(kaina, grave) != 0) return false;
+            f.Chain(kaina, 0, attacker);
+            if (f.Offer(grave) != 0 || Read(f.Bot, "LemnisgateLinkMaterial") != kaina ||
+                (int)Read(f.Bot, "LemnisgateLinkDestination") != 63288573) return false;
+            f.Duel.NegatedChainIndexList.Add(1);
+            return !f.Handler("LemnisgateEffect", grave);
+        });
         Check("Respect a visible counter to Ash", "a direct Lua negate releases the search source until the counter is stopped", "True", () =>
         {
             var f = new Fixture(2, 1);
@@ -2203,10 +2336,17 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(63013339, 0, CardLocation.Extra);
             f.Add(14558127, 0, CardLocation.MonsterZone).Position = (int)CardPosition.FaceDownDefence;
             f.Add(32274490, 1, CardLocation.MonsterZone);
-            f.Add(89631139, 1, CardLocation.MonsterZone, 1);
+            var body = f.Add(89631139, 1, CardLocation.MonsterZone, 1);
             if (f.Handler("RespondToSummonWindow", draw)) return false;
-            f.Add(59438930, 0, CardLocation.Hand);
-            return f.Handler("RespondToSummonWindow", draw);
+            var spare = f.Add(59438930, 0, CardLocation.Hand);
+            if (f.Handler("RespondToSummonWindow", draw)) return false;
+            f.Bot.OnMove(body, 1, (int)CardLocation.Hand, 1, (int)CardLocation.MonsterZone);
+            f.Duel.Fields[0].Hand.Remove(spare);
+            if (f.Handler("RespondToSummonWindow", draw)) return false;
+            f.Duel.Fields[0].Hand.Add(spare);
+            if (!f.Handler("RespondToSummonWindow", draw)) return false;
+            f.Bot.OnNewPhase();
+            return !f.Handler("RespondToSummonWindow", draw);
         });
         Check("Race a set without certifying lethal", "recheck when the set is revealed", "True", () =>
         {
@@ -2845,6 +2985,23 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(30271097, 0, CardLocation.Hand);
             return f.Handler("SavePairMaterial", body);
         });
+        Check("Reserve a spare Roze after split", "defend only against uncovered lethal", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            var spare = f.Add(37351134, 0, CardLocation.Hand);
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+            var roze = f.Add(37351134, 0, CardLocation.MonsterZone, 1);
+            Set(raye, "Position", (int)CardPosition.FaceUpDefence);
+            Set(roze, "Position", (int)CardPosition.FaceUpDefence);
+            f.Duel.Fields[0].LifePoints = 1500;
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            f.Add(89631139, 1, CardLocation.MonsterZone, 1);
+            if (f.Handler("RozeEffect", spare)) return false;
+            f.Add(89631139, 1, CardLocation.MonsterZone, 2);
+            if (!f.Handler("RozeEffect", spare)) return false;
+            f.Duel.Phase = DuelPhase.Main2;
+            return !f.Handler("RozeEffect", spare);
+        });
         Check("Split at a material conversion window", "a second body exposes a stronger attacker", "True", () =>
         {
             var f = new Fixture(2, 1);
@@ -3196,6 +3353,89 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.CurrentChainInfo.Clear();
             if (f.Offer(raye) != 0) throw new Exception("passed the open search window");
             return f.AI.GetSelectedCards().Select(new List<ClientCard> { amatsu, shizuku }, 1, 1).Single() == shizuku;
+        });
+        Check("Expiring Widow before a hand trap", "CL2 over removal, CL4 after a monster responds", "True", () =>
+        {
+            foreach (bool late in new[] { false, true })
+            {
+                var f = new Fixture(2, 1);
+                foreach (int id in new[] { 5318639, 9726841, 63166095 }) f.Add(id, 0, CardLocation.Grave);
+                var source = f.Add(77482666, 1, CardLocation.MonsterZone);
+                var widow = f.Add(98338153, 0, CardLocation.SpellZone);
+                widow.Position = (int)CardPosition.FaceDownDefence;
+                var droll = f.Add(94145021, 0, CardLocation.Hand);
+                f.Chain(f.Add(5318639, 1, CardLocation.SpellZone), 0, widow);
+                f.Bot.GetType().GetField("OpponentAddedFromMainDeckThisTurn", Flags).SetValue(f.Bot, true);
+                if (late)
+                {
+                    f.Chain(droll, 0);
+                    f.Chain(source, 0);
+                }
+                var option = late ? f.Add(14558127, 0, CardLocation.Hand) : droll;
+                if (f.Offer(option, widow) != 1 || Read(f.Bot, "WidowAnchorTarget") != source ||
+                    !(bool)Read(f.Bot, "WidowAnchorTakeControl")) return false;
+            }
+            return true;
+        });
+        Check("Droll ahead of Maxx C", "both offer orders, earlier draw and interrupted lock", "True", () =>
+        {
+            foreach (string mode in new[] { "draw", "search", "negated", "after Maxx", "expired" })
+            {
+                var f = new Fixture(2, 1);
+                f.Duel.Fields[0].Init(30, 0, 0);
+                var maxx = f.Add(23434538, 0, CardLocation.Hand);
+                var droll = f.Add(94145021, 0, CardLocation.Hand);
+                if (mode == "after Maxx")
+                {
+                    f.Chain(maxx, 0);
+                    f.Duel.SolvingChainIndex = 1;
+                    f.Bot.OnChainSolved(1);
+                    f.Bot.OnChainEnd();
+                    f.Duel.CurrentChain.Clear();
+                    f.Duel.CurrentChainInfo.Clear();
+                    f.Duel.SolvingChainIndex = 0;
+                    f.Bot.OnDraw(0);
+                }
+                var summon = f.Add(26077387, 1, CardLocation.MonsterZone);
+                f.Chain(summon, 0);
+                if (mode == "search")
+                    f.Bot.OnMove(null, 1, (int)CardLocation.Deck, 1, (int)CardLocation.Hand);
+                else f.Bot.OnDraw(1);
+                if (mode == "search" ? f.Offer(droll, maxx) != 0 :
+                    mode == "after Maxx" ? f.Offer(droll) != 0 : f.Offer(maxx, droll) != 1) return false;
+                f.Chain(droll, 0);
+                if (mode == "negated") f.Duel.NegatedChainIndexList.Add(2);
+                f.Duel.SolvingChainIndex = 2;
+                f.Bot.OnChainSolved(2);
+                f.Bot.OnChainEnd();
+                f.Duel.CurrentChain.Clear();
+                f.Duel.CurrentChainInfo.Clear();
+                f.Duel.NegatedChainIndexList.Clear();
+                f.Duel.SolvingChainIndex = 0;
+                if (mode == "expired") f.Bot.OnNewTurn();
+                f.Chain(summon, 0);
+                if (mode != "after Maxx" && f.Handler("RespondToSummonWindow", maxx) !=
+                    (mode == "negated" || mode == "expired")) return false;
+            }
+            return true;
+        });
+        Check("Protect pending control", "Ogre preserves only the live accepted steal target", "True", () =>
+        {
+            foreach (string mode in new[] { "live", "negated", "other" })
+            {
+                var f = new Fixture(3, 0);
+                foreach (int id in new[] { 5318639, 9726841, 63166095 }) f.Add(id, 0, CardLocation.Grave);
+                var source = f.Add(77482666, 1, CardLocation.MonsterZone);
+                var widow = f.Add(98338153, 0, CardLocation.SpellZone);
+                f.Bot.GetType().GetField("WidowAnchorTakeControl", Flags).SetValue(f.Bot, true);
+                f.Bot.GetType().GetField("WidowAnchorTarget", Flags).SetValue(f.Bot, source);
+                f.Chain(widow, 0, source);
+                if (mode == "negated") f.Duel.NegatedChainIndexList.Add(1);
+                f.Chain(mode == "other" ? f.Add(50954680, 1, CardLocation.MonsterZone, 1) : source, 0);
+                var ogre = f.Add(59438930, 0, CardLocation.Hand);
+                if (f.Handler("GhostOgreEffect", ogre) != (mode != "live")) return false;
+            }
+            return true;
         });
         Check("Respect the accepted search answer", "one live activation, Ash then Zero, MST, Power or Fallen", "True", () =>
         {

@@ -8,6 +8,7 @@
 
 ### 28 December 2026
 
+- **Sky Striker 2026 Alter** · [Recheck the board after a chain](WindBot/Guides/DeckReference.md#sky-striker-104-room-decisions), read public replacement and Fusion effects, and preserve useful interruptions and defensive plays.
 - **WindBot** · Merge John’s Solo registrations, executor updates and grouped checks into the Sky Striker branch. Keep the shuffled exam separate from smoke tests.
 
 ### 27 December 2026
