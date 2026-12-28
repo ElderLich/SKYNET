@@ -5,7 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Text.RegularExpressions;
 using System.IO;
-using System.IO.Compression;
+using System.Reflection;
 using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
 using WindBot;
@@ -11354,31 +11354,74 @@ namespace WindBot.Game.AI.Decks
             }
         }
 
+        // WindBot targets both .NET Framework and Mono. Resolve the optional
+        // framework ZIP reader without requiring a project reference.
+        private static class ScriptZip
+        {
+            private static readonly Type Archive = System.Type.GetType(
+                "System.IO.Compression.ZipArchive, System.IO.Compression, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")
+                ?? System.Type.GetType("System.IO.Compression.ZipArchive, System.IO.Compression");
+            private static readonly ConstructorInfo Constructor = Archive?.GetConstructor(new[] { typeof(Stream) });
+            private static readonly MethodInfo Lookup = Archive?.GetMethod("GetEntry", new[] { typeof(string) });
+            private static readonly PropertyInfo Entries = Archive?.GetProperty("Entries");
+            private static readonly PropertyInfo Name = Lookup?.ReturnType.GetProperty("Name");
+            private static readonly PropertyInfo Length = Lookup?.ReturnType.GetProperty("Length");
+            private static readonly MethodInfo Open = Lookup?.ReturnType.GetMethod("Open", System.Type.EmptyTypes);
+
+            public static bool Available
+            {
+                get { return Constructor != null && Entries != null && Name != null && Length != null && Open != null; }
+            }
+
+            public static string Read(Stream input, string name)
+            {
+                using (var archive = (IDisposable)Constructor.Invoke(new object[] { input }))
+                {
+                    object entry = Lookup.Invoke(archive, new object[] { "script/" + name })
+                        ?? Lookup.Invoke(archive, new object[] { name });
+                    if (entry == null)
+                    {
+                        // Some distributions nest the scripts under a version directory.
+                        var entries = (System.Collections.IEnumerable)Entries.GetValue(archive, null);
+                        foreach (object item in entries)
+                            if (string.Equals((string)Name.GetValue(item, null), name, StringComparison.OrdinalIgnoreCase))
+                                entry = item;
+                    }
+                    if (entry == null) return null;
+                    if ((long)Length.GetValue(entry, null) > 1048576) throw new InvalidDataException();
+                    using (var reader = new StreamReader((Stream)Open.Invoke(entry, null)))
+                        return reader.ReadToEnd();
+                }
+            }
+        }
+
         private string ReadCardScript(int id)
         {
             string name = "c" + id + ".lua";
             string file;
             if (looseScripts.TryGetValue(name, out file))
                 return new FileInfo(file).Length <= 1048576 ? File.ReadAllText(file) : null;
+            if (!ScriptZip.Available)
+            {
+                Audit("Lua archive reader unavailable");
+                return null;
+            }
             foreach (string path in scriptArchives)
             {
                 try
                 {
-                    using (var archive = ZipFile.OpenRead(path))
+                    using (var input = File.OpenRead(path))
                     {
-                        var entry = archive.GetEntry("script/" + name) ?? archive.GetEntry(name) ??
-                            archive.Entries.LastOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-                        if (entry == null) continue;
-                        if (entry.Length > 1048576)
-                        {
-                            Audit("Lua size limit card=" + id);
-                            return null;
-                        }
+                        string script = ScriptZip.Read(input, name);
+                        if (script == null) continue;
                         if (path.EndsWith(".ypk", StringComparison.OrdinalIgnoreCase))
                             Audit("Lua expansion card=" + id + " archive=" + Path.GetFileName(path));
-                        using (var reader = new StreamReader(entry.Open()))
-                            return reader.ReadToEnd();
+                        return script;
                     }
+                }
+                catch (TargetInvocationException error)
+                {
+                    Audit("Lua archive " + Path.GetFileName(path) + " " + error.GetBaseException().GetType().Name);
                 }
                 catch (InvalidDataException) { Audit("invalid script archive " + Path.GetFileName(path)); }
                 catch (IOException) { Audit("unreadable script archive " + Path.GetFileName(path)); }
@@ -11838,7 +11881,7 @@ namespace WindBot.Game.AI.Decks
             using (Stream stream = typeof(SkyStriker2026Executor).Assembly.GetManifestResourceStream(
                 "WindBot.SkyStriker2026.Opponents"))
             {
-                if (stream == null) return model;
+                if (stream == null) return BuiltInOpponentModel();
                 using (var reader = new StreamReader(stream))
                 {
                     if (reader.ReadLine() != "ygotac-v1") return model;
@@ -11858,6 +11901,56 @@ namespace WindBot.Game.AI.Decks
                         model.Add(key, new Continuation { Samples = v[4], Rate = v[5] });
                     }
                 }
+            }
+            return model;
+        }
+
+        // Single-file distributions have no embedded resource. The development
+        // build above always prefers its refreshed training output.
+        private static Dictionary<int, Continuation> BuiltInOpponentModel()
+        {
+            // YGOTAC v1 public continuation statistics. Columns are outcome,
+            // source type, preceding outcome (-1 for any), samples and rate per 1000.
+            int[,] rows =
+            {
+                { 1, 0, -1, 1307, 795 }, { 1, 1, -1, 632, 796 }, { 1, 1, 0, 200, 941 },
+                { 1, 1, 1, 136, 774 }, { 1, 1, 2, 269, 707 }, { 1, 1, 4, 23, 787 },
+                { 1, 2, -1, 52, 665 }, { 1, 2, 1, 10, 590 }, { 1, 2, 2, 38, 640 },
+                { 1, 3, -1, 44, 742 }, { 1, 3, 1, 12, 579 }, { 1, 3, 2, 28, 798 },
+                { 1, 4, -1, 78, 650 }, { 1, 4, 1, 22, 730 }, { 1, 4, 2, 51, 600 },
+                { 1, 5, -1, 110, 759 }, { 1, 5, 0, 14, 773 }, { 1, 5, 1, 23, 774 },
+                { 1, 5, 2, 72, 739 }, { 1, 6, -1, 85, 851 }, { 1, 6, 0, 36, 963 },
+                { 1, 6, 1, 22, 712 }, { 1, 6, 2, 27, 852 }, { 1, 7, -1, 149, 854 },
+                { 1, 7, 0, 31, 890 }, { 1, 7, 1, 79, 849 }, { 1, 7, 2, 20, 852 },
+                { 1, 7, 5, 15, 898 }, { 1, 8, -1, 131, 878 }, { 1, 8, 0, 27, 886 },
+                { 1, 8, 1, 84, 901 }, { 1, 8, 5, 10, 843 }, { 1, 9, -1, 26, 856 },
+                { 1, 9, 2, 15, 899 }, { 2, 0, -1, 2065, 811 }, { 2, 1, -1, 955, 871 },
+                { 2, 1, 0, 169, 969 }, { 2, 1, 1, 408, 882 }, { 2, 1, 2, 333, 822 },
+                { 2, 1, 4, 29, 767 }, { 2, 1, 5, 16, 873 }, { 2, 2, -1, 73, 785 },
+                { 2, 2, 1, 8, 871 }, { 2, 2, 2, 61, 773 }, { 2, 3, -1, 121, 682 },
+                { 2, 3, 1, 14, 776 }, { 2, 3, 2, 96, 622 }, { 2, 3, 4, 11, 791 },
+                { 2, 4, -1, 100, 649 }, { 2, 4, 1, 21, 691 }, { 2, 4, 2, 76, 611 },
+                { 2, 5, -1, 193, 813 }, { 2, 5, 1, 31, 901 }, { 2, 5, 2, 133, 826 },
+                { 2, 5, 4, 24, 632 }, { 2, 6, -1, 148, 905 }, { 2, 6, 0, 32, 860 },
+                { 2, 6, 1, 46, 911 }, { 2, 6, 2, 67, 935 }, { 2, 7, -1, 276, 711 },
+                { 2, 7, 0, 25, 771 }, { 2, 7, 1, 152, 753 }, { 2, 7, 2, 73, 594 },
+                { 2, 7, 4, 19, 727 }, { 2, 8, -1, 160, 754 }, { 2, 8, 0, 17, 691 },
+                { 2, 8, 1, 71, 808 }, { 2, 8, 2, 51, 667 }, { 2, 8, 4, 17, 864 },
+                { 2, 9, -1, 39, 877 }, { 2, 9, 1, 10, 842 }, { 2, 9, 2, 12, 939 },
+                { 2, 9, 5, 8, 826 }, { 4, 0, -1, 184, 409 }, { 4, 1, -1, 82, 478 },
+                { 4, 1, 1, 13, 389 }, { 4, 1, 2, 69, 515 }, { 4, 3, -1, 17, 273 },
+                { 4, 3, 2, 13, 211 }, { 4, 5, -1, 33, 487 }, { 4, 5, 1, 12, 577 },
+                { 4, 5, 2, 21, 450 }, { 4, 6, -1, 11, 257 }, { 4, 7, -1, 25, 403 },
+                { 4, 7, 2, 17, 339 }, { 5, 0, -1, 97, 424 }, { 5, 1, -1, 49, 493 },
+                { 5, 1, 0, 10, 678 }, { 5, 1, 1, 9, 425 }, { 5, 1, 2, 28, 423 },
+                { 5, 2, -1, 10, 231 }, { 5, 2, 2, 8, 139 }, { 5, 5, -1, 11, 308 },
+                { 5, 8, -1, 15, 411 }, { 5, 9, -1, 8, 555 },
+            };
+            var model = new Dictionary<int, Continuation>();
+            for (int i = 0; i < rows.GetLength(0); i++)
+            {
+                int key = ContinuationKey(rows[i, 0], rows[i, 1], rows[i, 2]);
+                model.Add(key, new Continuation { Samples = rows[i, 3], Rate = rows[i, 4] });
             }
             return model;
         }
