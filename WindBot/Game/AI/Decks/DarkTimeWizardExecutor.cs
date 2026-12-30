@@ -122,6 +122,10 @@ namespace WindBot.Game.AI.Decks
                 && Bot.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => c.Attack) + Card.Attack >= Enemy.LifePoints);
             AddExecutor(ExecutorType.SpellSet, CardId.LastTimeMagic, DefaultSpellSet);
             AddExecutor(ExecutorType.SpellSet, CardId.Box, DefaultSpellSet);
+            // With no open monster zone, a second Sleepy or Robber can wait.
+            AddExecutor(ExecutorType.SpellSet, CardId.CalledByTheGrave, () => FreeMainZones() == 0
+                && Bot.HasInSpellZone(CardId.Robber) && Bot.HasInSpellZone(CardId.Sleepy)
+                && Duel.MainPhase.SpellSetableCards.Any(c => c.IsCode(CardId.Robber, CardId.Sleepy)) && DefaultSpellSet());
             AddExecutor(ExecutorType.SpellSet, CardId.Robber, DefaultSpellSet);
             AddExecutor(ExecutorType.SpellSet, CardId.Sleepy, DefaultSpellSet);
             // In the last slot prefer graveyard interaction over a second Impermanence.

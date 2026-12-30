@@ -2951,6 +2951,52 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private enum DefenseMenu { Covered, FourthSlot, OpenZone, NoCalled, CalledNotOffered, FirstRobber, FirstSleepy, Last, ReversalBox }
+
+    private void DefenseBeforeDuplicates(DefenseMenu menu)
+    {
+        // S_508882351, action 84. Both listed defenses are already set and no monster slot is open.
+        Place(Panther, CardLocation.MonsterZone);
+        if (menu != DefenseMenu.OpenZone) Place(Panther, CardLocation.MonsterZone, 1);
+        Place(Knight, CardLocation.MonsterZone, 2);
+        Place(Rocket, CardLocation.MonsterZone, 3);
+        Place(Queen, CardLocation.MonsterZone, 4);
+        if (menu != DefenseMenu.FirstSleepy) Place(Sleepy, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (menu != DefenseMenu.FirstRobber) Place(Robber, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        if (menu == DefenseMenu.FourthSlot) Place(10045474, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        var called = menu == DefenseMenu.NoCalled || menu == DefenseMenu.CalledNotOffered ? null : Place(24224830, CardLocation.Hand);
+        var robber = menu == DefenseMenu.FirstSleepy ? null : Place(Robber, CardLocation.Hand);
+        var sleepy = Place(Sleepy, CardLocation.Hand);
+        if (menu == DefenseMenu.CalledNotOffered) called = Place(24224830, CardLocation.Hand);
+        ClientCard expected = robber;
+        if (menu == DefenseMenu.Covered || menu == DefenseMenu.FourthSlot) expected = called;
+        if (menu == DefenseMenu.FirstSleepy) expected = sleepy;
+        if (menu == DefenseMenu.Last) expected = Place(Magic, CardLocation.Hand);
+        if (menu == DefenseMenu.ReversalBox) expected = Place(Box, CardLocation.Hand);
+        var main = OpeningMenu();
+        if (menu == DefenseMenu.CalledNotOffered) main.SpellSetableCards.Remove(called);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == expected,
+            "prioritize an offered distinct defense ahead of redundant sets under " + menu);
+        if (menu != DefenseMenu.Covered) return;
+        Bot.Hand.Remove(called);
+        called.Location = CardLocation.SpellZone;
+        called.Position = (int)CardPosition.FaceDownDefence;
+        called.Sequence = 2;
+        Bot.SpellZone[2] = called;
+        main = OpeningMenu();
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == robber,
+            "use the ordinary fourth slot for Graverobber after securing Called");
+        Bot.Hand.Remove(robber);
+        robber.Location = CardLocation.SpellZone;
+        robber.Position = (int)CardPosition.FaceDownDefence;
+        robber.Sequence = 3;
+        Bot.SpellZone[3] = robber;
+        Check(_ai.OnSelectIdleCmd(OpeningMenu()).Action == MainPhaseAction.MainAction.ToEndPhase && Bot.Hand.Contains(sleepy),
+            "hold duplicate Sleepy at four sets on a full monster board");
+    }
+
     private ClientCard FishermanRemoval(bool negated)
     {
         var fisherman = Place(Fisherman, CardLocation.MonsterZone, 3);
@@ -3430,6 +3476,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().KeepFieldRocket();
         foreach (QueenOffer line in Enum.GetValues(typeof(QueenOffer)))
             new DarkTimeWizardChecks().QueenAfterKnightSave(line);
+        foreach (DefenseMenu menu in Enum.GetValues(typeof(DefenseMenu)))
+            new DarkTimeWizardChecks().DefenseBeforeDuplicates(menu);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);
