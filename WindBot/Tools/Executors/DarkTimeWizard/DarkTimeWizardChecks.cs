@@ -23,6 +23,7 @@ internal sealed class DarkTimeWizardChecks
     private const int Sleepy = 3129527, Sheep = 3129528, Dice = 76630812, Droll = 94145021;
     private const int Search = Dark * 16 + 1, Toss = Dark * 16 + 2;
     private const int Duster = 18144506, Storm = 14532163, DarkMagicAttack = 2314238, Ogre = 59438930;
+    private const int ImperialOrder = 61740673, AntiSpell = 58921041;
     private static readonly List<int> MainDeck = new List<int>();
     private static readonly List<int> Extra = new List<int>();
     private static int _passed;
@@ -1296,12 +1297,27 @@ internal sealed class DarkTimeWizardChecks
             && !_ai.HaveSelectedCards(), "after Ash keep the cost paid and set Last for the surviving Panther");
     }
 
-    private enum DeploymentAccess { None, Live, Used, Full, FullBackrow, Crossout, NoDragon, NoLast, AntiSpell, ImperialOrder }
+    private enum DeploymentAccess
+    {
+        None, Live, Used, Full, FullBackrow, Crossout, NoDragon, NoLast, AntiSpell, ImperialOrder,
+        ChainOrder, ChainAntiSpell
+    }
 
     private void KnightWithRedEyes(bool spentDark, bool haveDragon, bool haveExceed,
-        DeploymentAccess access = DeploymentAccess.None)
+        DeploymentAccess access = DeploymentAccess.None, int knownTrap = -1, bool disabled = false)
     {
-        _duel.Turn = 1;
+        bool chainLock = access == DeploymentAccess.ChainOrder || access == DeploymentAccess.ChainAntiSpell;
+        _duel.Turn = chainLock || knownTrap >= 0 ? 2 : 1;
+        if (chainLock) Place(0, CardLocation.SpellZone, 0, 1);
+        if (knownTrap >= 0)
+        {
+            var trap = ConfirmSet(knownTrap);
+            if (disabled)
+            {
+                trap.Position = (int)CardPosition.FaceUpAttack;
+                Set(trap, "Disabled", 1);
+            }
+        }
         var dragon = haveDragon ? Place(RedEyes, CardLocation.Hand) : null;
         var deployment = access == DeploymentAccess.None ? null : Place(Deployment, CardLocation.Hand);
         var fisherman = Place(Fisherman, CardLocation.Hand);
@@ -1348,8 +1364,8 @@ internal sealed class DarkTimeWizardChecks
             _ai.OnMove(revealed, 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
             End();
         }
-        if (access == DeploymentAccess.AntiSpell) Place(58921041, CardLocation.SpellZone, 0, 1);
-        if (access == DeploymentAccess.ImperialOrder) Place(61740673, CardLocation.SpellZone, 0, 1);
+        if (access == DeploymentAccess.AntiSpell) Place(AntiSpell, CardLocation.SpellZone, 0, 1);
+        if (access == DeploymentAccess.ImperialOrder) Place(ImperialOrder, CardLocation.SpellZone, 0, 1);
         if (access == DeploymentAccess.FullBackrow)
         {
             int[] backrow = { 10045474, 10045474, 24224830, Robber, Box };
@@ -1367,6 +1383,16 @@ internal sealed class DarkTimeWizardChecks
         Bot.MonsterZone[0] = knight;
         End();
         Chain(knight, Knight * 16 + 1);
+        if (chainLock)
+        {
+            // The higher link has resolved, but it remains in CurrentChain until ChainEnd.
+            var revealedTrap = Enemy.SpellZone[0];
+            revealedTrap.SetId(access == DeploymentAccess.ChainOrder ? ImperialOrder : AntiSpell);
+            revealedTrap.Position = (int)CardPosition.FaceUpAttack;
+            Chain(revealedTrap);
+            _duel.SolvingChainIndex = 2;
+            _ai.OnChainSolved(2);
+        }
         _duel.SolvingChainIndex = 1;
         var offered = new[] { Card(Robber), Card(Box), Card(Sleepy), Card(Dark), Card(Dice), Card(Magic) };
         if (access == DeploymentAccess.NoLast) offered = offered.Where(c => c.Id != Magic).ToArray();
@@ -1381,7 +1407,12 @@ internal sealed class DarkTimeWizardChecks
                     : access != DeploymentAccess.None ? "keep the default pair with unavailable Deployment (" + access + ")"
                     : !spentDark ? "keep the Dark and Robber line before Dark searches"
                     : "keep the default pair without Red-Eyes");
-            End();
+            if (chainLock)
+            {
+                _ai.OnChainSolved(1);
+                _ai.OnChainEnd();
+            }
+            else End();
             return;
         }
         Check(pair.SequenceEqual(new[] { Dice, Magic }),
@@ -1858,6 +1889,58 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private ClientCard ConfirmSet(int id)
+    {
+        var card = Place(0, CardLocation.SpellZone, 0, 1);
+        // GameBehavior.OnConfirmCards supplies a positive ID for a publicly shown card.
+        // Confirmation does not turn the card face-up. An unknown stays at zero.
+        if (id > 0) card.SetId(id);
+        return card;
+    }
+
+    private void ConfirmedOrderScope()
+    {
+        var order = ConfirmSet(ImperialOrder);
+        var dark = Place(Dark, CardLocation.Hand);
+        var deployment = Place(Deployment, CardLocation.Hand);
+        var last = Place(Magic, CardLocation.Hand);
+        var route = new[] { dark, deployment, last };
+        var setLast = Place(Magic, CardLocation.SpellZone);
+        setLast.Position = (int)CardPosition.FaceDownDefence;
+        var duster = Place(Duster, CardLocation.Hand);
+        Check(order.IsFacedown() && !_ai.Executor.OnPreActivate(duster) && !_ai.Executor.OnPreActivate(setLast),
+            "preserve default activation checks for unrelated spells and set copies");
+        _duel.Player = 1;
+        Check(route.All(c => !_ai.Executor.OnPreActivate(c)), "no hand exception on the opposing turn");
+        _duel.Player = 0;
+        _duel.Phase = DuelPhase.Standby;
+        Check(route.All(c => !_ai.Executor.OnPreActivate(c)), "no hand exception outside our Main Phase");
+        _duel.Phase = DuelPhase.Main2;
+        _ai.OnNewPhase();
+        Check(route.All(c => _ai.Executor.OnPreActivate(c)),
+            "a confirmed face-down Order leaves all three hand spells available");
+        Check(_ai.OnSelectEffectYn(dark, Dark * 16),
+            "Dark searches in Main Phase 2 past the inactive Order");
+        order.Position = (int)CardPosition.FaceUpAttack;
+        Check(route.All(c => !_ai.Executor.OnPreActivate(c)), "an active Order still stops all three hand spells");
+        Set(order, "Disabled", 1);
+        Check(route.All(c => _ai.Executor.OnPreActivate(c)),
+            "a disabled face-up Order leaves all three hand spells available");
+    }
+
+    private void ConfirmedOrderCrossout(int id)
+    {
+        ConfirmSet(ImperialOrder);
+        var hand = Place(id, CardLocation.Hand);
+        Chain(Card(65681983, CardLocation.SpellZone, 1));
+        _duel.SolvingChainIndex = 1;
+        var revealed = Card(id, CardLocation.Removed, 1);
+        Enemy.Banished.Add(revealed);
+        _ai.OnMove(revealed, 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
+        End();
+        Check(!_ai.Executor.OnPreActivate(hand), "preserve Crossout's observed negation of " + hand.Name);
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1969,6 +2052,17 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().ExceedAfterEscape(Jinzo, false, Fisherman);
         new DarkTimeWizardChecks().ExceedAfterEscape(Fisherman, false, Fisherman);
         new DarkTimeWizardChecks().ExceedAfterEscape(Fisherman, false, Rocket);
+        new DarkTimeWizardChecks().ConfirmedOrderCrossout(Dark);
+        new DarkTimeWizardChecks().ConfirmedOrderCrossout(Deployment);
+        new DarkTimeWizardChecks().ConfirmedOrderCrossout(Magic);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Live, 0);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Live, AntiSpell, true);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Live, ImperialOrder, true);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Live, AntiSpell);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Live, ImperialOrder);
+        new DarkTimeWizardChecks().ConfirmedOrderScope();
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.ChainOrder);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.ChainAntiSpell);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

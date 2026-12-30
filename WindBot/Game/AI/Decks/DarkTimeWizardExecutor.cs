@@ -127,6 +127,23 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        private bool ActiveSpellLock()
+        {
+            return Bot.SpellZone.Concat(Enemy.SpellZone).Any(c => c != null && c.IsFaceup() && !c.IsDisabled()
+                && c.IsCode(_CardId.ImperialOrder, _CardId.AntiSpellFragrance));
+        }
+
+        public override bool OnPreActivate(ClientCard card)
+        {
+            if (base.OnPreActivate(card)) return true;
+            // A previously revealed Imperial Order can still be set. Recheck
+            // only the hand spells in Knight's Main Phase Fusion route.
+            return Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && card.Controller == 0 && card.Location == CardLocation.Hand
+                && card.IsCode(CardId.Dark, CardId.Deployment, CardId.LastTimeMagic)
+                && DefaultSpellWillBeNegated(card) && !DefaultCheckWhetherCardIsNegated(card) && !ActiveSpellLock();
+        }
+
         public override void OnNewTurn()
         {
             base.OnNewTurn();
@@ -649,8 +666,8 @@ namespace WindBot.Game.AI.Decks
             // Deployment can reveal Exceed to summon the named material from the Deck.
             return !_deploymentUsed && Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
                 && FreeMainZones() > 0 && Bot.GetSpellCountWithoutField() < 5 && Bot.HasInDeck(CardId.RedEyes)
-                && !DefaultSpellMustSetFirst() && !DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic)
-                && Bot.Hand.Any(c => c.IsCode(CardId.Deployment) && !DefaultSpellWillBeNegated(c));
+                && !ActiveSpellLock() && !DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic)
+                && Bot.Hand.Any(c => c.IsCode(CardId.Deployment) && !DefaultCheckWhetherCardIsNegated(c));
         }
 
         private int[] KnightSearchOrder()
