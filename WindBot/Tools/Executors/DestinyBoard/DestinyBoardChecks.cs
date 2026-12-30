@@ -2338,6 +2338,99 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void AbominationBurn()
+    {
+        Run("Abomination destroys our Ruler in the End Phase for visible lethal damage", () =>
+        {
+            foreach (bool reversed in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Duel.Phase = DuelPhase.End;
+                f.Duel.Fields[1].LifePoints = 1000;
+                var boss = f.Add(Abomination, CardLocation.MonsterZone);
+                var ruler = f.Add(Ruler, CardLocation.MonsterZone);
+                var warwolf = f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                var wall = f.Add(67284908, CardLocation.MonsterZone, 1);
+                wall.Position = (int)CardPosition.FaceUpDefence;
+                var offered = new[] { boss, warwolf, wall, ruler };
+                if (reversed) Array.Reverse(offered);
+                Require(f.Activate(boss, 2), "Abomination declined the End Phase trigger");
+                Is(f.Select(HintMsg.Destroy, offered), ruler, "Abomination missed the lethal Ruler trigger");
+                f.Target(ruler);
+                f.EndChain(resolve: index => f.Move(ruler, CardLocation.Grave));
+                Require(f.Activate(ruler, 1), "Ruler did not trigger after destruction");
+                f.EndChain(resolve: index =>
+                {
+                    f.Move(ruler, CardLocation.Hand);
+                    Is(f.Select(HintMsg.Control, wall, warwolf), warwolf, "Ruler took a high-DEF monster over lethal ATK");
+                });
+            }
+        });
+        Run("Abomination keeps Ruler when burn is short, unavailable or protected", () =>
+        {
+            foreach (string state in new[] { "short", "protected", "spent", "Called", "Necrovalley", "unknown", "not offered" })
+            {
+                var f = new Fixture();
+                f.Duel.Phase = DuelPhase.End;
+                f.Duel.Fields[1].LifePoints = state == "short" ? 1001 : 1000;
+                var boss = f.Add(Abomination, CardLocation.MonsterZone);
+                var ruler = f.Add(Ruler, CardLocation.MonsterZone);
+                ClientCard enemy;
+                if (state == "unknown")
+                {
+                    enemy = new ClientCard(0, CardLocation.MonsterZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+                    f.Duel.Fields[1].MonsterZone[0] = enemy;
+                }
+                else enemy = f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                if (state == "protected") f.Add(Rhino, CardLocation.MonsterZone);
+                if (state == "Necrovalley") f.Add(47355498, CardLocation.SpellZone, 1, 5);
+                if (state == "spent")
+                {
+                    Require(f.Activate(f.Add(Ruler, CardLocation.Grave), 1), "Failed to spend Ruler's trigger");
+                    f.EndChain(true);
+                }
+                if (state == "Called")
+                {
+                    var other = f.Add(Ruler, CardLocation.Grave);
+                    BanishThreat(f, Called, other);
+                    f.EndChain(resolve: index => f.Move(other, CardLocation.Removed));
+                    f.Move(f.Duel.Fields[1].SpellZone[0], CardLocation.Grave);
+                }
+                Require(f.Activate(boss, 2), "Skipped ordinary opponent removal under " + state);
+                var offered = state == "not offered" ? new[] { boss, enemy } : new[] { ruler, boss, enemy };
+                Is(f.Select(HintMsg.Destroy, offered), enemy, "Spent Ruler despite " + state);
+            }
+        });
+        Run("Abomination tracks all three destruction triggers independently even when negated", () =>
+        {
+            var f = new Fixture();
+            var boss = f.Add(Abomination, CardLocation.MonsterZone);
+            f.Add(Warwolf, CardLocation.MonsterZone, 1);
+            foreach (int effect in new[] { 0, 1, 2 })
+            {
+                if (effect == 1) f.Duel.Phase = DuelPhase.Battle;
+                if (effect == 2) f.Duel.Phase = DuelPhase.End;
+                Require(f.Activate(boss, effect), "Suppressed an independent trigger " + effect);
+                f.EndChain(true);
+                Require(!f.Activate(boss, effect), "Repeated a spent trigger " + effect);
+            }
+            f.Duel.Turn++;
+            f.AI.OnNewTurn();
+            Require(f.Activate(boss, 2), "Abomination did not reset next turn");
+        });
+        Run("Only an immediate Ruler burn may spend the last reserved Sanctuary zone", () =>
+        {
+            foreach (int life in new[] { 1000, 1001 })
+            {
+                var f = FinalMessage(false);
+                f.Duel.Fields[1].LifePoints = life;
+                f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                Require(f.Activate(f.Add(Ruler, CardLocation.Grave), 1) == (life == 1000),
+                    "Ruler misread the final zone at " + life + " LP");
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -2363,6 +2456,7 @@ internal static class DestinyBoardChecks
         Effects();
         StandardFallback();
         MessageCapacity();
+        AbominationBurn();
         if (!standard)
         {
             KaDiabound();

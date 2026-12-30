@@ -373,6 +373,10 @@ namespace WindBot.Game.AI.Decks
         {
             return !Used(CardId.Ruler, 1) && !DefaultCheckWhetherCardIdIsNegated(CardId.Ruler) && !GraveLocked();
         }
+        private bool LethalRulerBurn()
+        {
+            return Enemy.LifePoints > 0 && CanReturnRuler() && Enemy.GetMonsters().Any(c => RulerBurn(c) >= Enemy.LifePoints);
+        }
         private bool PreferRulerTrade(ClientCard enemy, int rulerAttack)
         {
             long burn = RulerBurn(enemy);
@@ -504,7 +508,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location == CardLocation.Hand)
                 return MonsterRoom && !Used(CardId.Ruler, 0) && Accept(0);
-            return !LastMessageZoneNeeded() && !Used(CardId.Ruler, 1) && Accept(1);
+            return (!LastMessageZoneNeeded() || LethalRulerBurn()) && !Used(CardId.Ruler, 1) && Accept(1);
         }
         private bool CurseEffect() { return Card.Location == CardLocation.Hand ? MonsterRoom && Accept(0) : Accept(1); }
         private IEnumerable<ChainInfo> PendingLinks()
@@ -784,7 +788,8 @@ namespace WindBot.Game.AI.Decks
             {
                 ChainInfo resolving = Duel.GetCurrentSolvingChainInfo();
                 if (_intentionalRulerDestruction || resolving != null && resolving.ActivatePlayer == 0
-                    && resolving.IsActivateCode(CardId.KaDiabound) && resolving.ActivateLocation == CardLocation.Hand) return false;
+                    && (resolving.IsActivateCode(CardId.KaDiabound) && resolving.ActivateLocation == CardLocation.Hand
+                        || resolving.IsActivateCode(CardId.Abomination) && resolving.Targets.Any(c => c.Controller == 0 && c.Id == CardId.Ruler))) return false;
                 // DESTROY_CONFIRMED is not exposed by ClientCard. A prospective
                 // ordinary cost may therefore disappear from the actual replacement
                 // offer. Declining here guarantees mandatory later selection cannot
@@ -830,7 +835,12 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Rage:
                     if (Card.Location == CardLocation.Grave) return Duel.LastChainPlayer == 1 && Accept(1);
                     return Bot.GetMonsters().Any(c => IsFiend(c) && !IsLetter(c)) && Accept(0);
-                case CardId.Abomination: return (Enemy.GetFieldCount() > 0 || CanDestroyRuler()) && Accept(effect);
+                case CardId.Abomination:
+                    // Effect destruction, battle destruction and End Phase each
+                    // have their own once-per-turn limit and the same target prompt.
+                    return Enemy.GetFieldCount() > 0 && !DefaultCheckWhetherCardIsNegated(Card)
+                        && (effect >= 0 && effect <= 2 && !Used(Card.Id, effect) || ActivateDescription == 0 || ActivateDescription == -1)
+                        && Accept(effect);
                 case CardId.LittleKnight:
                     if (effect == 0) return !HasDirectLethal() && Enemy.GetFieldCount() + Enemy.Graveyard.Count > 0 && Accept(0);
                     return Duel.LastChainPlayer == 1 && Enemy.GetMonsters().Any(c => c.IsFaceup())
@@ -857,11 +867,11 @@ namespace WindBot.Game.AI.Decks
             // destroys the battled monster afterward; do not die before that event.
             return defender.RealPower >= attacker.RealPower && damage < Bot.LifePoints;
         }
-        private bool CanDestroyRuler()
+        private bool CanDestroyRuler(ClientCard c)
         {
-            if (!HasMonster(CardId.Ruler) || Used(CardId.Ruler, 1) || Enemy.GetMonsterCount() == 0) return false;
-            ClientCard ruler = Bot.GetMonsters().First(c => c.Id == CardId.Ruler);
-            return !ProtectedFromDestruction(ruler);
+            return c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.IsFaceup() && c.Id == CardId.Ruler
+                && c.Owner != 1 && (c.Sequence < 5 || FreeMonsters > 0) && !ProtectedFromDestruction(c)
+                && CanReturnRuler() && Enemy.GetMonsterCount() > 0;
         }
         private double Threat(ClientCard c)
         {
@@ -1155,7 +1165,7 @@ namespace WindBot.Game.AI.Decks
                     _zorcSelected = selected.FirstOrDefault();
                     return selected;
                 }
-                var own = cards.OrderBy(c => c.Id == CardId.Ruler && CanDestroyRuler() ? -100
+                var own = cards.OrderBy(c => CanDestroyRuler(c) ? -100
                     : IsLetter(c) && c.Location == CardLocation.MonsterZone ? -50 : IsBoardPiece(c) ? 10000 : MaterialCost(c));
                 var pick = Pick(cards, own, min, max, cancelable, false);
                 _intentionalRulerDestruction = pick.Any(c => c.Id == CardId.Ruler);
@@ -1170,9 +1180,14 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, hint == HintMsg.Destroy ? cards.OrderByDescending(Threat) : cards.OrderByDescending(SearchScore), min, max, cancelable, hint == HintMsg.Destroy);
             if (source == CardId.Banishment || source == CardId.Malice || source == CardId.Reborn || source == CardId.Muckraker || source == CardId.Dharc)
                 return Pick(cards, cards.OrderByDescending(RevivalScore), min, max, cancelable, false);
+            if (source == CardId.Abomination && hint == HintMsg.Destroy && LethalRulerBurn())
+            {
+                ClientCard ruler = cards.FirstOrDefault(CanDestroyRuler);
+                if (ruler != null) return Pick(cards, new[] { ruler }, min, max, cancelable, false);
+            }
             if (source == CardId.Rage && hint == HintMsg.Destroy)
             {
-                var result = Pick(cards, cards.Where(c => !IsLetter(c)).OrderBy(c => c.Id == CardId.Ruler && CanDestroyRuler() ? -100 : MaterialCost(c)), min, max, cancelable, false);
+                var result = Pick(cards, cards.Where(c => !IsLetter(c)).OrderBy(c => CanDestroyRuler(c) ? -100 : MaterialCost(c)), min, max, cancelable, false);
                 _intentionalRulerDestruction = result.Any(c => c.Id == CardId.Ruler);
                 return result;
             }
