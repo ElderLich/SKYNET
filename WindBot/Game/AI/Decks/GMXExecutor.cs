@@ -118,9 +118,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Wolf, () => LinkPair(CardId.Princess, CardId.Partner)
                 || LinkPair(CardId.Princess, CardId.Selande));
             AddExecutor(ExecutorType.Activate, CardId.Misc, MiscEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Partner, () => Ready() && (Card.Location != CardLocation.Hand
-                || Hand(CardId.Daneen) || Grave(CardId.Selande) || Grave(CardId.Chairman) || !Field(CardId.Allos)
-                || Duel.Phase == DuelPhase.Main2 && CanExtendDolkka()));
+            AddExecutor(ExecutorType.Activate, CardId.Partner, PartnerEffect);
             AddExecutor(ExecutorType.Activate, CardId.Allos, AllosEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Dolkka, MakeDolkka);
             AddExecutor(ExecutorType.SpSummon, CardId.Masquerena, MakeMasquerena);
@@ -496,19 +494,54 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetFaceupMonsters().Any(c => c.Level == 4 && c.HasRace(CardRace.Dinosaur));
         }
 
-        private bool CanFinishDolkkaAfterBattle()
+        private bool CanCompleteDolkkaPair()
         {
-            return Duel.Player == 0 && Duel.Turn == 2 && Duel.Phase == DuelPhase.Main2 &&
+            return Duel.Player == 0 && Duel.Turn == 2 &&
                 Bot.HasInMonstersZone(CardId.Allos, faceUp: true) && !Field(CardId.Wolf) &&
                 !Field(CardId.Dolkka) && Bot.HasInExtra(CardId.Dolkka) &&
                 Bot.GetFaceupMonsters().Count(c => c.Level == 4 && c.HasRace(CardRace.Dinosaur)) == 1;
+        }
+
+        private bool CanPairWithAllos()
+        {
+            return CanCompleteDolkkaPair() && Bot.HasInMonstersZone(CardId.Evolved, faceUp: true) &&
+                HaveBackrow(CardId.Report);
+        }
+
+        private static bool IsBanishedMisc(ClientCard c)
+        {
+            return c.Controller == 0 && c.Location == CardLocation.Removed && c.IsFaceup() &&
+                c.IsCode(CardId.Misc) && IsDinosaur(c) && (c.Level == 4 || c.Level == 0 && c.Data?.Level == 4);
+        }
+
+        private bool ReserveZoneForAllos()
+        {
+            // Partner needs a second free zone for its revival. If ALLOS
+            // cannot beat the blocker, save the last zone for Misc in Main 2.
+            if (!IdleMain() || Duel.MainPhase == null || reportActivated ||
+                Duel.Phase == DuelPhase.Main1 && !Duel.MainPhase.CanBattlePhase ||
+                Bot.GetMonstersInMainZone().Count != 4 || Enemy.GetMonsterCount() != 1 ||
+                !CanPairWithAllos() || !Bot.Banished.Any(IsBanishedMisc)) return false;
+            var blocker = Enemy.GetFaceupMonsters().FirstOrDefault();
+            return blocker != null && Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.Allos) &&
+                c.Location == CardLocation.MonsterZone && !c.Attacked && c != allosWithoutAttack &&
+                !DefaultCheckWhetherCardIsNegated(c) && blocker.GetDefensePower() >= c.Attack);
+        }
+
+        private bool PartnerEffect()
+        {
+            if (!Ready()) return false;
+            if (Card.Location != CardLocation.Hand) return true;
+            return !ReserveZoneForAllos() && (Hand(CardId.Daneen) || Grave(CardId.Selande) ||
+                Grave(CardId.Chairman) || !Field(CardId.Allos) || Duel.Phase == DuelPhase.Main2 && CanExtendDolkka());
         }
 
         private bool NormalMiscForDolkka()
         {
             // Called by can stop Misc's effects, but its Normal Summon still
             // supplies the second Level 4 beside a converted Squad.
-            return !normalSpent && Card.Location == CardLocation.Hand && CanFinishDolkkaAfterBattle() &&
+            return !normalSpent && Card.Location == CardLocation.Hand && Duel.Phase == DuelPhase.Main2 &&
+                CanCompleteDolkkaPair() &&
                 Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Squad) && c.Level == 4 && c.HasRace(CardRace.Dinosaur));
         }
 
@@ -591,12 +624,9 @@ namespace WindBot.Game.AI.Decks
             }
             // Keep both Fusions for Report while the banished Misc completes
             // the Rank 4 pair without needing Wolf.
-            if (min <= 1 && max == 1 && CanFinishDolkkaAfterBattle() &&
-                Bot.HasInMonstersZone(CardId.Evolved, faceUp: true) && HaveBackrow(CardId.Report))
+            if (min <= 1 && max == 1 && Duel.Phase == DuelPhase.Main2 && CanPairWithAllos())
             {
-                var misc = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Removed &&
-                    c.IsFaceup() && c.IsCode(CardId.Misc) && IsDinosaur(c) &&
-                    (c.Level == 4 || c.Level == 0 && c.Data?.Level == 4));
+                var misc = cards.FirstOrDefault(IsBanishedMisc);
                 if (misc != null) return new[] { misc };
             }
             if (Field(CardId.Wolf) && Bot.HasInExtra(CardId.Dolkka) && !Field(CardId.Dolkka) &&

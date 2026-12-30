@@ -3326,6 +3326,87 @@ internal static class GMXChecks
         OverlayDolkka(f, raptor, misc);
     }
 
+    private enum PartnerSlot
+    {
+        Live, AfterBattle, BeforeNibiru, TwoSlots, NoActivation, Disabled, Attacked,
+        NoReport, FaceDownMisc, NoDolkka, Empty, Weaker, Hidden, Later, NoBattle
+    }
+
+    private static void PreserveLastSlot(PartnerSlot window)
+    {
+        // Case 826. Evolved has finished searching. Only after Nibiru
+        // actually resolves does its Token occupy the fourth main zone.
+        var f = new Fixture(window == PartnerSlot.Later ? 4 : 2);
+        var raptor = f.Add(C.Raptor, L.Hand);
+        f.Normal(raptor, 2);
+        var allos = f.Add(C.Allos, L.MonsterZone, 3);
+        f.Add(C.Evolved, L.MonsterZone, 1);
+        var misc = f.Add(C.Misc, L.Removed);
+        var selande = f.Add(C.Selande, L.Grave);
+        var daneen = f.Add(C.Daneen, L.Grave);
+        var partner = f.Add(C.Partner, L.Hand);
+        if (window != PartnerSlot.BeforeNibiru && window != PartnerSlot.TwoSlots)
+        {
+            var token = f.Card(27204312, L.MonsterZone);
+            f.Duel.AddCard(L.MonsterZone, token, 0, 0, (int)CardPosition.FaceUpDefence, token.RawId);
+        }
+        if (window == PartnerSlot.BeforeNibiru)
+            f.Enemy(0, 73542331).Position = (int)CardPosition.FaceUpDefence;
+        else if (window == PartnerSlot.Hidden)
+            f.Duel.AddCard(L.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        else if (window != PartnerSlot.Empty)
+            f.Enemy(0, window == PartnerSlot.Weaker ? C.Raptor : 27204311);
+
+        bool main2 = window == PartnerSlot.AfterBattle || window == PartnerSlot.Attacked;
+        if (main2)
+        {
+            f.Duel.Phase = DuelPhase.Main2;
+            f.AI.OnNewPhase();
+            f.Add(C.Report, L.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        }
+        else if (window != PartnerSlot.NoReport) f.Add(C.Report, L.Hand);
+        if (window == PartnerSlot.Disabled) f.Disable(allos);
+        if (window == PartnerSlot.Attacked) allos.Attacked = true;
+        if (window == PartnerSlot.FaceDownMisc) misc.Position = (int)CardPosition.FaceDownDefence;
+        if (window == PartnerSlot.NoDolkka)
+            for (int i = 0; i < 2; i++) f.Add(C.Dolkka, L.Removed);
+
+        var menu = f.Duel.MainPhase = new MainPhase
+        {
+            CanEndPhase = true,
+            CanBattlePhase = !main2 && window != PartnerSlot.NoBattle
+        };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(partner);
+        menu.ActivableDescs.Add(f.Desc(partner, 0));
+        if (window != PartnerSlot.NoActivation && !allos.Attacked)
+        {
+            menu.ActivableIndexes.Add(1);
+            menu.ActivableCards.Add(allos);
+            menu.ActivableDescs.Add(f.Desc(allos, 1));
+        }
+        var play = f.AI.OnSelectIdleCmd(menu);
+        if (window == PartnerSlot.Live)
+        {
+            Check(play.Action == Cmd.ToBattlePhase && !f.AI.HaveSelectedCards(),
+                "Keep Partner in hand and reserve the last main zone after Nibiru resolves");
+            return;
+        }
+        var chosen = play.Action == Cmd.Activate ? menu.ActivableCards[play.Index] : null;
+        if (window != PartnerSlot.AfterBattle)
+        {
+            Check(chosen == partner, "Allow Partner without a reason to save the last zone, window " + window);
+            return;
+        }
+        Check(chosen == allos && f.Pick(HintMsg.SpSummon, selande, daneen, misc) == misc,
+            "Use the last zone for banished Misc beside Oviraptor after battle");
+        f.Resolve(allos, 1);
+        f.Target(misc);
+        f.Move(misc, L.MonsterZone, 4);
+        f.End();
+        OverlayDolkka(f, raptor, misc);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -3429,6 +3510,8 @@ internal static class GMXChecks
             MiscNormalForDolkka(window);
         foreach (AllosRankWindow window in Enum.GetValues(typeof(AllosRankWindow)))
             ReviveForDolkka(window);
+        foreach (PartnerSlot window in Enum.GetValues(typeof(PartnerSlot)))
+            PreserveLastSlot(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
