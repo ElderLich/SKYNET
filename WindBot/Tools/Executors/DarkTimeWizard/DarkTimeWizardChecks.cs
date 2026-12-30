@@ -1790,6 +1790,74 @@ internal sealed class DarkTimeWizardChecks
                 : "protect Knight from a resolving Raigeki Break above an unrelated Duster");
     }
 
+    private void ExceedAfterEscape(int partner, bool pressure = false, int otherGrave = 0)
+    {
+        var knight = Place(Knight, CardLocation.MonsterZone);
+        var dragon = Place(RedEyes, CardLocation.Hand);
+        var spare = Place(partner, CardLocation.Hand);
+        var magic = Place(Magic, CardLocation.Hand);
+        var alternative = otherGrave == 0 ? null : Place(otherGrave, CardLocation.Grave);
+        if (pressure)
+        {
+            if (partner == Fisherman) Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+            else Place(0, CardLocation.SpellZone, 1, 1);
+        }
+        Chain(knight, Knight * 16 + 1);
+        OpposingTarget(10045474, knight); // Infinite Impermanence
+        Check(_ai.OnSelectChain(new[] { magic }, new[] { Magic * 16 }, new[] { false }, 0) == 0,
+            "chain Last to Impermanence on Knight's search");
+        Bot.Hand.Remove(magic);
+        magic.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = magic;
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = 3;
+        var target = Bot.ExtraDeck.First(c => c.Id == Exceed);
+        Check(Pick(HintMsg.SpSummon, Bot.ExtraDeck.First(c => c.Id == Queen), target) == target
+            && Pick(HintMsg.FusionMaterial, spare, dragon, knight) == dragon
+            && Pick(HintMsg.FusionMaterial, spare, knight) == knight,
+            "use the threatened Knight with Red-Eyes and keep the spare in hand");
+        Bot.MonsterZone[0] = null;
+        Bot.Hand.Remove(dragon);
+        knight.Location = dragon.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(knight);
+        Bot.Graveyard.Add(dragon);
+        var exceed = Place(Exceed, CardLocation.MonsterZone);
+        _duel.SolvingChainIndex = 1;
+        var picks = _ai.OnSelectCard(new[] { Card(Box), Card(Robber), Card(Dark) }, 1, 2, HintMsg.AddToHand, false);
+        Check(picks.Count == 2 && picks.Any(c => c.Id == Dark) && picks.Any(c => c.Id == Robber),
+            "resolve Knight after it escapes Impermanence");
+        Place(Dark, CardLocation.Hand);
+        var robber = Place(Robber, CardLocation.Hand);
+        Check(Pick(HintMsg.Discard, Bot.Hand.ToArray()) == robber, "discard Robber to reset Last");
+        Bot.Hand.Remove(robber);
+        robber.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(robber);
+        End();
+        Bot.SpellZone[0] = null;
+        magic.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(magic);
+        var imperm = Place(10045474, CardLocation.Grave, 0, 1);
+        Chain(exceed, Exceed * 16);
+        Chain(robber, Robber * 16 + 1);
+        Bot.Graveyard.Remove(robber);
+        robber.Location = CardLocation.Removed;
+        Bot.Banished.Add(robber);
+        _duel.SolvingChainIndex = 2;
+        Check(Pick(HintMsg.Set, imperm, magic) == magic, "set our used Last before resolving Exceed");
+        Bot.Graveyard.Remove(magic);
+        magic.Location = CardLocation.SpellZone;
+        magic.Position = (int)CardPosition.FaceDownDefence;
+        Bot.SpellZone[0] = magic;
+        _duel.SolvingChainIndex = 1;
+        var offered = new[] { spare, dragon, knight, alternative }.Where(c => c != null).ToArray();
+        var summoned = Pick(HintMsg.SpSummon, offered);
+        Check(summoned == (pressure ? spare : alternative ?? knight),
+            pressure ? "keep the hand summon when it answers the opposing field"
+                : alternative != null ? "keep the stronger GY priority for " + alternative.Name
+                : "revive spent Knight for Queen and save the hand " + spare.Name);
+        End();
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1893,6 +1961,14 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().SheepOnWipe(Duster, false, true);
         new DarkTimeWizardChecks().SheepOnWipe(Storm, false);
         new DarkTimeWizardChecks().SheepOnWipe(DarkMagicAttack, false);
+        new DarkTimeWizardChecks().ExceedAfterEscape(Fisherman, true);
+        new DarkTimeWizardChecks().ExceedAfterEscape(Jinzo, true);
+        new DarkTimeWizardChecks().ExceedAfterEscape(Fisherman, false, Jinzo);
+        new DarkTimeWizardChecks().ExceedAfterEscape(Fisherman);
+        new DarkTimeWizardChecks().ExceedAfterEscape(Jinzo);
+        new DarkTimeWizardChecks().ExceedAfterEscape(Jinzo, false, Fisherman);
+        new DarkTimeWizardChecks().ExceedAfterEscape(Fisherman, false, Fisherman);
+        new DarkTimeWizardChecks().ExceedAfterEscape(Fisherman, false, Rocket);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

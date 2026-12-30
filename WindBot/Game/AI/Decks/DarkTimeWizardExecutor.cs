@@ -828,6 +828,13 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Exceed:
                     if (hint == HintMsg.SpSummon && Duel.Player == 0 && Observe().TryWizard(true) && Grave(CardId.Wizard))
                         return Prefer(cards, min, max, CardId.Wizard, CardId.Jinzo, CardId.Fisherman);
+                    // The spent Knight can still contact Queen with Rocket. Hold
+                    // Fisherman and Jinzo until the opponent gives them a target.
+                    if (hint == HintMsg.SpSummon && _knightSearch && !EnemyBoard() && Duel.Player == 0
+                        && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                        && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.IsCode(CardId.Fisherman, CardId.Jinzo))
+                        && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(CardId.Knight)))
+                        return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max, Recruits());
                     if (hint == HintMsg.SpSummon)
                         return Prefer(cards, min, max, Recruits().Concat(new[] { CardId.RedEyes, CardId.Tomorrow, CardId.Wizard }).ToArray());
                     break;
