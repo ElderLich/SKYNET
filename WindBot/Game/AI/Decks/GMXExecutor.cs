@@ -48,6 +48,7 @@ namespace WindBot.Game.AI.Decks
 
             // Other card references
             public const int PrayersOfTheVoicelessVoice = 52472775; // Prayers of the Voiceless Voice
+            public const int DynaMondo = 73898890; // Dyna Mondo
         }
 
         private enum TargetPrompt { None, Squad, Allos, Destroy, Banish, Protect, Opponent, PrincessAlly, PrincessEnemy, Chairman }
@@ -56,6 +57,7 @@ namespace WindBot.Game.AI.Decks
         private int pendingSheepZones;
         private bool normalSpent;
         private bool appliedActivated;
+        private bool reportActivated;
         private bool partnerActivated;
         private bool selandeSearchUsed;
         private bool veloxUsed;
@@ -71,7 +73,7 @@ namespace WindBot.Game.AI.Decks
             : base(ai, duel)
         {
             AddExecutor(ExecutorType.Activate, CardId.Dolkka, () => Ready() && Respond());
-            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, CalledOnDiscard);
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, CalledOnPublicCost);
             AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
             // VELOX may excavate a second Link Material for I:P.
             AddExecutor(ExecutorType.Activate, CardId.Velox, VeloxEffect);
@@ -131,27 +133,46 @@ namespace WindBot.Game.AI.Decks
             FinishRoutes();
         }
 
-        private bool CalledOnDiscard()
+        private bool CalledOnPublicCost()
         {
-            // The shared handler already covers common hand traps. Some
-            // starters discard themselves for cost and have a second effect
-            // in the Graveyard. Confirm the same public card on both ends.
-            if (Duel.Player != 1 || Duel.SolvingChainIndex != 0 || !Respond() || !Ready() || Card.Location != CardLocation.SpellZone ||
+            // The shared handler already covers common hand traps.
+            if (Duel.SolvingChainIndex != 0 || !Respond() || !Ready() ||
                 !UniqueFaceupSpell() || DefaultCheckWhetherSpellActivateWillBeNegated(Card) ||
                 Duel.CurrentChainInfo.Count == 0 || Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count))
                 return false;
             var link = Duel.CurrentChainInfo.Last();
-            var target = link.RelatedCard;
-            if (link.ActivatePlayer != 1 || link.ActivateController != 1 || link.ActivateLocation != CardLocation.Hand ||
-                target == null || target.Controller != 1 || target.Owner == 0 || target.Location != CardLocation.Grave ||
-                target.LastLocation != CardLocation.Hand || !Enemy.Graveyard.Contains(target) ||
-                ((CardType)link.ActivateType & CardType.Monster) == 0 || !target.IsMonster() || link.ActivateOriginalCodeRule <= 0 ||
-                target.OriginalCodeRule != link.ActivateOriginalCodeRule || DefaultCheckWhetherCardIsNegated(target) ||
-                Util.IsChainTarget(target) || target.IsShouldNotBeTarget() || target.IsShouldNotBeSpellTrapTarget())
+            var source = link.RelatedCard;
+            if (link.ActivatePlayer != 1 || link.ActivateController != 1 ||
+                source == null || source.Controller != 1 || source.Owner == 0 || source.Location != CardLocation.Grave ||
+                source.LastLocation != link.ActivateLocation || !Enemy.Graveyard.Contains(source) ||
+                ((CardType)link.ActivateType & CardType.Monster) == 0 || !source.IsMonster() || link.ActivateOriginalCodeRule <= 0 ||
+                source.OriginalCodeRule != link.ActivateOriginalCodeRule || DefaultCheckWhetherCardIsNegated(source))
                 return false;
+            ClientCard target;
+            if (Duel.Player == 0)
+            {
+                // Dyna Mondo Tributes itself. Removing its exact Ritual
+                // target stops both the revival and the add-to-hand option.
+                if (Card.Location != CardLocation.Hand || link.ActivateLocation != CardLocation.MonsterZone ||
+                    !link.IsActivateCode(CardId.DynaMondo) || link.ActivateDescription != Util.GetStringId(CardId.DynaMondo, 1) ||
+                    link.Targets.Count != 1) return false;
+                target = link.Targets[0];
+                if (target == null || target.Controller != 1 || target.Owner == 0 || target.Location != CardLocation.Grave ||
+                    !Enemy.Graveyard.Contains(target) || !target.IsMonster() || !target.HasType(CardType.Ritual) ||
+                    Duel.CurrentChainInfo.Any(other => other.ActivatePlayer == 0 && other.Targets.Contains(target)))
+                    return false;
+            }
+            else
+            {
+                // A discarded starter can also have a Graveyard effect.
+                if (Card.Location != CardLocation.SpellZone || link.ActivateLocation != CardLocation.Hand ||
+                    Util.IsChainTarget(source)) return false;
+                target = source;
+            }
             // Called also disables our own copies through the next turn.
-            int code = link.ActivateOriginalCodeRule;
-            if (Bot.HasInDeckByOriginalCodeRule(code) ||
+            int code = target.OriginalCodeRule;
+            if (code <= 0 || target.IsShouldNotBeTarget() || target.IsShouldNotBeSpellTrapTarget() ||
+                Bot.HasInDeckByOriginalCodeRule(code) ||
                 Bot.Hand.Concat(Bot.GetMonsters()).Concat(Bot.Graveyard).Any(c => c.OriginalCodeRule == code))
                 return false;
             AI.SelectCard(target);
@@ -288,9 +309,15 @@ namespace WindBot.Game.AI.Decks
                 normalSpent || Bot.GetMonsterCount() != 0 || Enemy.GetSpellCount() != 1 ||
                 !Enemy.GetSpells().Any(c => c.IsFacedown()) || !Ready() || DefaultCheckWhetherSpellActivateWillBeNegated(Card))
                 return false;
-            return menu.SummonableCards.Any(c => c.IsCode(CardId.Raptor, CardId.Selande) && !DefaultCheckWhetherCardIsNegated(c)) ||
-                menu.ActivableCards.Any(c => c.IsCode(CardId.Misc) && c.Location == CardLocation.Hand) &&
-                CanRecruitWithMisc(true) && Searchable(CardId.Selande) && Bot.HasInDeck(CardId.Squad);
+            if (menu.SummonableCards.Any(c => c.IsCode(CardId.Raptor, CardId.Selande) && !DefaultCheckWhetherCardIsNegated(c)))
+                return true;
+            if (menu.ActivableCards.Any(c => c.IsCode(CardId.Misc) && c.Location == CardLocation.Hand) &&
+                CanRecruitWithMisc(true) && Searchable(CardId.Selande) && Bot.HasInDeck(CardId.Squad)) return true;
+            // Chairman can fetch Applied while keeping a separate Report
+            // Fusion available if the first summon is interrupted.
+            return Hand(CardId.Report) && Hand(CardId.Daneen) && CanFetchApplied() &&
+                menu.ActivableCards.Any(c => c.Location == CardLocation.Hand && c.IsCode(CardId.Chairman) &&
+                    !DefaultCheckWhetherCardIsNegated(c));
         }
 
         private bool DigEffect()
@@ -335,7 +362,11 @@ namespace WindBot.Game.AI.Decks
             // affordable flips cover less than one hit at the remaining density.
             int safeFlips = (Bot.LifePoints - 1) / 400;
             if (Bot.GetMonsterCount() >= 2 && safeFlips * scarcer < Bot.Deck.Count) return false;
-            if (Field(CardId.Comprex) && Bot.GetMonsterCount() >= 2 && Enemy.GetMonsterCount() <= 1)
+            // Evolved and ALLOS already have a clear attack and a set
+            // Report can turn either into VELOX on the opponent's turn.
+            bool defended = Duel.Player == 0 && Duel.Turn >= 3 && !EnemyBoard() && !Bot.HasInDeck(CardId.Daneen) &&
+                Field(CardId.Evolved) && Field(CardId.Allos) && !reportActivated && CanSetUpVelox(true);
+            if (defended || Field(CardId.Comprex) && Bot.GetMonsterCount() >= 2 && Enemy.GetMonsterCount() <= 1)
             {
                 // When already ahead, keep our board unless even the latest
                 // possible first hit for the scarcer group leaves us alive.
@@ -413,10 +444,14 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanFetchApplied()
+        {
+            return !appliedActivated && !HaveBackrow(CardId.Applied) && CanExcavate() && DefaultCheckWhetherBotCanSearch();
+        }
+
         private bool ChairmanEffect()
         {
-            if (Card.Location == CardLocation.Hand)
-                return !appliedActivated && !HaveBackrow(CardId.Applied) && CanExcavate() && DefaultCheckWhetherBotCanSearch();
+            if (Card.Location == CardLocation.Hand) return CanFetchApplied();
             if (!Ready() || Card.Location != CardLocation.MonsterZone || Bot.Graveyard.Count(CanRecycle) < 2)
                 return false;
             pendingTarget = TargetPrompt.Chairman;
@@ -488,8 +523,13 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player == 1) return !Field(CardId.Velox) && Bot.LifePoints > 2000;
             // A free-chain offer in Draw or while resolving the opening can
             // spend our only Oviraptor or Misc. Let the starter go first.
-            if (Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby ||
-                (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) && !IdleMain()) return false;
+            // With only Chairman and Daneen, Report can draw a negate
+            // before Chairman searches Applied.
+            if ((Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby) &&
+                (Hand(CardId.Raptor) || Hand(CardId.Selande) || Hand(CardId.Misc) || Hand(CardId.Dig) ||
+                    Hand(CardId.Applied) || Hand(CardId.Partner) && Bot.Hand.Any(IsDinosaur) ||
+                    Hand(CardId.HarpiesFeatherDuster) || Hand(CardId.Raigeki))) return false;
+            if ((Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) && !IdleMain()) return false;
             // Save the Quick-Play for VELOX unless we need to extend now.
             return !Field(CardId.Allos) && !Field(CardId.Velox) && !Field(CardId.Princess) &&
                 !Field(CardId.Comprex) && !Field(CardId.Evolved);
@@ -634,7 +674,36 @@ namespace WindBot.Game.AI.Decks
                 foreach (int id in new[] { CardId.Misc, CardId.Raptor, CardId.Daneen, CardId.Squad, CardId.Selande, CardId.Chairman, CardId.Partner })
                     if (LinkPair(CardId.Evolved, id)) return true;
             }
-            return Field(CardId.Dolkka) && LinkPair(CardId.Evolved, CardId.Allos);
+            return Field(CardId.Dolkka) && !KeepFusionPair() && LinkPair(CardId.Evolved, CardId.Allos);
+        }
+
+        private bool CanSetUpVelox(bool requireSet)
+        {
+            if (Bot.LifePoints <= 2000 || !Bot.HasInExtra(CardId.Velox) || Field(CardId.Velox) ||
+                Bot.HasInMonstersZone(CardId.Princess, notDisabled: true, faceUp: true)) return false;
+            int[] gmx = { CardId.Selande, CardId.Squad, CardId.Partner, CardId.Chairman };
+            if (!Bot.HasInHand(gmx) && !Bot.HasInDeck(gmx)) return false;
+            return Bot.GetSpells().Any(c => c.IsCode(CardId.Report) && c.IsFacedown() && !DefaultSpellWillBeNegated(c)) ||
+                !requireSet && Bot.GetSpellCountWithoutField() < 5 &&
+                Bot.Hand.Any(c => c.IsCode(CardId.Report) && !DefaultSpellWillBeNegated(c));
+        }
+
+        private bool KeepFusionPair()
+        {
+            if (Duel.Player != 0 || Duel.Turn < 2 ||
+                !Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Dolkka) && c.HasXyzMaterial() &&
+                    !DefaultCheckWhetherCardIsNegated(c))) return false;
+            var allos = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Allos));
+            var evolved = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Evolved));
+            if (allos == null || evolved == null) return false;
+            if (Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
+                allos.IsAttack() && !allos.Attacked && allos != allosWithoutAttack &&
+                Enemy.GetFaceupMonsters().Any(c => c.GetDefensePower() >= 0 && c.GetDefensePower() < allos.Attack))
+                return true;
+            // Dolkka is a Dragon. Trading both Fusions for I:P can strand
+            // Report even after battle, with no remaining Dinosaur to fuse.
+            return CanSetUpVelox(false) && !Bot.GetFaceupMonsters().Concat(Bot.Hand)
+                .Any(c => c != allos && c != evolved && !c.IsCode(CardId.Dolkka) && IsDinosaur(c));
         }
 
         private bool MasquerenaEffect()
@@ -776,6 +845,7 @@ namespace WindBot.Game.AI.Decks
             if (player == 0 && card != null)
             {
                 if (card.IsCode(CardId.Applied)) appliedActivated = true;
+                if (card.IsCode(CardId.Report)) reportActivated = true;
                 if (card.IsCode(CardId.Partner) && card.Location == CardLocation.Hand) partnerActivated = true;
                 if (card.IsCode(CardId.Velox)) veloxUsed = true;
                 if (card.IsCode(CardId.Comprex)) usedComprex = card;
@@ -797,7 +867,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
-            normalSpent = appliedActivated = partnerActivated = selandeSearchUsed = veloxUsed = miscBanishUsed = false;
+            normalSpent = appliedActivated = reportActivated = partnerActivated = selandeSearchUsed = veloxUsed = miscBanishUsed = false;
             directAttackBlocked = false;
             usedComprex = null;
             allosWithoutAttack = null;

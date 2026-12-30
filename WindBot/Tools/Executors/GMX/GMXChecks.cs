@@ -2233,9 +2233,10 @@ internal static class GMXChecks
 
     private static void DusterGuards()
     {
-        foreach (var scenario in new[] { "later", "occupied", "public", "no starter", "no Daneen", "two sets", "Selande" })
+        foreach (var scenario in new[] { "later", "occupied", "public", "no starter", "no Daneen", "Droll", "two sets", "Selande" })
         {
             var f = new Fixture(scenario == "later" ? 4 : 2);
+            if (scenario == "Droll") f.Droll();
             var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
             var duster = f.Add(C.HarpiesFeatherDuster, L.Hand);
             menu.ActivableIndexes.Add(0);
@@ -2245,13 +2246,14 @@ internal static class GMXChecks
             else f.Duel.AddCard(L.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
             if (scenario == "two sets") f.Duel.AddCard(L.SpellZone, 0, 1, 3, (int)CardPosition.FaceDownDefence);
             if (scenario == "occupied") f.Add(C.Squad);
-            if (scenario == "no Daneen")
+            if (scenario == "no Daneen" || scenario == "Droll")
             {
                 var misc = f.Add(C.Misc, L.Hand);
                 menu.ActivableIndexes.Add(1);
                 menu.ActivableCards.Add(misc);
                 menu.ActivableDescs.Add(f.Desc(misc, 0));
-                for (int i = 0; i < 3; i++) f.Add(C.Daneen, L.Grave);
+                if (scenario == "no Daneen")
+                    for (int i = 0; i < 3; i++) f.Add(C.Daneen, L.Grave);
             }
             else if (scenario != "no starter" && scenario != "two sets")
                 menu.SummonableCards.Add(f.Add(scenario == "Selande" ? C.Selande : C.Raptor, L.Hand));
@@ -2283,6 +2285,14 @@ internal static class GMXChecks
         report.Position = (int)CardPosition.FaceDownDefence;
         Check(ChainReport(f, report, DuelPhase.Draw), "Keep opponent-turn Report available for VELOX");
 
+        f = new Fixture(3, 1);
+        f.Add(C.Squad);
+        f.Add(C.Daneen, L.Hand);
+        report = f.Add(C.Report, L.SpellZone);
+        report.Position = (int)CardPosition.FaceDownDefence;
+        f.Link(f.Enemy(0, C.HarpiesFeatherDuster, L.SpellZone));
+        Check(f.Activate(report), "Escape Duster with Report using our own materials even without an opposing monster");
+
         f = new Fixture(2);
         f.Enemy(0, 59281922);
         var raptor = f.Add(C.Raptor, L.Hand);
@@ -2298,12 +2308,258 @@ internal static class GMXChecks
         f.Add(C.Misc, L.Hand);
         f.Add(C.Applied, L.Hand);
         report = f.Add(C.Report, L.Hand);
+        Check(!ChainReport(f, report, DuelPhase.Draw) && !ChainReport(f, report, DuelPhase.Main1),
+            "Wait for the idle menu before committing Report to the COMPREX setup");
         Check(f.Activate(report), "Prepare COMPREX with Report in Main Phase before Applied");
         f.Move(report, L.SpellZone);
         f.Resolve(report);
         Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Allos), f.Extra(C.Velox), f.Extra(C.Comprex)).IsCode(C.Comprex),
             "Keep the COMPREX setup against two visible monsters");
         f.End();
+    }
+
+    private enum MondoWindow
+    {
+        Draw, Report, Twin, OtherTarget, AlreadyTargeted, Negated, LeftGrave,
+        NoTarget, NoTribute, WrongEffect, OtherMonster, LaterLink, NonRitual
+    }
+
+    private static void CalledAgainstMondo(MondoWindow window)
+    {
+        // Case 50. Mondo pays its tribute after the activation snapshot.
+        // Its #1 target is the Ritual, distinct from the card that paid cost.
+        var f = new Fixture(2);
+        var called = f.Add(C.CalledByTheGrave, L.Hand);
+        var other = f.Enemy(0, SkullGuardian, L.Grave);
+        var target = f.Enemy(0, window == MondoWindow.NonRitual ? C.Raptor : SkullGuardian, L.Grave);
+        var mondo = f.Enemy(1, window == MondoWindow.OtherMonster ? C.Raptor : 73898890);
+        if (window == MondoWindow.AlreadyTargeted || window == MondoWindow.OtherTarget)
+        {
+            f.Link(f.Add(C.LittleKnight, L.MonsterZone, 5));
+            f.Target(window == MondoWindow.OtherTarget ? other : target);
+        }
+        else
+        {
+            f.Duel.Phase = DuelPhase.Draw;
+            f.AI.OnNewPhase();
+            if (window == MondoWindow.Report)
+            {
+                f.Add(C.Raptor, L.Hand);
+                f.Link(f.Add(C.Report, L.SpellZone));
+            }
+        }
+        f.Link(mondo, window == MondoWindow.WrongEffect ? 0 : 1);
+        if (window != MondoWindow.NoTribute) f.Move(mondo, L.Grave);
+        if (window != MondoWindow.NoTarget) f.Target(target);
+        if (window == MondoWindow.Negated) f.Duel.NegatedChainIndexList.Add(f.Duel.CurrentChain.Count);
+        if (window == MondoWindow.LeftGrave) f.Move(target, L.Removed);
+        if (window == MondoWindow.LaterLink) f.Link(f.Enemy(0, C.Report, L.SpellZone));
+        bool play = f.AI.OnSelectChain(new[] { called }, new[] { f.Desc(called, 0) }, new[] { false }, 0) == 0;
+        if (window == MondoWindow.Draw || window == MondoWindow.Report ||
+            window == MondoWindow.Twin || window == MondoWindow.OtherTarget)
+        {
+            var cards = window == MondoWindow.Twin ? new[] { target, other, mondo } : new[] { other, mondo, target };
+            Check(play && f.Pick(HintMsg.Remove, cards) == target,
+                "Called by banishes Mondo's exact Ritual target, window " + window);
+        }
+        else
+            Check(!play && !f.AI.HaveSelectedCards(), "Decline stale or unrelated Mondo target, window " + window);
+    }
+
+    private enum SecondAppliedWindow
+    {
+        Live, AfterBattle, Exact, OneLeft, HandReport, NoReport, NoVelox, NoAllos, NoEvolved,
+        Monster, Backrow, Daneen, FirstMain, ReportUsed
+    }
+
+    private static void SecondApplied(SecondAppliedWindow window)
+    {
+        // Case 186. The original Applied hit Selande and Daneen. A second
+        // Daneen came from Misc and the last was sent by Squad.
+        var f = new Fixture(window == SecondAppliedWindow.FirstMain ? 2 : 4);
+        f.Bot.LifePoints = 5600;
+        f.Duel.Fields[1].LifePoints = 7700;
+        if (window == SecondAppliedWindow.AfterBattle) f.Duel.Phase = DuelPhase.Main2;
+        if (window == SecondAppliedWindow.ReportUsed)
+        {
+            var oldReport = f.Add(C.Report, L.Grave);
+            f.Resolve(oldReport, 1);
+            f.Move(oldReport, L.Removed);
+            f.End();
+        }
+        f.Add(C.Raptor, L.Grave);
+        f.Add(C.Misc, L.Removed);
+        f.Add(C.Applied, L.Grave);
+        var applied = f.Add(C.Applied, L.Hand);
+        f.Add(C.CalledByTheGrave, L.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        f.Add(C.EffectVeiler, L.Hand);
+        f.Add(C.Selande, L.Grave);
+        f.Add(C.Squad, L.Grave);
+        f.Add(C.Daneen, L.Grave);
+        f.Add(C.Daneen, L.Grave);
+        if (window != SecondAppliedWindow.Daneen) f.Add(C.Daneen, L.Grave);
+        if (window == SecondAppliedWindow.HandReport) f.Add(C.Report, L.Hand);
+        else if (window != SecondAppliedWindow.NoReport)
+            f.Add(C.Report, L.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        f.Add(C.AshBlossomJoyousSpring, L.Hand);
+        if (window != SecondAppliedWindow.NoEvolved) f.Add(C.Evolved, L.MonsterZone, 1);
+        if (window != SecondAppliedWindow.NoAllos) f.Add(C.Allos, L.MonsterZone, 2);
+        if (window == SecondAppliedWindow.Monster) f.Enemy(0);
+        if (window == SecondAppliedWindow.Backrow)
+            f.Duel.AddCard(L.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
+        if (window == SecondAppliedWindow.NoVelox)
+        {
+            f.Add(C.Velox, L.Grave);
+            f.Add(C.Velox, L.Grave);
+        }
+        // Four Dinosaurs remain among 27 cards. The first could be the
+        // 24th card, which costs exactly 9600 LP. No deck order is assumed.
+        if (window == SecondAppliedWindow.Live)
+            Check(f.Bot.Deck.Count == 27 && f.Bot.GetCardCountInDeck(new[] { C.Daneen, C.Raptor, C.Misc }) == 4,
+                "Case 186 has four remaining Dinosaurs in 27 cards");
+        if (window == SecondAppliedWindow.Exact) f.Bot.LifePoints = 9600;
+        if (window == SecondAppliedWindow.OneLeft) f.Bot.LifePoints = 9601;
+        bool hold = window == SecondAppliedWindow.Live || window == SecondAppliedWindow.AfterBattle ||
+            window == SecondAppliedWindow.Exact;
+        Check(f.Activate(applied) != hold, "Evaluate the second Applied with a Report interruption, window " + window);
+    }
+
+    private static void AppliedAfterInfinity()
+    {
+        // Case 184. Infinity negates the first activation. The core offers a
+        // second Applied and the two opposing monsters still need answering.
+        var f = new Fixture(2);
+        f.Enemy(0, 70095154);
+        var infinity = f.Enemy(1, 10443957);
+        infinity.RawOverlays.Add(58069384);
+        infinity.RawOverlays.Add(46659709);
+        var first = f.Add(C.Applied, L.SpellZone);
+        var second = f.Add(C.Applied, L.Hand);
+        f.Add(C.Partner, L.Hand);
+        var misc = f.Add(C.Misc, L.Hand);
+        f.Link(first);
+        f.Resolve(infinity);
+        infinity.RawOverlays.Remove(58069384);
+        f.Duel.NegatedChainIndexList.Add(1);
+        f.Move(first, L.Grave);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        f.Resolve(misc);
+        f.Move(misc, L.Grave);
+        f.End();
+        Check(f.Activate(second), "Use the second offered Applied after Infinity negates the first activation");
+    }
+
+    private enum LastPairWindow
+    {
+        Jet, Infinity, Attack, Paid, Stronger, Hand, Set, NoReport, NoVelox, LowLife, Spare,
+        EmptyDolkka, DisabledDolkka, TurnOne
+    }
+
+    private static void LastFusionPair(LastPairWindow window)
+    {
+        // Cases 32 and 26. Dolkka is a Dragon. Trading the two Fusions
+        // for I:P would strand Report unless another Dinosaur is available.
+        var f = new Fixture(window == LastPairWindow.TurnOne ? 1 : 2);
+        bool beforeBattle = window == LastPairWindow.Jet || window == LastPairWindow.Infinity ||
+            window == LastPairWindow.Attack || window == LastPairWindow.Paid || window == LastPairWindow.Stronger;
+        if (!beforeBattle && window != LastPairWindow.TurnOne) f.Duel.Phase = DuelPhase.Main2;
+        f.Add(C.Wolf, L.MonsterZone, 6);
+        var dolkka = f.Add(C.Dolkka);
+        if (window != LastPairWindow.EmptyDolkka)
+        {
+            dolkka.RawOverlays.Add(C.Squad);
+            dolkka.RawOverlays.Add(C.Raptor);
+        }
+        if (window == LastPairWindow.DisabledDolkka) f.Disable(dolkka);
+        var allos = f.Add(C.Allos, L.MonsterZone, 2);
+        var evolved = f.Add(C.Evolved, L.MonsterZone, 3);
+        if (window == LastPairWindow.Paid)
+        {
+            f.Resolve(allos, 1);
+            f.Target(f.Add(C.Daneen, L.Grave));
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+        if (beforeBattle)
+        {
+            var blocker = f.Enemy(0, window == LastPairWindow.Infinity ? 10443957 : 88552992);
+            if (window == LastPairWindow.Stronger) f.Observe(blocker, attack: allos.Attack + 100);
+        }
+        if (window == LastPairWindow.Jet || window == LastPairWindow.Infinity || window == LastPairWindow.Hand)
+            f.Add(C.Report, L.Hand);
+        else if (!beforeBattle && window != LastPairWindow.NoReport)
+            f.Add(C.Report, L.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        if (window == LastPairWindow.Spare) f.Add(C.Misc, L.Hand);
+        if (window == LastPairWindow.LowLife) f.Bot.LifePoints = 2000;
+        if (window == LastPairWindow.NoVelox)
+        {
+            f.Add(C.Velox, L.Grave);
+            f.Add(C.Velox, L.Grave);
+        }
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = beforeBattle };
+        menu.SpecialSummonableCards.Add(f.Extra(C.Masquerena));
+        var action = f.AI.OnSelectIdleCmd(menu);
+        if (window == LastPairWindow.Jet || window == LastPairWindow.Infinity || window == LastPairWindow.Attack)
+            Check(action.Action == Cmd.ToBattlePhase && !f.AI.HaveSelectedCards(),
+                "Attack before spending ALLOS for I:P, window " + window);
+        else if (window == LastPairWindow.Hand || window == LastPairWindow.Set)
+            Check(action.Action == Cmd.ToEndPhase && !f.AI.HaveSelectedCards(),
+                "Keep Report live alongside loaded Dolkka after battle, window " + window);
+        else
+        {
+            var pair = f.AI.OnSelectCard(new[] { dolkka, allos, evolved }, 2, 2, HintMsg.LinkMaterial, false);
+            Check(action.Action == Cmd.SpSummon && pair.Contains(allos) && pair.Contains(evolved),
+                "Keep the I:P option without sacrificing Dolkka, window " + window);
+        }
+    }
+
+    private static void ReportWithoutStarter(int alternative)
+    {
+        // Case 422. With no starter or board breaker, Report can draw
+        // Infinity's negate before Chairman tries to excavate.
+        var f = new Fixture(2);
+        f.Enemy(0, 70095154);
+        var infinity = f.Enemy(1, 10443957);
+        infinity.RawOverlays.Add(58069384);
+        infinity.RawOverlays.Add(46659709);
+        f.Duel.AddCard(L.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
+        var report = f.Add(C.Report, L.Hand);
+        f.Add(C.Daneen, L.Hand);
+        f.Add(C.CalledByTheGrave, L.Hand);
+        f.Add(C.Chairman, L.Hand);
+        f.Add(C.Chairman, L.Hand);
+        var draw = f.Add(alternative, L.Hand);
+        Check(ChainReport(f, report, DuelPhase.Draw) == (alternative == C.EffectVeiler),
+            "Choose whether to draw Infinity's negate with Report after drawing " + draw.Name);
+    }
+
+    private static void ChairmanLead(int missing)
+    {
+        var f = new Fixture(2);
+        f.Enemy(0, 70095154);
+        var infinity = f.Enemy(1, 10443957);
+        infinity.RawOverlays.Add(58069384);
+        infinity.RawOverlays.Add(46659709);
+        f.Duel.AddCard(L.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
+        var chairman = f.Add(C.Chairman, L.Hand);
+        var duster = f.Add(C.HarpiesFeatherDuster, L.Hand);
+        f.Add(C.CalledByTheGrave, L.Hand);
+        f.Add(C.EffectVeiler, L.Hand);
+        if (missing != C.Report) f.Add(C.Report, L.Hand);
+        if (missing != C.Daneen) f.Add(C.Daneen, L.Hand);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (var card in new[] { chairman, duster })
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, 0));
+        }
+        var action = f.AI.OnSelectIdleCmd(menu);
+        Check(action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == (missing == 0 ? duster : chairman),
+            missing == 0 ? "Draw Infinity's negate before Chairman with Report and Daneen available" :
+            "Preserve the Chairman lead without " + NamedCard.Get(missing).Name);
     }
 
     public static int Main(string[] args)
@@ -2378,6 +2634,18 @@ internal static class GMXChecks
         SecondSeatPair(C.Raptor, C.Misc);
         DusterGuards();
         ReportTiming();
+        foreach (MondoWindow window in Enum.GetValues(typeof(MondoWindow)))
+            CalledAgainstMondo(window);
+        foreach (SecondAppliedWindow window in Enum.GetValues(typeof(SecondAppliedWindow)))
+            SecondApplied(window);
+        AppliedAfterInfinity();
+        foreach (LastPairWindow window in Enum.GetValues(typeof(LastPairWindow)))
+            LastFusionPair(window);
+        foreach (int id in new[] { C.EffectVeiler, C.Raptor, C.Selande, C.Misc, C.Dig, C.Applied,
+            C.Partner, C.HarpiesFeatherDuster, C.Raigeki })
+            ReportWithoutStarter(id);
+        foreach (int missing in new[] { 0, C.Report, C.Daneen })
+            ChairmanLead(missing);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
