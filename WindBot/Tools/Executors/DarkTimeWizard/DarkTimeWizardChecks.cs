@@ -22,6 +22,7 @@ internal sealed class DarkTimeWizardChecks
     private const int Magic = 101308066, RedEyes = 74677422, Queen = 26311506;
     private const int Sleepy = 3129527, Sheep = 3129528, Dice = 76630812, Droll = 94145021;
     private const int Search = Dark * 16 + 1, Toss = Dark * 16 + 2;
+    private const int Duster = 18144506, Storm = 14532163, DarkMagicAttack = 2314238, Ogre = 59438930;
     private static readonly List<int> MainDeck = new List<int>();
     private static readonly List<int> Extra = new List<int>();
     private static int _passed;
@@ -1471,6 +1472,87 @@ internal sealed class DarkTimeWizardChecks
         Check(_ai.OnSelectEffectYn(dark, Dark * 16), "Dark searches again on a fresh own turn");
     }
 
+    private void BackrowWipe(int id, bool save, int mode = -1, bool negated = false, bool friendly = false)
+    {
+        _duel.Player = friendly ? 0 : 1;
+        var magic = Place(Magic, CardLocation.SpellZone);
+        magic.Position = (int)CardPosition.FaceDownDefence;
+        var partner = Place(Knight, CardLocation.MonsterZone);
+        var other = Place(id == Duster ? RedEyes : Fisherman, CardLocation.Hand);
+        if (friendly) Place(0, CardLocation.SpellZone, 0, 1);
+        if (id == DarkMagicAttack) Place(46986414, CardLocation.MonsterZone, 0, 1);
+        Chain(Place(id, CardLocation.SpellZone, friendly ? 1 : 0, _duel.Player));
+        if (mode >= 0) _duel.CurrentChainInfo.Last().Announces.Add(Storm * 16 + mode);
+        if (negated) _duel.NegatedChainIndexList.Add(1);
+        int answer = _ai.OnSelectChain(new[] { magic }, new[] { Magic * 16 }, new[] { false }, 0);
+        Check(answer == (save ? 0 : -1) && !_ai.HaveSelectedCards(),
+            (save ? "rescue set Last from " : "keep Last against ") + NamedCard.Get(id).Name
+            + (friendly ? " of our own" : negated ? " already negated" : id != Storm ? ""
+                : mode == 1 ? " on backrow" : mode == 0 ? " on attackers" : " with no mode observed"));
+        if (save)
+        {
+            magic.Position = (int)CardPosition.FaceUpAttack;
+            Chain(magic, Magic * 16);
+            _duel.SolvingChainIndex = 2;
+            int fusion = id == Duster ? Exceed : Queen;
+            var targets = Bot.ExtraDeck.Where(c => c.Id == fusion).ToArray();
+            Check(Pick(HintMsg.SpSummon, targets).Id == fusion, "use the live Fusion before the backrow wipe");
+            var pair = _ai.OnSelectCard(new[] { other, partner }, 2, 2, HintMsg.FusionMaterial, false);
+            Check(pair.Count == 2 && pair.Contains(other) && pair.Contains(partner),
+                "pair the offered field and hand materials for the threatened spell");
+        }
+        End();
+    }
+
+    private void OgreOnKnight(bool fromHand, bool intervening = false, bool negated = false)
+    {
+        var magic = Place(Magic, fromHand ? CardLocation.Hand : CardLocation.SpellZone);
+        if (!fromHand) magic.Position = (int)CardPosition.FaceDownDefence;
+        var knight = Place(Knight, CardLocation.MonsterZone);
+        var sheep = Token(1, Sheep);
+        var spare = Token(2, Sheep + 1);
+        Chain(knight, Knight * 16 + 1);
+        if (intervening)
+        {
+            // Baronne answers Knight and our face-up Box responds to Baronne.
+            // Ogre can destroy Box here. It cannot reach back to Knight.
+            var baronne = Place(84815190, CardLocation.MonsterZone, 0, 1);
+            Chain(baronne, 84815190 * 16 + 1);
+            Chain(Place(Box, CardLocation.SpellZone, 1), Box * 16 + 1);
+            _duel.CurrentChainInfo.Last().Targets.Add(baronne);
+            _duel.ChainTargets.Add(baronne);
+            _duel.LastChainTargets.Add(baronne);
+            _duel.ChainTargetOnly.Add(baronne);
+        }
+        Chain(Card(Ogre, CardLocation.Grave, 1));
+        if (negated) _duel.NegatedChainIndexList.Add(_duel.CurrentChain.Count);
+        int answer = _ai.OnSelectChain(new[] { magic }, new[] { Magic * 16 }, new[] { false }, 0);
+        if (negated || intervening)
+        {
+            Check(answer == -1 && !_ai.HaveSelectedCards(),
+                negated ? "negated Ogre does not threaten Knight" : "Ogre on Box leaves the earlier Knight safe");
+            End();
+            return;
+        }
+        Check(answer == 0, fromHand ? "chain Last from hand to rescue Knight from Ogre"
+            : "chain set Last to rescue Knight from Ogre");
+        if (fromHand)
+        {
+            Bot.Hand.Remove(magic);
+            magic.Location = CardLocation.SpellZone;
+            Bot.SpellZone[0] = magic;
+        }
+        magic.Position = (int)CardPosition.FaceUpAttack;
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = 3;
+        var queen = Bot.ExtraDeck.First(c => c.Id == Queen);
+        Check(Pick(HintMsg.SpSummon, queen) == queen && Pick(HintMsg.FusionMaterial, spare, sheep, knight) == knight,
+            "use the exact threatened Knight before either cheaper Sheep");
+        Check(Pick(HintMsg.FusionMaterial, spare, sheep).HasType(CardType.Token),
+            "complete Queen with one of the two remaining Sheep");
+        End();
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1538,6 +1620,19 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().DrollBoundary(true);
         new DarkTimeWizardChecks().PendingDroll(false);
         new DarkTimeWizardChecks().PendingDroll(true);
+        new DarkTimeWizardChecks().BackrowWipe(Duster, false, friendly: true);
+        new DarkTimeWizardChecks().BackrowWipe(Duster, false, negated: true);
+        new DarkTimeWizardChecks().BackrowWipe(Storm, false);
+        new DarkTimeWizardChecks().BackrowWipe(Storm, false, 0);
+        new DarkTimeWizardChecks().BackrowWipe(12580477, false); // Raigeki
+        new DarkTimeWizardChecks().BackrowWipe(53129443, false); // Dark Hole
+        new DarkTimeWizardChecks().OgreOnKnight(true, true);
+        new DarkTimeWizardChecks().OgreOnKnight(false, negated: true);
+        new DarkTimeWizardChecks().BackrowWipe(Duster, true);
+        new DarkTimeWizardChecks().BackrowWipe(Storm, true, 1);
+        new DarkTimeWizardChecks().BackrowWipe(DarkMagicAttack, true);
+        new DarkTimeWizardChecks().OgreOnKnight(false);
+        new DarkTimeWizardChecks().OgreOnKnight(true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

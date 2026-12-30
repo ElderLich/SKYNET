@@ -180,7 +180,29 @@ namespace WindBot.Game.AI.Decks
         private bool SpendForQueen(ClientCard card)
         {
             return QueenMaterial(card) && (!card.IsCode(CardId.Exceed, CardId.Queen)
-                || card.IsDisabled() || Duel.ChainTargets.Contains(card));
+                || card.IsDisabled() || ThreatenedMaterial(card));
+        }
+
+        private bool BackrowWipe()
+        {
+            return PendingEnemyLinks().Any(c => c.IsActivateCode(_CardId.HarpiesFeatherDuster, _CardId.DarkMagicAttack)
+                || (c.IsActivateCode(_CardId.LightningStorm) && c.HasAnnounce(Util.GetStringId(_CardId.LightningStorm, 1))));
+        }
+
+        private bool ThreatenedMaterial(ClientCard card)
+        {
+            if (Duel.ChainTargets.Contains(card)) return true;
+            if (card.Location != CardLocation.MonsterZone || card.Controller != 0) return false;
+            // Ogre destroys the preceding effect's handler without targeting it.
+            foreach (ChainInfo ogre in PendingEnemyLinks().Where(c => c.IsActivateCode(_CardId.GhostOgreAndSnowRabbit)))
+            {
+                int index = Duel.CurrentChainInfo.IndexOf(ogre);
+                if (index == 0) continue;
+                ChainInfo prior = Duel.CurrentChainInfo[index - 1];
+                if (prior.ActivatePlayer == 0 && prior.ActivateLocation == CardLocation.MonsterZone
+                    && prior.RelatedCard == card) return true;
+            }
+            return false;
         }
 
         private bool DeployRedEyes()
@@ -207,7 +229,8 @@ namespace WindBot.Game.AI.Decks
 
             var own = Bot.Hand.Concat(Bot.GetMonsters()).ToList();
             bool opposingBattle = Duel.Player == 1 && InBattle();
-            bool saveSpell = Respond() && Duel.ChainTargets.Contains(Card);
+            bool saveSpell = Card.Location == CardLocation.SpellZone
+                && ((Respond() && Duel.ChainTargets.Contains(Card)) || BackrowWipe());
             if (Bot.HasInExtra(CardId.Exceed))
             {
                 var dragons = own.Where(c => c.CurrentCode == CardId.RedEyes).ToList();
@@ -218,9 +241,9 @@ namespace WindBot.Game.AI.Decks
                 foreach (ClientCard dragon in dragons)
                 {
                     bool useDragon = saveSpell || (main && Duel.CurrentChain.Count == 0)
-                        || (Respond() && Duel.ChainTargets.Contains(dragon));
+                        || (Respond() && ThreatenedMaterial(dragon));
                     if (own.Any(c => c != dragon && MentionsDark(c)
-                        && (useDragon || (Respond() && Duel.ChainTargets.Contains(c))))) return true;
+                        && (useDragon || (Respond() && ThreatenedMaterial(c))))) return true;
                 }
             }
             if (!Bot.HasInExtra(CardId.Queen)) return false;
@@ -228,7 +251,7 @@ namespace WindBot.Game.AI.Decks
             if (opposingBattle && count > 0 && Enemy.GetFaceupMonsters().Any(QueenMaterial)) return true;
             // With two field materials Queen has a free contact procedure. Keep the
             // Quick-Play for a later Exceed or to save a targeted material.
-            bool saveMaterial = Respond() && Bot.GetMonsters().Any(c => SpendForQueen(c) && Duel.ChainTargets.Contains(c));
+            bool saveMaterial = Respond() && Bot.GetMonsters().Any(c => SpendForQueen(c) && ThreatenedMaterial(c));
             if (count < 2) return false;
             if (saveSpell || saveMaterial) return true;
             // Wait for the idle menu before spending two cards for Queen. Panther
@@ -280,7 +303,7 @@ namespace WindBot.Game.AI.Decks
 
         private int MaterialCost(ClientCard card)
         {
-            if (Duel.ChainTargets.Contains(card)) return -1;
+            if (ThreatenedMaterial(card)) return -1;
             if (card.HasType(CardType.Token)) return 0;
             if (card.IsDisabled()) return 1;
             if (card.IsCode(CardId.Exceed, CardId.Queen)) return 5;
