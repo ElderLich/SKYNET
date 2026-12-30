@@ -61,6 +61,7 @@ namespace WindBot.Game.AI.Decks
         private bool _knightSearch;
         private bool _rocketUsed;
         private bool _robberSetUsed;
+        private bool _deploymentUsed;
         private ChainInfo _fusionLink;
         private int _fusionId;
 
@@ -129,7 +130,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
-            _searched = _returnDark = _flipped = _knightSearch = _rocketUsed = _robberSetUsed = false;
+            _searched = _returnDark = _flipped = _knightSearch = _rocketUsed = _robberSetUsed = _deploymentUsed = false;
             _fusionLink = null;
         }
 
@@ -143,6 +144,8 @@ namespace WindBot.Game.AI.Decks
                 _rocketUsed = true;
             if (card.IsCode(CardId.Robber) && card.Location == CardLocation.Grave)
                 _robberSetUsed = true;
+            if (card.IsCode(CardId.Deployment))
+                _deploymentUsed = true;
             // With only one legal mode, the core need not send SELECT_OPTION.
             // A negated search still spends that mode, but does not book the return.
             if (card.IsCode(CardId.Dark))
@@ -626,8 +629,14 @@ namespace WindBot.Game.AI.Decks
 
         private bool KnightCanFuseAfterSearch()
         {
-            return _searched && Field(CardId.Knight) && Bot.HasInExtra(CardId.Exceed)
-                && Bot.Hand.Concat(Bot.GetMonsters()).Any(c => c.CurrentCode == CardId.RedEyes && !c.IsCode(CardId.Knight));
+            if (!_searched || !Field(CardId.Knight) || !Bot.HasInExtra(CardId.Exceed)) return false;
+            if (Bot.Hand.Concat(Bot.GetMonsters()).Any(c => c.CurrentCode == CardId.RedEyes && !c.IsCode(CardId.Knight)))
+                return true;
+            // Deployment can reveal Exceed to summon the named material from the Deck.
+            return !_deploymentUsed && Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && FreeMainZones() > 0 && Bot.GetSpellCountWithoutField() < 5 && Bot.HasInDeck(CardId.RedEyes)
+                && !DefaultSpellMustSetFirst() && !DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic)
+                && Bot.Hand.Any(c => c.IsCode(CardId.Deployment) && !DefaultSpellWillBeNegated(c));
         }
 
         private int[] KnightSearchOrder()

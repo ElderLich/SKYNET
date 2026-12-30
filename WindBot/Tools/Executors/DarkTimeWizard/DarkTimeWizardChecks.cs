@@ -1296,13 +1296,20 @@ internal sealed class DarkTimeWizardChecks
             && !_ai.HaveSelectedCards(), "after Ash keep the cost paid and set Last for the surviving Panther");
     }
 
-    private void KnightWithRedEyes(bool spentDark, bool haveDragon, bool haveExceed)
+    private enum DeploymentAccess { None, Live, Used, Full, FullBackrow, Crossout, NoDragon, NoLast, AntiSpell, ImperialOrder }
+
+    private void KnightWithRedEyes(bool spentDark, bool haveDragon, bool haveExceed,
+        DeploymentAccess access = DeploymentAccess.None)
     {
         _duel.Turn = 1;
         var dragon = haveDragon ? Place(RedEyes, CardLocation.Hand) : null;
+        var deployment = access == DeploymentAccess.None ? null : Place(Deployment, CardLocation.Hand);
         var fisherman = Place(Fisherman, CardLocation.Hand);
         Place(Wizard, CardLocation.Hand);
-        Place(18144506, CardLocation.Hand);
+        if (access != DeploymentAccess.Used) Place(Duster, CardLocation.Hand);
+        if (access == DeploymentAccess.NoDragon) Place(RedEyes, CardLocation.Grave);
+        if (access == DeploymentAccess.NoLast)
+            for (int i = 0; i < 3; i++) Place(Magic, CardLocation.Grave);
         if (!haveExceed)
         {
             foreach (var target in Bot.ExtraDeck.Where(c => c.Id == Exceed).ToList())
@@ -1320,6 +1327,37 @@ internal sealed class DarkTimeWizardChecks
             dark.Location = CardLocation.Grave;
             Bot.Graveyard.Add(dark);
         }
+        if (access == DeploymentAccess.Used)
+        {
+            // An Ash-negated effect still consumes the activation for this turn.
+            var previous = Place(Deployment, CardLocation.SpellZone);
+            Chain(previous);
+            Chain(Card(14558127, CardLocation.Grave, 1));
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+            Bot.SpellZone[0] = null;
+            previous.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(previous);
+        }
+        if (access == DeploymentAccess.Crossout)
+        {
+            Chain(Card(65681983, CardLocation.SpellZone, 1));
+            _duel.SolvingChainIndex = 1;
+            var revealed = Card(Deployment, CardLocation.Removed, 1);
+            Enemy.Banished.Add(revealed);
+            _ai.OnMove(revealed, 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
+            End();
+        }
+        if (access == DeploymentAccess.AntiSpell) Place(58921041, CardLocation.SpellZone, 0, 1);
+        if (access == DeploymentAccess.ImperialOrder) Place(61740673, CardLocation.SpellZone, 0, 1);
+        if (access == DeploymentAccess.FullBackrow)
+        {
+            int[] backrow = { 10045474, 10045474, 24224830, Robber, Box };
+            for (int i = 0; i < backrow.Length; i++)
+                Place(backrow[i], CardLocation.SpellZone, i).Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (access == DeploymentAccess.Full)
+            for (int i = 1; i < 5; i++) Token(i, Sheep + i - 1);
         var knight = Place(Knight, CardLocation.Hand);
         Check(_ai.OnSelectEffectYn(knight, Knight * 16), "start Knight with a legal Fisherman reveal");
         Chain(knight, Knight * 16);
@@ -1331,29 +1369,33 @@ internal sealed class DarkTimeWizardChecks
         Chain(knight, Knight * 16 + 1);
         _duel.SolvingChainIndex = 1;
         var offered = new[] { Card(Robber), Card(Box), Card(Sleepy), Card(Dark), Card(Dice), Card(Magic) };
+        if (access == DeploymentAccess.NoLast) offered = offered.Where(c => c.Id != Magic).ToArray();
         var first = Pick(HintMsg.AddToHand, offered);
         var rest = _ai.OnSelectCard(offered.Where(c => c.Id != first.Id).Reverse().ToList(),
             0, 1, HintMsg.AddToHand, true);
         var pair = new[] { first.Id }.Concat(rest.Select(c => c.Id)).OrderBy(id => id);
-        if (!spentDark || !haveDragon || !haveExceed)
+        if (!spentDark || (!haveDragon && access != DeploymentAccess.Live) || !haveExceed)
         {
             Check(pair.SequenceEqual(new[] { Dark, Robber }),
-                !spentDark ? "keep the Dark and Robber line before Dark searches"
-                    : !haveDragon ? "keep the default pair without Red-Eyes"
-                    : "keep the default pair with no Exceed left");
+                !haveExceed ? "keep the default pair with no Exceed left"
+                    : access != DeploymentAccess.None ? "keep the default pair with unavailable Deployment (" + access + ")"
+                    : !spentDark ? "keep the Dark and Robber line before Dark searches"
+                    : "keep the default pair without Red-Eyes");
             End();
             return;
         }
         Check(pair.SequenceEqual(new[] { Dice, Magic }),
-            "Knight searches Last and Dice when Dark has searched and Red-Eyes is in hand");
+            deployment == null ? "Knight searches Last and Dice when Dark has searched and Red-Eyes is in hand"
+                : "Knight searches Last and Dice when Deployment can supply Red-Eyes");
         var magic = Place(Magic, CardLocation.Hand);
         var dice = Place(Dice, CardLocation.Hand);
         Check(Pick(HintMsg.Discard, Bot.Hand.ToArray()) == dice,
-            "discard live GY Dice and preserve both the Fusion spell and Red-Eyes");
+            "discard live GY Dice and preserve access to the spell and Red-Eyes");
         Bot.Hand.Remove(dice);
         dice.Location = CardLocation.Grave;
         Bot.Graveyard.Add(dice);
         End();
+        if (deployment != null) dragon = SupplyRedEyes(deployment, magic);
         Check(_ai.OnSelectEffectYn(magic, Magic * 16), "activate the fetched Last with a real Red-Eyes");
         Bot.Hand.Remove(magic);
         magic.Location = CardLocation.SpellZone;
@@ -1368,6 +1410,36 @@ internal sealed class DarkTimeWizardChecks
         Check(Pick(HintMsg.FusionMaterial, knight, fisherman) == fisherman,
             "keep Knight on the field when Fisherman can fuse from hand");
         End();
+    }
+
+    private ClientCard SupplyRedEyes(ClientCard deployment, ClientCard magic)
+    {
+        var main = _duel.MainPhase;
+        main.ActivableCards.Add(magic);
+        main.ActivableCards.Add(deployment);
+        main.ActivableDescs.Add(Magic * 16);
+        main.ActivableDescs.Add(0);
+        main.ActivableIndexes.Add(0);
+        main.ActivableIndexes.Add(1);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "deploy Red-Eyes before Last can combine Knight and Fisherman for Queen");
+        Bot.Hand.Remove(deployment);
+        deployment.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = deployment;
+        Chain(deployment);
+        _duel.SolvingChainIndex = 1;
+        var reveal = Bot.ExtraDeck.First(c => c.Id == Exceed);
+        Check(Pick(HintMsg.Confirm, Bot.ExtraDeck.First(c => c.Id == Tomorrow), reveal) == reveal,
+            "reveal Exceed with Knight on the field");
+        var target = Pick(HintMsg.SpSummon, Card(RedEyes));
+        Check(target.Id == RedEyes, "Deployment supplies the named Dragon from the deck");
+        var dragon = Place(target.Id, CardLocation.MonsterZone, 1);
+        End();
+        Bot.SpellZone[0] = null;
+        deployment.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(deployment);
+        return dragon;
     }
 
     private void SoleKnightPartner()
@@ -1748,6 +1820,16 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().ReserveRobberZone(2);
         new DarkTimeWizardChecks().ReserveRobberZone(4);
         new DarkTimeWizardChecks().WaitToResetBox();
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, false, DeploymentAccess.Live);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.NoDragon);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.NoLast);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.FullBackrow);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.AntiSpell);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.ImperialOrder);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Full);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Crossout);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Used);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Live);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

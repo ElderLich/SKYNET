@@ -268,5 +268,34 @@
     ],
     "board": ["Invincible Rocket Warrior", "The Legendary Insect Queen"],
     "spells": ["Reversal Box", "Foolish Graverobber"]
+  },
+  {
+    "name": "Knight finds Last Time Magic with Fusion Deployment in hand",
+    "first": true,
+    "hand": [
+      "Fusion Deployment",
+      "Dark Time Wizard",
+      "Fisherman of Legend",
+      "Time Wizard",
+      "Harpie's Feather Duster"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Dark Time Wizard", "SpellZone"],
+      ["Alligator's Dragon Knight", "Hand"],
+      ["Dark Time Wizard", "Grave"],
+      ["Alligator's Dragon Knight", "MonsterZone"],
+      ["Last Time Magic", "Hand"],
+      ["Graceful & Skull Dice", "Grave"],
+      ["Fusion Deployment", "SpellZone"],
+      ["Red-Eyes Black Dragon", "MonsterZone"],
+      ["Last Time Magic", "SpellZone"],
+      ["Red-Eyes Black Dragon", "Grave"],
+      ["Red-Eyes Black Dragon Exceed", "MonsterZone"],
+      ["Last Time Magic", "Grave"],
+      ["Fisherman of Legend", "MonsterZone"],
+      ["Last Time Magic", "Removed"]
+    ],
+    "board": ["Red-Eyes Black Dragon Exceed"]
   }
 ]
