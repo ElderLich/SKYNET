@@ -94,6 +94,7 @@ internal sealed class DarkTimeWizardChecks
     private void Chain(ClientCard card, int desc = 0)
     {
         _ai.OnChaining(card, card.Controller);
+        _duel.ChainTargetOnly.Clear();
         _duel.CurrentChain.Add(card);
         _duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, desc));
         _duel.LastChainPlayer = card.Controller;
@@ -110,6 +111,9 @@ internal sealed class DarkTimeWizardChecks
         _ai.OnChainEnd();
         _duel.CurrentChain.Clear();
         _duel.CurrentChainInfo.Clear();
+        _duel.ChainTargets.Clear();
+        _duel.LastChainTargets.Clear();
+        _duel.ChainTargetOnly.Clear();
         _duel.NegatedChainIndexList.Clear();
         _duel.LastChainPlayer = -1;
         _duel.SolvingChainIndex = 0;
@@ -1078,6 +1082,159 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private void OpposingTarget(int id, ClientCard target)
+    {
+        Chain(Card(id, CardLocation.SpellZone, 1));
+        _duel.CurrentChainInfo.Last().Targets.Add(target);
+        _duel.ChainTargets.Add(target);
+        _duel.LastChainTargets.Clear();
+        _duel.LastChainTargets.Add(target);
+        _duel.ChainTargetOnly.Add(target);
+    }
+
+    private void RescueRedEyes(bool covered)
+    {
+        _duel.Player = 1;
+        var magic = Place(Magic, CardLocation.SpellZone);
+        magic.Position = (int)CardPosition.FaceDownDefence;
+        var dragon = Place(RedEyes, CardLocation.MonsterZone);
+        if (covered) dragon.Position = (int)CardPosition.FaceDownDefence;
+        var partner = Place(Fisherman, CardLocation.Hand);
+        var unrelated = Place(Wizard, CardLocation.MonsterZone, 1);
+        OpposingTarget(4178474, unrelated); // Raigeki Break
+        Check(_ai.OnSelectChain(new[] { magic }, new[] { Magic * 16 }, new[] { false }) == -1
+            && !_ai.HaveSelectedCards(), "save Last when only the original Wizard is targeted");
+        End();
+        Bot.MonsterZone[1] = null;
+        unrelated.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(unrelated);
+        OpposingTarget(4178474, dragon);
+        Check(_ai.OnSelectChain(new[] { magic }, new[] { Magic * 16 }, new[] { false }) == 0,
+            covered ? "save our known face-down Red-Eyes from targeted removal"
+                : "chain Last Time Magic when Raigeki Break targets our Red-Eyes in the enemy Main Phase");
+        magic.Position = (int)CardPosition.FaceUpAttack;
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = 2;
+        var exceed = Bot.ExtraDeck.First(c => c.Id == Exceed);
+        Check(Pick(HintMsg.SpSummon, exceed) == exceed &&
+            Pick(HintMsg.FusionMaterial, partner, dragon) == dragon && Pick(HintMsg.FusionMaterial, partner) == partner,
+            "use the targeted Red-Eyes and the offered hand partner for Exceed");
+        End();
+    }
+
+    private void RescueSetMagic()
+    {
+        _duel.Player = 1;
+        var spare = Place(Magic, CardLocation.SpellZone);
+        var targeted = Place(Magic, CardLocation.SpellZone, 1);
+        spare.Position = targeted.Position = (int)CardPosition.FaceDownDefence;
+        var covered = Place(Fisherman, CardLocation.MonsterZone);
+        covered.Position = (int)CardPosition.FaceDownDefence;
+        var partner = Place(Jinzo, CardLocation.Hand);
+        OpposingTarget(5318639, targeted); // Mystical Space Typhoon
+        Check(_ai.OnSelectChain(new[] { spare, targeted }, new[] { Magic * 16, Magic * 16 }, new[] { false, false }) == 1,
+            "answer Typhoon with the targeted set copy of Last rather than the first offered copy");
+        targeted.Position = (int)CardPosition.FaceUpAttack;
+        Chain(targeted, Magic * 16);
+        _duel.SolvingChainIndex = 2;
+        var queen = Bot.ExtraDeck.First(c => c.Id == Queen);
+        Check(Pick(HintMsg.SpSummon, queen) == queen, "use the targeted spell for Queen with two own materials");
+        var pair = _ai.OnSelectCard(new[] { partner, covered }, 2, 2, HintMsg.FusionMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(covered) && pair.Contains(partner),
+            "our known face-down Fisherman can pair with Jinzo in hand");
+        End();
+    }
+
+    private void NoRedEyesRescue()
+    {
+        _duel.Player = 1;
+        var magic = Place(Magic, CardLocation.SpellZone);
+        magic.Position = (int)CardPosition.FaceDownDefence;
+        var dragon = Place(RedEyes, CardLocation.MonsterZone);
+        Place(Fisherman, CardLocation.Hand);
+        Place(Jinzo, CardLocation.Hand);
+        foreach (var exceed in Bot.ExtraDeck.Where(c => c.Id == Exceed).ToList())
+            Bot.ExtraDeck.Remove(exceed);
+        OpposingTarget(4178474, dragon);
+        Check(_ai.OnSelectChain(new[] { magic }, new[] { Magic * 16 }, new[] { false }) == -1,
+            "a threatened Red-Eyes does not justify spending two unrelated hand materials for Queen");
+        End();
+    }
+
+    private void InterruptedBattleMagic(bool queenLive)
+    {
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var magic = Place(Magic, CardLocation.SpellZone);
+        var dark = Place(Dark, CardLocation.SpellZone, 1);
+        magic.Position = dark.Position = (int)CardPosition.FaceDownDefence;
+        var partner = Place(Fisherman, CardLocation.MonsterZone);
+        var threat = Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        var backup = queenLive ? Place(Jinzo, CardLocation.Hand) : null;
+        Check(_ai.OnSelectChain(new[] { dark, magic }, new[] { Dark * 16, Magic * 16 }, new[] { false, false }) == 1,
+            "use the opposing attacker for Last before gambling with Dark");
+        magic.Position = (int)CardPosition.FaceUpAttack;
+        Chain(magic, Magic * 16);
+        Check(_ai.OnSelectChain(new[] { dark }, new[] { Dark * 16 }, new[] { false }) == -1,
+            "Dark must not erase the only opposing material while Last is pending");
+        if (queenLive)
+        {
+            OpposingTarget(14087893, threat); // Book of Moon covers their only monster.
+            threat.Position = (int)CardPosition.FaceDownDefence;
+            _duel.SolvingChainIndex = 1;
+            var queen = Bot.ExtraDeck.First(c => c.Id == Queen);
+            Check(Pick(HintMsg.SpSummon, queen) == queen,
+                "switch to Queen after Book removes the only opposing Red-Eyes material");
+            var pair = _ai.OnSelectCard(new[] { backup, partner }, 2, 2, HintMsg.FusionMaterial, false);
+            Check(pair.Count == 2 && pair.Contains(partner) && pair.Contains(backup),
+                "combine the remaining offered hand and field monsters for Queen");
+            End();
+            return;
+        }
+
+        OpposingTarget(4178474, partner); // Raigeki Break destroys our sole partner.
+        Check(_ai.OnSelectChain(new[] { dark }, new[] { Dark * 16 }, new[] { false }) == -1,
+            "a newer enemy link must not hide our pending Last from Dark");
+        Bot.MonsterZone[0] = null;
+        partner.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(partner);
+        _ai.OnMove(partner, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        // The script recomputes its group. It has no fusion or material prompt here.
+        End();
+        Bot.SpellZone[0] = null;
+        magic.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(magic);
+        Check(!_ai.HaveSelectedCards() && _ai.OnSelectChain(new[] { dark }, new[] { Dark * 16 }, new[] { false }) == 0,
+            "after Last loses its only partner, the independent defensive toss is still available");
+        dark.Position = (int)CardPosition.FaceUpAttack;
+        Chain(dark, Dark * 16);
+        Check(_ai.OnSelectOption(new[] { Search, Toss }) == 1,
+            "use the actual Dark prompt after the failed fusion");
+        End();
+        _duel.Player = 0;
+        _duel.Turn++;
+        _duel.Phase = DuelPhase.Main1;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16 + 1),
+            "the spent spell can still use its independent GY ignition next turn");
+    }
+
+    private void OpposingMagic()
+    {
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.BattleStep;
+        _ai.OnNewPhase();
+        var dark = Place(Dark, CardLocation.SpellZone);
+        dark.Position = (int)CardPosition.FaceDownDefence;
+        Place(Knight, CardLocation.MonsterZone, 0, 1);
+        Chain(Card(Magic, CardLocation.SpellZone, 1), Magic * 16);
+        Check(_ai.OnSelectChain(new[] { dark }, new[] { Dark * 16 }, new[] { false }) == 0,
+            "the opponent's Last does not reserve our Dark toss");
+        End();
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1125,6 +1282,13 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().ExceedFollowUp();
         new DarkTimeWizardChecks().ProtectExceed();
         new DarkTimeWizardChecks().InterruptedKnight();
+        new DarkTimeWizardChecks().RescueSetMagic();
+        new DarkTimeWizardChecks().RescueRedEyes(false);
+        new DarkTimeWizardChecks().RescueRedEyes(true);
+        new DarkTimeWizardChecks().NoRedEyesRescue();
+        new DarkTimeWizardChecks().InterruptedBattleMagic(false);
+        new DarkTimeWizardChecks().InterruptedBattleMagic(true);
+        new DarkTimeWizardChecks().OpposingMagic();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

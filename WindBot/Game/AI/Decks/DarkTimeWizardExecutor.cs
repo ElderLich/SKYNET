@@ -207,22 +207,29 @@ namespace WindBot.Game.AI.Decks
 
             var own = Bot.Hand.Concat(Bot.GetMonsters()).ToList();
             bool opposingBattle = Duel.Player == 1 && InBattle();
-            bool threatened = Respond() && (Duel.ChainTargets.Contains(Card)
-                || Bot.GetMonsters().Any(c => QueenMaterial(c) && Duel.ChainTargets.Contains(c)));
+            bool saveSpell = Respond() && Duel.ChainTargets.Contains(Card);
             if (Bot.HasInExtra(CardId.Exceed))
             {
                 var dragons = own.Where(c => c.CurrentCode == CardId.RedEyes).ToList();
                 if (opposingBattle && ((own.Any(MentionsDark) && Enemy.GetFaceupMonsters().Any())
                     || (dragons.Any() && Enemy.GetFaceupMonsters().Any(MentionsDark)))) return true;
-                if ((threatened || (main && Duel.CurrentChain.Count == 0))
-                    && dragons.Any(c => own.Any(other => other != c && MentionsDark(other)))) return true;
+                // Our own face-down materials remain usable. A targeted Red-Eyes
+                // can escape via Exceed, but cannot justify an unrelated Queen.
+                foreach (ClientCard dragon in dragons)
+                {
+                    bool useDragon = saveSpell || (main && Duel.CurrentChain.Count == 0)
+                        || (Respond() && Duel.ChainTargets.Contains(dragon));
+                    if (own.Any(c => c != dragon && MentionsDark(c)
+                        && (useDragon || (Respond() && Duel.ChainTargets.Contains(c))))) return true;
+                }
             }
             if (!Bot.HasInExtra(CardId.Queen)) return false;
             int count = own.Count(SpendForQueen);
             if (opposingBattle && count > 0 && Enemy.GetFaceupMonsters().Any(QueenMaterial)) return true;
             // With two field materials Queen has a free contact procedure. Keep the
             // Quick-Play for a later Exceed or to save a targeted material.
-            return count >= 2 && (threatened || (main && Duel.CurrentChain.Count == 0
+            bool saveMaterial = Respond() && Bot.GetMonsters().Any(c => SpendForQueen(c) && Duel.ChainTargets.Contains(c));
+            return count >= 2 && (saveSpell || saveMaterial || (main && Duel.CurrentChain.Count == 0
                 && Bot.GetMonsters().Count(SpendForQueen) < 2));
         }
 
@@ -399,10 +406,11 @@ namespace WindBot.Game.AI.Decks
         private bool UseDark()
         {
             if (!Ready() || Duel.CurrentChain.Any(c => c.Controller == 0 && c.IsCode(CardId.Dark))) return false;
-            // A toss chained to Sleepy can remove the enemy monster it needs to
-            // recruit Panther. Let the recruitment and Knight's search finish.
-            if (Duel.Player == 0 && Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 &&
-                c.IsActivateCode(CardId.Sleepy, CardId.Panther, CardId.Knight, CardId.LastTimeMagic))) return false;
+            // Either coin outcome can erase a material before our Fusion resolves.
+            // Sleepy also needs the opposing monster to recruit Panther.
+            if (Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 &&
+                (c.IsActivateCode(CardId.LastTimeMagic) || (Duel.Player == 0 &&
+                    c.IsActivateCode(CardId.Sleepy, CardId.Panther, CardId.Knight))))) return false;
             if (Duel.Player == 0 && !_knightSearch && Field(CardId.Sheep) && Field(CardId.Panther)
                 && !Respond() && CurrentTiming != -1) return false;
             if (Duel.Player == 0 && Duel.Phase < DuelPhase.Main1 && !Respond()) return false;
