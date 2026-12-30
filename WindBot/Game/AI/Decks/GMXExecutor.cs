@@ -53,6 +53,7 @@ namespace WindBot.Game.AI.Decks
         private enum TargetPrompt { None, Squad, Allos, Destroy, Banish, Protect, Opponent, PrincessAlly, PrincessEnemy, Chairman }
         private TargetPrompt pendingTarget;
         private ClientCard pendingMasquerena;
+        private int pendingSheepZones;
         private bool normalSpent;
         private bool appliedActivated;
         private bool partnerActivated;
@@ -309,7 +310,17 @@ namespace WindBot.Game.AI.Decks
             ClientCard a = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(first));
             ClientCard b = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(second) && c != a);
             if (a == null || b == null) return false;
-            AI.SelectMaterials(new List<ClientCard> { a, b });
+            var pair = new List<ClientCard> { a, b };
+            AI.SelectMaterials(pair);
+            if (Card.IsCode(CardId.Sheep))
+            {
+                // The native placement hint may omit the Link's ID. Remember
+                // which diagonals will be open after these two materials leave.
+                int free = Util.GetBotAvailZonesFromExtraDeck(pair, CardType.Fusion);
+                pendingSheepZones = ((free & (Zones.z0 | Zones.z2)) != 0 ? Zones.z5 : 0) |
+                    ((free & (Zones.z2 | Zones.z4)) != 0 ? Zones.z6 : 0);
+                if (pendingSheepZones == 0) pendingSheepZones = Zones.ExtraMonsterZones;
+            }
             return true;
         }
 
@@ -589,6 +600,16 @@ namespace WindBot.Game.AI.Decks
         {
             if (player == 0 && location == CardLocation.MonsterZone)
             {
+                int sheep = pendingSheepZones;
+                pendingSheepZones = 0;
+                int extra = available & Zones.ExtraMonsterZones;
+                if (sheep != 0 && (cardId == 0 || cardId == CardId.Sheep) && extra != 0 &&
+                    (available & Zones.MainMonsterZones) != 0)
+                {
+                    // A side arrow from S:P can also offer a Main Zone. Keep
+                    // it free for Evolved even when no diagonal is available.
+                    return (extra & sheep) != 0 ? extra & sheep : extra;
+                }
                 var resolving = Duel.GetCurrentSolvingChainInfo();
                 bool applied = resolving != null && resolving.ActivatePlayer == 0 && resolving.IsActivateCode(CardId.Applied);
                 // Cross-Sheep needs a Fusion in a diagonal zone. Leave the
@@ -662,6 +683,7 @@ namespace WindBot.Game.AI.Decks
 
         private void ClearPrompts()
         {
+            pendingSheepZones = 0;
             pendingTarget = TargetPrompt.None;
             fusionLink = null;
             fusionId = 0;
@@ -699,6 +721,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnSpSummoning()
         {
+            pendingSheepZones = 0;
             pendingMasquerena = null;
             base.OnSpSummoning();
         }

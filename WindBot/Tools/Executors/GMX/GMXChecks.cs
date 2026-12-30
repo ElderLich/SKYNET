@@ -1652,6 +1652,81 @@ internal static class GMXChecks
             "Attack over the disabled Linkuriboh before giving up ALLOS's attack");
     }
 
+    private static Fixture CommitSheep(bool right = false, bool checkMaterials = false)
+    {
+        var f = new Fixture(3);
+        f.Enemy(0, SkullGuardian);
+        f.Enemy(1, 41999284);
+        var selande = f.Add(C.Selande, L.MonsterZone, right ? 4 : 0);
+        f.Add(C.Allos, L.MonsterZone, right ? 3 : 1);
+        f.Add(C.Velox, L.MonsterZone, 2);
+        var evolved = f.Add(C.Evolved, L.MonsterZone, right ? 1 : 3);
+        f.Add(C.LittleKnight, L.MonsterZone, right ? 0 : 4);
+        var applied = f.Add(C.Applied, L.Hand);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SpecialSummonableCards.Add(f.Extra(C.Sheep));
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(applied);
+        menu.ActivableDescs.Add(f.Desc(applied, 0));
+        var action = f.AI.OnSelectIdleCmd(menu);
+        var pair = f.AI.OnSelectCard(f.Bot.GetFaceupMonsters().ToArray(), 2, 2, HintMsg.LinkMaterial, false);
+        if (checkMaterials)
+            Check(action.Action == Cmd.SpSummon && pair.Contains(selande) && pair.Contains(evolved),
+                "Make Sheep before Applied with S:P in zone " + (right ? 0 : 4));
+        f.Move(selande, L.Grave);
+        f.Move(evolved, L.Grave);
+        return f;
+    }
+
+    private static void SheepWithKnight(bool right)
+    {
+        // Case 21 and its mirror. S:P also offers the main zone beside it.
+        // Keep that slot for Evolved after Applied uses the open diagonal.
+        var f = CommitSheep(right, true);
+        int extra = right ? 6 : 5;
+        int diagonal = right ? 4 : 0;
+        uint linked = (uint)(right ? Zones.z1 : Zones.z3);
+        Check(f.AI.OnSelectPlace(right ? C.Sheep : 0, 1, linked | Zones.ExtraMonsterZones) == (1u << extra),
+            "Choose the Extra Monster Zone pointing to the vacant zone " + diagonal);
+        var sheep = f.Add(C.Sheep, L.MonsterZone, extra);
+        f.Duel.SummoningCards.Add(sheep);
+        f.AI.OnSpSummoning();
+        f.AI.OnSpSummoned();
+        f.Duel.SummoningCards.Clear();
+        var applied = f.Bot.Hand.Single();
+        f.Move(applied, L.SpellZone);
+        f.Resolve(applied);
+        Check(f.AI.OnSelectPlace(0, 1, linked | (1u << diagonal)) == (1u << diagonal),
+            "Place the Applied Fusion under Sheep in zone " + diagonal);
+        f.Add(C.Allos, L.MonsterZone, diagonal);
+        f.End();
+        var evolved = f.Bot.Graveyard.Single(c => c.IsCode(C.Evolved));
+        Check(f.Bot.GetMonstersInMainZone().Count == 4 && f.AI.OnSelectEffectYn(evolved, f.Desc(evolved, 1)),
+            "Keep a Main Monster Zone for Evolved with Sheep in zone " + extra);
+    }
+
+    private static void SheepMasks()
+    {
+        const uint both = Zones.z3 | Zones.ExtraMonsterZones;
+        var f = CommitSheep();
+        f.Enemy(6, C.LittleKnight);
+        Check(f.AI.OnSelectPlace(0, 1, Zones.z3 | Zones.z6) == Zones.z6,
+            "Keep the last Main Monster Zone even when the preferred Extra Monster Zone is occupied");
+        f = CommitSheep();
+        Check(f.AI.OnSelectPlace(0, 1, Zones.z3) == Zones.z3 && f.AI.OnSelectPlace(0, 1, both) == Zones.z3,
+            "Honor the sole linked zone and consume the Sheep placement");
+        f = CommitSheep();
+        Check(f.AI.OnSelectPlace(C.Masquerena, 1, both) == Zones.z3 && f.AI.OnSelectPlace(0, 1, both) == Zones.z3,
+            "A different named Link cannot inherit Sheep's zone");
+        f = CommitSheep();
+        f.Duel.Phase = DuelPhase.Main2;
+        f.AI.OnNewPhase();
+        Check(f.AI.OnSelectPlace(0, 1, both) == Zones.z3, "Clear pending Sheep placement on phase change");
+        f = CommitSheep();
+        f.AI.OnSpSummoning();
+        Check(f.AI.OnSelectPlace(0, 1, both) == Zones.z3, "A summon without a place prompt leaves no pending Sheep choice");
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1701,6 +1776,9 @@ internal static class GMXChecks
         AllosDestruction();
         foreach (ImpermWindow window in Enum.GetValues(typeof(ImpermWindow)))
             ImpermBeforeBattle(window);
+        SheepWithKnight(false);
+        SheepWithKnight(true);
+        SheepMasks();
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
