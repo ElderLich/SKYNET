@@ -2202,6 +2202,71 @@ internal sealed class DarkTimeWizardChecks
         Check(expected.All(id => Bot.HasInSpellZone(id)), "keep all five intended interactions for the next turn");
     }
 
+    private void SoloSleepy(bool withLast)
+    {
+        _duel.Turn = 1;
+        var sleepy = Place(Sleepy, CardLocation.Hand);
+        var other = Place(withLast ? Magic : 14558127, CardLocation.Hand);
+        Place(Duster, CardLocation.Hand);
+        Place(24224830, CardLocation.Hand);
+        Place(10045474, CardLocation.Hand);
+        var main = OpeningMenu(sleepy);
+        if (!withLast) main.SummonableCards.Add(other);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            "open with Sleepy on an empty field");
+        var tokens = MakeFourSheep(sleepy, 0);
+        main = withLast ? OpeningMenu(other) : OpeningMenu();
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon,
+            withLast ? "save the only Last when Queen can use two Sheep directly"
+                : "PASO 2646 contact summons Queen with no second starter");
+        Check(Pick(HintMsg.FusionMaterial, tokens) == tokens[0]
+            && Pick(HintMsg.FusionMaterial, tokens.Skip(1).ToArray()) == tokens[1],
+            "contact Queen with two Sheep and leave two for protection");
+        _ai.CleanSelectMaterials();
+        _ai.OnSpSummoning();
+        Bot.MonsterZone[0] = Bot.MonsterZone[1] = null;
+        var queen = Place(Queen, CardLocation.MonsterZone);
+        _ai.OnSpSummoned();
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, sleepy) == sleepy, "Queen returns the spent Sleepy");
+        Bot.Graveyard.Remove(sleepy);
+        sleepy.Location = CardLocation.Hand;
+        Bot.Hand.Add(sleepy);
+        End();
+        main = withLast ? OpeningMenu(sleepy, other) : OpeningMenu(sleepy);
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell
+            && main.SpellSetableCards[action.Index] == (withLast ? other : sleepy),
+            "set the follow-up instead of filling the last zones with more Sheep");
+    }
+
+    private void ThreeSheepControl(int partner, bool noQueen = false, bool opposingSet = false)
+    {
+        var sleepy = Place(Sleepy, CardLocation.Hand);
+        Place(partner, CardLocation.Hand);
+        if (opposingSet) Place(0, CardLocation.SpellZone, 0, 1);
+        if (noQueen)
+        {
+            foreach (var target in Bot.ExtraDeck.Where(c => c.Id == Queen).ToList())
+                Bot.ExtraDeck.Remove(target);
+        }
+        Check(_ai.OnSelectEffectYn(sleepy, Sleepy * 16), "keep the ordinary Sleepy activation");
+        Bot.Hand.Remove(sleepy);
+        sleepy.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = sleepy;
+        Chain(sleepy, Sleepy * 16);
+        _duel.SolvingChainIndex = 1;
+        var counts = new[] { 1, 4, 3, 2, 1 };
+        Check(counts[_ai.OnAnnounceNumber(counts)] == 3,
+            noQueen ? "keep three Sheep without a contact Queen"
+                : opposingSet ? "an unknown opposing set card is outside the empty-board line"
+                : "leave room for the " + NamedCard.Get(partner).Name + " continuation");
+        End();
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -2335,6 +2400,12 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().WaitForJoey(Fisherman);
         new DarkTimeWizardChecks().PantherAndSleepy(false);
         new DarkTimeWizardChecks().PantherAndSleepy(true);
+        new DarkTimeWizardChecks().ThreeSheepControl(Dark);
+        new DarkTimeWizardChecks().ThreeSheepControl(Rocket);
+        new DarkTimeWizardChecks().ThreeSheepControl(14558127, true);
+        new DarkTimeWizardChecks().ThreeSheepControl(14558127, opposingSet: true);
+        new DarkTimeWizardChecks().SoloSleepy(false);
+        new DarkTimeWizardChecks().SoloSleepy(true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

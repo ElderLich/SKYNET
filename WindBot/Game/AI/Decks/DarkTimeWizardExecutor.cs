@@ -428,8 +428,13 @@ namespace WindBot.Game.AI.Decks
             int reserve = Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.Panther) ? 1 : 0;
             if (PendingSetCard(CardId.Robber, lowerLinks)) reserve++;
             int free = FreeMainZones();
-            int limit = Duel.Player == 0 && !_searched && !_knightSearch && Field(CardId.Panther)
-                && !EnemyBoard() && !Hand(CardId.Dark) && !Hand(CardId.LastTimeMagic) ? 4 : 3;
+            // With Sleepy alone Queen uses two Sheep and keeps two replacements.
+            // Keep space for the three-Sheep Dark and Rocket openings.
+            bool solo = Bot.GetMonsterCount() == 0 && Bot.HasInExtra(CardId.Queen)
+                && !Hand(CardId.Rocket) && !Hand(CardId.Panther) && !DeployRedEyes();
+            int limit = Duel.Player == 0 && !_searched && !_knightSearch && !EnemyBoard() && reserve == 0
+                && !Hand(CardId.Dark) && !Hand(CardId.Knight)
+                && (solo || (Field(CardId.Panther) && !Hand(CardId.LastTimeMagic))) ? 4 : 3;
             // At one free zone the script summons directly without asking for a number.
             AI.SelectNumber(free > 1 ? Math.Max(1, Math.Min(limit, free - reserve)) : -1);
         }

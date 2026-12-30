@@ -360,5 +360,48 @@
     ],
     "board": ["Swiftwind Panther Warrior", "Alligator's Dragon Knight", "The Legendary Insect Queen", "Sacrificial Sheep Token"],
     "spells": ["Last Time Magic", "Sleepy Scapegoats", "Foolish Graverobber", "Infinite Impermanence", "Called by the Grave"]
+  },
+  {
+    "name": "PASO 2646 makes Queen and preserves two Sheep from Sleepy alone",
+    "first": true,
+    "hand": [
+      "Sleepy Scapegoats",
+      "Ash Blossom & Joyous Spring",
+      "Harpie's Feather Duster",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Sleepy Scapegoats", "SpellZone"],
+      ["Sleepy Scapegoats", "Grave"],
+      ["The Legendary Insect Queen", "MonsterZone"],
+      ["Sleepy Scapegoats", "Hand"],
+      ["Sleepy Scapegoats", "SpellZone"]
+    ],
+    "board": ["The Legendary Insect Queen", "Sacrificial Sheep Token", "Sacrificial Sheep Token"],
+    "spells": ["Sleepy Scapegoats", "Called by the Grave", "Infinite Impermanence"]
+  },
+  {
+    "name": "PASO 2670 variant keeps a single Last for the opponent and uses two Sheep for Queen",
+    "first": true,
+    "hand": [
+      "Sleepy Scapegoats",
+      "Last Time Magic",
+      "Harpie's Feather Duster",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Sleepy Scapegoats", "SpellZone"],
+      ["Sleepy Scapegoats", "Grave"],
+      ["The Legendary Insect Queen", "MonsterZone"],
+      ["Sleepy Scapegoats", "Hand"],
+      ["Last Time Magic", "SpellZone"],
+      ["Sleepy Scapegoats", "SpellZone"]
+    ],
+    "board": ["The Legendary Insect Queen", "Sacrificial Sheep Token", "Sacrificial Sheep Token"],
+    "spells": ["Last Time Magic", "Sleepy Scapegoats", "Called by the Grave", "Infinite Impermanence"]
   }
 ]
