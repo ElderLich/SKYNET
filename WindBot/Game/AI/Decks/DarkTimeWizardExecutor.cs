@@ -309,11 +309,12 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanStartPanther()
         {
-            if (_knightSearch || FreeMainZones() < 2 || !Searchable(CardId.Knight)
+            bool releaseRocket = _rocketUsed && Field(CardId.Rocket);
+            if (_knightSearch || FreeMainZones() < (releaseRocket ? 1 : 2) || !Searchable(CardId.Knight)
                 || DefaultCheckWhetherCardIdIsNegated(CardId.Knight)) return false;
             return Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Panther)
                 && Bot.Hand.Contains(c) && !DefaultCheckWhetherCardIsNegated(c)
-                && Bot.Hand.Any(other => other != c && other.IsMonster()));
+                && (releaseRocket || Bot.Hand.Any(other => other != c && other.IsMonster())));
         }
 
         private IList<ClientCard> SelectFusion(IList<ClientCard> cards, int min, int max)
@@ -444,6 +445,13 @@ namespace WindBot.Game.AI.Decks
                 && SheepCount() >= 3;
         }
 
+        private bool RocketForKnight()
+        {
+            return Duel.Player == 0 && _rocketUsed && _knightSearch && Grave(CardId.Rocket)
+                && Field(CardId.Panther) && Field(CardId.Knight) && Hand(CardId.LastTimeMagic)
+                && Bot.HasInExtra(CardId.Queen) && !Field(CardId.Queen);
+        }
+
         private bool UseSleepy()
         {
             if (!Ready() || FreeMainZones() < 1) return false;
@@ -455,7 +463,8 @@ namespace WindBot.Game.AI.Decks
             else if (Duel.Player == 0)
             {
                 if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return false;
-                if (_knightSearch || Hand(CardId.Knight) || Field(CardId.Sheep)) return false;
+                if ((_knightSearch && !(RocketForKnight() && FreeMainZones() == 3))
+                    || Hand(CardId.Knight) || Field(CardId.Sheep)) return false;
                 if (CurrentTiming != -1 && Hand(CardId.Panther) && FreeMainZones() == 5 && LeadWithPanther()) return false;
             }
             else if (Enemy.GetMonsterCount() == 0 && Duel.Phase != DuelPhase.End) return false;
@@ -466,7 +475,7 @@ namespace WindBot.Game.AI.Decks
         private void SelectSheepCount(int lowerLinks = int.MaxValue)
         {
             // Three leave one to release for Knight and two for contact Queen.
-            int reserve = Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.Panther) ? 1 : 0;
+            int reserve = Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.Panther) && !RocketForKnight() ? 1 : 0;
             if (PendingSetCard(CardId.Robber, lowerLinks)) reserve++;
             int free = FreeMainZones();
             // With Sleepy alone Queen uses two Sheep and keeps two replacements.
@@ -586,6 +595,7 @@ namespace WindBot.Game.AI.Decks
         {
             var board = Observe();
             if (_flipped || !board.TryDark() || PreserveExceed(board)) return false;
+            if (!_searched && RocketForKnight() && Searchable(CardId.Sleepy)) return false;
             if (Duel.Player == 0 && !_searched && _rocketUsed && Hand(CardId.Rocket) && Field(CardId.Queen)
                 && Searchable(CardId.LastTimeMagic) && Bot.HasInExtra(CardId.Exceed)) return false;
             if (Duel.Player == 0 && !_searched && Field(CardId.Sheep)
@@ -612,7 +622,7 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player == 0 && Duel.Phase == DuelPhase.End && _returnDark && !Respond()) return false;
             // After Knight adds Dark, let a possible Droll start the chain.
             if (CurrentTiming != -1 && Duel.CurrentChain.Count == 0 && _knightSearch && !_searched
-                && Card.Location == CardLocation.Hand && PantherSheepBoard()) return false;
+                && Card.Location == CardLocation.Hand && (PantherSheepBoard() || RocketForKnight())) return false;
             if (Duel.Player == 0 && (Hand(CardId.Knight) || Hand(CardId.Sleepy)) && Card.Location == CardLocation.Hand && CurrentTiming != -1 &&
                 Duel.CurrentChain.Count == 0 && Duel.Phase == DuelPhase.Main1) return false;
             return SearchBeforeDroll() || WantFlip() || (Duel.CurrentChain.Count == 0 && CanSearchDark());
@@ -662,7 +672,7 @@ namespace WindBot.Game.AI.Decks
         private bool CanSetDark()
         {
             if (_returnDark && QueenAfterRoll() && Grave(CardId.Dark)) return true;
-            if (_returnDark && PantherSheepBoard() && Hand(CardId.LastTimeMagic) && Grave(CardId.Dark))
+            if (_returnDark && PantherSheepBoard() && !RocketForKnight() && Hand(CardId.LastTimeMagic) && Grave(CardId.Dark))
             {
                 // Reset Dark only when Last, Robber, Sleepy and the other
                 // defensive cards still fit. Otherwise keep its End Phase return.
@@ -857,6 +867,10 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Tomorrow);
                     break;
                 case CardId.Panther:
+                    if (hint == HintMsg.Release && _rocketUsed && !_knightSearch && Hand(CardId.LastTimeMagic)
+                        && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.IsCode(CardId.Rocket)))
+                        return Prefer(cards.Where(c => c.Location == CardLocation.MonsterZone).ToList(),
+                            min, max, CardId.Sheep, CardId.Rocket);
                     if (hint == HintMsg.Release)
                         return Prefer(cards, min, max, CardId.Sheep, CardId.Wizard, CardId.Jinzo, _CardId.AshBlossom,
                             CardId.Fisherman, CardId.Knight, CardId.Rocket, CardId.RedEyes);
@@ -889,6 +903,9 @@ namespace WindBot.Game.AI.Decks
                     {
                         // The core can skip SELECT_OPTION when only search is legal.
                         _searched = _returnDark = true;
+                        if (RocketForKnight() && FreeMainZones() == 3 && !Hand(CardId.Sleepy)
+                            && cards.Any(c => c.IsCode(CardId.Sleepy)))
+                            return Prefer(cards, min, max, CardId.Sleepy);
                         if (QueenAfterRoll())
                             return Prefer(cards, min, max, CardId.Fisherman, CardId.Rocket, CardId.Box);
                         if (PantherSheepBoard() && !Hand(CardId.LastTimeMagic) && cards.Any(c => c.IsCode(CardId.LastTimeMagic)))
