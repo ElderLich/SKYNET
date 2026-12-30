@@ -71,6 +71,9 @@ namespace WindBot.Game.AI.Decks
             public const int Dingirsu = 93854893; // Dingirsu, the Orcust of the Evening Star
             public const int Hope = 63767246; // Number 38: Hope Harbinger Dragon Titanic Galaxy
             public const int LittleKnight = 29301450; // S:P Little Knight
+
+            // Other card references
+            public const int Crow = 24508238; // D.D. Crow
         }
 
         private static readonly int[] Letters = { CardId.I, CardId.N, CardId.A, CardId.L };
@@ -93,9 +96,11 @@ namespace WindBot.Game.AI.Decks
         private bool _normalUsed;
         private bool _intentionalRulerDestruction;
         private ClientCard _zorcSelected;
+        private ChainInfo _waveRevival;
 
         public DestinyBoardExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
+            AddExecutor(ExecutorType.Activate, CardId.Malice, RescueWaveTarget);
             AddExecutor(ExecutorType.Activate, CardId.ShadowCamouflage, CamouflageEffect);
             AddExecutor(ExecutorType.Activate, CardId.Judgment, JudgmentEffect);
             AddExecutor(ExecutorType.Activate, CardId.Sentence, SentenceEffect);
@@ -283,7 +288,8 @@ namespace WindBot.Game.AI.Decks
         }
         private bool KaSearchAvailable()
         {
-            return !Used(CardId.KaDiabound, 1) && DefaultCheckWhetherBotCanSearch()
+            return !Used(CardId.KaDiabound, 1) && !DefaultCheckWhetherCardIdIsNegated(CardId.KaDiabound)
+                && DefaultCheckWhetherBotCanSearch()
                 && (Bot.HasInDeck(CardId.SpiralWave) || Bot.HasInDeck(CardId.ShadowCamouflage));
         }
         private bool ProtectedFromDestruction(ClientCard c)
@@ -376,7 +382,9 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChainInfo.Where((link, index) => !Duel.NegatedChainIndexList.Contains(index + 1))
                 .Any(link => link.ActivatePlayer == 1 && link.Targets.Contains(c))) return 100;
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.ShadowCamouflage))) return 0;
-            if (c.IsDisabled()) return 80;
+            // A new field instance clears Malice or Impermanence, but not a
+            // name still suppressed by Called by the Grave or Crossout.
+            if (c.IsDisabled() && !DefaultCheckWhetherCardIdIsNegated(c.Id)) return 80;
             if (c.Attacked && Duel.Player == 0 && (Duel.Phase == DuelPhase.BattleStep || Duel.Phase == DuelPhase.Battle)) return 70;
             if (c.Id == CardId.KaDiabound && KaSearchAvailable()) return 60;
             return Bot.Graveyard.Any(x => (x.Id == CardId.Banishment || x.Id == CardId.Malice) && !Used(x.Id, 1)) ? 40 : 0;
@@ -403,13 +411,38 @@ namespace WindBot.Game.AI.Decks
             return !Used(CardId.Ruler, 1) && Accept(1);
         }
         private bool CurseEffect() { return Accept(Card.Location == CardLocation.Hand ? 0 : 1); }
+        private IEnumerable<ChainInfo> PendingLinks()
+        {
+            return Duel.CurrentChainInfo.Where((link, index) => !Duel.NegatedChainIndexList.Contains(index + 1));
+        }
+        private bool WaveTargets(ClientCard c)
+        {
+            return PendingLinks().Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.SpiralWave)
+                && link.Targets.Contains(c));
+        }
+        private bool FacingBanish(ClientCard c)
+        {
+            return PendingLinks().Any(link => link.ActivatePlayer == 1
+                && link.IsActivateCode(_CardId.CalledByTheGrave, CardId.Crow) && link.Targets.Contains(c));
+        }
+        private bool RescueWaveTarget()
+        {
+            // Malice must respond to the opponent. Camouflage can still chain
+            // afterward, return Wave as cost and refresh the disabled Fiend later.
+            if (Card.Location != CardLocation.Hand && Card.Location != CardLocation.MonsterZone
+                || Duel.LastChainPlayer != 1 || GraveLocked() || DefaultCheckWhetherCardIsNegated(Card)
+                || DefaultCheckWhetherBotWillBeBanished(Card)) return false;
+            return (FreeMonsters > 0 || Card.Location == CardLocation.MonsterZone) && !Used(CardId.Malice, 0)
+                && Bot.Graveyard.Any(c => RevivableFiend(c) && WaveTargets(c) && FacingBanish(c)) && Accept(0);
+        }
         private bool SpiritEffect()
         {
             if (Card.Location == CardLocation.Grave) return Accept(1);
             // Sending a fielded Dark Spirit as the activation cost opens its own
             // Main Monster Zone before the target is revived.
             if (FreeMonsters == 0 && Card.Location != CardLocation.MonsterZone || Used(Card.Id, 0)) return false;
-            return Bot.Graveyard.Any(c => Level(c) == 8 && IsFiend(c) && (c.Id != CardId.Necrofear || c.ProcCompleted != 0)) && Accept(0);
+            if (Card.Id == CardId.Malice && Bot.Graveyard.Any(WaveTargets)) return false;
+            return Bot.Graveyard.Any(RevivableFiend) && Accept(0);
         }
         private bool ZorcEffect()
         {
@@ -836,6 +869,7 @@ namespace WindBot.Game.AI.Decks
             if (c.Location == CardLocation.Deck && !DefaultCheckWhetherBotCanSearch()) return -10000;
             if (c.Id == CardId.KaDiabound)
             {
+                if (DefaultCheckWhetherCardIdIsNegated(c.Id)) return -100;
                 if (HasHand(c.Id) || Used(c.Id, 0)) return 15;
                 if (c.Location == CardLocation.Grave && !Used(CardId.SpiralWave, 0)
                     && Bot.Graveyard.Any(x => x.Id == CardId.SpiralWave) && !GraveLocked()) return 10;
@@ -869,8 +903,13 @@ namespace WindBot.Game.AI.Decks
         {
             if (IsLetter(c) || !SummonAllowed(c)) return -10000;
             if (c.Id == CardId.Necrofear && c.ProcCompleted == 0) return -10000;
+            // Chaining Wave to the banish can rescue exactly that target.
+            // A different copy cannot break the lower link's relation.
+            if (c.Location == CardLocation.Grave && (PromptSource() == CardId.SpiralWave
+                || PromptSource() == CardId.Malice && WaveTargets(c)) && FacingBanish(c)) return 250;
             if (c.Id == CardId.KaDiabound)
             {
+                if (DefaultCheckWhetherCardIdIsNegated(c.Id)) return 105;
                 bool recycle = PromptSource() == CardId.SpiralWave && !Used(CardId.ShadowCamouflage, 2)
                     && Bot.Graveyard.Any(x => x.Id == CardId.ShadowCamouflage) && CanSetSupport()
                     && Bot.Banished.Any(x => RecyclableTrap(x) && x.Id == CardId.SpiralWave)
@@ -1058,8 +1097,15 @@ namespace WindBot.Game.AI.Decks
         public override bool OnSelectYesNo(int desc)
         {
             if (desc == Util.GetStringId(CardId.SpiralWave, 2))
-                return PromptSource() == CardId.SpiralWave && Enemy.GetFieldCount() != 0
+            {
+                // Camouflage can return Wave to the Deck during this chain.
+                // A paid cost alone says nothing about the targeted revival.
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                if (link == null || link != _waveRevival) return false;
+                _waveRevival = null;
+                return !Duel.IsCurrentSolvingChainNegated() && Enemy.GetFieldCount() != 0
                     && Bot.Hand.Any(c => !IsBoardPiece(c) && DiscardScore(c) < 70);
+            }
             if (desc == Util.GetStringId(CardId.ShadowCamouflage, 3))
                 return PromptSource() == CardId.ShadowCamouflage && FreeMonsters > 0 && !GraveLocked();
             if (desc == Util.GetStringId(CardId.Sanctuary, 0)) return FreeMonsters > 0;
@@ -1138,6 +1184,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             ChainInfo chain = chainIndex > 0 && chainIndex <= Duel.CurrentChainInfo.Count ? Duel.CurrentChainInfo[chainIndex - 1] : null;
+            if (chain == _waveRevival) _waveRevival = null;
             if (chain != null && chain.ActivatePlayer == 0 && !Duel.NegatedChainIndexList.Contains(chainIndex))
             {
                 if (chain.ActivateId == CardId.Muckraker) _fiendLock = true;
@@ -1153,6 +1200,12 @@ namespace WindBot.Game.AI.Decks
             if (card != null)
             {
                 ChainInfo solving = Duel.GetCurrentSolvingChainInfo();
+                if (solving != null && solving.ActivatePlayer == 0 && solving.IsActivateCode(CardId.SpiralWave)
+                    && previousControler == 0 && previousLocation == (int)CardLocation.Grave
+                    && currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone
+                    && (solving.Targets.Count == 0 || solving.Targets.Any(target => target == card
+                        || target.Id == card.Id && target.Location == CardLocation.Grave && !Bot.Graveyard.Contains(target))))
+                    _waveRevival = solving;
                 if (IsLetter(card) && currentControler == 0 && ((currentLocation & ((int)CardLocation.MonsterZone | (int)CardLocation.SpellZone)) != 0)
                     && solving != null && solving.ActivatePlayer == 0 && solving.ActivateId == CardId.Board && solving.RelatedCard != null)
                 {
@@ -1190,6 +1243,7 @@ namespace WindBot.Game.AI.Decks
             _replacementId = 0;
             _intentionalRulerDestruction = false;
             _zorcSelected = null;
+            _waveRevival = null;
             base.OnChainEnd();
         }
         public override void OnNewPhase()
@@ -1217,6 +1271,7 @@ namespace WindBot.Game.AI.Decks
             _pendingSummon = 0;
             _replacementId = 0;
             _intentionalRulerDestruction = false;
+            _waveRevival = null;
             base.OnNewTurn();
         }
     }

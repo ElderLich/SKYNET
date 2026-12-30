@@ -24,6 +24,12 @@
     "nativeAssertions": 142,
     "receipt": "Artifacts/DestinyBoard/coordinator-1230-v3/result.json",
     "control": "Artifacts/DestinyBoard/20261230-ka/before-12/result.json",
+    "maliceFollowUp": {
+      "promptChecks": 107,
+      "nativeScenarios": 31,
+      "nativeAssertions": 205,
+      "receipt": "Artifacts/DestinyBoard/coordinator-1230-wave2a/result.json"
+    },
     "limits": "Fixed hands and orders, no shuffle or deck check. The predecessor won all 12 added hands but missed all 12 routes."
   },
   "validation": {

@@ -1518,8 +1518,19 @@ a bounded deadline; each decision is reconsidered after actual moves and chains.
   banish Spiral Wave to revive Ka. Chain Camouflage in the GY to put Wave back
   before Ka arrives, then search Wave again. Camouflage can also save a targeted
   Level 8 Fiend or let a spent attacker attack again.
+- If Crow or Called by the Grave chains to remove Ka, respond with Dark Spirit
+  of Malice before returning Wave with Camouflage. Malice revives Ka with its
+  effects negated. On the next turn, Camouflage can revive Ka again to search
+  Wave and return Malice to hand. Skip Wave's discard when Wave did not revive
+  its target.
 - Without Sanctuary, hold Wave when setting it would block a Spirit Message.
   With Sanctuary and room for the letters, set Wave for interaction.
+
+See [YBakura's guide](https://www.masterduelmeta.com/articles/guides/dboard-ybakura)
+for Spirit Message placement and Dark Spirit decisions. The
+[Japanese card review](https://note.com/fried_dragon097/n/n2cdf9c2e5135)
+explains the new trap cycle. The [RC05 translations](https://ygorganization.com/diaboundisco)
+also call Spiral Wave “Helical Shockwave”. The local database uses Spiral Wave.
 
 - Tour Guide recruits Doomdog Octhros, then Cherubini sends Rhino. Octhros finds
   Ruler and Rhino sends another Fiend, establishing the three-Fiend GY threshold.
@@ -1586,10 +1597,11 @@ checks establish specified decisions, native scenarios establish those observed
 routes, and Arena results measure only the recorded matchups. Exact validation
 and source identities are recorded in `destiny-board-provenance.json`.
 
-The 30 December prerelease list passed 96 prompt checks and 22 fixed native
+The 30 December prerelease list first passed 96 prompt checks and 22 fixed native
 scenarios with 142 assertions. The previous bot won all 12 new fixture duels
 but missed the required moves in every one. Use the movement and zone checks
-when reviewing this change.
+when reviewing this change. The Malice follow-up expanded this to 107 prompt
+checks and 31 native scenarios with 205 assertions.
 
 On 2026-12-27 the released Ruler migration passed isolated Debug and Release
 builds, 63 focused checks and 10 native scenarios containing 66 assertions. These

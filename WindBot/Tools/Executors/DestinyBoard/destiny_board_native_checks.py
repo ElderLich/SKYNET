@@ -33,6 +33,7 @@ CHERUBINI, MUCKRAKER = 58699500, 71607202
 DARIUS, MACHINEX = 51497409, 46593546
 MESSAGES = (31893528, 67287533, 94772232, 30170981)
 ASH, VEILER, IMPERM, DROLL = 14558127, 97268402, 10045474, 94145021
+CROW, CALLED, SANGAN, RAZEN = 24508238, 24224830, 26202165, 29302858
 WARWOLF, SWORDS, MIRROR_FORCE = 69247929, 72302403, 44095762
 SCENARIOS = (
     {"name": "tour-guide-ruler", "hand": [GUIDE, BOARD, SANCTUARY, SHIELD, JUDGMENT],
@@ -79,6 +80,31 @@ SCENARIOS = (
      "route": "replace", "draws": [SANCTUARY, *MESSAGES[:3]], "opponent_card": MIRROR_FORCE},
     {"name": "camouflage-prison", "hand": [KA, WAVE, CAMOUFLAGE, CHARITY, BOARD],
      "route": "dodge", "draws": [SANCTUARY, *MESSAGES[:3]], "opponent_card": PRISON},
+    {"name": "wave-crow", "hand": [CHARITY, KA, WAVE, MASTERY, CAMOUFLAGE],
+     "route": "wave-crow", "draws": [BOARD, MESSAGES[0], SANCTUARY], "interruption": CROW,
+     "opponent_policy": "Monarch"},
+    {"name": "wave-crow-no-camo", "hand": [CHARITY, KA, WAVE, BOARD, SANCTUARY],
+     "route": "wave-crow", "draws": list(MESSAGES[:3]), "interruption": CROW,
+     "opponent_policy": "Monarch"},
+    {"name": "wave-ash", "hand": [CHARITY, KA, WAVE, MASTERY, CAMOUFLAGE],
+     "route": "wave-ash", "draws": [BOARD, MESSAGES[0], SANCTUARY], "interruption": ASH},
+    {"name": "crow-field", "hand": [CHARITY, KA, WAVE, MASTERY, CAMOUFLAGE],
+     "route": "wave-field", "draws": [BOARD, MESSAGES[0], SANCTUARY, SHIELD], "second": True,
+     "opponent_policy": "Monarch", "opponent_card": SANGAN, "interruption": CROW},
+    {"name": "clean-field", "hand": [CHARITY, KA, WAVE, MASTERY, CAMOUFLAGE],
+     "route": "wave-field", "draws": [BOARD, MESSAGES[0], SANCTUARY, SHIELD], "second": True,
+     "opponent_policy": "Monarch", "opponent_card": SANGAN},
+    {"name": "called-soul", "hand": [CHARITY, KA, WAVE, MASTERY, CAMOUFLAGE],
+     "route": "wave-field", "draws": [BOARD, MESSAGES[0], SANCTUARY, SHIELD], "second": True,
+     "opponent_policy": "VanquishSoul", "opponent_card": RAZEN, "interruption": CALLED},
+    {"name": "malice-crow", "hand": [CHARITY, KA, WAVE, MASTERY, CAMOUFLAGE],
+     "route": "malice-rescue", "draws": [BOARD, MALICE, SANCTUARY],
+     "opponent_policy": "Monarch", "interruption": CROW},
+    {"name": "malice-called", "hand": [CHARITY, KA, WAVE, MASTERY, CAMOUFLAGE],
+     "route": "malice-rescue", "draws": [BOARD, MALICE, SANCTUARY, SHIELD], "second": True,
+     "opponent_policy": "Swordsoul", "interruption": CALLED},
+    {"name": "malice-clean", "hand": [CHARITY, KA, WAVE, MASTERY, CAMOUFLAGE],
+     "route": "recycle", "draws": [BOARD, MALICE, SANCTUARY], "opponent_policy": "Monarch"},
 )
 
 
@@ -212,6 +238,98 @@ def inspect_log(path, names, scenario):
               0 <= search < effect and any(effect < i < summon and t == 2 for i, t in cleared))
         check("Ka searched and set Spiral Wave on turn two", 0 <= summon < first_effect(KA, "MonsterZone")
               < first_move(WAVE, "Deck", "Hand") < first_move(WAVE, "Hand", "SpellZone"))
+    elif route == "wave-crow":
+        banish = first_move(WAVE, "Grave", "Removed")
+        crow = first_effect(CROW, "Hand", "1")
+        removed = first_move(KA, "Grave", "Removed")
+        target = "(Grave 's " + names[KA] + " become target)"
+        check("Wave banished itself for Ka and Crow targeted that Ka",
+              0 <= first_move(KA, "Hand", "Grave") < first_effect(WAVE, "Grave") < banish < crow < removed
+              and target in lines[banish:crow] and target in lines[crow:removed])
+        if CAMOUFLAGE in scenario["hand"]:
+            check("Camouflage paid with Wave before Crow removed Ka",
+                  0 <= first_move(CAMOUFLAGE, "Hand", "Grave") < banish < crow
+                  < first_effect(CAMOUFLAGE, "Grave") < first_move(WAVE, "Removed", "Deck")
+                  < first_move(CAMOUFLAGE, "Grave", "SpellZone") < removed)
+        else:
+            check("Without Camouflage the paid Wave stayed banished",
+                  banish >= 0 and not any(i > banish and t <= own_turn and name == names[WAVE]
+                                          for i, t, name, _, _ in moves))
+        check("No revival, discard, destruction or Trap search followed the lost target",
+              removed >= 0 and not moved(KA, "Grave", "MonsterZone", own_turn)
+              and not activated(KA, by_turn=own_turn)
+              and not any(i > removed and t <= own_turn and before == "Hand" and after == "Grave"
+                          for i, t, _, before, after in moves)
+              and not any(i > removed and t <= own_turn for i, t in cleared)
+              and not any(moved(code, "Deck", "Hand", own_turn) for code in (WAVE, CAMOUFLAGE)))
+        check("Board and Sanctuary still placed I",
+              0 <= removed < first_move(BOARD, "Hand", "SpellZone")
+              < first_move(MESSAGES[0], "Hand", "MonsterZone", own_turn + 1))
+    elif route == "wave-ash":
+        check("Ash stopped Charity before either engine card was discarded",
+              0 <= first_effect(CHARITY, "SpellZone") < first_effect(ASH, "Hand", "1")
+              < first_move(CHARITY, "SpellZone", "Grave") and not moved(KA, "Hand", "Grave"))
+        check("Mastery discarded Wave to recover the Board line",
+              0 <= first_effect(MASTERY, "SpellZone") < first_move(WAVE, "Hand", "Grave")
+              < first_move(BOARD, "Deck", "Hand") < first_move(BOARD, "Hand", "SpellZone")
+              < first_move(MESSAGES[0], "Deck", "SpellZone", 2))
+        check("No Wave revival without Ka in the graveyard", not activated(WAVE))
+    elif route in ("wave-field", "malice-rescue"):
+        banish = first_move(WAVE, "Grave", "Removed")
+        camo = first_effect(CAMOUFLAGE, "Grave")
+        paid = first_move(WAVE, "Removed", "Deck")
+        reset = first_move(CAMOUFLAGE, "Grave", "SpellZone")
+        removed = first_move(KA, "Grave", "Removed")
+        revival = first_move(KA, "Grave", "MonsterZone")
+        interruption = scenario.get("interruption")
+        check("Mastery prepared Camouflage and Wave paid for its revival",
+              0 <= first_effect(MASTERY, "SpellZone") < first_move(CAMOUFLAGE, "Hand", "Grave")
+              < first_effect(WAVE, "Grave") < banish < camo < paid < reset)
+        if interruption:
+            response = first_effect(interruption, "Hand" if interruption == CROW else "SpellZone", "1")
+            target = "(Grave 's " + names[KA] + " become target)"
+            check("The opponent targeted Wave's Ka before Camouflage activated",
+                  0 <= banish < response < camo and target in lines[banish:response] and target in lines[response:camo])
+        if route == "malice-rescue":
+            rescue = first_effect(MALICE, "Hand")
+            check("Malice responded before Camouflage and saved Ka",
+                  0 <= response < rescue < first_move(MALICE, "Hand", "Grave") < camo < reset < revival
+                  and target in lines[rescue:camo] and removed == -1)
+            check("The disabled revival spent no search or optional Wave discard",
+                  not activated(KA, by_turn=own_turn) and not moved(WAVE, "Deck", "Hand", own_turn)
+                  and not any(i > revival and t <= own_turn and origin == "Hand" and dest == "Grave"
+                              for i, t, _, origin, dest in moves))
+            following = own_turn + 1
+            sent = first_move(KA, "MonsterZone", "Grave", following)
+            check("Camouflage refreshed Ka and retrieved Wave on the following turn",
+                  0 <= revival < first_effect(CAMOUFLAGE, "SpellZone", by_turn=following)
+                  < sent < first_move(KA, "Grave", "MonsterZone", following, sent)
+                  < first_effect(KA, "MonsterZone", by_turn=following) < first_move(WAVE, "Deck", "Hand", following))
+        else:
+            check("Mastery found the other Ka before Wave", 0 <= first_move(KA, "Deck", "Hand") < banish)
+            if interruption:
+                # Crow leaves the other copy live. Called suppresses the name through turn three.
+                recovery = 4 if interruption == CALLED else 2
+                action = first_effect(KA, "Hand", by_turn=recovery)
+                summon = first_move(KA, "Hand", "MonsterZone", recovery)
+                check("The failed Wave preserved Shield and made no search",
+                      0 <= reset < removed < action and revival == -1 and not moved(SHIELD, "Hand", "Grave", 2)
+                      and moved(SHIELD, "Hand", "SpellZone", 2)
+                      and first_effect(KA, "MonsterZone", by_turn=recovery) > summon)
+                if interruption == CALLED:
+                    check("Called held the second Ka until turn four", not activated(KA, by_turn=3))
+                # A set monster's identity is checked only after its public move to the GY.
+                check("The hand Ka removed the opposing monster and searched the returned Wave",
+                      0 <= action < summon < first_effect(KA, "MonsterZone", by_turn=recovery)
+                      < first_move(WAVE, "Deck", "Hand", recovery)
+                      and "(1 's " + names[scenario["opponent_card"]] + " from MonsterZone move to Grave)"
+                      in lines[action:summon])
+            else:
+                discard = first_move(SHIELD, "Hand", "Grave")
+                search = first_effect(KA, "MonsterZone")
+                check("Wave revived Ka, discarded Shield and cleared the monster before Ka searched",
+                      0 <= reset < revival < discard < search < first_move(WAVE, "Deck", "Hand")
+                      and "(1 's " + names[SANGAN] + " from MonsterZone move to Grave)" in lines[discard:search])
     elif route in ("wave-revive", "wave-pop", "wave-preserve", "recycle", "replace", "dodge"):
         charity = first_effect(CHARITY, "SpellZone")
         banish = first_move(WAVE, "Grave", "Removed")
@@ -236,6 +354,8 @@ def inspect_log(path, names, scenario):
                               for i, t, _, origin, target in moves)
                       and "(0 's " + names[KA] + " attack  1 's " + names[WARWOLF] + ")" in lines)
         elif route == "recycle":
+            if MALICE in scenario["draws"]:
+                check("Malice did not interrupt a clean Wave revival", not activated(MALICE))
             check("Mastery discarded Camouflage before the Wave activation",
                   0 <= first_effect(MASTERY, "SpellZone") < first_move(CAMOUFLAGE, "Hand", "Grave")
                   < first_effect(WAVE, "Grave"))
@@ -408,14 +528,14 @@ def main():
         interruption = scenario.get("interruption")
         if scenario.get("passive"):
             opponent_cards = [SWORDS] * 40
-        elif interruption:
-            opponent_cards = [interruption] + [WARWOLF] * 39
         else:
-            opponent_cards = [scenario.get("opponent_card", SWORDS)] + [WARWOLF] * 39
+            fixed = [code for code in (interruption, scenario.get("opponent_card")) if code] or [SWORDS]
+            opponent_cards = fixed + [WARWOLF] * (40 - len(fixed))
         opponent = inputs / "opponent.ydk"
         fixture_deck.write_deck(opponent, opponent_cards, [])
         settings = SimpleNamespace(server=args.server, bot_exe=args.bot_exe, opponent_exe=args.opponent_exe,
-            timeout=args.timeout, policy="DestinyBoard", opponent_policy="Voiceless" if interruption else "OldSchool",
+            timeout=args.timeout, policy="DestinyBoard",
+            opponent_policy=scenario.get("opponent_policy", "Voiceless" if interruption else "OldSchool"),
             policy_seed=20261102, train=False, policy_group="destiny-board-fixture:" + scenario["name"],
             model=None, agent=None, opponent_agent=None, shadow=False, explain=False)
         duel = smoke.run_duel(settings, case, 1, target, opponent)
