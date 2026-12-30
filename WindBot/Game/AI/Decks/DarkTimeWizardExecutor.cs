@@ -402,6 +402,26 @@ namespace WindBot.Game.AI.Decks
             return board;
         }
 
+        private IEnumerable<ChainInfo> PendingEnemyLinks()
+        {
+            return Duel.CurrentChainInfo.Where((link, index) => link.ActivatePlayer == 1
+                && (Duel.SolvingChainIndex == 0 || index < Duel.SolvingChainIndex)
+                && !Duel.NegatedChainIndexList.Contains(index + 1));
+        }
+
+        private bool CanSearchDark()
+        {
+            return !_searched && Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Knight, CardId.Panther, CardId.Rocket,
+                    CardId.Fisherman, CardId.Box, CardId.Robber, CardId.Jinzo, CardId.Sleepy, CardId.Dice, CardId.LastTimeMagic);
+        }
+
+        private bool SearchBeforeDroll()
+        {
+            // The lock begins on resolution. Dark can still get Rocket above Droll.
+            return PendingEnemyLinks().Any(c => c.IsActivateCode(_CardId.LockBird)) && CanSearchDark();
+        }
+
         private bool WantFlip(bool answering = false)
         {
             if (_flipped || !Observe().TryDark()) return false;
@@ -431,11 +451,7 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player == 0 && Duel.Phase == DuelPhase.End && _returnDark && !Respond()) return false;
             if (Duel.Player == 0 && (Hand(CardId.Knight) || Hand(CardId.Sleepy)) && Card.Location == CardLocation.Hand && CurrentTiming != -1 &&
                 Duel.CurrentChain.Count == 0 && Duel.Phase == DuelPhase.Main1) return false;
-            if (WantFlip()) return true;
-            return !_searched && Duel.Player == 0 && Duel.CurrentChain.Count == 0 &&
-                (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
-                && DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Knight, CardId.Panther, CardId.Rocket,
-                    CardId.Fisherman, CardId.Box, CardId.Robber, CardId.Jinzo, CardId.Sleepy, CardId.Dice, CardId.LastTimeMagic);
+            return SearchBeforeDroll() || WantFlip() || (Duel.CurrentChain.Count == 0 && CanSearchDark());
         }
 
         private bool OpenBox()
@@ -505,7 +521,7 @@ namespace WindBot.Game.AI.Decks
                 // Our link is already on the chain when the script asks which mode to use.
                 int index = Duel.CurrentChainInfo.IndexOf(link);
                 bool answering = index > 0 && Duel.CurrentChainInfo[index - 1].ActivatePlayer == 1;
-                if (flip >= 0 && (search < 0 || WantFlip(answering)))
+                if (flip >= 0 && (search < 0 || (!SearchBeforeDroll() && WantFlip(answering))))
                 {
                     _flipped = true;
                     return flip;

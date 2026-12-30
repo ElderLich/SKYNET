@@ -1382,6 +1382,95 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private void PendingDroll(bool intervening)
+    {
+        var dark = Place(Dark, CardLocation.Hand);
+        var first = Place(Magic, CardLocation.Grave);
+        var robber = intervening ? Place(Robber, CardLocation.Grave) : null;
+        var box = intervening ? Place(Box, CardLocation.Grave) : null;
+        if (intervening)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+            Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        }
+        // A successful Last roll adds Knight. Only now can Droll start a fresh chain.
+        BanishMagic(first);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Knight)).Id == Knight,
+            "take Knight with Dark available for a reveal");
+        Place(Knight, CardLocation.Hand);
+        End();
+        Chain(Card(Droll, CardLocation.Grave, 1), Droll * 16);
+        if (intervening)
+        {
+            Check(_ai.OnSelectChain(new[] { dark, robber }, new[] { Dark * 16, Robber * 16 + 1 },
+                new[] { false, false }, 0) == 1, "allow the live Graverobber reset above Droll");
+            Chain(robber, Robber * 16 + 1);
+            Bot.Graveyard.Remove(robber);
+            robber.Location = CardLocation.Removed;
+            Bot.Banished.Add(robber);
+        }
+        Check(_ai.OnSelectChain(new[] { dark }, new[] { Dark * 16 }, new[] { false }, 0) == 0,
+            intervening ? "see pending Droll beneath Graverobber" : "chain Dark before Droll locks an empty board");
+        Bot.Hand.Remove(dark);
+        dark.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = dark;
+        Chain(dark, Dark * 16);
+        if (intervening)
+            Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1,
+                "take the last available search above Droll even with a live coin target");
+        _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        Check(Pick(HintMsg.AddToHand, Card(Fisherman), Card(Rocket), Card(Panther)).Id == Rocket,
+            "get Rocket before Droll resolves so Knight retains a reveal");
+        Place(Rocket, CardLocation.Hand);
+        if (intervening)
+        {
+            _duel.SolvingChainIndex = 2;
+            Check(Pick(HintMsg.Set, box) == box, "return to the intervening Graverobber prompt");
+            Bot.Graveyard.Remove(box);
+            box.Location = CardLocation.SpellZone;
+            box.Position = (int)CardPosition.FaceDownDefence;
+            Bot.SpellZone[1] = box;
+        }
+        End();
+        Bot.SpellZone[0] = null;
+        dark.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(dark);
+        var spare = Place(Magic, CardLocation.Grave);
+        Check(!_ai.OnSelectEffectYn(spare, Magic * 16 + 1) && !_ai.HaveSelectedCards(),
+            "reserve a second Last after Droll resolves");
+        if (intervening)
+            Check(_ai.OnSelectEffectYn(Place(Dark, CardLocation.Hand), Dark * 16),
+                "the defensive toss remains live after the search and lock");
+    }
+
+    private void DrollBoundary(bool negated)
+    {
+        var dark = Place(Dark, CardLocation.Hand);
+        Chain(Card(23434538, CardLocation.Grave, 1)); // Maxx C
+        Check(_ai.OnSelectChain(new[] { dark }, new[] { Dark * 16 }, new[] { false }, 0) == -1,
+            "do not spend Dark to answer an unrelated hand trap on an empty board");
+        End();
+        BanishMagic(Place(Magic, CardLocation.Grave));
+        _duel.SolvingChainIndex = 1;
+        var added = Pick(HintMsg.AddToHand, Card(Rocket), Card(Knight));
+        Place(added.Id, CardLocation.Hand);
+        End();
+        Chain(Card(Droll, CardLocation.Grave, 1), Droll * 16);
+        if (negated)
+        {
+            Chain(Place(24224830, CardLocation.SpellZone)); // Called by the Grave
+            _duel.NegatedChainIndexList.Add(1);
+        }
+        End();
+        Check(_ai.OnSelectEffectYn(dark, Dark * 16) == negated && !_ai.HaveSelectedCards(),
+            negated ? "negated Droll does not lock an unspent Dark" : "resolved Droll locks even an unspent Dark");
+        _duel.Turn += 2;
+        _ai.OnNewTurn();
+        Check(_ai.OnSelectEffectYn(dark, Dark * 16), "Dark searches again on a fresh own turn");
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1445,6 +1534,10 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true);
         new DarkTimeWizardChecks().KnightWithRedEyes(true, true, false);
         new DarkTimeWizardChecks().KnightWithRedEyes(true, true, true);
+        new DarkTimeWizardChecks().DrollBoundary(false);
+        new DarkTimeWizardChecks().DrollBoundary(true);
+        new DarkTimeWizardChecks().PendingDroll(false);
+        new DarkTimeWizardChecks().PendingDroll(true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
