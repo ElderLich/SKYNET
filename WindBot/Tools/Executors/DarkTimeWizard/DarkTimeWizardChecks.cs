@@ -3101,6 +3101,101 @@ internal sealed class DarkTimeWizardChecks
             "a lost Imperm target leaves no lasting column restriction");
     }
 
+    private enum KnightRecovery { Negated, Successful, SheepPresent, ThreeSlots, NoDark }
+
+    private void SleepyAfterKnight(KnightRecovery line)
+    {
+        // S_367190131 #63-71: Knight spends both effects. The second copy cannot summon itself.
+        Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        var knight = Place(Knight, CardLocation.Hand);
+        var duplicate = Place(Knight, CardLocation.Hand);
+        var sleepy = Place(Sleepy, CardLocation.Hand);
+        var spare = Place(Sleepy, CardLocation.Hand);
+        var wizard = Place(Wizard, CardLocation.Hand);
+        var dark = line == KnightRecovery.NoDark ? null : Place(Dark, CardLocation.Hand);
+        var main = dark == null ? OpeningMenu(knight, duplicate, sleepy, spare)
+            : OpeningMenu(knight, duplicate, sleepy, spare, dark);
+        main.SummonableCards.Add(wizard);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == knight,
+            "keep the unspent Knight starter ahead of Sleepy");
+        Chain(knight, Knight * 16);
+        var reveals = dark == null ? new[] { sleepy, spare, duplicate } : new[] { sleepy, spare, duplicate, dark };
+        Check(Pick(HintMsg.Confirm, reveals) == (dark ?? duplicate), "show a legal card for the first Knight");
+        Bot.Hand.Remove(knight);
+        knight.Location = CardLocation.MonsterZone;
+        knight.Sequence = 2;
+        Bot.MonsterZone[2] = knight;
+        SpecialSummon(knight);
+        End();
+        Check(_ai.OnSelectEffectYn(knight, Knight * 16 + 1), "attempt the field search before the interruption");
+        Chain(knight, Knight * 16 + 1);
+        if (line == KnightRecovery.Successful)
+        {
+            _duel.SolvingChainIndex = 1;
+            var adds = _ai.OnSelectCard(new[] { Card(Robber), Card(Box) }, 1, 2, HintMsg.AddToHand, false);
+            foreach (var add in adds) Place(add.Id, CardLocation.Hand);
+            var discard = Pick(HintMsg.Discard, Bot.Hand.ToArray());
+            Bot.Hand.Remove(discard);
+            discard.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(discard);
+        }
+        else
+        {
+            OpposingTarget(10045474, knight);
+            Check(_ai.OnSelectChain(new[] { sleepy, spare }, new[] { Sleepy * 16, Sleepy * 16 },
+                new[] { false, false }, 0) == -1, "do not chain Sleepy to the pending interruption");
+            _duel.NegatedChainIndexList.Add(1);
+            Set(knight, "Disabled", 1);
+        }
+        End();
+        if (line == KnightRecovery.SheepPresent) Token(0, Sheep);
+        if (line == KnightRecovery.ThreeSlots) Place(Fisherman, CardLocation.MonsterZone);
+        main = dark == null ? OpeningMenu(sleepy, spare) : OpeningMenu(sleepy, spare, dark);
+        main.SummonableCards.Add(duplicate);
+        main.SummonableCards.Add(wizard);
+        wizard.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+        action = _ai.OnSelectIdleCmd(main);
+        bool useSleepy = action.Action == MainPhaseAction.MainAction.Activate
+            && main.ActivableCards[action.Index].IsCode(Sleepy);
+        Check(useSleepy == (line == KnightRecovery.Negated), "recover with Sleepy only on the disabled Knight line under " + line);
+        if (!useSleepy) return;
+
+        sleepy = main.ActivableCards[action.Index];
+        Bot.Hand.Remove(sleepy);
+        sleepy.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = sleepy;
+        Chain(sleepy, Sleepy * 16);
+        _duel.SolvingChainIndex = 1;
+        var counts = new[] { 1, 4, 3, 2, 1 };
+        Check(counts[_ai.OnAnnounceNumber(counts)] == 3, "reserve the fourth free zone for Panther");
+        Token(0, Sheep);
+        Token(1, Sheep + 1);
+        Token(3, Sheep + 2);
+        Check(_ai.OnSelectYesNo(Sleepy * 16 + 2) && Pick(HintMsg.SpSummon, Card(Panther)).Id == Panther,
+            "summon Panther while the opposing monster remains");
+        var panther = Place(Panther, CardLocation.MonsterZone, 4);
+        SpecialSummon(panther);
+        End();
+        Bot.SpellZone[0] = null;
+        sleepy.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(sleepy);
+        main = OpeningMenu(panther, dark);
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == dark,
+            "resolve Dark before Panther releases a Sheep or Queen consumes two");
+        Bot.Hand.Remove(dark);
+        dark.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = dark;
+        Chain(dark, Dark * 16);
+        Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1, "preserve the recovered board with Dark's search");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Panther), Card(Magic)).Id == Magic,
+            "find Last for the opposing Battle Phase after Knight is negated");
+        End();
+    }
+
     private ClientCard FishermanRemoval(bool negated)
     {
         var fisherman = Place(Fisherman, CardLocation.MonsterZone, 3);
@@ -3587,6 +3682,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().ImpermPlacementControl(1, ImpermResult.FromHand);
         new DarkTimeWizardChecks().ImpermPlacementControl(1, ImpermResult.Negated);
         new DarkTimeWizardChecks().LastAboveImperm();
+        foreach (KnightRecovery line in Enum.GetValues(typeof(KnightRecovery)))
+            new DarkTimeWizardChecks().SleepyAfterKnight(line);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);

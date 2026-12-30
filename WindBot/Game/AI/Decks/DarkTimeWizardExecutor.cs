@@ -535,6 +535,16 @@ namespace WindBot.Game.AI.Decks
                 && (_returnDark || (Hand(CardId.Dark) && CanSearchDark() && Bot.HasInDeck(CardId.Panther)));
         }
 
+        private bool DisabledKnightNeedsLast()
+        {
+            return Duel.Player == 0 && _knightSearch && !ActiveSpellLock()
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Knight) && c.IsDisabled())
+                && !Bot.HasInHandOrInSpellZone(CardId.LastTimeMagic) && Searchable(CardId.LastTimeMagic)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic) && !DefaultCheckWhetherCardIdIsNegated(CardId.Dark)
+                && ((!_searched && Hand(CardId.Dark))
+                    || Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Dark)));
+        }
+
         private bool UseSleepy()
         {
             if (!Ready() || FreeMainZones() < 1) return false;
@@ -547,7 +557,10 @@ namespace WindBot.Game.AI.Decks
             {
                 if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return false;
                 bool afterKnight = FreeMainZones() == 3 && (RocketForKnight() || (KnightSleepyLine() && Field(CardId.Panther)));
-                if ((_knightSearch && !afterKnight) || Hand(CardId.Knight) || Field(CardId.Sheep)) return false;
+                bool recover = Card.Location == CardLocation.Hand && FreeMainZones() == 4 && Bot.GetMonsterCount() == 1
+                    && Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.Panther)
+                    && !DefaultCheckWhetherCardIdIsNegated(CardId.Panther) && DisabledKnightNeedsLast();
+                if (Field(CardId.Sheep) || (!recover && ((_knightSearch && !afterKnight) || Hand(CardId.Knight)))) return false;
                 if (CurrentTiming != -1 && Hand(CardId.Panther) && FreeMainZones() == 5 && LeadWithPanther()) return false;
             }
             else if (Enemy.GetMonsterCount() == 0 && Duel.Phase != DuelPhase.End) return false;
@@ -728,6 +741,8 @@ namespace WindBot.Game.AI.Decks
         private bool PantherRecruit()
         {
             if (!Ready() || Duel.LastChainPlayer == 0) return false;
+            // Three Sheep let Dark find Last. Panther can still release one afterwards.
+            if (PantherSheepBoard() && DisabledKnightNeedsLast()) return false;
             if (FreeMainZones() == 4 && LeadWithPanther()) return false;
             if (FreeMainZones() == 3 && Hand(CardId.Sleepy) && KnightSleepyLine() && !ActiveSpellLock()
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Sleepy)) return false;
