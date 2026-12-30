@@ -164,8 +164,19 @@ keep the materials. The opponent's coin result can change which route applies.
 
 ### GMX openings
 
-The stock 40/15 list covers five routes in the [GMX guide](https://ygotac.com/gmx_combo/).
-Check the cards actually excavated before expecting a particular board.
+Start with the [YGOTac GMX guide](https://ygotac.com/gmx_combo/) or its local
+copy at `Combo Sheets/YGOTac/GMX.md` if available. With the specified
+excavations, the stock 40/15 list reproduces routes 02, 04, 05 and 07.
+In route 01, the tested hand uses Daneen for Applied in place of the second
+Miscellaneousaurus. Route 03 needs the Pill package and route 06 needs
+the Synchro package. Check what the deck actually excavated before committing.
+
+The deck has three copies each of Selande, Applied, Miscellaneousaurus and
+Oviraptor. Of 658,008 possible five-card hands, 559,728 (85.06%) have at
+least one of those starters. The three YGOCombo pairs below occur in
+163,062 hands (24.78%), all of which also contain a YGOTac starter.
+These counts exclude access through searches such as Fossil Dig. They
+measure the opening hand alone, before excavation costs or interruptions.
 
 - Selande can reach I:P with a Dinosaur hit, or Dolkka with two Level 4 hits.
   When Applied is already available, search for the missing follow-up. If Ash
@@ -197,7 +208,7 @@ the deck and Evolved can beat the lone attacker, find Report and keep
 Evolved for battle. On the VELOX route, the next excavation can change
 whether there is enough damage to win. Use a set Impermanence before
 declaring an attack if a lone defender could otherwise escape and stop
-that win. The Pill and Synchro variants require different lists.
+that win.
 
 ## Planner comparisons in Arena
 
