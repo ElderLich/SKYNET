@@ -56,6 +56,8 @@ namespace WindBot.Game.AI.Decks
         private ClientCard pendingMasquerena;
         private int pendingSheepZones;
         private bool normalSpent;
+        private bool daneenFieldUsed;
+        private bool daneenFusionUsed;
         private bool appliedActivated;
         private bool reportActivated;
         private bool partnerActivated;
@@ -110,6 +112,7 @@ namespace WindBot.Game.AI.Decks
                 HaveBackrow(CardId.Applied) && !appliedActivated && CanExcavate() && Bot.HasInExtra(CardId.Sheep));
             AddExecutor(ExecutorType.Activate, CardId.Report, () => Card.Location != CardLocation.Grave &&
                 Ready() && IdleMain() && CanPrepareComprex(true));
+            AddExecutor(ExecutorType.Activate, CardId.Misc, MiscBeforeApplied);
             AddExecutor(ExecutorType.Activate, CardId.Applied, AppliedEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Princess, MakePrincess);
             AddExecutor(ExecutorType.SpSummon, CardId.Wolf, () => LinkPair(CardId.Princess, CardId.Partner)
@@ -268,6 +271,14 @@ namespace WindBot.Game.AI.Decks
 
         private bool NeedDaneen()
         {
+            if (Field(CardId.Daneen))
+            {
+                // A disabled first copy has spent its search, but its name
+                // and race still qualify it as material for a fresh copy.
+                return StoppedPair() && !daneenFusionUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Daneen) &&
+                    CanBanishForDaneen() && Bot.HasInExtra(CardId.Evolved) && DefaultCheckWhetherBotCanSearch() &&
+                    !(Hand(CardId.Chairman) && CanFetchApplied());
+            }
             if (DrollRecovery() && (Field(CardId.Allos) || Field(CardId.Velox)))
             {
                 // ALLOS revives the fusion material itself. Spend Misc only
@@ -275,8 +286,19 @@ namespace WindBot.Game.AI.Decks
                 if (Field(CardId.Allos) && Grave(CardId.Daneen) || !Field(CardId.Selande) ||
                     !Bot.HasInExtra(CardId.Masquerena) || !Bot.HasInExtra(CardId.LittleKnight)) return false;
             }
-            return !miscBanishUsed && !Field(CardId.Daneen) && !Field(CardId.Evolved) && !Field(CardId.Sheep) &&
+            return !miscBanishUsed && !Field(CardId.Evolved) && !Field(CardId.Sheep) &&
                 !Field(CardId.Wolf) && !Field(CardId.Masquerena) && Bot.HasInDeck(CardId.Daneen);
+        }
+
+        private bool StoppedPair()
+        {
+            if (Duel.Player != 0 || Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1 || !normalSpent ||
+                Bot.GetMonsterCount() != 3 || HaveBackrow(CardId.Applied) || HaveBackrow(CardId.Report) ||
+                Hand(CardId.Partner)) return false;
+            var monsters = Bot.GetFaceupMonsters();
+            return monsters.Any(c => c.IsCode(CardId.Selande) && !DefaultCheckWhetherCardIsNegated(c)) &&
+                monsters.Any(c => c.IsCode(CardId.Daneen) && c.IsDisabled() && IsDinosaur(c)) &&
+                monsters.Any(c => c.IsCode(CardId.Squad) && c.IsDisabled() && !IsDinosaur(c));
         }
 
         private bool DrollRecovery()
@@ -286,7 +308,12 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanRecruitWithMisc(bool fromHand = false)
         {
-            return !miscBanishUsed && (fromHand ? Hand(CardId.Misc) : Grave(CardId.Misc)) && Bot.HasInDeck(CardId.Daneen) &&
+            return (fromHand ? Hand(CardId.Misc) : Grave(CardId.Misc)) && CanBanishForDaneen();
+        }
+
+        private bool CanBanishForDaneen()
+        {
+            return !miscBanishUsed && Bot.HasInDeck(CardId.Daneen) &&
                 !DefaultCheckWhetherCardIdIsNegated(CardId.Misc) && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea) &&
                 !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) &&
                 !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
@@ -328,6 +355,25 @@ namespace WindBot.Game.AI.Decks
             return !Hand(CardId.Raptor) && !Field(CardId.Daneen) && Bot.HasInDeck(CardId.Raptor, CardId.Misc);
         }
 
+        private bool MiscBeforeApplied()
+        {
+            // Save Applied for a zone pointed to by Cross-Sheep. Oviraptor
+            // supplies the other Dinosaur and Partner revives Daneen. A
+            // stopped Selande can still link with Evolved after Squad.
+            if (Card.Location != CardLocation.Grave || !IdleMain() || Bot.GetMonsterCount() != 1 ||
+                daneenFieldUsed || !Bot.HasInExtra(CardId.Evolved) || DefaultCheckWhetherCardIdIsNegated(CardId.Daneen) ||
+                !DefaultCheckWhetherBotCanSearch() || !CanRecruitWithMisc() || !CanLinkWithApplied() ||
+                CanPrepareComprex(false)) return false;
+            bool raptor = !partnerActivated && Live(CardId.Partner) && !DefaultCheckWhetherCardIdIsNegated(CardId.Partner) &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Raptor) && IsDinosaur(c));
+            // Going first, Applied can supply ALLOS before Evolved searches
+            // Partner for I:P. Going second, Sheep can add attackers instead.
+            bool selande = Duel.Turn == 2 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
+                Duel.MainPhase.CanBattlePhase && normalSpent && Live(CardId.Squad) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Squad) && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Selande));
+            return (raptor || selande) && MiscEffect();
+        }
+
         private bool MiscEffect()
         {
             if (!Ready()) return false;
@@ -336,7 +382,21 @@ namespace WindBot.Game.AI.Decks
                 bool restart = !normalSpent && Bot.GetMonsterCount() == 1 && Field(CardId.LittleKnight);
                 bool starter = (Bot.GetMonsterCount() == 0 || restart) && !Hand(CardId.Selande) &&
                     Searchable(CardId.Selande) && Bot.HasInDeck(CardId.Squad);
-                if (Respond()) return Bot.GetFaceupMonsters().Any(IsDinosaur);
+                if (Respond())
+                {
+                    // Droll affects the players. When it responds directly
+                    // to the first payment, a second discard protects no
+                    // additional Dinosaur. Keep responses to other threats.
+                    if (Duel.CurrentChainInfo.Count == 2 && Duel.CurrentChainInfo[1].IsActivateCode(_CardId.LockBird))
+                    {
+                        var first = Duel.CurrentChainInfo[0];
+                        if (first.ActivatePlayer == 0 && first.IsActivateCode(CardId.Misc) &&
+                            first.ActivateLocation == CardLocation.Hand && first.RelatedCard != Card &&
+                            Bot.Graveyard.Contains(first.RelatedCard) && !Duel.NegatedChainIndexList.Contains(1))
+                            return false;
+                    }
+                    return Bot.GetFaceupMonsters().Any(IsDinosaur);
+                }
                 // A stopped Selande leaves a body, not a Daneen. Preserve the
                 // hand copy when an already-paid Misc can do the same job.
                 return Duel.Player == 0 && Duel.CurrentChain.Count == 0 && NeedDaneen() && !Grave(CardId.Misc)
@@ -476,19 +536,42 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanRebuildWithDaneen()
+        {
+            // Applied may leave only ALLOS and its two materials. Reviving
+            // Daneen with a monster effect unlocks Selande's Normal Summon
+            // and Squad, while reviving Selande directly gets just a spell.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || !appliedActivated || normalSpent ||
+                daneenFieldUsed || Bot.GetMonsterCount() != 1 || !Field(CardId.Allos) ||
+                !Grave(CardId.Daneen) || !Grave(CardId.Selande) || Hand(CardId.Raptor) || Hand(CardId.Selande) ||
+                CanRecruitWithMisc() || CanRecruitWithMisc(true) || !Searchable(CardId.Selande) ||
+                !Bot.HasInDeck(CardId.Squad) || DefaultCheckWhetherCardIdIsNegated(CardId.Daneen) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Selande) || DefaultCheckWhetherCardIdIsNegated(CardId.Squad))
+                return false;
+            // The revival costs ALLOS its attack even if negated.
+            var evolved = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.Evolved));
+            return evolved != null && evolved.Data != null &&
+                Enemy.GetMonsters().All(c => c.IsFaceup() && c.GetDefensePower() >= 0 && c.GetDefensePower() < evolved.Data.Attack);
+        }
+
         private bool AllosEffect()
         {
             if (!Ready()) return false;
             if (ActivateDescription == Util.GetStringId(CardId.Allos, 2) ||
                 (AI.SelectingEffectYn && ActivateDescription != Util.GetStringId(CardId.Allos, 1)))
                 return Bot.BattlingMonster != Card || !Card.IsAttack() || !CanAttackOver(Enemy.BattlingMonster, Card.Attack);
-            if (!Util.IsTurn1OrMain2() && !Grave(CardId.Evolved)) return false;
+            if (!Util.IsTurn1OrMain2() && !Grave(CardId.Evolved) && !CanRebuildWithDaneen()) return false;
             pendingTarget = TargetPrompt.Allos;
             return true;
         }
 
         private IList<ClientCard> ReviveWithAllos(IList<ClientCard> cards, int min, int max)
         {
+            if (min <= 1 && max == 1 && CanRebuildWithDaneen())
+            {
+                var daneen = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(CardId.Daneen));
+                if (daneen != null) return new[] { daneen };
+            }
             if (Field(CardId.Wolf) && Bot.HasInExtra(CardId.Dolkka) && !Field(CardId.Dolkka) &&
                 Bot.GetFaceupMonsters().Count(c => c.Level == 4 && IsDinosaur(c)) == 1 && min <= 1 && max >= 1)
             {
@@ -637,6 +720,9 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (!Field(CardId.Wolf))
             {
+                // Dig and both Misc activations have higher priority. If
+                // they fail, keep Selande as the second material for S:P.
+                if (StoppedPair()) return LinkPair(CardId.Squad, CardId.Daneen);
                 // Leave the Fusion in play for the opponent's turn. The
                 // replacement Daneen has no search under Droll.
                 if (DrollRecovery() && (Field(CardId.Velox) || Field(CardId.Allos)) &&
@@ -844,6 +930,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (player == 0 && card != null)
             {
+                if (card.IsCode(CardId.Daneen) && card.Location == CardLocation.MonsterZone) daneenFieldUsed = true;
                 if (card.IsCode(CardId.Applied)) appliedActivated = true;
                 if (card.IsCode(CardId.Report)) reportActivated = true;
                 if (card.IsCode(CardId.Partner) && card.Location == CardLocation.Hand) partnerActivated = true;
@@ -867,7 +954,8 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
-            normalSpent = appliedActivated = reportActivated = partnerActivated = selandeSearchUsed = veloxUsed = miscBanishUsed = false;
+            normalSpent = daneenFieldUsed = daneenFusionUsed = appliedActivated = reportActivated = partnerActivated = false;
+            selandeSearchUsed = veloxUsed = miscBanishUsed = false;
             directAttackBlocked = false;
             usedComprex = null;
             allosWithoutAttack = null;
@@ -903,6 +991,10 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Selande) &&
                 link.ActivateDescription == Util.GetStringId(CardId.Selande, 1)))
                 selandeSearchUsed = true;
+            // Daneen's search and Fusion Summon have independent limits.
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Daneen) &&
+                link.ActivateDescription == Util.GetStringId(CardId.Daneen, 1)))
+                daneenFusionUsed = true;
             ClearPrompts();
             base.OnChainEnd();
         }
@@ -1080,7 +1172,12 @@ namespace WindBot.Game.AI.Decks
                 // No Evolved search. A milled Misc supplies the third body
                 // alongside VELOX. Otherwise ALLOS can revive Daneen for I:P.
                 bool velox = Bot.LifePoints > 2000 && !Field(CardId.Velox) && offered.Any(c => c.IsCode(CardId.Velox));
-                primary = velox && (CanRecruitWithMisc() || !offered.Any(c => c.IsCode(CardId.Allos)))
+                // Applied may already have supplied ALLOS. A second copy
+                // shares its battle effect, while VELOX can interrupt next turn.
+                bool second = appliedActivated && Bot.HasInMonstersZone(CardId.Allos, faceUp: true) &&
+                    !DefaultCheckWhetherCardIdIsNegated(CardId.Velox) &&
+                    Bot.HasInDeck(CardId.Daneen, CardId.Misc, CardId.Raptor, CardId.Selande, CardId.Squad, CardId.Partner, CardId.Chairman);
+                primary = velox && (second || CanRecruitWithMisc() || !offered.Any(c => c.IsCode(CardId.Allos)))
                     ? CardId.Velox : CardId.Allos;
             }
             else if (source == CardId.Daneen) primary = CardId.Evolved;
@@ -1124,6 +1221,9 @@ namespace WindBot.Game.AI.Decks
             }
             else if (deck) cost = card.IsCode(CardId.Squad) ? 0 : 1;
             else if (card.IsExtraCard()) cost = Util.IsChainTarget(card) ? 3 : 30;
+            // Spend the temporary Daneen before the permanent Oviraptor.
+            else if (field && card.IsCode(CardId.Daneen) && source == CardId.Daneen &&
+                fusionId == CardId.Velox && appliedActivated && miscBanishUsed && DrollRecovery()) cost = 1;
             else if (field && card.IsCode(CardId.Squad, CardId.Daneen, CardId.Raptor)) cost = 2;
             else if (card.IsCode(CardId.Daneen, CardId.Raptor, CardId.Misc)) cost = 5;
             else if (card.IsCode(CardId.Partner, CardId.Selande)) cost = 12;
@@ -1258,11 +1358,11 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Daneen && hint == HintMsg.AddToHand)
             {
-                // Partner can recruit Daneen after a stopped Applied without
-                // using the Normal Summon. Selande then recruits Squad,
-                // leaving both Selande and Partner available for I:P.
+                // Both Partner and ALLOS can recruit Daneen without using
+                // the Normal Summon. Selande can then recruit Squad.
                 if (!normalSpent && !Field(CardId.Selande) && !Field(CardId.Raptor) && !Hand(CardId.Selande)
-                    && (Bot.Banished.Any(c => c.IsCode(CardId.Misc)) || Field(CardId.Partner) &&
+                    && (Bot.Banished.Any(c => c.IsCode(CardId.Misc)) ||
+                        (Field(CardId.Partner) || appliedActivated && allosWithoutAttack != null && Bot.GetMonsterCount() == 2) &&
                         !Hand(CardId.Raptor) && Bot.HasInDeck(CardId.Squad) && !DefaultCheckWhetherCardIdIsNegated(CardId.Selande)))
                     return Prefer(cards, min, max, CardId.Selande, CardId.Squad, CardId.Partner);
                 if (Field(CardId.Raptor) && !Field(CardId.Selande) && !Hand(CardId.Partner) && !partnerActivated)

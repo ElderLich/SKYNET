@@ -260,9 +260,9 @@ internal static class GMXChecks
             End();
         }
 
-        internal void Normal(ClientCard card)
+        internal void Normal(ClientCard card, int slot = 0)
         {
-            Move(card, L.MonsterZone);
+            Move(card, L.MonsterZone, slot);
             Duel.LastSummonPlayer = 0;
             Duel.SummoningCards.Add(card);
             AI.OnSummoning();
@@ -2562,6 +2562,538 @@ internal static class GMXChecks
             "Preserve the Chairman lead without " + NamedCard.Get(missing).Name);
     }
 
+    private static ClientCard FirstActivation(Fixture f, params ClientCard[] cards)
+    {
+        return FirstActivation(f, f.Duel.Turn > 1, cards);
+    }
+
+    private static ClientCard FirstActivation(Fixture f, bool canBattle, params ClientCard[] cards)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = canBattle };
+        foreach (var card in cards)
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, card.Location == L.Grave ? 1 : 0));
+        }
+        var action = f.AI.OnSelectIdleCmd(menu);
+        return action.Action == Cmd.Activate ? menu.ActivableCards[action.Index] : null;
+    }
+
+    private enum PaidMiscWindow
+    {
+        Natural, Chairman, Partner, Disabled, Droll, NoSheep, NoPartner, NoEvolved, LostRaptor, Locked, Spent, Sweep
+    }
+
+    private static void PaidMiscBeforeApplied(PaidMiscWindow window)
+    {
+        // The Graveyard effect and the spell appear together in the idle
+        // menu. Reserving Applied lets Sheep and Evolved revive together.
+        var f = new Fixture(window == PaidMiscWindow.Sweep ? 2 : 1);
+        var raptor = f.Add(C.Raptor, L.Hand);
+        f.Normal(raptor);
+        f.Resolve(raptor);
+        var misc = f.Add(C.Misc, L.Hand);
+        f.End();
+        f.Resolve(misc);
+        f.Move(misc, L.Grave);
+        f.End();
+        if (window == PaidMiscWindow.Disabled) f.Disable(raptor);
+        if (window == PaidMiscWindow.Droll) f.Droll();
+        if (window == PaidMiscWindow.NoSheep) f.Add(C.Sheep, L.Grave);
+        if (window == PaidMiscWindow.NoPartner)
+            for (int i = 0; i < 3; i++) f.Add(C.Partner, L.Grave);
+        if (window == PaidMiscWindow.NoEvolved)
+            for (int i = 0; i < 2; i++) f.Add(C.Evolved, L.Removed);
+        if (window == PaidMiscWindow.LostRaptor) f.Move(raptor, L.Grave);
+        var partner = window == PaidMiscWindow.Partner || window == PaidMiscWindow.Chairman
+            ? f.Add(C.Partner, L.Hand) : null;
+        if (window == PaidMiscWindow.Chairman)
+        {
+            var chairman = f.Add(C.Chairman, L.Hand);
+            Check(FirstActivation(f, partner, misc, chairman) == chairman,
+                "Let Chairman find Applied before committing the paid Misc");
+            f.Resolve(chairman);
+            f.Move(chairman, L.Deck);
+            f.End();
+        }
+        var applied = f.Add(C.Applied, L.Hand);
+        if (window == PaidMiscWindow.Sweep)
+        {
+            f.Enemy(0, 70095154);
+            f.Enemy(1, 59281922);
+            f.Add(C.Daneen, L.Hand);
+            var report = f.Add(C.Report, L.Hand);
+            Check(FirstActivation(f, misc, applied, report) == report,
+                "Set up COMPREX with Report before either excavation or recruitment");
+            return;
+        }
+        if (window == PaidMiscWindow.Spent)
+            f.Ash(misc, 1, () => f.Move(misc, L.Removed));
+        if (window == PaidMiscWindow.Locked)
+            f.Enemy(2, 30459350, L.SpellZone); // Imperial Iron Wall
+        if (window == PaidMiscWindow.Spent || window == PaidMiscWindow.Locked)
+        {
+            Check(FirstActivation(f, applied) == applied, "Use Applied without a legal Misc activation, window " + window);
+            return;
+        }
+        var first = partner == null ? FirstActivation(f, applied, misc) : FirstActivation(f, partner, applied, misc);
+        bool recruit = window == PaidMiscWindow.Natural || window == PaidMiscWindow.Disabled || partner != null;
+        Check(first == (recruit ? misc : applied), "Sequence paid Misc and Applied, window " + window);
+        if (!recruit) return;
+        f.AI.OnAnnounceNumber(new[] { 1 });
+        f.Link(misc, 1);
+        f.Move(misc, L.Removed);
+        f.Duel.SolvingChainIndex = 1;
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 1);
+        f.End();
+        f.Resolve(daneen);
+        f.Search(partner == null ? C.Partner : C.Squad, C.Squad, C.Selande, C.Partner);
+    }
+
+    private enum LoneAllosWindow
+    {
+        First, NoChairman, TwoChairmen, LostAllos, Misc, HandMisc, Raptor, Selande, Normal,
+        SearchUsed, FusionUsed, Droll, Full, NoSquad, NoEvolved, Stronger, Hidden
+    }
+
+    private static void LoneAllos(LoneAllosWindow window)
+    {
+        // Case 366 and 386 have an unused Normal Summon after Infinity
+        // negates Applied and the second copy makes ALLOS. A single
+        // successful Applied can also leave the same pair on turn one.
+        bool opening = window == LoneAllosWindow.First;
+        var f = new Fixture(opening ? 1 : 2);
+        f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = !opening };
+        if (window == LoneAllosWindow.Normal)
+        {
+            var old = f.Add(C.Raptor, L.Hand);
+            f.Normal(old);
+            f.Move(old, L.Grave);
+        }
+        if (window == LoneAllosWindow.SearchUsed || window == LoneAllosWindow.FusionUsed)
+        {
+            var spent = f.Add(C.Daneen);
+            f.Link(spent, window == LoneAllosWindow.SearchUsed ? 0 : 1);
+            var imperm = f.Enemy(0, C.InfiniteImpermanence, L.SpellZone);
+            f.Resolve(imperm);
+            f.Target(spent);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            f.End();
+            f.Move(imperm, L.Grave);
+            f.Move(spent, L.Grave);
+        }
+        if (!opening)
+        {
+            var infinity = f.Enemy(0, 10443957);
+            infinity.RawOverlays.Add(58069384);
+            infinity.RawOverlays.Add(46659709);
+            var first = f.Add(C.Applied, L.SpellZone);
+            f.Link(first);
+            f.Resolve(infinity);
+            infinity.RawOverlays.Remove(58069384);
+            f.Observe(infinity, attack: window == LoneAllosWindow.Stronger ? 2500 : 2300);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Move(first, L.Grave);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            f.End();
+        }
+        if (window == LoneAllosWindow.Hidden)
+            f.Duel.AddCard(L.MonsterZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        if (window == LoneAllosWindow.Misc)
+        {
+            var misc = f.Add(C.Misc, L.Hand);
+            f.Resolve(misc);
+            f.Move(misc, L.Grave);
+            f.End();
+        }
+        if (window == LoneAllosWindow.HandMisc) f.Add(C.Misc, L.Hand);
+        if (window == LoneAllosWindow.Raptor) f.Add(C.Raptor, L.Hand);
+        if (window == LoneAllosWindow.Selande) f.Add(C.Selande, L.Hand);
+        if (window == LoneAllosWindow.NoSquad)
+            for (int i = 0; i < 3; i++) f.Add(C.Squad, L.Grave);
+        if (window == LoneAllosWindow.NoEvolved)
+            for (int i = 0; i < 2; i++) f.Add(C.Evolved, L.Removed);
+        if (window == LoneAllosWindow.Full) f.Add(C.Partner);
+        if (window == LoneAllosWindow.Droll) f.Droll();
+        if (opening || window == LoneAllosWindow.TwoChairmen) f.Add(C.Chairman, L.Hand);
+        if (window == LoneAllosWindow.TwoChairmen) f.Add(C.Chairman, L.Hand);
+        if (opening || window == LoneAllosWindow.NoChairman) f.Add(C.Applied, L.Hand);
+        var applied = f.Add(C.Applied, L.SpellZone);
+        f.Resolve(applied);
+        var selande = f.Add(C.Selande, L.Grave);
+        var daneen = f.Add(C.Daneen, L.Grave);
+        var allos = f.Add(C.Allos, L.MonsterZone, 2);
+        f.End();
+        f.Move(applied, L.Grave);
+        // #2 is an ATK boost. It consumes neither the search nor the Fusion.
+        f.Link(daneen, 2);
+        if (window == LoneAllosWindow.LostAllos)
+        {
+            f.Resolve(f.Enemy(0, 82428674, L.SpellZone)); // Cybernetic Overflow
+            f.Move(allos, L.Grave);
+            f.AI.OnChainSolved(2);
+        }
+        else f.Observe(allos, attack: 3400);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        if (window == LoneAllosWindow.LostAllos)
+        {
+            Check(!f.AI.HaveSelectedCards() && f.AI.Executor.OnSelectCard(new[] { selande, daneen },
+                1, 1, HintMsg.SpSummon, false) == null, "No stale ALLOS target after Overflow removes it");
+            return;
+        }
+        bool recover = opening || window == LoneAllosWindow.NoChairman || window == LoneAllosWindow.TwoChairmen;
+        bool revive = f.Activate(allos, 1);
+        Check(revive == recover, "Check the lone ALLOS revival, window " + window);
+        if (!recover) return;
+        Check(revive && f.Pick(HintMsg.SpSummon, selande, daneen) == daneen,
+            "Revive Daneen over the excavated Selande, window " + window);
+        f.Resolve(allos, 1);
+        f.Target(daneen);
+        f.Move(daneen, L.MonsterZone, 1);
+        f.End();
+        f.Resolve(daneen);
+        f.Search(C.Selande, C.Squad, C.Partner, C.Selande);
+        var recruit = f.Add(C.Selande, L.Hand);
+        f.Normal(recruit);
+        f.Resolve(recruit);
+        Check(f.Pick(HintMsg.SpSummon, f.Card(C.Daneen), f.Card(C.Squad)).IsCode(C.Squad),
+            "Normal Selande to bring out Squad beside the revived Daneen");
+        f.End();
+    }
+
+    private enum StoppedSelandeWindow
+    {
+        Ash, Disabled, NormalFree, Empty, Droll, NoSquad, SquadInHand, NoSheep,
+        FirstAsh, FirstImperm, NoBattle, Later, AfterDuster
+    }
+
+    private static void PaidMiscWithSelande(StoppedSelandeWindow window)
+    {
+        // The same five cards in cases 605 and 606 can instead use the
+        // original Applied first line on turn one, with no battle available.
+        bool firstTurn = window == StoppedSelandeWindow.FirstAsh || window == StoppedSelandeWindow.FirstImperm;
+        var f = new Fixture(firstTurn ? 1 : window == StoppedSelandeWindow.Later ? 4 : 2);
+        if (window == StoppedSelandeWindow.AfterDuster) f.Add(C.HarpiesFeatherDuster, L.Grave);
+        if (window == StoppedSelandeWindow.NormalFree) f.Add(C.Selande);
+        else if (window != StoppedSelandeWindow.Empty)
+        {
+            var selande = f.Add(C.Selande, L.Hand);
+            f.Normal(selande);
+            if (window == StoppedSelandeWindow.Disabled || window == StoppedSelandeWindow.FirstImperm)
+            {
+                f.Link(selande);
+                var imperm = f.Enemy(0, C.InfiniteImpermanence, L.SpellZone);
+                f.Resolve(imperm);
+                f.Target(selande);
+                f.Disable(selande);
+                f.Duel.NegatedChainIndexList.Add(1);
+                f.AI.OnChainSolved(2);
+                f.Duel.SolvingChainIndex = 1;
+                f.End();
+                f.Move(imperm, L.Grave);
+            }
+            else f.Ash(selande);
+        }
+        var dig = f.Add(C.Dig, L.SpellZone);
+        f.Resolve(dig);
+        var misc = f.Add(C.Misc, L.Hand);
+        f.End();
+        f.Move(dig, L.Grave);
+        if (window == StoppedSelandeWindow.Droll) f.Droll();
+        f.Resolve(misc);
+        f.Move(misc, L.Grave);
+        f.End();
+        if (window == StoppedSelandeWindow.NoSquad)
+            for (int i = 0; i < 3; i++) f.Add(C.Squad, L.Grave);
+        if (window == StoppedSelandeWindow.NoSheep) f.Add(C.Sheep, L.Removed);
+        var first = f.Add(C.Applied, L.Hand);
+        var second = f.Add(C.Applied, L.Hand);
+        var chairman = window == StoppedSelandeWindow.AfterDuster ? null : f.Add(C.Chairman, L.Hand);
+        if (window == StoppedSelandeWindow.SquadInHand)
+        {
+            var squad = f.Add(C.Squad, L.Hand);
+            Check(FirstActivation(f, first, second, misc, squad) == squad, "Keep a directly offered Squad ahead of Misc");
+            return;
+        }
+        bool recruit = window == StoppedSelandeWindow.Ash || window == StoppedSelandeWindow.Disabled ||
+            window == StoppedSelandeWindow.AfterDuster;
+        bool canBattle = !firstTurn && window != StoppedSelandeWindow.NoBattle;
+        var play = chairman == null ? FirstActivation(f, canBattle, first, second, misc)
+            : FirstActivation(f, canBattle, chairman, first, second, misc);
+        Check(recruit ? play == misc : play == first || play == second,
+            "Sequence paid Misc with two Applied after Selande, window " + window);
+        if (!recruit) return;
+        f.AI.OnAnnounceNumber(new[] { 1 });
+        f.Link(misc, 1);
+        f.Move(misc, L.Removed);
+        f.Duel.SolvingChainIndex = 1;
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 1);
+        f.End();
+        f.Resolve(daneen);
+        f.Search(C.Squad, C.Partner, C.Squad, C.Chairman);
+    }
+
+    private enum DoubleStop
+    {
+        Dig, Hand, Grave, NoStarter, DigStopped, MiscStopped, Droll, IronWall, NoDaneen, NoEvolved,
+        FusionSpent, LiveDaneen, LiveSquad, Converted, NoKnight, Later, NormalFree, DisabledSelande,
+        Applied, Report, Partner, Chairman
+    }
+
+    private static void StopWithImperm(Fixture f, ClientCard card, int effect)
+    {
+        f.Link(card, effect);
+        if (card.IsCode(C.Squad)) f.Target(card);
+        var imperm = f.Enemy(0, C.InfiniteImpermanence, L.SpellZone);
+        f.Resolve(imperm);
+        f.Target(card);
+        f.Disable(card);
+        f.Duel.NegatedChainIndexList.Add(1);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        f.Move(imperm, L.Grave);
+    }
+
+    private static void DoubleInterruption(DoubleStop window)
+    {
+        // Two Impermanences stopped Daneen's search and Squad's race
+        // change. Daneen's Fusion is separately limited once per turn.
+        var f = new Fixture(window == DoubleStop.Later ? 3 : 1);
+        var dig = f.Add(C.Dig, L.Hand);
+        var spare = f.Add(C.Raptor, L.Hand);
+        f.Add(C.Raigeki, L.Hand);
+        var squad = f.Add(C.Squad, L.Hand);
+        var selande = f.Add(C.Selande, L.Hand);
+        if (window == DoubleStop.NormalFree) f.Move(selande, L.MonsterZone, 2);
+        else f.Normal(selande, 2);
+        if (window != DoubleStop.NormalFree) f.Resolve(selande);
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 1);
+        if (window != DoubleStop.NormalFree) f.End();
+        if (window == DoubleStop.DisabledSelande) f.Disable(selande);
+        if (window == DoubleStop.LiveDaneen) f.Ash(daneen);
+        else StopWithImperm(f, daneen, window == DoubleStop.FusionSpent ? 1 : 0);
+        f.Resolve(squad);
+        f.Move(squad, L.MonsterZone, 3);
+        f.End();
+        if (window == DoubleStop.Converted) f.ChangeRace(squad);
+        else if (window != DoubleStop.LiveSquad) StopWithImperm(f, squad, 1);
+
+        if (window == DoubleStop.Droll) f.Droll();
+        if (window == DoubleStop.IronWall) f.Enemy(1, 30459350, L.SpellZone);
+        if (window == DoubleStop.NoDaneen)
+            for (int i = 0; i < 2; i++) f.Add(C.Daneen, L.Grave);
+        if (window == DoubleStop.NoEvolved)
+            for (int i = 0; i < 2; i++) f.Add(C.Evolved, L.Removed);
+        if (window == DoubleStop.NoKnight) f.Add(C.LittleKnight, L.Removed);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        foreach (int id in new[] { C.LittleKnight, C.Masquerena, C.Princess, C.Sheep })
+        {
+            if (id == C.LittleKnight && window == DoubleStop.NoKnight) continue;
+            var link = f.Extra(id);
+            link.ActionIndex[(int)Cmd.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(link);
+        }
+        bool noDig = window == DoubleStop.NoStarter || window == DoubleStop.DigStopped ||
+            window == DoubleStop.MiscStopped || window == DoubleStop.NoKnight;
+        if (noDig)
+        {
+            if (window == DoubleStop.DigStopped)
+            {
+                f.Move(dig, L.SpellZone);
+                f.Ash(dig);
+            }
+            f.Move(dig, L.Grave);
+        }
+        if (window == DoubleStop.MiscStopped)
+        {
+            var stopped = f.Add(C.Misc, L.Grave);
+            f.Ash(stopped, 1, () => f.Move(stopped, L.Removed));
+        }
+        if (window == DoubleStop.Report)
+            f.Add(C.Report, L.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        ClientCard alternative = null;
+        if (window == DoubleStop.Hand) alternative = f.Add(C.Misc, L.Hand);
+        if (window == DoubleStop.Grave) alternative = f.Add(C.Misc, L.Grave);
+        if (window == DoubleStop.Applied) alternative = f.Add(C.Applied, L.Hand);
+        if (window == DoubleStop.Chairman) alternative = f.Add(C.Chairman, L.Hand);
+        if (window == DoubleStop.Partner) alternative = f.Add(C.Partner, L.Hand);
+        if (window == DoubleStop.LiveDaneen) alternative = daneen;
+        if (window == DoubleStop.LiveSquad) alternative = squad;
+        foreach (var card in new[] { noDig ? null : dig, window == DoubleStop.FusionSpent ? null : daneen, alternative })
+        {
+            if (card == null || menu.ActivableCards.Contains(card)) continue;
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, card.Location == L.Hand ? 0 : 1));
+        }
+        var action = f.AI.OnSelectIdleCmd(menu);
+        if (window == DoubleStop.Dig || alternative != null)
+        {
+            Check(action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == (alternative ?? dig),
+                "Choose the productive action after interruption, window " + window);
+            if (window == DoubleStop.Dig) FreshDaneen(f, dig, daneen, spare);
+            return;
+        }
+        if (window == DoubleStop.Later || window == DoubleStop.Report || window == DoubleStop.NoKnight ||
+            window == DoubleStop.NormalFree || window == DoubleStop.DisabledSelande ||
+            window == DoubleStop.Converted)
+        {
+            Check(action.Action == Cmd.ToEndPhase && !f.AI.HaveSelectedCards(),
+                "Do not force a second Daneen or I:P, window " + window);
+            return;
+        }
+        var pair = f.AI.OnSelectCard(new[] { selande, squad, daneen }, 2, 2, HintMsg.LinkMaterial, false);
+        Check(action.Action == Cmd.SpSummon && menu.SpecialSummonableCards[action.Index].IsCode(C.Masquerena) &&
+            pair.Contains(squad) && pair.Contains(daneen), "Keep Selande beside I:P, window " + window);
+    }
+
+    private static void FreshDaneen(Fixture f, ClientCard dig, ClientCard stopped, ClientCard spare)
+    {
+        f.Move(dig, L.SpellZone);
+        f.Resolve(dig);
+        f.Search(C.Misc, C.Daneen, C.Raptor, C.Misc);
+        f.Move(dig, L.Grave);
+        var misc = f.Add(C.Misc, L.Hand);
+        Check(f.AI.OnSelectChain(new[] { misc }, new[] { f.Desc(misc, 0) }, new[] { false }, 0) == 0,
+            "Discard the searched Misc after both field effects are negated");
+        f.Resolve(misc);
+        f.Move(misc, L.Grave);
+        f.End();
+        Check(f.Activate(misc, 1) && f.AI.OnAnnounceNumber(new[] { 1 }) == 0,
+            "Banish one Misc to recruit a new Daneen");
+        f.Link(misc, 1);
+        f.Move(misc, L.Removed);
+        f.Duel.SolvingChainIndex = 1;
+        var fresh = f.Add(C.Daneen);
+        f.End();
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        foreach (var card in new[] { stopped, fresh })
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, 1));
+        }
+        var action = f.AI.OnSelectIdleCmd(menu);
+        Check(action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == fresh,
+            "Only the fresh copy can resolve the unused Daneen Fusion");
+        f.Resolve(fresh, 1);
+        Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Allos), f.Extra(C.Evolved)).IsCode(C.Evolved),
+            "Take Evolved after the second Daneen arrives");
+        var first = f.Pick(HintMsg.FusionMaterial, spare, fresh, stopped);
+        var second = f.Pick(HintMsg.FusionMaterial, spare, first == fresh ? stopped : fresh);
+        Check(first == fresh && second == stopped || first == stopped && second == fresh,
+            "Fuse both field Daneens and leave Oviraptor in hand");
+        f.End();
+    }
+
+    private static void MiscResponse(int opponent, bool firstPaid)
+    {
+        var f = new Fixture();
+        var raptor = f.Add(C.Raptor);
+        var spare = f.Add(C.Misc, L.Hand);
+        if (firstPaid)
+        {
+            var first = f.Add(C.Misc, L.Hand);
+            f.Link(first);
+            f.Move(first, L.Grave);
+        }
+        bool trap = opponent == C.InfiniteImpermanence;
+        var response = f.Enemy(0, opponent, trap ? L.SpellZone : L.Hand);
+        f.Link(response);
+        if (!trap) f.Move(response, L.Grave);
+        if (opponent != 94145021) f.Target(raptor);
+        int answer = f.AI.OnSelectChain(new[] { spare }, new[] { f.Desc(spare, 0) }, new[] { false }, 0);
+        bool skip = opponent == 94145021 && firstPaid;
+        Check(answer == (skip ? -1 : 0), "Check a second Misc against " + response.Name +
+            (firstPaid ? " after paying the first" : " with no pending protection"));
+    }
+
+    private enum DrollPayoff { Raptor, Spare, Daneen, NoVelox, LowLife, Negated }
+
+    private static void AppliedUnderDroll(DrollPayoff window)
+    {
+        // Cases 608 and 610. Applied used the second Oviraptor. The first
+        // one remains alongside ALLOS after Selande is revived.
+        var f = new Fixture();
+        var raptor = f.Add(C.Raptor, L.Hand);
+        f.Normal(raptor);
+        f.Resolve(raptor);
+        var misc = f.Add(C.Misc, L.Hand);
+        f.End();
+        var spare = window == DrollPayoff.Spare ? f.Add(C.Misc, L.Hand) : null;
+        f.Link(misc);
+        f.Move(misc, L.Grave);
+        var bird = f.Enemy(0, 94145021, L.Hand);
+        f.Link(bird);
+        f.Move(bird, L.Grave);
+        if (window == DrollPayoff.Negated)
+        {
+            var called = f.Add(C.CalledByTheGrave, L.SpellZone);
+            f.Resolve(called);
+            f.Target(bird);
+            f.Move(bird, L.Removed);
+            f.Duel.NegatedChainIndexList.Add(2);
+            f.AI.OnChainSolved(3);
+            f.Move(called, L.Grave);
+        }
+        f.Duel.SolvingChainIndex = 2;
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        var applied = f.Add(C.Applied, L.SpellZone);
+        f.Resolve(applied);
+        var selande = f.Add(C.Selande, L.Grave);
+        var other = f.Add(window == DrollPayoff.Daneen ? C.Daneen : C.Raptor, L.Grave);
+        var allos = f.Add(C.Allos, L.MonsterZone, 2);
+        f.End();
+        f.Move(applied, L.Grave);
+        if (window == DrollPayoff.Daneen)
+        {
+            f.Resolve(other, 2);
+            f.Observe(allos, attack: 3400);
+            f.End();
+        }
+        Check(f.Activate(allos, 1) && f.Pick(HintMsg.SpSummon, other, selande) == selande,
+            "Revive Selande after Applied sent " + other.Name + ", window " + window);
+        f.Resolve(allos, 1);
+        f.Target(selande);
+        f.Move(selande, L.MonsterZone, 1);
+        f.End();
+        if (window == DrollPayoff.Daneen)
+        {
+            Check(!f.Activate(misc, 1), "Keep Misc in the Graveyard when Applied already sent Daneen under Droll");
+            return;
+        }
+        Check(f.Activate(misc, 1), "Recruit Daneen when Applied sent the spare Oviraptor, window " + window);
+        f.AI.OnAnnounceNumber(new[] { 1 });
+        f.Link(misc, 1);
+        f.Move(misc, L.Removed);
+        f.Duel.SolvingChainIndex = 1;
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 3);
+        f.End();
+        if (window == DrollPayoff.LowLife) f.Bot.LifePoints = 2000;
+        f.Resolve(daneen, 1);
+        var extra = new[] { f.Extra(C.Evolved), f.Extra(C.Allos), f.Extra(C.Velox), f.Extra(C.Comprex) }
+            .Where(c => window != DrollPayoff.NoVelox || !c.IsCode(C.Velox)).ToArray();
+        var fusion = f.Pick(HintMsg.SpSummon, extra);
+        int expected = window == DrollPayoff.Negated ? C.Evolved :
+            window == DrollPayoff.NoVelox || window == DrollPayoff.LowLife ? C.Allos : C.Velox;
+        Check(fusion.IsCode(expected), "Choose " + NamedCard.Get(expected).Name + " beside ALLOS, window " + window);
+        if (window != DrollPayoff.Spare && window != DrollPayoff.Raptor) return;
+        var materials = new[] { allos, spare, raptor, selande, daneen }.Where(c => c != null).ToArray();
+        var first = f.Pick(HintMsg.FusionMaterial, materials);
+        var next = materials.Where(c => c != first && (first == selande || c == selande || c == allos)).ToArray();
+        var second = f.Pick(HintMsg.FusionMaterial, next);
+        Check(first == selande && second == daneen || first == daneen && second == selande,
+            "Keep ALLOS, Oviraptor and any spare Misc when fusing VELOX, window " + window);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -2646,6 +3178,20 @@ internal static class GMXChecks
             ReportWithoutStarter(id);
         foreach (int missing in new[] { 0, C.Report, C.Daneen })
             ChairmanLead(missing);
+        foreach (PaidMiscWindow window in Enum.GetValues(typeof(PaidMiscWindow)))
+            PaidMiscBeforeApplied(window);
+        foreach (LoneAllosWindow window in Enum.GetValues(typeof(LoneAllosWindow)))
+            LoneAllos(window);
+        foreach (StoppedSelandeWindow window in Enum.GetValues(typeof(StoppedSelandeWindow)))
+            PaidMiscWithSelande(window);
+        foreach (DoubleStop window in Enum.GetValues(typeof(DoubleStop)))
+            DoubleInterruption(window);
+        MiscResponse(94145021, true);
+        MiscResponse(94145021, false);
+        MiscResponse(C.InfiniteImpermanence, true);
+        MiscResponse(C.EffectVeiler, true);
+        foreach (DrollPayoff window in Enum.GetValues(typeof(DrollPayoff)))
+            AppliedUnderDroll(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
