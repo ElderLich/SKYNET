@@ -1295,6 +1295,93 @@ internal sealed class DarkTimeWizardChecks
             && !_ai.HaveSelectedCards(), "after Ash keep the cost paid and set Last for the surviving Panther");
     }
 
+    private void KnightWithRedEyes(bool spentDark, bool haveDragon, bool haveExceed)
+    {
+        _duel.Turn = 1;
+        var dragon = haveDragon ? Place(RedEyes, CardLocation.Hand) : null;
+        var fisherman = Place(Fisherman, CardLocation.Hand);
+        Place(Wizard, CardLocation.Hand);
+        Place(18144506, CardLocation.Hand);
+        if (!haveExceed)
+        {
+            foreach (var target in Bot.ExtraDeck.Where(c => c.Id == Exceed).ToList())
+                Bot.ExtraDeck.Remove(target);
+        }
+        if (spentDark)
+        {
+            var dark = Place(Dark, CardLocation.SpellZone);
+            Chain(dark, Dark * 16);
+            _duel.SolvingChainIndex = 1;
+            Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Panther), Card(Knight)).Id == Knight,
+                "Dark acquires Knight with Fisherman available for its reveal");
+            End();
+            Bot.SpellZone[0] = null;
+            dark.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(dark);
+        }
+        var knight = Place(Knight, CardLocation.Hand);
+        Check(_ai.OnSelectEffectYn(knight, Knight * 16), "start Knight with a legal Fisherman reveal");
+        Chain(knight, Knight * 16);
+        Check(Pick(HintMsg.Confirm, fisherman) == fisherman, "reveal the offered Fisherman");
+        Bot.Hand.Remove(knight);
+        knight.Location = CardLocation.MonsterZone;
+        Bot.MonsterZone[0] = knight;
+        End();
+        Chain(knight, Knight * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        var offered = new[] { Card(Robber), Card(Box), Card(Sleepy), Card(Dark), Card(Dice), Card(Magic) };
+        var first = Pick(HintMsg.AddToHand, offered);
+        var rest = _ai.OnSelectCard(offered.Where(c => c.Id != first.Id).Reverse().ToList(),
+            0, 1, HintMsg.AddToHand, true);
+        var pair = new[] { first.Id }.Concat(rest.Select(c => c.Id)).OrderBy(id => id);
+        if (!spentDark || !haveDragon || !haveExceed)
+        {
+            Check(pair.SequenceEqual(new[] { Dark, Robber }),
+                !spentDark ? "keep the Dark and Robber line before Dark searches"
+                    : !haveDragon ? "keep the default pair without Red-Eyes"
+                    : "keep the default pair with no Exceed left");
+            End();
+            return;
+        }
+        Check(pair.SequenceEqual(new[] { Dice, Magic }),
+            "Knight searches Last and Dice when Dark has searched and Red-Eyes is in hand");
+        var magic = Place(Magic, CardLocation.Hand);
+        var dice = Place(Dice, CardLocation.Hand);
+        Check(Pick(HintMsg.Discard, Bot.Hand.ToArray()) == dice,
+            "discard live GY Dice and preserve both the Fusion spell and Red-Eyes");
+        Bot.Hand.Remove(dice);
+        dice.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(dice);
+        End();
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16), "activate the fetched Last with a real Red-Eyes");
+        Bot.Hand.Remove(magic);
+        magic.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = magic;
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, Bot.ExtraDeck.First(c => c.Id == Queen),
+            Bot.ExtraDeck.First(c => c.Id == Exceed)).Id == Exceed,
+            "choose Exceed instead of consuming Knight and Fisherman for Queen");
+        Check(Pick(HintMsg.FusionMaterial, fisherman, knight, dragon) == dragon,
+            "select the real Red-Eyes with a choice of two listed partners");
+        Check(Pick(HintMsg.FusionMaterial, knight, fisherman) == fisherman,
+            "keep Knight on the field when Fisherman can fuse from hand");
+        End();
+    }
+
+    private void SoleKnightPartner()
+    {
+        Place(Knight, CardLocation.MonsterZone);
+        Place(RedEyes, CardLocation.Hand);
+        var magic = Place(Magic, CardLocation.Hand);
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16), "Knight alone on the field can partner a hand Red-Eyes");
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, Bot.ExtraDeck.Where(c => c.Id == Exceed).ToArray()).Id == Exceed,
+            "Last makes Exceed without requiring another Joey card in hand");
+        End();
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1353,6 +1440,11 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().PantherBeforeQueen(false, false);
         new DarkTimeWizardChecks().PantherBeforeQueen(true, false, true);
         new DarkTimeWizardChecks().PantherBeforeQueen(true, false);
+        new DarkTimeWizardChecks().SoleKnightPartner();
+        new DarkTimeWizardChecks().KnightWithRedEyes(false, true, true);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, true, false);
+        new DarkTimeWizardChecks().KnightWithRedEyes(true, true, true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

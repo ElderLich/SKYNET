@@ -207,5 +207,66 @@
     ],
     "board": ["Swiftwind Panther Warrior", "Alligator's Dragon Knight", "Invincible Rocket Warrior"],
     "spells": ["Reversal Box", "Last Time Magic"]
+  },
+  {
+    "name": "Knight finds Last Time Magic with Red-Eyes in hand",
+    "first": true,
+    "hand": [
+      "Dark Time Wizard",
+      "Red-Eyes Black Dragon",
+      "Fisherman of Legend",
+      "Harpie's Feather Duster",
+      "Time Wizard"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Dark Time Wizard", "SpellZone"],
+      ["Alligator's Dragon Knight", "Hand"],
+      ["Dark Time Wizard", "Grave"],
+      ["Alligator's Dragon Knight", "MonsterZone"],
+      ["Last Time Magic", "Hand"],
+      ["Graceful & Skull Dice", "Grave"],
+      ["Last Time Magic", "SpellZone"],
+      ["Red-Eyes Black Dragon", "Grave"],
+      ["Red-Eyes Black Dragon Exceed", "MonsterZone"],
+      ["Last Time Magic", "Grave"],
+      ["Fisherman of Legend", "MonsterZone"],
+      ["Last Time Magic", "Removed"]
+    ],
+    "board": ["Red-Eyes Black Dragon Exceed"]
+  },
+  {
+    "name": "Knight opens the Rocket and Queen route with Dark still available",
+    "first": true,
+    "hand": [
+      "Alligator's Dragon Knight",
+      "Red-Eyes Black Dragon",
+      "Fisherman of Legend",
+      "Harpie's Feather Duster",
+      "Time Wizard"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Alligator's Dragon Knight", "MonsterZone"],
+      ["Foolish Graverobber", "Hand"],
+      ["Dark Time Wizard", "Hand"],
+      ["Foolish Graverobber", "Grave"],
+      ["Dark Time Wizard", "SpellZone"],
+      ["Invincible Rocket Warrior", "Hand"],
+      ["Dark Time Wizard", "Grave"],
+      ["Reversal Box", "Grave"],
+      ["Foolish Graverobber", "Removed"],
+      ["Reversal Box", "SpellZone"],
+      ["Invincible Rocket Warrior", "MonsterZone"],
+      ["Invincible Rocket Warrior", "Grave"],
+      ["Alligator's Dragon Knight", "Grave"],
+      ["The Legendary Insect Queen", "MonsterZone"],
+      ["Invincible Rocket Warrior", "Hand"],
+      ["Foolish Graverobber", "Hand"],
+      ["Invincible Rocket Warrior", "MonsterZone"],
+      ["Foolish Graverobber", "SpellZone"]
+    ],
+    "board": ["Invincible Rocket Warrior", "The Legendary Insect Queen"],
+    "spells": ["Reversal Box", "Foolish Graverobber"]
   }
 ]

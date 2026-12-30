@@ -270,7 +270,8 @@ namespace WindBot.Game.AI.Decks
                 if (choices.Count == 0 || (MentionsDark(choices[0]) && !own.Any(MentionsDark)))
                     choices.AddRange(own.Where(c => c.CurrentCode == CardId.RedEyes).Take(1));
                 if (choices.Count < 2)
-                    choices.AddRange(own.Where(MentionsDark).Except(choices).OrderBy(MaterialCost).Take(1));
+                    choices.AddRange(own.Where(MentionsDark).Except(choices).OrderBy(MaterialCost)
+                        .ThenByDescending(c => c.Location == CardLocation.Hand).Take(1));
             }
             else
                 choices.AddRange(own.Where(QueenMaterial).OrderBy(MaterialCost));
@@ -564,8 +565,18 @@ namespace WindBot.Game.AI.Decks
                 && ((Hand(CardId.Panther) && !Field(CardId.Panther)) || (Field(CardId.Panther) && Grave(CardId.Sleepy)));
         }
 
+        private bool KnightCanFuseAfterSearch()
+        {
+            return _searched && Field(CardId.Knight) && Bot.HasInExtra(CardId.Exceed)
+                && Bot.Hand.Concat(Bot.GetMonsters()).Any(c => c.CurrentCode == CardId.RedEyes && !c.IsCode(CardId.Knight));
+        }
+
         private int[] KnightSearchOrder()
         {
+            // Once Dark has found Knight, use a real Red-Eyes for Exceed and
+            // put Dice in the GY for the next opposing summon.
+            if (KnightCanFuseAfterSearch() && !Hand(CardId.LastTimeMagic) && Bot.HasInDeck(CardId.LastTimeMagic))
+                return new[] { CardId.LastTimeMagic, CardId.Dice, CardId.Robber, CardId.Box, CardId.Sleepy, CardId.Dark };
             if (KnightTraps())
                 return new[] { CardId.Robber, CardId.Box, CardId.LastTimeMagic, CardId.Sleepy, CardId.Dark, CardId.Dice };
             if (Hand(CardId.Dark) && !_searched)
@@ -658,6 +669,8 @@ namespace WindBot.Game.AI.Decks
                     }
                     if (hint == HintMsg.Discard)
                     {
+                        if (KnightCanFuseAfterSearch() && Hand(CardId.LastTimeMagic) && Hand(CardId.Dice))
+                            return Prefer(cards, min, max, CardId.Dice);
                         if (KnightTraps() && Hand(CardId.Panther) && Hand(CardId.Robber) && Hand(CardId.Box))
                             return Prefer(cards, min, max, CardId.Panther);
                         var duplicate = cards.FirstOrDefault(c => c.Controller == 0 && Bot.Hand.Count(h => h.IsCode(c.Id)) > 1);
