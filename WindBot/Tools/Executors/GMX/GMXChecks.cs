@@ -64,7 +64,7 @@ internal static class GMXChecks
             return card;
         }
 
-        private void Observe(ClientCard card, int race = 0, bool disabled = false)
+        internal void Observe(ClientCard card, int race = 0, bool disabled = false, int? attack = null)
         {
             var data = card.Data;
             if (data == null) throw new InvalidDataException("Missing card " + card.RawId);
@@ -77,7 +77,7 @@ internal static class GMXChecks
                 writer.Write(data.IsExtraCard() && !data.HasType(CardType.Fusion) ? 0 : data.Level);
                 writer.Write(data.Attribute);
                 writer.Write(race == 0 ? data.Race : race);
-                writer.Write(data.Attack);
+                writer.Write(attack ?? data.Attack);
                 writer.Write(data.Defense);
                 if (disabled) writer.Write(1); // STATUS_DISABLED
                 writer.Write(data.HasType(CardType.Link) ? data.Level : 0);
@@ -1449,7 +1449,7 @@ internal static class GMXChecks
         var normal = f.Enemy(1, 25801745);
         f.Link(normal);
         Check(f.AI.OnSelectChain(new[] { dolkka, imperm }, new[] { f.Desc(dolkka, 0), f.Desc(imperm, 0) },
-            new[] { false, false }) == 1 && f.Pick(HintMsg.Target, guardian, normal) == normal,
+            new[] { false, false }) == 1 && f.Pick(HintMsg.Disable, guardian, normal) == normal,
             "Answer the new Lo with Imperm before spending Dolkka");
         imperm.Position = (int)CardPosition.FaceUpAttack;
         f.Link(imperm);
@@ -1594,6 +1594,64 @@ internal static class GMXChecks
         }
     }
 
+    private enum ImpermWindow { Ready, Short, NoBattle, Defense, TwoFoes, Dolkka, Partner, Blocked, OtherColumn, NoVelox }
+
+    private static void ImpermBeforeBattle(ImpermWindow window)
+    {
+        // Case 10. Two Daneen boosts on VELOX and one on ALLOS.
+        // Current damage is 3500 + 3400 + 1600 - 300 = 8200.
+        var f = new Fixture(3);
+        var allos = f.Add(C.Allos);
+        f.Observe(allos, attack: 3400);
+        if (window != ImpermWindow.NoVelox)
+            f.Observe(f.Add(C.Velox, L.MonsterZone, 1), attack: 3500);
+        var knight = f.Add(C.LittleKnight, L.MonsterZone, 5);
+        var trap = f.Add(C.InfiniteImpermanence, L.SpellZone, 2);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        var blocker = f.Enemy(0, window == ImpermWindow.Defense ? C.Daneen : 41999284); // Linkuriboh
+        if (window == ImpermWindow.Defense) blocker.Position = (int)CardPosition.FaceUpDefence;
+        if (window == ImpermWindow.TwoFoes) f.Enemy(1, C.Daneen);
+        if (window == ImpermWindow.Dolkka) f.Add(C.Dolkka, L.MonsterZone, 2).RawOverlays.Add(C.Misc);
+        if (window == ImpermWindow.Partner)
+        {
+            var partner = f.Add(C.Partner, L.Hand);
+            f.Resolve(partner);
+            f.Move(partner, L.MonsterZone, 2);
+            f.End();
+        }
+        if (window == ImpermWindow.Blocked || window == ImpermWindow.OtherColumn)
+        {
+            int column = window == ImpermWindow.Blocked ? 2 : 1;
+            var previous = f.Enemy(column, C.InfiniteImpermanence, L.SpellZone);
+            f.Resolve(previous);
+            f.Target(knight);
+            f.Disable(knight);
+            f.AI.OnHintZone(1, 0x100 << column);
+            f.Move(previous, L.Grave);
+            f.End();
+        }
+        f.Duel.Fields[1].LifePoints = window == ImpermWindow.Short ? 8201 :
+            window == ImpermWindow.NoVelox ? 4000 : window == ImpermWindow.Ready ? 8200 : 7000;
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = window != ImpermWindow.NoBattle };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(trap);
+        menu.ActivableDescs.Add(f.Desc(trap, 0));
+        bool use = window == ImpermWindow.Ready || window == ImpermWindow.OtherColumn;
+        Check((f.AI.OnSelectIdleCmd(menu).Action == Cmd.Activate) == use, "Imperm before Battle, window " + window);
+        if (window != ImpermWindow.Ready) return;
+        Check(f.AI.HaveSelectedCards() && f.Pick(HintMsg.Disable, blocker) == blocker,
+            "Target Linkuriboh before it can Tribute itself on attack announcement");
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        f.Resolve(trap);
+        f.Target(blocker);
+        f.Disable(blocker);
+        f.Move(trap, L.Grave);
+        f.End();
+        f.Add(C.Evolved, L.Grave);
+        Check(BattleOrEffect(f, allos) == Cmd.ToBattlePhase,
+            "Attack over the disabled Linkuriboh before giving up ALLOS's attack");
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1641,6 +1699,8 @@ internal static class GMXChecks
         AllosBattle();
         AllosCost();
         AllosDestruction();
+        foreach (ImpermWindow window in Enum.GetValues(typeof(ImpermWindow)))
+            ImpermBeforeBattle(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

@@ -75,7 +75,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Velox, VeloxEffect);
             AddExecutor(ExecutorType.Activate, CardId.Report, ReportBeforeLink);
             AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
-            AddExecutor(ExecutorType.GoToBattlePhase, PreserveAttackers);
+            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ImpermBeforeBattle);
+            AddExecutor(ExecutorType.GoToBattlePhase, () => PreserveAttackers(false));
             AddExecutor(ExecutorType.Activate, CardId.Selande, SelandeEffect);
             // Chain Evolved or Partner to Sheep so the revival resolves first.
             AddExecutor(ExecutorType.Activate, CardId.Sheep, Ready);
@@ -125,7 +126,23 @@ namespace WindBot.Game.AI.Decks
             FinishRoutes();
         }
 
-        private bool PreserveAttackers()
+        private bool ImpermBeforeBattle()
+        {
+            // A blocker that Tributes itself on attack announcement will no
+            // longer be a legal target then. Act before declaring the attack.
+            if (!Ready() || Card.Location != CardLocation.SpellZone || Duel.CurrentChain.Count != 0 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || Enemy.GetMonsterCount() != 1 ||
+                !Field(CardId.Allos) || !Field(CardId.Velox) || DefaultCheckWhetherSpellActivateWillBeNegated(Card) ||
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Dolkka) && c.HasXyzMaterial() &&
+                    !DefaultCheckWhetherCardIsNegated(c))) return false;
+            var target = Enemy.GetFaceupMonsters().FirstOrDefault();
+            if (target == null || !target.HasType(CardType.Effect) || DefaultCheckWhetherCardIsNegated(target) ||
+                target.IsShouldNotBeTarget() || target.IsShouldNotBeSpellTrapTarget() || !PreserveAttackers(true)) return false;
+            AI.SelectCard(target);
+            return true;
+        }
+
+        private bool PreserveAttackers(bool beforeImperm)
         {
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || partnerActivated || directAttackBlocked ||
                 (!Field(CardId.Comprex) && !Field(CardId.Allos)) || Enemy.GetMonsterCount() > 1) return false;
@@ -137,18 +154,20 @@ namespace WindBot.Game.AI.Decks
             {
                 int largest = attacks.DefaultIfEmpty().Max();
                 // Reserve the largest attack for an unknown blocker. Count
-                // battle damage only against a weaker visible Normal Monster.
+                // damage against a weaker Normal Monster or after negation.
                 if (blocker.IsFacedown()) pressure -= largest;
-                else if (CanAttackOver(blocker, largest)) pressure -= blocker.Attack;
+                else if (CanAttackOver(blocker, largest, beforeImperm)) pressure -= blocker.Attack;
                 else return false;
             }
             return Enemy.LifePoints > 0 && pressure >= Enemy.LifePoints;
         }
 
-        private static bool CanAttackOver(ClientCard blocker, int attack)
+        private bool CanAttackOver(ClientCard blocker, int attack, bool beforeImperm = false)
         {
-            return blocker != null && blocker.IsFaceup() && blocker.IsAttack() && blocker.HasType(CardType.Normal) &&
-                !blocker.HasType(CardType.Effect) && blocker.Attack >= 0 && blocker.Attack < attack;
+            if (blocker == null || !blocker.IsFaceup() || !blocker.IsAttack() ||
+                blocker.Attack < 0 || blocker.Attack >= attack) return false;
+            if (!blocker.HasType(CardType.Effect)) return blocker.HasType(CardType.Normal);
+            return (beforeImperm || blocker.IsDisabled()) && Field(CardId.Allos) && Field(CardId.Velox);
         }
 
         private static bool CanDisable(ClientCard card)
