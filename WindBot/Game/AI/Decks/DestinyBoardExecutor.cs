@@ -74,6 +74,7 @@ namespace WindBot.Game.AI.Decks
 
             // Other card references
             public const int Crow = 24508238; // D.D. Crow
+            public const int Foolish = 81439173; // Foolish Burial
         }
 
         private static readonly int[] Letters = { CardId.I, CardId.N, CardId.A, CardId.L };
@@ -117,6 +118,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Rhino, RhinoEffect);
             AddExecutor(ExecutorType.Activate, CardId.TourGuide, AlwaysEffect);
             AddExecutor(ExecutorType.Activate, CardId.Zorc, ZorcEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Foolish, FoolishEffect);
             AddExecutor(ExecutorType.Activate, CardId.SpiralWave, SpiralWaveEffect);
             AddExecutor(ExecutorType.Activate, CardId.KaDiabound, KaEffect);
             AddExecutor(ExecutorType.Activate, CardId.Ruler, RulerEffect);
@@ -261,6 +263,11 @@ namespace WindBot.Game.AI.Decks
             return Accept(0);
         }
         private bool RhinoEffect() { return !Used(CardId.Rhino, 0) && Accept(0); }
+        private bool FoolishEffect()
+        {
+            return Bot.Deck.Count > 0 && !DefaultSpellWillBeNegated(Card)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck) && Accept(-1);
+        }
         private bool MatchesEffect(int offset)
         {
             // Some trigger offers carry no description. Each of these cards
@@ -924,7 +931,7 @@ namespace WindBot.Game.AI.Decks
         }
         private double MillScore(ClientCard c)
         {
-            if (c.Id == CardId.Rhino && !Used(CardId.Rhino, 0)) return 200;
+            if (c.Id == CardId.Rhino && !Used(CardId.Rhino, 0) && !DefaultCheckWhetherCardIdIsNegated(CardId.Rhino)) return 200;
             if (c.Id == CardId.Ruler && !Bot.Graveyard.Any(x => x.Id == CardId.Ruler)
                 && (HasHand(CardId.Reborn) || HasHand(CardId.Malice) || HasHand(CardId.Banishment))) return 170;
             if (c.Id == CardId.Malice && !Bot.Graveyard.Any(x => x.Id == CardId.Malice)) return 130;
@@ -1064,7 +1071,7 @@ namespace WindBot.Game.AI.Decks
             {
                 return Pick(cards, cards.OrderByDescending(c => c.Id == CardId.Octhros && !HasHand(CardId.Ruler) ? 200 : c.Id == CardId.Rhino ? 160 : c.Id == CardId.Octhros ? 150 : 20), min, max, cancelable, false);
             }
-            if (source == CardId.Rhino || source == CardId.Cherubini && hint == HintMsg.ToGrave)
+            if (source == CardId.Rhino || (source == CardId.Foolish || source == CardId.Cherubini) && hint == HintMsg.ToGrave)
                 return Pick(cards, cards.OrderByDescending(MillScore), min, max, cancelable, false);
             if (source == CardId.Cherubini)
                 return Pick(cards, cards.OrderBy(c => c.Controller == 0 && c.Id == CardId.Cherubini ? 0 : 1), min, max, cancelable, false);

@@ -31,6 +31,7 @@ KA, WAVE, CAMOUFLAGE, CHARITY = 100280001, 100280007, 100280008, 79571449
 MALICE, PRISON = 87988305, 70342110
 BANISHMENT, REBORN, CURSE, RULER_PRINT = 51993760, 83764718, 14509651, 90249149
 DOUBLE_SUMMON, FROSTOSAURUS = 43422537, 6631034
+FOOLISH = 81439173
 CHERUBINI, MUCKRAKER = 58699500, 71607202
 DARIUS, MACHINEX = 51497409, 46593546
 MESSAGES = (31893528, 67287533, 94772232, 30170981)
@@ -121,6 +122,33 @@ SCENARIOS = (
      "opponent_cards": [DOUBLE_SUMMON, FROSTOSAURUS]},
 )
 
+# Some Ka searches begin with a hand shared by both lists, so checking the
+# opening cards alone would run unsupported searches against the Standard deck.
+SHARED_ROUTES = {"tour-guide", "zorc-rhino", "board", "sentence", "interruption",
+                 "rank-three", "ruler-destroy", "ruler-battle"}
+STANDARD_SCENARIOS = tuple(case for case in SCENARIOS if case["route"] in SHARED_ROUTES) + (
+    {"name": "standard-foolish", "hand": [FOOLISH, REBORN, BOARD, SANCTUARY, MESSAGES[0]],
+     "route": "foolish", "draws": [], "opponent_card": WARWOLF},
+    {"name": "standard-ash", "hand": [FOOLISH, REBORN, BOARD, SANCTUARY, MESSAGES[0]],
+     "route": "foolish", "draws": [], "interruption": ASH},
+    {"name": "standard-called", "hand": [FOOLISH, REBORN, BOARD, SANCTUARY, MESSAGES[0]],
+     "route": "foolish", "draws": [MESSAGES[1]], "second": True,
+     "interruption": CALLED, "opponent_policy": "Swordsoul"},
+    {"name": "standard-rhinos", "hand": [FOOLISH, REBORN, BOARD, RHINO, RHINO],
+     "route": "foolish", "draws": [], "opponent_card": WARWOLF},
+    {"name": "standard-frost", "hand": [FOOLISH, BANISHMENT, BOARD, *MESSAGES[:2]],
+     "route": "ruler-battle", "draws": [], "opponent_cards": [DOUBLE_SUMMON, FROSTOSAURUS]},
+)
+
+
+def scenarios_for_deck(main):
+    support = {KA, WAVE, CAMOUFLAGE}.intersection(main)
+    if not support and FOOLISH in main:
+        return STANDARD_SCENARIOS
+    if len(support) == 3:
+        return SCENARIOS
+    raise ValueError("Expected the DestinyBoard main or Standard deck")
+
 
 def digest(path):
     hasher = hashlib.sha256()
@@ -188,6 +216,36 @@ def inspect_log(path, names, scenario):
         return next((i for i in range(bounds[1], bounds[2]) if lines[i] == event), -1) if turn >= 2 else -1
 
     route = scenario["route"]
+    if FOOLISH in scenario["hand"]:
+        spell = first_effect(FOOLISH, "SpellZone")
+        resolved = first_move(FOOLISH, "SpellZone", "Grave")
+        rhino = first_move(RHINO, "Deck", "Grave")
+        ruler = first_move(RULER, "Deck", "Grave")
+        revived = first_move(RULER, "Grave", "MonsterZone")
+        interrupt = scenario.get("interruption")
+        check("Foolish Burial activated before Board was set",
+              0 <= spell < resolved < first_move(BOARD, "Hand", "SpellZone"))
+        if interrupt == ASH:
+            check("Ash stopped Foolish without a phantom mill or Ruler revival",
+                  0 <= spell < first_effect(ASH, "Hand", "1") < resolved
+                  and not any(t <= own_turn and src == "Deck" and dst == "Grave"
+                              for _, t, _, src, dst in moves) and revived < 0)
+        elif scenario["hand"].count(RHINO) == 2:
+            check("With both Rhinos drawn, Foolish sent Ruler directly", 0 <= spell < ruler < resolved)
+        else:
+            trigger = first_effect(RHINO, "Grave")
+            check("Foolish sent Rhino and Rhino triggered separately", 0 <= spell < rhino < resolved < trigger)
+            if interrupt == CALLED:
+                check("Called removed Rhino before any Ruler mill or Reborn commitment",
+                      0 <= trigger < first_effect(CALLED, "SpellZone", "1") < first_move(RHINO, "Grave", "Removed")
+                      and ruler < 0 and first_effect(REBORN, "SpellZone") < 0)
+            else:
+                check("Rhino sent Ruler to the GY", 0 <= trigger < ruler)
+        if not interrupt and REBORN in scenario["hand"]:
+            check("Monster Reborn revived Ruler on turn one", 0 <= ruler < first_effect(REBORN, "SpellZone") < revived)
+        if SANCTUARY in scenario["hand"]:
+            check("Sanctuary preserved the first letter after the Foolish line",
+                  0 <= resolved < first_move(MESSAGES[0], "Hand", "MonsterZone", own_turn + 1))
     if route == "tour-guide":
         check("Tour Guide recruited Octhros on turn one", moved(OCTHROS, "Deck", "MonsterZone"))
         check("Cherubini Link Summoned on turn one", moved(CHERUBINI, "Extra", "MonsterZone"))
@@ -533,7 +591,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("bot-exe", "opponent-exe", "data-root", "server", "deck", "output-dir"):
         parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--scenarios", help="Comma-separated names; omitted runs all scenarios")
+    parser.add_argument("--scenarios", help="Comma-separated names; omitted runs all scenarios for the supplied deck")
     parser.add_argument("--timeout", type=float, default=90)
     parser.add_argument("--mono", type=Path, help="Mono executable for non-Windows .exe clients; otherwise searches PATH")
     args = parser.parse_args()
@@ -547,9 +605,15 @@ def main():
         if not mono_input:
             parser.error("Mono is required for .exe clients on this platform; install it or pass --mono")
         mono = Path(mono_input).resolve(strict=True)
-    selected = args.scenarios.split(",") if args.scenarios else [scenario["name"] for scenario in SCENARIOS]
-    if not selected or set(selected) - {scenario["name"] for scenario in SCENARIOS}:
-        parser.error("Unknown scenario name")
+    deck = fixture_deck.read_deck(args.deck)
+    try:
+        scenarios = scenarios_for_deck(deck["main"])
+    except ValueError as error:
+        parser.error(str(error))
+    available = {scenario["name"] for scenario in scenarios}
+    selected = set(args.scenarios.split(",")) if args.scenarios else available
+    if selected - available:
+        parser.error("Unknown scenario for this deck: " + ", ".join(sorted(selected - available)))
     root = Path(__file__).resolve().parents[4]
     spec = importlib.util.spec_from_file_location("destiny_board_native_smoke", root / "SKYNET/Tools/Skynet/native_smoke.py")
     smoke = importlib.util.module_from_spec(spec)
@@ -570,7 +634,6 @@ def main():
     smoke.launch = launch_fixture
     out = args.output_dir.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    deck = fixture_deck.read_deck(args.deck)
     database = args.data_root / "locales/en-US/cards.cdb"
     scripts = args.data_root / "script.zip"
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as connection:
@@ -586,7 +649,8 @@ def main():
               "opponentRps": 2, "training": False, "scenarios": []}
     result["platform"] = os.name
     result["mono"] = str(mono) if mono is not None else None
-    for scenario in SCENARIOS:
+    result["standardDeck"] = scenarios is STANDARD_SCENARIOS
+    for scenario in scenarios:
         if scenario["name"] not in selected:
             continue
         case = out / scenario["name"]

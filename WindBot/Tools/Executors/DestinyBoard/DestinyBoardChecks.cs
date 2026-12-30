@@ -26,7 +26,7 @@ internal static class DestinyBoardChecks
     private const int Pot = 55144522, Charity = 79571449, Ash = 14558127, Baronne = 84815190;
     private const int Ka = 100280001, Wave = 100280007, Camouflage = 100280008;
     private const int Crow = 24508238, Called = 24224830;
-    private const int Reborn = 83764718, Warwolf = 69247929;
+    private const int Reborn = 83764718, Warwolf = 69247929, Foolish = 81439173;
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     private static readonly Type ExecutorClass = typeof(Executor).Assembly.GetType("WindBot.Game.AI.Decks.DestinyBoardExecutor");
     private static readonly List<int> MainDeck = new List<int>();
@@ -1808,7 +1808,7 @@ internal static class DestinyBoardChecks
         foreach (var card in cards)
         {
             main.ActivableCards.Add(card);
-            main.ActivableDescs.Add(card.Id == Reborn ? -1 : Desc(card.Id, 0));
+            main.ActivableDescs.Add(card.Id == Reborn || card.Id == Foolish ? -1 : Desc(card.Id, 0));
             main.ActivableIndexes.Add(main.ActivableIndexes.Count);
         }
         f.Duel.MainPhase = main;
@@ -1823,7 +1823,7 @@ internal static class DestinyBoardChecks
         var f = new Fixture();
         f.Duel.Turn = 2;
         f.Duel.Fields[1].LifePoints = 8000;
-        foreach (int id in new[] { Rhino, Rhino, Curse }.Take(fuel)) f.Add(id, CardLocation.Grave);
+        foreach (int id in new[] { Rhino, Necrofear, Curse }.Take(fuel)) f.Add(id, CardLocation.Grave);
         return f;
     }
 
@@ -1938,6 +1938,82 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void StandardFallback()
+    {
+        Run("The default Bakura deck follows the available card database", () =>
+        {
+            var f = new Fixture();
+            bool complete = new[] { Ka, Wave, Camouflage }.All(id => NamedCard.Get(id) != null);
+            string expected = complete ? "AI_DestinyBoard" : "AI_DestinyBoard_Standard";
+            string actual = (string)ExecutorClass.GetProperty("DefaultDeckFile", Flags).GetValue(f.Executor, null);
+            Require(actual == expected, "Unexpected default deck for this database: " + actual);
+        });
+        // These are synthetic offers on both databases. The native runner only
+        // places Foolish in a hand when the supplied Standard list contains it.
+        Run("Foolish Burial sends Rhino before Rhino sends a revivable Ruler", () =>
+        {
+            var f = new Fixture();
+            var spell = f.Add(Foolish, CardLocation.Hand);
+            f.Add(Reborn, CardLocation.Hand);
+            Is(ChooseActivation(f, spell), spell, "Foolish was not activated");
+            f.Move(spell, CardLocation.SpellZone);
+            spell.Position = (int)CardPosition.FaceUpAttack;
+            f.Chain(spell, -1, true);
+            var ruler = Card(Ruler, CardLocation.Deck);
+            var rhino = Card(Rhino, CardLocation.Deck);
+            var malice = Card(Malice, CardLocation.Deck);
+            Is(f.Select(HintMsg.ToGrave, ruler, malice, rhino), rhino, "Foolish skipped a live Rhino");
+            f.EndChain();
+            f.Move(spell, CardLocation.Grave);
+            Require(f.Activate(f.Add(Rhino, CardLocation.Grave), 0), "Rhino was not offered its follow-up");
+            f.EndChain(resolve: index =>
+                Is(f.Select(HintMsg.ToGrave, malice, ruler), ruler, "Rhino did not set up Monster Reborn"));
+        });
+        Run("Foolish Burial sends Ruler directly when both Rhinos are already drawn", () =>
+        {
+            var f = new Fixture();
+            f.Add(Rhino, CardLocation.Hand);
+            f.Add(Rhino, CardLocation.Hand);
+            f.Add(Reborn, CardLocation.Hand);
+            f.Chain(f.Add(Foolish, CardLocation.SpellZone), -1, true);
+            var ruler = Card(Ruler, CardLocation.Deck);
+            Is(f.Select(HintMsg.ToGrave, Card(Malice, CardLocation.Deck), ruler), ruler, "Missed the direct mill");
+        });
+        Run("Foolish Burial skips a Rhino still negated by Called but not after Crow", () =>
+        {
+            foreach (int id in new[] { Called, Crow })
+            {
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                var first = f.Add(Rhino, CardLocation.Grave);
+                BanishThreat(f, id, first);
+                f.EndChain(resolve: index => f.Move(first, CardLocation.Removed));
+                if (id == Called) f.Move(f.Duel.Fields[1].SpellZone[0], CardLocation.Grave);
+                f.Duel.Player = 0;
+                f.Duel.Turn++;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                f.Add(Reborn, CardLocation.Hand);
+                f.Chain(f.Add(Foolish, CardLocation.SpellZone), -1, true);
+                var second = Card(Rhino, CardLocation.Deck);
+                var ruler = Card(Ruler, CardLocation.Deck);
+                Is(f.Select(HintMsg.ToGrave, second, ruler), id == Called ? ruler : second,
+                    "Foolish ignored the previous turn's removal " + id);
+            }
+        });
+        Run("Foolish Burial waits under Macro Cosmos or Imperial Order", () =>
+        {
+            foreach (int floodgate in new[] { 30241314, 61740673 })
+            {
+                var f = new Fixture();
+                f.Add(floodgate, CardLocation.SpellZone, 1);
+                var spell = f.Add(Foolish, CardLocation.Hand);
+                Require(!f.AI.OnSelectEffectYn(spell, -1) && f.Queued == 0,
+                    "Committed Foolish despite public suppression " + floodgate);
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -1959,14 +2035,19 @@ internal static class DestinyBoardChecks
             int id;
             if (int.TryParse(line, out id)) (extra ? Extra : MainDeck).Add(id);
         }
+        bool standard = MainDeck.Contains(Foolish) && !MainDeck.Any(id => id == Ka || id == Wave || id == Camouflage);
         Effects();
-        KaDiabound();
-        SpiralWave();
-        ShadowCamouflage();
-        WaveResolution();
-        BanishmentResponses();
-        MaliceRescue();
-        RulerFinish();
+        StandardFallback();
+        if (!standard)
+        {
+            KaDiabound();
+            SpiralWave();
+            ShadowCamouflage();
+            WaveResolution();
+            BanishmentResponses();
+            MaliceRescue();
+            RulerFinish();
+        }
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },
@@ -1974,6 +2055,7 @@ internal static class DestinyBoardChecks
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
             { "deckSha256", Hash(args[1]) },
+            { "standardDeck", standard },
             { "harnessSha256", Hash(Assembly.GetExecutingAssembly().Location) },
             { "passed", Results.All(item => (bool)item["passed"]) },
             { "checks", Results }
