@@ -273,5 +273,122 @@
       "I:P Masquerena"
     ],
     "spells": ["GMX 55th Experiment Report"]
+  },
+  {
+    "name": "Oviraptor and Miscellaneousaurus into Report",
+    "hand": [
+      "Souleating Oviraptor",
+      "Miscellaneousaurus",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler"
+    ],
+    "draw": "Miscellaneousaurus",
+    "moves": [
+      ["Souleating Oviraptor", "MonsterZone"],
+      ["Miscellaneousaurus", "Grave"],
+      ["Miscellaneousaurus", "Removed"],
+      ["Returned Dino Daneen", "MonsterZone"],
+      ["GMX Partner Selandea", "Hand"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["GMX Applied Experiment #55", "Hand"],
+      ["GMX Partner Selandea", "MonsterZone"],
+      ["Returned Dino Daneen", "MonsterZone"],
+      ["Cross-Sheep", "MonsterZone"],
+      ["GMX Researcher Selande", "Grave"],
+      ["GMX - ALLOS", "MonsterZone"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["GMX 55th Experiment Report", "Hand"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["GMX Partner Selandea", "Hand"],
+      ["Evolzar Dolkka", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["GMX 55th Experiment Report", "SpellZone"]
+    ],
+    "board": [
+      "Salamangreat Sunlight Wolf",
+      "Evolzar Dolkka",
+      "I:P Masquerena"
+    ],
+    "spells": ["GMX 55th Experiment Report"]
+  },
+  {
+    "name": "Oviraptor and Partner into Dolkka and I:P",
+    "hand": [
+      "Souleating Oviraptor",
+      "GMX Partner Selandea",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler"
+    ],
+    "draw": "Miscellaneousaurus",
+    "moves": [
+      ["Souleating Oviraptor", "MonsterZone"],
+      ["Miscellaneousaurus", "Hand"],
+      ["Miscellaneousaurus", "Removed"],
+      ["Returned Dino Daneen", "MonsterZone"],
+      ["GMX Suppression Squad", "Hand"],
+      ["GMX Suppression Squad", "MonsterZone"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["GMX Partner Selandea", "MonsterZone"],
+      ["Returned Dino Daneen", "MonsterZone"],
+      ["Cross-Sheep", "MonsterZone"],
+      ["GMX - ALLOS", "MonsterZone"],
+      ["Souleating Oviraptor", "MonsterZone"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["GMX 55th Experiment Report", "Hand"],
+      ["Evolzar Dolkka", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["GMX 55th Experiment Report", "SpellZone"]
+    ],
+    "board": [
+      "Salamangreat Sunlight Wolf",
+      "Evolzar Dolkka",
+      "GMX - ALLOS",
+      "I:P Masquerena"
+    ],
+    "spells": ["GMX 55th Experiment Report"]
+  },
+  {
+    "name": "Miscellaneousaurus and Partner into Dolkka and I:P",
+    "hand": [
+      "Miscellaneousaurus",
+      "GMX Partner Selandea",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler"
+    ],
+    "draw": "Miscellaneousaurus",
+    "moves": [
+      ["Miscellaneousaurus", "Removed"],
+      ["Returned Dino Daneen", "MonsterZone"],
+      ["GMX Researcher Selande", "Hand"],
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["GMX Suppression Squad", "MonsterZone"],
+      ["Miscellaneousaurus", "Grave"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["Cross-Sheep", "MonsterZone"],
+      ["GMX - ALLOS", "MonsterZone"],
+      ["Miscellaneousaurus", "MonsterZone"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["GMX 55th Experiment Report", "Hand"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["GMX Partner Selandea", "MonsterZone"],
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["Miscellaneousaurus", "MonsterZone"],
+      ["Evolzar Dolkka", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["GMX 55th Experiment Report", "SpellZone"]
+    ],
+    "board": [
+      "Salamangreat Sunlight Wolf",
+      "Evolzar Dolkka",
+      "GMX - ALLOS",
+      "I:P Masquerena"
+    ],
+    "spells": ["GMX 55th Experiment Report"]
   }
 ]

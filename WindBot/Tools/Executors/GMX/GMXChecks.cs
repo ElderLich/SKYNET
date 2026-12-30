@@ -1787,6 +1787,76 @@ internal static class GMXChecks
         Check(!use && !f.AI.HaveSelectedCards(), "Hold Called by and leave no target queued, window " + window);
     }
 
+    private enum WolfWindow { Right, Left, Free, Duplicate, Main2, Main1, Blocked, NoDolkka, NoKnight, NoSelande }
+
+    private static void PartnerUnderWolf(WolfWindow window)
+    {
+        // Stock Misc + Partner. I:P needs two non-Links. Use the actual
+        // Partner and Selande that leave Wolf's downward arrow available.
+        var f = new Fixture(window == WolfWindow.Main1 || window == WolfWindow.Main2 ? 3 : 1);
+        if (window == WolfWindow.Main2)
+        {
+            f.Duel.Phase = DuelPhase.Main2;
+            f.AI.OnNewPhase();
+        }
+        bool left = window == WolfWindow.Left;
+        var wolf = f.Add(C.Wolf, L.MonsterZone, left ? 5 : 6);
+        if (window != WolfWindow.NoDolkka)
+        {
+            var dolkka = f.Add(C.Dolkka);
+            dolkka.RawOverlays.Add(C.Misc);
+            dolkka.RawOverlays.Add(C.Misc);
+        }
+        f.Add(C.Allos, L.MonsterZone, window == WolfWindow.Blocked ? 3 : 2);
+        if (window == WolfWindow.NoKnight) f.Add(C.LittleKnight, L.Grave);
+        if (window == WolfWindow.Duplicate) f.Add(C.Partner, L.MonsterZone, 1);
+        var partner = f.Add(C.Partner, L.Hand);
+        f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, window == WolfWindow.Free || window == WolfWindow.Blocked ? 4 : 3);
+        f.End();
+        var selande = window == WolfWindow.NoSelande ? null :
+            f.Add(C.Selande, L.MonsterZone, window == WolfWindow.Duplicate ? 4 : 1);
+        if (left) f.Add(C.Report, L.Hand);
+        else f.Add(C.Report, L.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpecialSummonableCards.Add(f.Extra(C.Masquerena));
+        var action = f.AI.OnSelectIdleCmd(menu);
+        if (window == WolfWindow.Main1 || window == WolfWindow.Blocked || window == WolfWindow.NoDolkka ||
+            window == WolfWindow.NoKnight || window == WolfWindow.NoSelande)
+        {
+            Check(action.Action == Cmd.ToEndPhase && !f.AI.HaveSelectedCards(),
+                "Preserve the Wolf board without a safe Partner link, window " + window);
+            return;
+        }
+        var offers = f.Bot.GetFaceupMonsters().Where(c => !c.HasType(CardType.Link)).ToArray();
+        var first = f.Pick(HintMsg.LinkMaterial, offers);
+        var second = f.Pick(HintMsg.LinkMaterial, offers.Where(c => c != first).ToArray());
+        Check(action.Action == Cmd.SpSummon && (first == partner && second == selande || first == selande && second == partner),
+            "Use Partner and Selande for I:P while preserving Dolkka and ALLOS, window " + window);
+        f.Move(partner, L.Grave);
+        f.Move(selande, L.Grave);
+        int arrow = wolf.GetLinkedZones() & Zones.MainMonsterZones;
+        Check((f.AI.Executor.Util.GetBotAvailZonesFromExtraDeck(CardType.Link) & arrow) != 0 &&
+            f.AI.OnSelectPlace(C.Masquerena, 1, (uint)arrow) == arrow, "I:P can occupy Wolf's arrow, window " + window);
+    }
+
+    private static void OviraptorUnderWolf(bool spareSelande)
+    {
+        var f = new Fixture();
+        f.Add(C.Wolf, L.MonsterZone, 6);
+        var dolkka = f.Add(C.Dolkka);
+        dolkka.RawOverlays.Add(C.Raptor);
+        var allos = f.Add(C.Allos, L.MonsterZone, 2);
+        var evolved = f.Add(C.Evolved, L.MonsterZone, 3);
+        var material = spareSelande ? f.Add(C.Selande, L.MonsterZone, 1) : allos;
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpecialSummonableCards.Add(f.Extra(C.Masquerena));
+        var action = f.AI.OnSelectIdleCmd(menu);
+        var pair = f.AI.OnSelectCard(f.Bot.GetMonstersInMainZone(), 2, 2, HintMsg.LinkMaterial, false);
+        Check(action.Action == Cmd.SpSummon && pair.Contains(evolved) && pair.Contains(material),
+            "Oviraptor still links Evolved with " + material.Name + " under Wolf");
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1841,6 +1911,10 @@ internal static class GMXChecks
         SheepMasks();
         foreach (CalledWindow window in Enum.GetValues(typeof(CalledWindow)))
             CalledOnDiscard(window);
+        foreach (WolfWindow window in Enum.GetValues(typeof(WolfWindow)))
+            PartnerUnderWolf(window);
+        OviraptorUnderWolf(false);
+        OviraptorUnderWolf(true);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

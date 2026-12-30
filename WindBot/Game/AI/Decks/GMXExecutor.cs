@@ -557,7 +557,26 @@ namespace WindBot.Game.AI.Decks
                     Bot.GetFaceupMonsters().Count(c => c.HasType(CardType.Effect)) >= 3 &&
                     (LinkPair(CardId.Partner, CardId.Daneen) || LinkPair(CardId.Partner, CardId.Selande));
             }
-            if (!Field(CardId.Evolved)) return false;
+            if (!Field(CardId.Evolved))
+            {
+                // A drawn Partner can bring back Selande after Wolf. Once
+                // Dolkka has its materials, release the linked zone for I:P
+                // while keeping ALLOS for Report and Dolkka for a negate.
+                if (Duel.Player != 0 || !Util.IsTurn1OrMain2() || !Field(CardId.Dolkka) || !Field(CardId.Allos))
+                    return false;
+                var wolf = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Wolf));
+                if (wolf == null) return false;
+                int arrow = wolf.GetLinkedZones() & Zones.MainMonsterZones;
+                var spare = Bot.GetFaceupMonsters().Where(c => !c.HasType(CardType.Link))
+                    .OrderByDescending(c => (arrow & (1 << c.Sequence)) != 0).ToList();
+                var partner = spare.FirstOrDefault(c => c.IsCode(CardId.Partner));
+                var selande = spare.FirstOrDefault(c => c.IsCode(CardId.Selande));
+                if (partner == null || selande == null) return false;
+                var pair = new List<ClientCard> { partner, selande };
+                if ((Util.GetBotAvailZonesFromExtraDeck(pair, CardType.Link) & arrow) == 0) return false;
+                AI.SelectMaterials(pair);
+                return true;
+            }
             // Keep ALLOS and the set Report live. If the excavation found
             // another Dinosaur, use that body in place of Miscellaneousaurus.
             if (Field(CardId.Allos))
