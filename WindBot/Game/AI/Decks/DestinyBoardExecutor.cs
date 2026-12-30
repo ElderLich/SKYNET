@@ -319,6 +319,26 @@ namespace WindBot.Game.AI.Decks
         {
             return FreeMonsters == reserved + 1 && FreeBackrow == 0 && HasBoard && HasBackrow(CardId.Sanctuary) && LetterCount == 3;
         }
+        private bool FinalMessagePending()
+        {
+            // Board checks space only on resolution. Only its own pending
+            // natural tick counts; Sentence never advances that counter.
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.End || FreeBackrow != 0
+                || !HasBackrow(CardId.Sanctuary) || LetterCount != 3) return false;
+            int pending = Duel.SolvingChainIndex > 0 ? Duel.SolvingChainIndex - 1 : Duel.CurrentChainInfo.Count;
+            for (int i = 0; i < pending; i++)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Board) || Duel.NegatedChainIndexList.Contains(i + 1)) continue;
+                ClientCard board = link.RelatedCard;
+                int progress;
+                if (board == null || !Bot.GetSpells().Contains(board) || !board.IsFaceup() || DefaultTrapWillBeNegated(board)
+                    || !_boardProgress.TryGetValue(board, out progress) || progress >= Letters.Length) continue;
+                int next = Letters[progress];
+                if (!OnFieldLetter(next) && (HasHand(next) || Bot.HasInDeck(next))) return true;
+            }
+            return false;
+        }
         private bool MonsterRoom { get { return FreeMonsters > 0 && !LastMessageZoneNeeded(); } }
         private bool SpiritRoom
         {
@@ -525,6 +545,7 @@ namespace WindBot.Game.AI.Decks
         private int CamouflageScore(ClientCard c)
         {
             if (!CamouflageBody(c)) return 0;
+            if (c.Sequence < 5 && FreeMonsters == 0 && FinalMessagePending()) return 110;
             if (Duel.CurrentChainInfo.Where((link, index) => !Duel.NegatedChainIndexList.Contains(index + 1))
                 .Any(link => link.ActivatePlayer == 1 && link.Targets.Contains(c))) return 100;
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.ShadowCamouflage))) return 0;
@@ -1284,7 +1305,8 @@ namespace WindBot.Game.AI.Decks
                     && Bot.Hand.Any(c => !IsBoardPiece(c) && DiscardScore(c) < 70);
             }
             if (desc == Util.GetStringId(CardId.ShadowCamouflage, 3))
-                return PromptSource() == CardId.ShadowCamouflage && FreeMonsters > 0 && !GraveLocked();
+                return PromptSource() == CardId.ShadowCamouflage && FreeMonsters > 0 && !GraveLocked()
+                    && !(FreeMonsters == 1 && FinalMessagePending());
             if (desc == Util.GetStringId(CardId.Sanctuary, 0)) return FreeMonsters > 0;
             if (desc == Util.GetStringId(CardId.Zorc, 3)) return MonsterRoom && _zorcSelected != null;
             if (desc == Util.GetStringId(CardId.Ruler, 2) || desc == Util.GetStringId(CardId.Curse, 2)) return true;

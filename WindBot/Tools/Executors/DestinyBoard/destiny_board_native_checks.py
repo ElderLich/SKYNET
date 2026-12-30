@@ -36,6 +36,7 @@ FIRE, BOUNDER, PHOENIX = 46918794, 2851070, 2857636
 CYBER_DRAGON, RAGE, MARSHMALLON = 70095154, 21419436, 31305911
 POT, ABOMINATION, DARK_ROOM = 55144522, 29479265, 85562745
 ARMOR, CYLINDER = 56120475, 62279055
+OJAMA_TRIO, OJAMA_TOKEN = 29843091, 29843092
 CHERUBINI, MUCKRAKER = 58699500, 71607202
 DARIUS, MACHINEX = 51497409, 46593546
 MESSAGES = (31893528, 67287533, 94772232, 30170981)
@@ -206,6 +207,12 @@ SCENARIOS = (
     {"name": "ruler-prison-dodge", "hand": [POT, CHARITY, BOARD, SANCTUARY, REBORN], "route": "direct-dodge",
      "draws": [RULER_PRINT, RULER_PRINT, SHIELD, SHIELD, MESSAGES[3], BOARD, CAMOUFLAGE, SANCTUARY],
      "opponent_cards": [GOLEM] * 7 + [PRISON] + [GOLEM] * 32},
+    {"name": "ojama-full", "hand": [POT, KA, OCTHROS, CAMOUFLAGE, BOARD], "route": "ojama",
+     "draws": [SANCTUARY, SHIELD, *MESSAGES[:3]], "opponent_policy": "Burn",
+     "opponent_cards": [OJAMA_TRIO, MARSHMALLON] + [GOLEM] * 38},
+    {"name": "ojama-free", "hand": [POT, KA, OCTHROS, CAMOUFLAGE, BOARD], "route": "ojama",
+     "draws": [SANCTUARY, MESSAGES[3], *MESSAGES[:3]], "opponent_policy": "Burn",
+     "opponent_cards": [OJAMA_TRIO, MARSHMALLON] + [GOLEM] * 38},
 )
 
 # Some Ka searches begin with a hand shared by both lists, so checking the
@@ -711,6 +718,34 @@ def inspect_log(path, names, scenario):
                   0 <= first_move(MESSAGES[2], "Deck", "MonsterZone", 6) < first
                   < enemy_lp(1400, 7) < camo < second < enemy_lp(0, 7) and turn == 7
                   and not moved(OCTHROS, "Hand", "MonsterZone", 7))
+    elif route == "ojama":
+        full = SHIELD in scenario["draws"]
+        end = turn_event("(Go to End)", 8)
+        board = first_effect(BOARD, "SpellZone", by_turn=8, after_index=end)
+        camo = first_effect(CAMOUFLAGE, "SpellZone", by_turn=8, after_index=end)
+        sent = first_move(KA, "MonsterZone", "Grave", 8, end)
+        monsters = turn_event("*********Bot Monster*********", 8)
+        spells = turn_event("*********Bot Spell*********", 8)
+        occupied = [BOARD, CAMOUFLAGE, SANCTUARY, *MESSAGES[1:3]] + ([SHIELD] if full else [])
+        check("Ojama Trio filled the monster row beside Ka and I, then N and A occupied the back row",
+              0 <= first_move(MESSAGES[0], "Deck", "MonsterZone", 2)
+              < first_effect(OJAMA_TRIO, "SpellZone", "1", 3)
+              < first_move(MESSAGES[1], "Hand", "SpellZone", 4)
+              < first_move(MESSAGES[2], "Hand", "SpellZone", 6) < spells < monsters < end < board
+              and Counter(filter(None, lines[spells + 1:monsters])) == Counter(names[c] for c in occupied)
+              and Counter(filter(None, lines[monsters + 1:monsters + 8]))
+              == Counter(names[c] for c in [KA, MESSAGES[0], OJAMA_TOKEN, OJAMA_TOKEN, OJAMA_TOKEN]))
+        if full:
+            letter = first_move(MESSAGES[3], "Deck", "MonsterZone", 8)
+            check("Camouflage chained to Board and sent Ka without reviving it into the final slot",
+                  0 <= board < camo < turn_event("(MonsterZone 's " + names[KA] + " become target)", 8, camo)
+                  < sent < letter and first_move(KA, "Grave", "MonsterZone", 8, sent) < 0)
+        else:
+            letter = first_move(MESSAGES[3], "Hand", "SpellZone", 8)
+            check("The spare back row allowed L to enter without spending Ka or Camouflage",
+                  0 <= board < letter and camo < 0 and sent < 0)
+        check("The last letter won on turn eight",
+              0 <= letter < turn_event("Duel finished against OpponentQA, result: Win", 8) and turn == 8)
     elif route == "attack-refresh":
         initial = 8000 - scenario["opponent_cards"].count(FIRE) * 500
         attack = "(" + names[KA] + " direct attack!!)"

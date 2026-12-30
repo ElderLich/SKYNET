@@ -2745,6 +2745,148 @@ internal static class DestinyBoardChecks
         });
     }
 
+    // Reconstruct the public progress of one Board through moves on its own
+    // resolving links. A third letter placed by Sentence never advances it.
+    private static Fixture CrowdedBoard(int accelerated = 0)
+    {
+        var f = new Fixture();
+        var board = f.Add(Board, CardLocation.SpellZone);
+        f.Add(Camouflage, CardLocation.SpellZone);
+        f.Add(Shield, CardLocation.SpellZone);
+        f.Add(Sanctuary, CardLocation.SpellZone);
+        f.Add(Ka, CardLocation.MonsterZone);
+        f.Add(Tour, CardLocation.MonsterZone);
+        f.Add(Doomdog, CardLocation.MonsterZone);
+        f.Add(Malice, CardLocation.MonsterZone);
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.End;
+        f.Duel.Turn = 2;
+        foreach (int id in new[] { LetterI, LetterN, accelerated == 0 ? LetterA : accelerated })
+        {
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var letter = f.Add(id, CardLocation.Hand);
+            if (id == accelerated)
+            {
+                var sentence = f.Add(Sentence, CardLocation.SpellZone);
+                f.Chain(sentence, Desc(Sentence, 1));
+                f.Move(sentence, CardLocation.Grave);
+            }
+            else f.Chain(board, -1);
+            f.EndChain(resolve: link =>
+            {
+                f.Move(letter, id == LetterI ? CardLocation.MonsterZone : CardLocation.SpellZone);
+                if (id == LetterI) MessageMonster(letter);
+                else letter.Position = (int)CardPosition.FaceUpAttack;
+            });
+            f.Duel.Turn += 2;
+        }
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Chain(board, -1);
+        return f;
+    }
+
+    private static void CamouflageMessage()
+    {
+        Run("Camouflage opens the last Sanctuary slot for the exact natural message", () =>
+        {
+            foreach (int accelerated in new[] { 0, LetterL })
+            foreach (bool inHand in new[] { false, true })
+            {
+                var f = CrowdedBoard(accelerated);
+                int due = accelerated == 0 ? LetterL : LetterA;
+                var letter = inHand ? f.Add(due, CardLocation.Hand) : Card(due, CardLocation.Deck);
+                var camo = f.Bot.SpellZone[1];
+                var ka = f.Bot.MonsterZone[0];
+                Require(f.AI.OnSelectChain(new[] { camo }, new[] { Desc(Camouflage, 0) }, new[] { false }) == 0,
+                    "Missed a winning response for " + due);
+                f.Announce(camo, 0);
+                Is(f.Select(HintMsg.ToGrave, ka), ka, "Missed the available Main Monster Zone");
+                f.Target(ka);
+                f.EndChain(resolve: link =>
+                {
+                    if (link == 2)
+                    {
+                        f.Move(ka, CardLocation.Grave);
+                        Require(!f.AI.OnSelectYesNo(Desc(Camouflage, 3)), "Refilled the only remaining zone");
+                    }
+                    else
+                    {
+                        Require(f.AI.OnSelectYesNo(Desc(Sanctuary, 0)), "Declined the winning Sanctuary placement");
+                        f.Move(letter, CardLocation.MonsterZone);
+                        MessageMonster(letter);
+                    }
+                });
+                Require(f.Bot.Graveyard.Contains(ka) && f.Bot.MonsterZone.Contains(letter) && f.Queued == 0,
+                    "The final placement left an unexpected body or queued prompt");
+            }
+        });
+        Run("Camouflage waits when the due letter cannot win through this Board", () =>
+        {
+            foreach (string state in new[] { "other Board", "negated", "disabled", "no Sanctuary", "early A",
+                "grave", "banished", "monster space", "spell space", "our End", "Main", "no link" })
+            {
+                var f = CrowdedBoard(state == "early A" ? LetterA : 0);
+                if (state == "other Board")
+                {
+                    f.Move(f.Bot.SpellZone[2], CardLocation.Grave);
+                    f.Chain(f.Add(Board, CardLocation.SpellZone), -1);
+                }
+                if (state == "negated") f.Duel.NegatedChainIndexList.Add(1);
+                if (state == "disabled") Set(f.Bot.SpellZone[0], "Disabled", 1);
+                if (state == "no Sanctuary") f.Move(f.Bot.SpellZone[5], CardLocation.Grave);
+                if (state == "grave") f.Add(LetterL, CardLocation.Grave);
+                if (state == "banished") f.Add(LetterL, CardLocation.Removed);
+                if (state == "monster space") f.Move(f.Bot.MonsterZone[1], CardLocation.Grave);
+                if (state == "spell space") f.Move(f.Bot.SpellZone[2], CardLocation.Grave);
+                if (state == "our End") f.Duel.Player = 0;
+                if (state == "Main") f.Duel.Phase = DuelPhase.Main2;
+                if (state == "no link")
+                {
+                    f.EndChain();
+                    f.Add(Wave, CardLocation.Grave);
+                }
+                Require(!f.Activate(f.Bot.SpellZone[1], 0) && f.Queued == 0,
+                    "Gave up Ka without a winning lower Board link under " + state);
+            }
+        });
+        Run("Camouflage rechecks the lower Board and available zones at revival", () =>
+        {
+            foreach (string change in new[] { "monster space", "spell space", "lost Sanctuary", "negated", "lost L" })
+            {
+                var f = CrowdedBoard();
+                var camo = f.Bot.SpellZone[1];
+                var ka = f.Bot.MonsterZone[0];
+                f.Announce(camo, 0);
+                f.Target(ka);
+                f.Duel.SolvingChainIndex = 2;
+                if (change == "monster space") f.Move(f.Bot.MonsterZone[1], CardLocation.Grave);
+                if (change == "spell space") f.Move(f.Bot.SpellZone[2], CardLocation.Grave);
+                if (change == "lost Sanctuary") f.Move(f.Bot.SpellZone[5], CardLocation.Grave);
+                if (change == "negated") f.Duel.NegatedChainIndexList.Add(1);
+                if (change == "lost L") f.Add(LetterL, CardLocation.Grave);
+                f.Move(ka, CardLocation.Grave);
+                Require(f.AI.OnSelectYesNo(Desc(Camouflage, 3)) && f.Queued == 0,
+                    "Needlessly declined Ka's revival after " + change);
+            }
+        });
+        Run("A completed Board link cannot reserve a zone during a later revival prompt", () =>
+        {
+            var f = CrowdedBoard();
+            var ka = f.Bot.MonsterZone[0];
+            f.Chain(f.Bot.SpellZone[1], Desc(Camouflage, 0));
+            f.Target(ka);
+            f.AppendChain(f.Bot.SpellZone[0], -1);
+            f.EndChain(resolve: link =>
+            {
+                if (link != 1) return;
+                f.Move(ka, CardLocation.Grave);
+                Require(f.AI.OnSelectYesNo(Desc(Camouflage, 3)), "Counted an already resolved higher Board link");
+            });
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -2784,6 +2926,7 @@ internal static class DestinyBoardChecks
             KaRevivalDamage();
             MuckrakerFinish();
             CamouflageFinish();
+            CamouflageMessage();
         }
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
