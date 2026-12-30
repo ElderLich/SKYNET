@@ -79,6 +79,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ImpermBeforeBattle);
             AddExecutor(ExecutorType.GoToBattlePhase, () => PreserveAttackers(false));
+            AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, DusterBeforeStarter);
             AddExecutor(ExecutorType.Activate, CardId.Selande, SelandeEffect);
             // Chain Evolved or Partner to Sheep so the revival resolves first.
             AddExecutor(ExecutorType.Activate, CardId.Sheep, Ready);
@@ -106,7 +107,7 @@ namespace WindBot.Game.AI.Decks
                 Ready() && Field(CardId.Evolved) && !Field(CardId.Selande) && Grave(CardId.Daneen) &&
                 HaveBackrow(CardId.Applied) && !appliedActivated && CanExcavate() && Bot.HasInExtra(CardId.Sheep));
             AddExecutor(ExecutorType.Activate, CardId.Report, () => Card.Location != CardLocation.Grave &&
-                Ready() && Duel.CurrentChain.Count == 0 && CanPrepareComprex(true));
+                Ready() && IdleMain() && CanPrepareComprex(true));
             AddExecutor(ExecutorType.Activate, CardId.Applied, AppliedEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Princess, MakePrincess);
             AddExecutor(ExecutorType.SpSummon, CardId.Wolf, () => LinkPair(CardId.Princess, CardId.Partner)
@@ -262,12 +263,34 @@ namespace WindBot.Game.AI.Decks
             return Duel.Player == 0 && Util.IsTurn1OrMain2() && resolvedEffectIdList.Contains(_CardId.LockBird);
         }
 
-        private bool CanRecruitWithMisc()
+        private bool CanRecruitWithMisc(bool fromHand = false)
         {
-            return !miscBanishUsed && Grave(CardId.Misc) && Bot.HasInDeck(CardId.Daneen) &&
+            return !miscBanishUsed && (fromHand ? Hand(CardId.Misc) : Grave(CardId.Misc)) && Bot.HasInDeck(CardId.Daneen) &&
                 !DefaultCheckWhetherCardIdIsNegated(CardId.Misc) && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea) &&
                 !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) &&
                 !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+        }
+
+        private bool IdleMain()
+        {
+            // Chain prompts can have zero links before an ignition effect.
+            // The idle menu has no timing mask and offers all starter actions.
+            return Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) &&
+                CurrentTiming == -1 && Duel.CurrentChain.Count == 0;
+        }
+
+        private bool DusterBeforeStarter()
+        {
+            // Against a single unknown set, clear it or draw out a negate
+            // before putting the first monster on the board.
+            var menu = Duel.MainPhase;
+            if (Duel.Turn != 2 || Duel.Phase != DuelPhase.Main1 || !IdleMain() || menu == null ||
+                normalSpent || Bot.GetMonsterCount() != 0 || Enemy.GetSpellCount() != 1 ||
+                !Enemy.GetSpells().Any(c => c.IsFacedown()) || !Ready() || DefaultCheckWhetherSpellActivateWillBeNegated(Card))
+                return false;
+            return menu.SummonableCards.Any(c => c.IsCode(CardId.Raptor, CardId.Selande) && !DefaultCheckWhetherCardIsNegated(c)) ||
+                menu.ActivableCards.Any(c => c.IsCode(CardId.Misc) && c.Location == CardLocation.Hand) &&
+                CanRecruitWithMisc(true) && Searchable(CardId.Selande) && Bot.HasInDeck(CardId.Squad);
         }
 
         private bool DigEffect()
@@ -463,6 +486,10 @@ namespace WindBot.Game.AI.Decks
             if (DefaultOnBecomeTarget()) return true;
             if (Enemy.GetMonsterCount() == 0) return false;
             if (Duel.Player == 1) return !Field(CardId.Velox) && Bot.LifePoints > 2000;
+            // A free-chain offer in Draw or while resolving the opening can
+            // spend our only Oviraptor or Misc. Let the starter go first.
+            if (Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby ||
+                (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) && !IdleMain()) return false;
             // Save the Quick-Play for VELOX unless we need to extend now.
             return !Field(CardId.Allos) && !Field(CardId.Velox) && !Field(CardId.Princess) &&
                 !Field(CardId.Comprex) && !Field(CardId.Evolved);

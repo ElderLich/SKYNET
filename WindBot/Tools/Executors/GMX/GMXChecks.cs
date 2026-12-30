@@ -2162,6 +2162,150 @@ internal static class GMXChecks
             "Battle or Cross-Sheep with VELOX, window " + window);
     }
 
+    private static bool ChainReport(Fixture f, ClientCard report, DuelPhase phase)
+    {
+        f.Duel.Phase = phase;
+        f.AI.OnNewPhase();
+        return f.AI.OnSelectChain(new[] { report }, new[] { f.Desc(report, 0) }, new[] { false }, 0) == 0;
+    }
+
+    private static void SecondSeatPair(int first, int second)
+    {
+        // Cases 8, 10 and 12. A lone opposing Drei enables Report's Deck
+        // material. Spending our starter before Main Phase would strand the pair.
+        var f = new Fixture(2);
+        f.Enemy(0, 59281922);
+        var a = f.Add(first, L.Hand);
+        var b = f.Add(second, L.Hand);
+        var report = f.Add(C.Report, L.Hand);
+        f.Add(C.CalledByTheGrave, L.Hand);
+        f.Add(C.EffectVeiler, L.Hand);
+        f.Add(C.HarpiesFeatherDuster, L.Hand);
+        foreach (var phase in new[] { DuelPhase.Draw, DuelPhase.Standby, DuelPhase.Main1, DuelPhase.Main2 })
+            Check(!ChainReport(f, report, phase) && !f.AI.HaveSelectedCards(),
+                "Keep " + a.Name + " and " + b.Name + " through " + phase + " with Report in hand");
+        DusterBeforeStarter(first, second, true);
+        DusterBeforeStarter(first, second, false);
+    }
+
+    private static void DusterBeforeStarter(int first, int second, bool negate)
+    {
+        var f = new Fixture(2);
+        if (negate)
+        {
+            f.Enemy(0, 70095154);
+            var infinity = f.Enemy(1, 10443957);
+            infinity.RawOverlays.Add(58069384);
+            infinity.RawOverlays.Add(46659709);
+        }
+        // The set card is unknown on both boards.
+        f.Duel.AddCard(L.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
+        var a = f.Add(first, L.Hand);
+        var b = f.Add(second, L.Hand);
+        var duster = f.Add(C.HarpiesFeatherDuster, L.Hand);
+        var report = f.Add(C.Report, L.Hand);
+        f.Add(C.CalledByTheGrave, L.Hand);
+        f.Add(C.EffectVeiler, L.Hand);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (var card in new[] { a, b }.Where(c => c.Level <= 4))
+        {
+            card.ActionIndex[(int)Cmd.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(card);
+        }
+        foreach (var card in new[] { a, b, report, duster })
+        {
+            if (card.IsCode(C.Raptor) || card == report && !negate && !b.IsCode(C.Partner)) continue;
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, 0));
+        }
+        var action = f.AI.OnSelectIdleCmd(menu);
+        Check(action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == duster,
+            "Lead with Duster before " + a.Name + " and " + b.Name + (negate ? " against Infinity" : " against a lone set"));
+        if (!negate) return;
+        f.Move(duster, L.SpellZone);
+        f.Link(duster);
+        f.Link(f.Duel.Fields[1].MonsterZone[1]);
+        f.Duel.Fields[1].MonsterZone[1].RawOverlays.Remove(46659709);
+        Check(f.AI.OnSelectChain(new[] { report }, new[] { f.Desc(report, 0) }, new[] { false }, 0) == -1,
+            "Keep Report through Infinity's response to Duster alongside " + a.Name + " and " + b.Name);
+    }
+
+    private static void DusterGuards()
+    {
+        foreach (var scenario in new[] { "later", "occupied", "public", "no starter", "no Daneen", "two sets", "Selande" })
+        {
+            var f = new Fixture(scenario == "later" ? 4 : 2);
+            var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+            var duster = f.Add(C.HarpiesFeatherDuster, L.Hand);
+            menu.ActivableIndexes.Add(0);
+            menu.ActivableCards.Add(duster);
+            menu.ActivableDescs.Add(f.Desc(duster, 0));
+            if (scenario == "public") f.Enemy(2, 82732705, L.SpellZone);
+            else f.Duel.AddCard(L.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
+            if (scenario == "two sets") f.Duel.AddCard(L.SpellZone, 0, 1, 3, (int)CardPosition.FaceDownDefence);
+            if (scenario == "occupied") f.Add(C.Squad);
+            if (scenario == "no Daneen")
+            {
+                var misc = f.Add(C.Misc, L.Hand);
+                menu.ActivableIndexes.Add(1);
+                menu.ActivableCards.Add(misc);
+                menu.ActivableDescs.Add(f.Desc(misc, 0));
+                for (int i = 0; i < 3; i++) f.Add(C.Daneen, L.Grave);
+            }
+            else if (scenario != "no starter" && scenario != "two sets")
+                menu.SummonableCards.Add(f.Add(scenario == "Selande" ? C.Selande : C.Raptor, L.Hand));
+            var action = f.AI.OnSelectIdleCmd(menu);
+            bool lead = action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == duster;
+            Check(lead == (scenario == "two sets" || scenario == "Selande"),
+                "Check Duster before committing a starter, " + scenario);
+        }
+    }
+
+    private static void ReportTiming()
+    {
+        var f = new Fixture(4);
+        f.Enemy(0, 59281922);
+        f.Add(C.Raptor, L.Hand);
+        var report = f.Add(C.Report, L.SpellZone);
+        report.Position = (int)CardPosition.FaceDownDefence;
+        f.Duel.Phase = DuelPhase.Standby;
+        f.AI.OnNewPhase();
+        f.Link(f.Enemy(0, 5318639, L.SpellZone)); // Mystical Space Typhoon
+        f.Target(report);
+        Check(f.AI.OnSelectChain(new[] { report }, new[] { f.Desc(report, 0) }, new[] { false }, 0) == 0,
+            "Chain a targeted Report before it is destroyed in Standby");
+
+        f = new Fixture(3, 1);
+        f.Enemy(0, 59281922);
+        f.Add(C.Misc, L.Hand);
+        report = f.Add(C.Report, L.SpellZone);
+        report.Position = (int)CardPosition.FaceDownDefence;
+        Check(ChainReport(f, report, DuelPhase.Draw), "Keep opponent-turn Report available for VELOX");
+
+        f = new Fixture(2);
+        f.Enemy(0, 59281922);
+        var raptor = f.Add(C.Raptor, L.Hand);
+        report = f.Add(C.Report, L.Hand);
+        f.Normal(raptor);
+        f.Ash(raptor);
+        Check(f.Activate(report), "Recover with Report once Ash stops the Normal Summoned Oviraptor");
+
+        f = new Fixture(2);
+        f.Enemy(0, 70095154);
+        f.Enemy(1, 59281922);
+        f.Add(C.Raptor, L.Hand);
+        f.Add(C.Misc, L.Hand);
+        f.Add(C.Applied, L.Hand);
+        report = f.Add(C.Report, L.Hand);
+        Check(f.Activate(report), "Prepare COMPREX with Report in Main Phase before Applied");
+        f.Move(report, L.SpellZone);
+        f.Resolve(report);
+        Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Allos), f.Extra(C.Velox), f.Extra(C.Comprex)).IsCode(C.Comprex),
+            "Keep the COMPREX setup against two visible monsters");
+        f.End();
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -2229,6 +2373,11 @@ internal static class GMXChecks
             EvolvedBeforeBattle(window);
         foreach (VeloxBattleWindow window in Enum.GetValues(typeof(VeloxBattleWindow)))
             BattleBeforeSheep(window);
+        SecondSeatPair(C.Raptor, C.Partner);
+        SecondSeatPair(C.Misc, C.Partner);
+        SecondSeatPair(C.Raptor, C.Misc);
+        DusterGuards();
+        ReportTiming();
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
