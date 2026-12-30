@@ -3438,6 +3438,133 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static MainPhaseAction SetMenu(Fixture f, bool battle, params ClientCard[] cards)
+    {
+        var main = new MainPhase { CanEndPhase = true, CanBattlePhase = battle };
+        foreach (var card in cards)
+        {
+            card.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = main.SpellSetableCards.Count;
+            main.SpellSetableCards.Add(card);
+        }
+        f.Duel.MainPhase = main;
+        return f.AI.OnSelectIdleCmd(main);
+    }
+
+    private static void BoardAfterBattle()
+    {
+        Run("Board stays in hand before combat and is still set after the field is cleared", () =>
+        {
+            foreach (int id in new[] { Tour, Phoenix })
+            foreach (bool cleared in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 2;
+                f.Bot.LifePoints = f.Duel.Fields[1].LifePoints = 8000;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                var sanctuary = f.Add(Sanctuary, CardLocation.SpellZone);
+                var attacker = f.Add(id, CardLocation.MonsterZone, 0, id == Phoenix ? 5 : 0);
+                var defender = f.Add(Doomdog, CardLocation.MonsterZone, 1);
+                var board = f.Add(Board, CardLocation.Hand);
+                var letter = f.Add(LetterI, CardLocation.Hand);
+                Require(SetMenu(f, true, board).Action == MainPhaseAction.MainAction.ToBattlePhase && f.Queued == 0,
+                    "Exposed a Board piece before attacking with " + id);
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                Require(BattleMenu(f, null, attacker) == BattlePhaseAction.BattleAction.Attack, "Missed the available attack");
+                Is(f.Select(HintMsg.AttackTarget, defender), defender, "Missed the offered battle target");
+                if (cleared)
+                {
+                    f.Move(attacker, CardLocation.Removed);
+                    f.Move(sanctuary, CardLocation.Removed);
+                    f.Move(defender, CardLocation.Removed);
+                }
+                else
+                {
+                    attacker.Attacked = true;
+                    f.Move(defender, CardLocation.Grave);
+                }
+                Require(BattleMenu(f, null) == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+                    "Skipped the second Main Phase with Board in hand");
+                f.Duel.Phase = DuelPhase.Main2;
+                f.AI.OnNewPhase();
+                var set = SetMenu(f, false, board);
+                Require(set.Action == MainPhaseAction.MainAction.SetSpell && set.Index == 0 && f.Queued == 0,
+                    "Did not set the exact Board after battle");
+                f.Move(board, CardLocation.SpellZone);
+                Require(f.Bot.Hand.Contains(letter) && f.Bot.SpellZone.Contains(board), "Lost the reserved letter");
+            }
+        });
+        Run("No viable combat window means Board can be set immediately", () =>
+        {
+            foreach (string state in new[] { "first turn", "backrow only", "no battle", "no attacker", "defense", "spent", "empty",
+                "zero ATK", "message only", "Swords" })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = state == "first turn" ? 1 : 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                if (state == "backrow only") UnknownBackrow(f);
+                else if (state != "empty" && state != "first turn") f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                if (state == "Swords") f.Add(Swords, CardLocation.SpellZone, 1);
+                if (state == "message only")
+                {
+                    f.Add(Sanctuary, CardLocation.SpellZone);
+                    MessageMonster(f.Add(LetterI, CardLocation.MonsterZone));
+                }
+                else if (state != "no attacker")
+                {
+                    var attacker = f.Add(Tour, CardLocation.MonsterZone);
+                    if (state == "defense") attacker.Position = (int)CardPosition.FaceUpDefence;
+                    if (state == "spent") attacker.Attacked = true;
+                    if (state == "zero ATK") Set(attacker, "Attack", 0);
+                }
+                var board = f.Add(Board, CardLocation.Hand);
+                bool battle = state != "no battle" && state != "first turn";
+                Require(SetMenu(f, battle, board).Action == MainPhaseAction.MainAction.SetSpell,
+                    "Failed to set Board immediately under " + state);
+            }
+        });
+        Run("Board timing follows current attack opportunities without guessing a set monster", () =>
+        {
+            foreach (string change in new[] { "defense", "removed", "defender left" })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                var board = f.Add(Board, CardLocation.Hand);
+                var attacker = f.Add(Tour, CardLocation.MonsterZone);
+                f.Duel.Fields[1].MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0,
+                    (int)CardPosition.FaceDownDefence) { Controller = 1 };
+                Require(SetMenu(f, true, board).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                    "Ignored an opposing set monster without Sanctuary");
+                if (change == "defense") attacker.Position = (int)CardPosition.FaceUpDefence;
+                if (change == "removed") f.Move(attacker, CardLocation.Removed);
+                if (change == "defender left") f.Duel.Fields[1].MonsterZone[0] = null;
+                Require(SetMenu(f, true, board).Action == MainPhaseAction.MainAction.SetSpell,
+                    "Kept an obsolete battle plan after " + change);
+            }
+        });
+        Run("After battle an occupied Board still blocks the duplicate", () =>
+        {
+            foreach (bool faceDown in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 2;
+                f.Duel.Phase = DuelPhase.Main2;
+                f.AI.OnNewPhase();
+                var occupied = f.Add(Board, CardLocation.SpellZone);
+                if (faceDown) occupied.Position = (int)CardPosition.FaceDownDefence;
+                var copy = f.Add(Board, CardLocation.Hand);
+                var letter = f.Add(LetterN, CardLocation.Hand);
+                Require(SetMenu(f, false, copy).Action == MainPhaseAction.MainAction.ToEndPhase
+                    && f.Bot.Hand.Contains(letter) && f.Queued == 0,
+                    "Set a duplicate Board or displaced a letter");
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -3463,6 +3590,7 @@ internal static class DestinyBoardChecks
         Effects();
         StandardFallback();
         MessageCapacity();
+        BoardAfterBattle();
         AbominationBurn();
         if (!standard)
         {

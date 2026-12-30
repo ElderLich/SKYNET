@@ -696,7 +696,16 @@ namespace WindBot.Game.AI.Decks
         private bool SetBackrow()
         {
             if (IsLetter(Card)) return false;
-            if (Card.Id == CardId.Board) return !HasBoard && !Bot.GetSpells().Any(c => c.Id == CardId.Board);
+            if (Card.Id == CardId.Board)
+            {
+                if (HasBoard || Bot.GetSpells().Any(c => c.Id == CardId.Board)) return false;
+                // Keep Board out of battle-triggered removal. Recheck every
+                // idle offer in case the last attacker leaves or repositions.
+                bool battlePending = Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1
+                    && Duel.MainPhase.CanBattlePhase && Enemy.GetMonsterCount() > 0 && !Enemy.GetSpells().Any(ActiveSwords)
+                    && Bot.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack() && !c.Attacked && c.Attack > 0 && !IsLetter(c));
+                return !battlePending;
+            }
             if (Bot.GetSpells().Any(c => c.Id == Card.Id)) return false;
             // Sentence sends itself as cost before placing the final message.
             if (Card.Id == CardId.Sentence)
