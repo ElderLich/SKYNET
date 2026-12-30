@@ -111,14 +111,29 @@ interruption responses and recovery lines.
 
 ### DarkTimeWizard review hold
 
-`DarkTimeWizard` is registered as `NotFinished` and withheld from Solo. The original
-YDK and tactical handlers remain available through an explicit `Deck=DarkTimeWizard`
-launch. The older `Deck=TimeWizard` command also works. The [Knight opening](https://www.pojo.com/alligators-dragon-knight/)
-covers a setup with Panther. The [Sleepy Scapegoats line](https://yugioh-minor-labo.hatenablog.com/entry/course-time-dark-wizard)
-and [IMPH two-card routes](https://www.ygocombo.com/combo/1766/) need cards
-outside the current list, including Sleepy Scapegoats. Keep those variants
-separate. Revisit Solo after the current engine has detailed starter, coin
-outcome, interruption and recovery lines with native evidence.
+Launch `Deck=DarkTimeWizard` or the older `Deck=TimeWizard` alias. Development
+has resumed. Solo publication stays on hold while the deck is `NotFinished`.
+The 40/9 list includes 31 Joey cards in the Main Deck when counting the original
+Time Wizard and Red-Eyes Black Dragon. The [prerelease data](#run-the-checks)
+enables three Last Time Magic. With Standard data the default list uses third
+copies of Graceful & Skull Dice, Foolish Graverobber and Reversal Box instead.
+
+- The [Knight opening](https://www.pojo.com/alligators-dragon-knight/) recruits
+  Knight via Panther. In the [IMPH 1766 variation](https://www.ygocombo.com/combo/1766/)
+  Graverobber sets Box in response to Rocket's cost.
+- In the [IMPH 1787 opening](https://www.ygocombo.com/combo/1787/), use a Sheep
+  for Knight and two for The Legendary Insect Queen. Going second,
+  [Sleepy Scapegoats](https://yugioh-minor-labo.hatenablog.com/entry/course-time-dark-wizard)
+  can recruit Panther directly.
+- Last Time Magic can use Red-Eyes from hand or after Fusion Deployment. During
+  the opposing Battle Phase a face-up opposing monster can supply a material for
+  Exceed. Revive an eligible partner and check the actual die result before
+  counting a GY search. Time Wizard of Tomorrow needs a different Fusion route.
+
+The [opening runner](#run-the-checks) checks seven fixed hands. Its first-player
+cases require the next opposing draw to verify the board. The 201 prompt checks
+also exercise interruption and recovery. Target removal during the Fusion and
+other coin outcomes still need native review.
 
 ## Planner comparisons in Arena
 

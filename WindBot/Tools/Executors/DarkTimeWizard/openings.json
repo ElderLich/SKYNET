@@ -1,6 +1,7 @@
 [
   {
     "name": "Panther recruits Knight and sets Reversal Box",
+    "first": true,
     "hand": [
       "Swiftwind Panther Warrior",
       "Ash Blossom & Joyous Spring",
@@ -8,7 +9,7 @@
       "Called by the Grave",
       "Infinite Impermanence"
     ],
-    "draw": "Harpie's Feather Duster",
+    "draw": "Infinite Impermanence",
     "moves": [
       ["Swiftwind Panther Warrior", "MonsterZone"],
       ["Ash Blossom & Joyous Spring", "Grave"],
@@ -24,10 +25,12 @@
       ["Reversal Box", "SpellZone"],
       ["Invincible Rocket Warrior", "MonsterZone"]
     ],
-    "board": ["Swiftwind Panther Warrior", "Alligator's Dragon Knight", "Invincible Rocket Warrior"]
+    "board": ["Swiftwind Panther Warrior", "Alligator's Dragon Knight", "Invincible Rocket Warrior"],
+    "spells": ["Reversal Box"]
   },
   {
     "name": "Knight reveals Dark before it leaves the hand",
+    "first": false,
     "hand": [
       "Alligator's Dragon Knight",
       "Dark Time Wizard",
@@ -35,18 +38,31 @@
       "Called by the Grave",
       "Infinite Impermanence"
     ],
-    "draw": "Harpie's Feather Duster",
+    "draw": "Infinite Impermanence",
     "moves": [
       ["Alligator's Dragon Knight", "MonsterZone"],
       ["Foolish Graverobber", "Hand"],
+      ["Sleepy Scapegoats", "Hand"],
       ["Foolish Graverobber", "Grave"],
+      ["Dark Time Wizard", "SpellZone"],
       ["Invincible Rocket Warrior", "Hand"],
+      ["Reversal Box", "Grave"],
+      ["Foolish Graverobber", "Removed"],
+      ["Reversal Box", "SpellZone"],
+      ["Invincible Rocket Warrior", "MonsterZone"],
+      ["Invincible Rocket Warrior", "Grave"],
+      ["Alligator's Dragon Knight", "Grave"],
+      ["The Legendary Insect Queen", "MonsterZone"],
+      ["Invincible Rocket Warrior", "Hand"],
+      ["Foolish Graverobber", "Hand"],
       ["Invincible Rocket Warrior", "MonsterZone"]
     ],
-    "board": ["Invincible Rocket Warrior"]
+    "board": ["Invincible Rocket Warrior", "The Legendary Insect Queen"],
+    "spells": ["Reversal Box", "Sleepy Scapegoats", "Foolish Graverobber"]
   },
   {
     "name": "Dark searches Knight with Panther for two traps",
+    "first": true,
     "hand": [
       "Dark Time Wizard",
       "Swiftwind Panther Warrior",
@@ -54,7 +70,7 @@
       "Called by the Grave",
       "Infinite Impermanence"
     ],
-    "draw": "Harpie's Feather Duster",
+    "draw": "Infinite Impermanence",
     "moves": [
       ["Dark Time Wizard", "SpellZone"],
       ["Alligator's Dragon Knight", "Hand"],
@@ -64,6 +80,103 @@
       ["Swiftwind Panther Warrior", "Grave"],
       ["Reversal Box", "SpellZone"]
     ],
-    "board": ["Alligator's Dragon Knight"]
+    "board": ["Alligator's Dragon Knight"],
+    "spells": ["Reversal Box", "Foolish Graverobber"]
+  },
+  {
+    "name": "Sleepy and Dark extend Panther and Knight into Queen",
+    "first": false,
+    "hand": [
+      "Sleepy Scapegoats",
+      "Dark Time Wizard",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Harpie's Feather Duster"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Sleepy Scapegoats", "SpellZone"],
+      ["Swiftwind Panther Warrior", "MonsterZone"],
+      ["Alligator's Dragon Knight", "MonsterZone"],
+      ["Foolish Graverobber", "Hand"],
+      ["Foolish Graverobber", "Grave"],
+      ["Foolish Graverobber", "Removed"],
+      ["Sleepy Scapegoats", "SpellZone"],
+      ["The Legendary Insect Queen", "MonsterZone"],
+      ["Foolish Graverobber", "Hand"]
+    ],
+    "board": ["Swiftwind Panther Warrior", "Alligator's Dragon Knight", "The Legendary Insect Queen"],
+    "spells": ["Sleepy Scapegoats", "Reversal Box", "Foolish Graverobber"]
+  },
+  {
+    "name": "Last Time Magic uses Red-Eyes from hand for Exceed",
+    "first": true,
+    "hand": [
+      "Last Time Magic",
+      "Red-Eyes Black Dragon",
+      "Fisherman of Legend",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Last Time Magic", "SpellZone"],
+      ["Red-Eyes Black Dragon", "Grave"],
+      ["Fisherman of Legend", "Grave"],
+      ["Red-Eyes Black Dragon Exceed", "MonsterZone"],
+      ["Last Time Magic", "Grave"],
+      ["Fisherman of Legend", "MonsterZone"],
+      ["Last Time Magic", "Removed"]
+    ],
+    "board": ["Red-Eyes Black Dragon Exceed"]
+  },
+  {
+    "name": "Deployment supplies Red-Eyes for Last Time Magic",
+    "first": true,
+    "hand": [
+      "Fusion Deployment",
+      "Last Time Magic",
+      "Fisherman of Legend",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Fusion Deployment", "SpellZone"],
+      ["Red-Eyes Black Dragon", "MonsterZone"],
+      ["Last Time Magic", "SpellZone"],
+      ["Fisherman of Legend", "Grave"],
+      ["Red-Eyes Black Dragon", "Grave"],
+      ["Red-Eyes Black Dragon Exceed", "MonsterZone"],
+      ["Last Time Magic", "Grave"],
+      ["Fisherman of Legend", "MonsterZone"],
+      ["Last Time Magic", "Removed"]
+    ],
+    "board": ["Red-Eyes Black Dragon Exceed"]
+  },
+  {
+    "name": "Last Time Magic fuses Fisherman with Jinzo for Queen",
+    "first": true,
+    "hand": [
+      "Last Time Magic",
+      "Fisherman of Legend",
+      "Jinzo - Energy Shocker",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Last Time Magic", "SpellZone"],
+      ["Fisherman of Legend", "Grave"],
+      ["Jinzo - Energy Shocker", "Grave"],
+      ["The Legendary Insect Queen", "MonsterZone"],
+      ["Last Time Magic", "Grave"],
+      ["Last Time Magic", "Hand"],
+      ["Fisherman of Legend", "Hand"],
+      ["Fisherman of Legend", "MonsterZone"],
+      ["Last Time Magic", "SpellZone"]
+    ],
+    "board": ["The Legendary Insect Queen", "Fisherman of Legend"],
+    "spells": ["Last Time Magic"]
   }
 ]

@@ -1,6 +1,6 @@
-// Compile with csc /langversion:6 /reference:WindBot.exe DarkDarkTimeWizardChecks.cs in an isolated
-// WindBot output directory. Run DarkDarkTimeWizardChecks.exe <standard/cards.cdb> <AI_DarkTimeWizard.ydk>.
-// Synthetic client offers only. No Lua execution, generated coin results or live games.
+// Compile with csc /langversion:6 /reference:WindBot.exe DarkTimeWizardChecks.cs in an isolated
+// WindBot output directory. Run DarkTimeWizardChecks.exe <cards.cdb> <AI_DarkTimeWizard.ydk>.
+// Use the English database with Last Time Magic. Synthetic offers do not run Lua or generate rolls.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -19,6 +19,8 @@ internal sealed class DarkTimeWizardChecks
     private const int Dark = 40235813, Exceed = 17242022, Rocket = 4040906, Panther = 77482666;
     private const int Knight = 4881365, Fisherman = 76660178, Jinzo = 40275470;
     private const int Box = 2606417, Robber = 65118318, BlueEyes = 89631139;
+    private const int Magic = 101308066, RedEyes = 74677422, Queen = 26311506;
+    private const int Sleepy = 3129527, Sheep = 3129528, Dice = 76630812, Droll = 94145021;
     private const int Search = Dark * 16 + 1, Toss = Dark * 16 + 2;
     private static readonly List<int> MainDeck = new List<int>();
     private static readonly List<int> Extra = new List<int>();
@@ -438,6 +440,644 @@ internal sealed class DarkTimeWizardChecks
         Check(Pick(HintMsg.SpSummon, wizard, knight) == knight, "switch to Knight when a miss would be lethal");
     }
 
+    private void BattleFusion()
+    {
+        _duel.Player = 1;
+        var magic = Place(Magic, CardLocation.SpellZone);
+        magic.Position = (int)CardPosition.FaceDownDefence;
+        var partner = Place(Fisherman, CardLocation.Hand);
+        Place(0, CardLocation.MonsterZone, 0, 1);
+        var threat = Place(BlueEyes, CardLocation.MonsterZone, 1, 1);
+        Check(!_ai.OnSelectEffectYn(magic, Magic * 16),
+            "opponent main phase cannot supply the Red-Eyes material");
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        Enemy.MonsterZone[1] = null;
+        Check(!_ai.OnSelectEffectYn(magic, Magic * 16) && !_ai.HaveSelectedCards(),
+            "a hidden defender is never a Last Time Magic material");
+        Enemy.MonsterZone[1] = threat;
+        var weaker = Place(Wizard, CardLocation.MonsterZone, 2, 1);
+        Check(!_ai.OnSelectEffectYn(magic, Magic * 16 + 1), "a set Magic cannot use the GY description");
+        Check(_ai.OnSelectChain(new[] { magic }, new[] { Magic * 16 }, new[] { false }) == 0,
+            "activate set Last Time Magic with Fisherman and an opposing Battle Phase material");
+        magic.Position = (int)CardPosition.FaceUpAttack;
+        Chain(magic, Magic * 16);
+        Chain(Card(23434538, CardLocation.Grave, 1));
+        _duel.SolvingChainIndex = 1;
+        var exceed = Bot.ExtraDeck.First(c => c.Id == Exceed);
+        Check(Pick(HintMsg.SpSummon, exceed) == exceed, "recognize offered Overframe Exceed under a later link");
+        Check(Pick(HintMsg.FusionMaterial, weaker, threat, partner) == threat,
+            "use the strongest face-up opposing material first");
+        Check(Pick(HintMsg.FusionMaterial, partner) == partner && !_ai.HaveSelectedCards(),
+            "complete Exceed with our offered partner and no stale queue");
+        End();
+    }
+
+    private void FusionBoundaries()
+    {
+        var magic = Place(Magic, CardLocation.Hand);
+        Place(Wizard, CardLocation.Hand);
+        Place(Fisherman, CardLocation.Hand);
+        Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        _duel.Phase = DuelPhase.BattleStep;
+        _ai.OnNewPhase();
+        Check(!_ai.OnSelectEffectYn(magic, Magic * 16),
+            "our Battle Phase supplies neither an opposing Red-Eyes nor a Tomorrow fusion");
+        _duel.Phase = DuelPhase.Main2;
+        _ai.OnNewPhase();
+        Place(RedEyes, CardLocation.Grave);
+        Check(!_ai.OnSelectEffectYn(magic, Magic * 16),
+            "a Red-Eyes in the GY cannot pay for Exceed");
+        var main = _duel.MainPhase;
+        main.SpellSetableCards.Add(magic);
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SetSpell,
+            "set the dormant Quick-Play for the next opposing Battle Phase");
+    }
+
+    private void DisruptedBattleFusion(bool fallback)
+    {
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.BattleStep;
+        _ai.OnNewPhase();
+        var magic = Place(Magic, CardLocation.SpellZone);
+        magic.Position = (int)CardPosition.FaceDownDefence;
+        var threat = Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        var other = Place(Knight, CardLocation.MonsterZone, 1, 1);
+        Check(!_ai.OnSelectEffectYn(magic, Magic * 16),
+            "two opposing monsters cannot supply both materials");
+        var fisherman = Place(Fisherman, CardLocation.Hand);
+        var jinzo = Place(Jinzo, CardLocation.Hand);
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16), "accept battle fusion with two own alternatives");
+        magic.Position = (int)CardPosition.FaceUpAttack;
+        Chain(magic, Magic * 16);
+        if (fallback)
+        {
+            // Book of Eclipse flips both possible opposing materials before our link resolves.
+            Chain(Card(35480699, CardLocation.SpellZone, 1));
+            threat.Position = other.Position = (int)CardPosition.FaceDownDefence;
+        }
+        _duel.SolvingChainIndex = 1;
+        var queen = Bot.ExtraDeck.First(c => c.Id == Queen);
+        var exceed = Bot.ExtraDeck.First(c => c.Id == Exceed);
+        if (fallback)
+        {
+            Check(Pick(HintMsg.SpSummon, queen) == queen,
+                "replan to the offered Queen after opposing materials disappear");
+            var pair = _ai.OnSelectCard(new[] { fisherman, jinzo }, 2, 2, HintMsg.FusionMaterial, false);
+            Check(pair.Count == 2 && pair.Contains(fisherman) && pair.Contains(jinzo),
+                "use two distinct offered own materials after interruption");
+        }
+        else
+        {
+            Check(Pick(HintMsg.SpSummon, queen, exceed) == exceed,
+                "prefer removing an opposing threat with Exceed over using both own cards for Queen");
+            var pair = _ai.OnSelectCard(new[] { other, jinzo, threat, fisherman }, 2, 2, HintMsg.FusionMaterial, false);
+            Check(pair.Count == 2 && pair.Contains(threat) && pair.Count(c => c.Controller == 1) == 1,
+                "take just the strongest opposing offer even when a second foe mentions Dark");
+        }
+        End();
+        Check(!_ai.HaveSelectedCards(), "retire the interrupted or completed Fusion selection");
+    }
+
+    private void OpposingPartner(bool dragon)
+    {
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.BattleStep;
+        _ai.OnNewPhase();
+        var magic = Place(Magic, CardLocation.SpellZone);
+        magic.Position = (int)CardPosition.FaceDownDefence;
+        var own = dragon ? Place(RedEyes, CardLocation.Hand) : Token(0, Sheep);
+        Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        Check(!_ai.OnSelectEffectYn(magic, Magic * 16),
+            "a temporary Red-Eyes name alone cannot satisfy a listed partner requirement");
+        var knight = Place(Knight, CardLocation.MonsterZone, 1, 1);
+        if (!dragon)
+        {
+            Set(own, "Level", 2);
+            Check(!_ai.OnSelectEffectYn(magic, Magic * 16), "Queen checks the token's current Level");
+            Set(own, "Level", 1);
+        }
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16), dragon
+            ? "an opposing Knight can supply the listed partner for our Red-Eyes"
+            : "an opposing Knight can pair with a Level 1 EARTH token for Queen");
+        magic.Position = (int)CardPosition.FaceUpAttack;
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = 1;
+        var fusion = Bot.ExtraDeck.First(c => c.Id == (dragon ? Exceed : Queen));
+        Check(Pick(HintMsg.SpSummon, fusion) == fusion, "accept the offered fusion for the opposing partner");
+        var pair = _ai.OnSelectCard(new[] { own, knight }, 2, 2, HintMsg.FusionMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(own) && pair.Contains(knight),
+            "use the offered opposing partner with our distinct material");
+        End();
+    }
+
+    private void RescueMaterial()
+    {
+        _duel.Player = 1;
+        var magic = Place(Magic, CardLocation.SpellZone);
+        magic.Position = (int)CardPosition.FaceDownDefence;
+        var threatened = Place(Panther, CardLocation.MonsterZone);
+        var knight = Place(Knight, CardLocation.MonsterZone, 1);
+        var token = Token(2, Sheep);
+        Check(!_ai.OnSelectEffectYn(magic, Magic * 16),
+            "save Last Time Magic while the field pair can contact summon later");
+        Chain(Card(4178474, CardLocation.SpellZone, 1)); // Raigeki Break
+        _duel.ChainTargets.Add(threatened);
+        Check(_ai.OnSelectChain(new[] { magic }, new[] { Magic * 16 }, new[] { false }) == 0,
+            "chain Last Time Magic to targeted removal during the opposing Main Phase");
+        magic.Position = (int)CardPosition.FaceUpAttack;
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = 2;
+        Pick(HintMsg.SpSummon, Bot.ExtraDeck.First(c => c.Id == Queen));
+        Check(Pick(HintMsg.FusionMaterial, token, knight, threatened) == threatened
+            && Pick(HintMsg.FusionMaterial, knight, token) == token,
+            "fuse away the targeted Panther and a Sheep while keeping Knight");
+        End();
+    }
+
+    private void DeploymentFusion(bool negated)
+    {
+        var deployment = Place(Deployment, CardLocation.Hand);
+        var magic = Place(Magic, CardLocation.Hand);
+        var partner = Place(Fisherman, CardLocation.Hand);
+        Check(_ai.OnSelectEffectYn(deployment, 0), "open Deployment on an empty board to supply Red-Eyes");
+        Chain(deployment);
+        if (negated)
+        {
+            Chain(Card(14558127, CardLocation.Grave, 1));
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+            Check(!_ai.OnSelectEffectYn(magic, Magic * 16) && !_ai.HaveSelectedCards(),
+                "Ash on Deployment leaves no phantom Red-Eyes");
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        var reveal = Bot.ExtraDeck.First(c => c.Id == Exceed);
+        Check(Pick(HintMsg.Confirm, Bot.ExtraDeck.First(c => c.Id == Tomorrow), reveal) == reveal,
+            "reveal Exceed ahead of Tomorrow with a live Last Time Magic");
+        Check(Pick(HintMsg.SpSummon, Card(RedEyes)).Id == RedEyes, "summon the named Red-Eyes from deck");
+        var dragon = Place(RedEyes, CardLocation.MonsterZone);
+        End();
+        Check(_ai.OnSelectEffectYn(magic, -1), "use field Red-Eyes with a Joey monster in hand");
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, reveal) == reveal, "summon the offered Exceed");
+        var pair = _ai.OnSelectCard(new[] { partner, dragon }, 2, 2, HintMsg.FusionMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(dragon) && pair.Contains(partner),
+            "combine precisely the offered field and hand materials");
+        End();
+    }
+
+    private void BanishMagic(ClientCard magic)
+    {
+        Chain(magic, Magic * 16 + 1);
+        Bot.Graveyard.Remove(magic);
+        magic.Location = CardLocation.Removed;
+        Bot.Banished.Add(magic);
+    }
+
+    private void DiceSearch()
+    {
+        var first = Place(Magic, CardLocation.Grave);
+        var second = Place(Magic, CardLocation.Grave);
+        Check(!_ai.OnSelectEffectYn(first, Magic * 16), "a spent Magic cannot use the fusion description");
+        Chain(Card(Droll, CardLocation.Grave, 1));
+        End();
+        Check(!_ai.OnSelectEffectYn(first, Magic * 16 + 1) && !_ai.HaveSelectedCards(),
+            "hold the GY cost under resolved Droll");
+        _duel.Turn += 2;
+        _ai.OnNewTurn();
+        Check(_ai.OnSelectEffectYn(first, Magic * 16 + 1),
+            "Last Time Magic can search once Droll expires");
+        BanishMagic(first);
+        // A total below six ends the chain without any card selection.
+        End();
+        Check(!_ai.HaveSelectedCards() && _ai.OnSelectEffectYn(second, -1),
+            "a missed roll leaves another copy live with unknown description");
+        BanishMagic(second);
+        _duel.SolvingChainIndex = 1;
+        var rocket = Card(Rocket);
+        Check(Pick(HintMsg.AddToHand, Card(RedEyes), Card(Knight), rocket) == rocket,
+            "successful roll takes the live Rocket starter without a reveal");
+        End();
+    }
+
+    private void DiceRecovery()
+    {
+        Place(Panther, CardLocation.Hand);
+        var first = Place(Magic, CardLocation.Grave);
+        var second = Place(Magic, CardLocation.Grave);
+        Check(_ai.OnSelectEffectYn(first, Magic * 16 + 1), "offer GY ignition with a live reveal");
+        BanishMagic(first);
+        Chain(Card(14558127, CardLocation.Grave, 1));
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        Check(Bot.Banished.Contains(first) && !_ai.HaveSelectedCards() && _ai.OnSelectEffectYn(second, Magic * 16 + 1),
+            "Ash leaves the cost banished and a separate GY copy usable");
+        BanishMagic(second);
+        _duel.SolvingChainIndex = 1;
+        var knight = Card(Knight);
+        Check(Pick(HintMsg.AddToHand, Card(Rocket), knight, Card(RedEyes)) == knight,
+            "dice search chooses Knight with a Panther reveal");
+        End();
+    }
+
+    private void RocketMagic(bool missed)
+    {
+        var rocket = Place(Rocket, CardLocation.Hand);
+        Check(_ai.OnSelectEffectYn(rocket, Rocket * 16), "start with Rocket alone");
+        Chain(rocket, Rocket * 16);
+        var cost = Card(Magic);
+        Check(Pick(HintMsg.ToGrave, Card(Robber), Card(Box), Card(Sleepy), cost) == cost,
+            "Rocket sends Last Time Magic when Graverobber has nothing to set");
+        var magic = Place(Magic, CardLocation.Grave);
+        Bot.Hand.Remove(rocket);
+        rocket.Location = CardLocation.MonsterZone;
+        Bot.MonsterZone[0] = rocket;
+        End();
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16 + 1), "use the paid cost for a GY roll");
+        BanishMagic(magic);
+        _duel.SolvingChainIndex = 1;
+        if (!missed)
+        {
+            var panther = Card(Panther);
+            Check(Pick(HintMsg.AddToHand, Card(Knight), Card(Rocket), panther, Card(RedEyes)) == panther,
+                "find Panther with a Rocket body and no Knight reveal");
+        }
+        End();
+        var main = _duel.MainPhase;
+        main.CanEndPhase = true;
+        if (!missed) main.SummonableCards.Add(Place(Panther, CardLocation.Hand));
+        Check(_ai.OnSelectIdleCmd(main).Action == (missed ? MainPhaseAction.MainAction.ToEndPhase
+            : MainPhaseAction.MainAction.Summon) && !_ai.HaveSelectedCards(),
+            missed ? "a failed roll stops cleanly with no invented draw" : "normal summon the acquired Panther");
+    }
+
+    private ClientCard Token(int slot, int printing)
+    {
+        var token = Card(printing, CardLocation.MonsterZone);
+        token.Sequence = slot;
+        token.Position = (int)CardPosition.FaceUpDefence;
+        Bot.MonsterZone[slot] = token;
+        return token;
+    }
+
+    private void SheepRoute(bool goingSecond)
+    {
+        var sleepy = Place(Sleepy, CardLocation.Hand);
+        var dark = Place(Dark, CardLocation.Hand);
+        if (goingSecond) Place(69247929, CardLocation.MonsterZone, 0, 1); // Gene-Warped Warwolf
+        var main = _duel.MainPhase;
+        main.ActivableCards.Add(dark);
+        main.ActivableCards.Add(sleepy);
+        main.ActivableDescs.Add(Dark * 16);
+        main.ActivableDescs.Add(Sleepy * 16);
+        main.ActivableIndexes.Add(0);
+        main.ActivableIndexes.Add(1);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "IMPH 1787 starts with Sleepy ahead of Dark");
+        Bot.Hand.Remove(sleepy);
+        sleepy.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = sleepy;
+        Chain(sleepy, Sleepy * 16);
+        if (goingSecond)
+            Check(_ai.OnSelectChain(new[] { dark }, new[] { Dark * 16 }, new[] { false }, 0) == -1,
+                "do not chain Dark to Sleepy and risk removing the only opposing monster");
+        _duel.SolvingChainIndex = 1;
+        var counts = new[] { 4, 3, 2, 1 };
+        Check(counts[_ai.OnAnnounceNumber(counts)] == 3, "leave a tribute and two Sheep for Queen");
+        var tribute = Token(0, Sheep);
+        var first = Token(1, Sheep + 1);
+        var second = Token(2, Sheep + 2);
+        if (goingSecond)
+            Check(_ai.OnSelectYesNo(Sleepy * 16 + 2) && Pick(HintMsg.SpSummon, Card(Panther)).Id == Panther,
+                "the preserved Warwolf enables Panther from deck");
+        End();
+        Bot.SpellZone[0] = null;
+        sleepy.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(sleepy);
+        if (!goingSecond)
+        {
+            Chain(dark, Dark * 16);
+            Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1, "search instead of risking the Sheep");
+            _duel.SolvingChainIndex = 1;
+            Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Knight), Card(Panther)).Id == Panther,
+                "search Panther when the opponent has no monster for Sleepy");
+            End();
+            Bot.Hand.Remove(dark);
+            dark.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(dark);
+        }
+        var panther = Place(Panther, CardLocation.MonsterZone, 3);
+        var ash = Place(14558127, CardLocation.Hand);
+        if (goingSecond)
+            Check(_ai.OnSelectChain(new[] { dark, panther }, new[] { Dark * 16, Panther * 16 },
+                new[] { false, false }, 0) == 1, "use Panther before Dark despite reversed offer order");
+        Chain(panther, Panther * 16);
+        Check(Pick(HintMsg.Release, ash, tribute) == tribute, "release the Sheep instead of a hand trap");
+        Bot.MonsterZone[0] = null;
+        if (goingSecond)
+            Check(!_ai.OnSelectEffectYn(dark, Dark * 16), "do not interrupt Panther's recruitment");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, Card(Fisherman), Card(Knight)).Id == Knight, "recruit Knight with Panther");
+        End();
+        var knight = Place(Knight, CardLocation.MonsterZone, 0);
+        Chain(knight, Knight * 16 + 1);
+        if (goingSecond)
+            Check(!_ai.OnSelectEffectYn(dark, Dark * 16), "finish Knight before choosing a Dark mode");
+        _duel.SolvingChainIndex = 1;
+        var traps = _ai.OnSelectCard(new[] { Card(Magic), Card(Dark), Card(Box), Card(Robber) },
+            1, 2, HintMsg.AddToHand, false);
+        Check(traps.Count == 2 && traps.Any(c => c.Id == Robber) && traps.Any(c => c.Id == Box),
+            "take Graverobber and Box after Sleepy");
+        var box = Place(Box, CardLocation.Hand);
+        var robber = Place(Robber, CardLocation.Hand);
+        Check(Pick(HintMsg.Discard, ash, box, robber) == robber, "discard Graverobber to reset Sleepy");
+        Bot.Hand.Remove(robber);
+        robber.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(robber);
+        End();
+        Check(_ai.OnSelectEffectYn(robber, Robber * 16 + 1), "the used Sleepy is a live set target");
+        Chain(robber, Robber * 16 + 1);
+        Bot.Graveyard.Remove(robber);
+        robber.Location = CardLocation.Removed;
+        Bot.Banished.Add(robber);
+        _duel.SolvingChainIndex = 1;
+        var offers = goingSecond ? new[] { sleepy } : new[] { dark, sleepy };
+        Check(Pick(HintMsg.Set, offers) == sleepy, "set the used Sleepy with Graverobber");
+        End();
+        Bot.Graveyard.Remove(sleepy);
+        sleepy.Location = CardLocation.SpellZone;
+        sleepy.Position = (int)CardPosition.FaceDownDefence;
+        Bot.SpellZone[0] = sleepy;
+        var recovery = new List<ClientCard> { dark, robber };
+        if (goingSecond)
+        {
+            Check(_ai.OnSelectEffectYn(dark, Dark * 16), "use Dark after Graverobber resets Sleepy");
+            Chain(dark, Dark * 16);
+            Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1, "preserve the Panther board for Queen");
+            _duel.SolvingChainIndex = 1;
+            Check(Pick(HintMsg.AddToHand, Card(Panther), Card(Rocket), Card(Knight)).Id == Rocket,
+                "add Rocket after Sleepy supplied Panther");
+            End();
+            Bot.Hand.Remove(dark);
+            dark.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(dark);
+            var rocket = Place(Rocket, CardLocation.Hand);
+            Chain(rocket, Rocket * 16);
+            Check(Pick(HintMsg.ToGrave, Card(Robber), Card(Box), Card(Magic), Card(Dice)).Id == Dice,
+                "send live Dice instead of a second Graverobber after the GY set was used");
+            recovery.Add(Place(Dice, CardLocation.Grave));
+            Bot.Hand.Remove(rocket);
+            rocket.Location = CardLocation.MonsterZone;
+            rocket.Sequence = 4;
+            Bot.MonsterZone[4] = rocket;
+            End();
+        }
+        main.ActivableCards.Clear();
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon,
+            "contact summon Queen using the two remaining Sheep");
+        Check(Pick(HintMsg.FusionMaterial, knight, first, panther, second) == first
+            && Pick(HintMsg.FusionMaterial, panther, knight, second) == second,
+            "preserve Panther and Knight across one-at-a-time Fusion choices");
+        _ai.CleanSelectMaterials();
+        _ai.OnSpSummoning();
+        Bot.MonsterZone[1] = Bot.MonsterZone[2] = null;
+        var queen = Place(Queen, CardLocation.MonsterZone, 1);
+        _ai.OnSpSummoned();
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(_ai.OnSelectCard(recovery, 1, 2, HintMsg.AddToHand, false).Single() == robber,
+            "recover banished Graverobber while leaving delayed Dark and live Dice in the GY");
+        End();
+    }
+
+    private void SleepyUnderChain()
+    {
+        var sleepy = Place(Sleepy, CardLocation.SpellZone);
+        sleepy.Position = (int)CardPosition.FaceDownDefence;
+        Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        Place(Wizard, CardLocation.MonsterZone, 0);
+        Place(Rocket, CardLocation.MonsterZone, 1);
+        var lost = Place(Fisherman, CardLocation.MonsterZone, 2);
+        Check(_ai.OnSelectEffectYn(sleepy, Sleepy * 16), "use Sleepy with an opposing monster");
+        sleepy.Position = (int)CardPosition.FaceUpAttack;
+        Chain(sleepy, Sleepy * 16);
+        Chain(Card(4178474, CardLocation.SpellZone, 1)); // Raigeki Break frees a zone.
+        _duel.SolvingChainIndex = 2;
+        Bot.MonsterZone[2] = null;
+        lost.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(lost);
+        _ai.OnChainSolved(2);
+        _duel.SolvingChainIndex = 1;
+        var counts = new[] { 3, 2, 1 };
+        Check(counts[_ai.OnAnnounceNumber(counts)] == 2, "recount zones after removal and leave one for Panther");
+        Token(2, Sheep);
+        var sheep = Token(3, Sheep + 1);
+        Check(_ai.OnSelectYesNo(Sleepy * 16 + 2), "accept Panther after making Sheep on a live enemy board");
+        Check(Pick(HintMsg.SpSummon, Card(Panther)).Id == Panther, "summon the offered Panther");
+        Check(_ai.OnSelectEffectYn(sheep, 96), "honor an offered token replacement for a listed card");
+    }
+
+    private void SkullDice()
+    {
+        _duel.Player = 1;
+        var dice = Place(Dice, CardLocation.SpellZone);
+        dice.Position = (int)CardPosition.FaceDownDefence;
+        var weaker = Place(Knight, CardLocation.MonsterZone, 0, 1);
+        var stronger = Place(BlueEyes, CardLocation.MonsterZone, 1, 1);
+        Check(!_ai.OnSelectEffectYn(dice, Dice * 16), "keep the combat dice through the enemy Main Phase");
+        _duel.Phase = DuelPhase.BattleStep;
+        _ai.OnNewPhase();
+        Check(_ai.OnSelectEffectYn(dice, Dice * 16), "use Graceful & Skull Dice against an attack threat");
+        var spent = Place(Dice, CardLocation.Grave);
+        Check(_ai.OnSelectEffectYn(spent, Dice * 16 + 1), "use the GY dice on a summon");
+        Chain(spent, Dice * 16 + 1);
+        Check(Pick(HintMsg.Destroy, weaker, stronger) == stronger,
+            "target the highest offered ATK before the dice result");
+        End();
+    }
+
+    private void KnightQueen()
+    {
+        var dark = Place(Dark, CardLocation.Hand);
+        var knight = Place(Knight, CardLocation.MonsterZone);
+        Chain(knight, Knight * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        var sleepy = Card(Sleepy);
+        var robber = Card(Robber);
+        var first = Pick(HintMsg.AddToHand, Card(Box), Card(Magic), sleepy, robber);
+        var second = _ai.OnSelectCard(new[] { Card(Box), Card(Dark), sleepy, robber }
+            .Where(c => c != first).ToList(), 0, 1, HintMsg.AddToHand, true);
+        Check(second.Count == 1 && new[] { first, second[0] }.Contains(sleepy)
+            && new[] { first, second[0] }.Contains(robber),
+            "IMPH 1766 takes Sleepy and Graverobber through two subgroup prompts");
+        End();
+        Place(Sleepy, CardLocation.Hand);
+        var spent = Place(Robber, CardLocation.Grave);
+        Chain(dark, Dark * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Panther), Card(Rocket), Card(Box)).Id == Rocket,
+            "complete the Knight pair with Rocket");
+        End();
+        Bot.Hand.Remove(dark);
+        dark.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(dark);
+        var rocket = Place(Rocket, CardLocation.MonsterZone, 1);
+        Bot.Graveyard.Remove(spent);
+        spent.Location = CardLocation.Removed;
+        Bot.Banished.Add(spent);
+        Place(Box, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        var main = _duel.MainPhase;
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon,
+            "convert Knight and Rocket into Queen after setting Box");
+        _ai.CleanSelectMaterials();
+        _ai.OnSpSummoning();
+        Bot.MonsterZone[0] = Bot.MonsterZone[1] = null;
+        rocket.Location = knight.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(rocket);
+        Bot.Graveyard.Add(knight);
+        var queen = Place(Queen, CardLocation.MonsterZone);
+        _ai.OnSpSummoned();
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var picks = _ai.OnSelectCard(new[] { dark, knight, rocket, spent }, 1, 2, HintMsg.AddToHand, false);
+        Check(picks.Count == 2 && picks.Contains(rocket) && picks.Contains(spent),
+            "recover Rocket and banished Graverobber without stealing the scheduled Dark return");
+        End();
+    }
+
+    private void NegatedDark()
+    {
+        var dark = Place(Dark, CardLocation.SpellZone);
+        var spare = Place(Dark, CardLocation.Hand);
+        var robber = Place(Robber, CardLocation.Grave);
+        Chain(dark, Dark * 16); // No monster means no option packet.
+        Chain(Card(14558127, CardLocation.Grave, 1));
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        Bot.SpellZone[0] = null;
+        dark.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(dark);
+        Check(!_ai.OnSelectEffectYn(spare, Dark * 16),
+            "a single-mode Dark search is spent even after Ash");
+        Check(_ai.OnSelectEffectYn(robber, Robber * 16 + 1),
+            "no delayed return is reserved after a negated search");
+        _duel.Turn += 2;
+        _ai.OnNewTurn();
+        Check(_ai.OnSelectEffectYn(spare, Dark * 16), "the negated search resets next turn");
+    }
+
+    private void ObservedToss(bool won)
+    {
+        var dark = Place(Dark, CardLocation.SpellZone);
+        var rocket = Place(Rocket, CardLocation.MonsterZone);
+        var knight = Place(Knight, CardLocation.MonsterZone, 1);
+        var enemy = Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        Chain(dark, Dark * 16);
+        Check(_ai.OnSelectOption(new[] { Search, Toss }) == 1, "call Dark against a stronger monster with protected Rocket");
+        // Supply the observed aftermath. Only an offered Exceed proves the destruction condition.
+        if (won)
+        {
+            Enemy.MonsterZone[0] = null;
+            enemy.Location = CardLocation.Grave;
+            Enemy.Graveyard.Add(enemy);
+        }
+        else
+        {
+            Bot.MonsterZone[1] = null;
+            knight.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(knight);
+        }
+        End();
+        var main = _duel.MainPhase;
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Exceed));
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon,
+            "accept Exceed after observed destruction by Dark");
+        Check(won ? Pick(HintMsg.Release, knight, rocket) == rocket : Pick(HintMsg.Release, rocket, enemy) == enemy,
+            won ? "release the smaller survivor after a successful toss" : "recover from a miss by releasing the enemy and keeping Rocket");
+    }
+
+    private void ExceedFollowUp()
+    {
+        var exceed = Place(Exceed, CardLocation.MonsterZone);
+        var ash = Place(14558127, CardLocation.Hand);
+        Check(!_ai.OnSelectEffectYn(exceed, Exceed * 16), "keep Ash when it is the only hand summon");
+        var dragon = Place(RedEyes, CardLocation.Grave);
+        Check(_ai.OnSelectEffectYn(exceed, Exceed * 16), "Exceed can revive the spent Red-Eyes instead");
+        Chain(exceed, Exceed * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, ash, dragon) == dragon, "preserve Ash despite reversed summon offers");
+        End();
+    }
+
+    private void ProtectExceed()
+    {
+        Place(Exceed, CardLocation.MonsterZone);
+        var magic = Place(Magic, CardLocation.Hand);
+        Place(Fisherman, CardLocation.Hand);
+        Check(!_ai.OnSelectEffectYn(magic, Magic * 16),
+            "do not trade an unthreatened Exceed for Queen");
+    }
+
+    private void InterruptedKnight()
+    {
+        var knight = Place(Knight, CardLocation.MonsterZone);
+        var rocket = Place(Rocket, CardLocation.Hand);
+        Chain(knight, Knight * 16 + 1);
+        Chain(Card(10045474, CardLocation.SpellZone, 1)); // Infinite Impermanence
+        _duel.NegatedChainIndexList.Add(1);
+        Set(knight, "Disabled", 1);
+        End();
+        Check(_ai.OnSelectEffectYn(rocket, Rocket * 16), "continue with Rocket after Impermanence stops Knight");
+        Chain(rocket, Rocket * 16);
+        Check(Pick(HintMsg.ToGrave, Card(Robber), Card(Magic), Card(Dark), Card(Box)).Id == Dark,
+            "send Dark as Rocket's cost to recover the lost search through Queen");
+        var dark = Place(Dark, CardLocation.Grave);
+        Bot.Hand.Remove(rocket);
+        rocket.Location = CardLocation.MonsterZone;
+        rocket.Sequence = 1;
+        Bot.MonsterZone[1] = rocket;
+        End();
+        var main = _duel.MainPhase;
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon,
+            "contact summon Queen using the disabled Knight and spent Rocket");
+        _ai.CleanSelectMaterials();
+        _ai.OnSpSummoning();
+        Bot.MonsterZone[0] = Bot.MonsterZone[1] = null;
+        rocket.Location = knight.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(rocket);
+        Bot.Graveyard.Add(knight);
+        var queen = Place(Queen, CardLocation.MonsterZone);
+        _ai.OnSpSummoned();
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var picks = _ai.OnSelectCard(new[] { knight, rocket, dark }, 1, 2, HintMsg.AddToHand, false);
+        Check(picks.Count == 2 && picks.Contains(rocket) && picks.Contains(dark),
+            "recover Dark and Rocket ahead of the spent Knight");
+        foreach (var card in picks)
+        {
+            Bot.Graveyard.Remove(card);
+            card.Location = CardLocation.Hand;
+            Bot.Hand.Add(card);
+        }
+        End();
+        Check(_ai.OnSelectEffectYn(dark, Dark * 16), "activate the recovered Dark");
+        Bot.Hand.Remove(dark);
+        dark.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = dark;
+        Chain(dark, Dark * 16);
+        _duel.SolvingChainIndex = 1;
+        var magic = Card(Magic);
+        Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Panther), Card(Fisherman), magic) == magic,
+            "find Last Time Magic for the opposing Battle Phase instead of a duplicate spent Rocket");
+        End();
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -450,7 +1090,7 @@ internal sealed class DarkTimeWizardChecks
             if (int.TryParse(line, out id)) group.Add(id);
         }
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null),
-            "all deck printings resolve in Standard database");
+            "all deck printings resolve in the selected database");
         new DarkTimeWizardChecks().OriginalWizard();
         new DarkTimeWizardChecks().DeploymentLine();
         new DarkTimeWizardChecks().TomorrowRisk();
@@ -461,6 +1101,30 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().PreserveDark();
         new DarkTimeWizardChecks().TwoTraps();
         new DarkTimeWizardChecks().ExceedLine();
+        new DarkTimeWizardChecks().BattleFusion();
+        new DarkTimeWizardChecks().DiceSearch();
+        new DarkTimeWizardChecks().DiceRecovery();
+        new DarkTimeWizardChecks().FusionBoundaries();
+        new DarkTimeWizardChecks().DisruptedBattleFusion(false);
+        new DarkTimeWizardChecks().DisruptedBattleFusion(true);
+        new DarkTimeWizardChecks().OpposingPartner(false);
+        new DarkTimeWizardChecks().OpposingPartner(true);
+        new DarkTimeWizardChecks().RescueMaterial();
+        new DarkTimeWizardChecks().DeploymentFusion(false);
+        new DarkTimeWizardChecks().DeploymentFusion(true);
+        new DarkTimeWizardChecks().RocketMagic(false);
+        new DarkTimeWizardChecks().RocketMagic(true);
+        new DarkTimeWizardChecks().SheepRoute(false);
+        new DarkTimeWizardChecks().SheepRoute(true);
+        new DarkTimeWizardChecks().SleepyUnderChain();
+        new DarkTimeWizardChecks().SkullDice();
+        new DarkTimeWizardChecks().KnightQueen();
+        new DarkTimeWizardChecks().NegatedDark();
+        new DarkTimeWizardChecks().ObservedToss(true);
+        new DarkTimeWizardChecks().ObservedToss(false);
+        new DarkTimeWizardChecks().ExceedFollowUp();
+        new DarkTimeWizardChecks().ProtectExceed();
+        new DarkTimeWizardChecks().InterruptedKnight();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
