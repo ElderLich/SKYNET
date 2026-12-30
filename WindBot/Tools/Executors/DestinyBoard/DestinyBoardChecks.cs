@@ -3138,6 +3138,29 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture OpenKaBattle(params int[] links)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Bot.LifePoints = f.Duel.Fields[1].LifePoints = 8000;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Add(Ka, CardLocation.MonsterZone);
+        f.Add(Ruler, CardLocation.MonsterZone);
+        f.Add(Phoenix, CardLocation.MonsterZone, 0, 5);
+        f.Add(Camouflage, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        UnknownBackrow(f);
+        var main = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (int id in links)
+        {
+            var link = f.Bot.ExtraDeck.First(c => c.Id == id);
+            link.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+            main.SpecialSummonableCards.Add(link);
+        }
+        f.Duel.MainPhase = main;
+        return f;
+    }
+
     private static void OpenBattleDamage()
     {
         Run("Estimating Ka's battle restores both existing battle power values", () =>
@@ -3150,6 +3173,97 @@ internal static class DestinyBoardChecks
             Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.ToBattlePhase,
                 "Stale battle values changed the forecast");
             Require(ka.RealPower == 117 && enemy.RealPower == 219, "A material forecast changed live battle values");
+        });
+        Run("Ka, Ruler and Phoenix can deal 7100 before linking in Main Phase 2", () =>
+        {
+            foreach (var links in new[] { new[] { Rage, Abomination, Muckraker, Unicorn },
+                new[] { Abomination, Rage }, new[] { Rage }, new[] { Abomination } })
+            {
+                var f = OpenKaBattle(links);
+                var main = f.Duel.MainPhase;
+                Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.ToBattlePhase
+                    && f.Queued == 0, "Exchanged an open field for a weaker Link before battle");
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                var remaining = f.Bot.GetMonsters().ToList();
+                while (remaining.Count > 0)
+                {
+                    // Simulate each later menu only if the previous attack connected.
+                    var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+                    foreach (var attacker in remaining)
+                    {
+                        attacker.CanDirectAttack = true;
+                        attacker.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+                        battle.AttackableCards.Add(attacker);
+                    }
+                    f.Duel.BattlePhase = battle;
+                    var action = f.AI.OnSelectBattleCmd(battle);
+                    Require(action.Action == BattlePhaseAction.BattleAction.Attack && action.Index >= 0
+                        && action.Index < remaining.Count, "Did not order an available direct attack");
+                    var chosen = remaining[action.Index];
+                    chosen.Attacked = true;
+                    f.Duel.Fields[1].LifePoints -= chosen.Attack;
+                    remaining.Remove(chosen);
+                }
+                Require(f.Duel.Fields[1].LifePoints == 900, "Missed one of the three direct attacks");
+                f.Duel.Phase = DuelPhase.Main2;
+                f.AI.OnNewPhase();
+                main.CanBattlePhase = false;
+                var next = f.AI.OnSelectIdleCmd(main);
+                Require(next.Action == MainPhaseAction.MainAction.SpSummon
+                    && new[] { Rage, Abomination }.Contains(main.SpecialSummonableCards[next.Index].Id),
+                    "The open attack guard persisted after combat");
+            }
+        });
+        Run("Rage and Abomination remain available when an open attack is blocked or another line exists", () =>
+        {
+            foreach (string state in new[] { "no Battle", "Main 2", "Swords", "S:P", "defense", "spent", "hand",
+                "Wave", "active backrow", "monster" })
+            {
+                var f = OpenKaBattle(Rage, Abomination);
+                var ka = f.Bot.MonsterZone[0];
+                if (state == "no Battle") f.Duel.MainPhase.CanBattlePhase = false;
+                if (state == "Main 2")
+                {
+                    f.Duel.Phase = DuelPhase.Main2;
+                    f.Duel.MainPhase.CanBattlePhase = false;
+                    f.AI.OnNewPhase();
+                }
+                if (state == "Swords") f.Add(Swords, CardLocation.SpellZone, 1);
+                if (state == "S:P")
+                {
+                    var sp = f.Add(LittleKnight, CardLocation.MonsterZone);
+                    f.Chain(sp, Desc(LittleKnight, 0));
+                    f.EndChain();
+                    f.Move(sp, CardLocation.Grave);
+                }
+                if (state == "defense") ka.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "spent") ka.Attacked = true;
+                if (state == "hand") f.Add(Rhino, CardLocation.Hand);
+                if (state == "Wave") f.Add(Wave, CardLocation.Grave);
+                if (state == "active backrow") f.Add(Shield, CardLocation.SpellZone, 1);
+                if (state == "monster") f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.SpSummon,
+                    "Incorrectly delayed a Link under " + state);
+            }
+        });
+        Run("Rage may use a defensive Ruler and Phoenix only without losing available damage", () =>
+        {
+            foreach (int delta in new[] { -200, 0, 1 })
+            {
+                var f = OpenKaBattle(Rage);
+                var ka = f.Bot.MonsterZone[0];
+                var ruler = f.Bot.MonsterZone[1];
+                var phoenix = f.Bot.MonsterZone[5];
+                ruler.Position = (int)CardPosition.FaceUpDefence;
+                Set(ruler, "Disabled", 1);
+                Set(phoenix, "Attack", f.Duel.MainPhase.SpecialSummonableCards[0].Attack + delta);
+                var expected = delta > 0 ? MainPhaseAction.MainAction.ToBattlePhase : MainPhaseAction.MainAction.SpSummon;
+                Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == expected, "Wrong material threshold at " + delta);
+                if (delta > 0) continue;
+                var chosen = f.Select(HintMsg.LinkMaterial, 2, 2, ka, ruler, phoenix);
+                Require(chosen.Contains(phoenix) && chosen.Contains(ruler), "Consumed Ka instead of the spare material");
+            }
         });
     }
 

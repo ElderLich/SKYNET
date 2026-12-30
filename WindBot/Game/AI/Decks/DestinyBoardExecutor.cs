@@ -860,6 +860,14 @@ namespace WindBot.Game.AI.Decks
                 ClientCard defender = Enemy.GetMonsters().First();
                 pool.RemoveAll(c => KeepKaForBattle(c, defender));
             }
+            // With an open attack and no follow-up, Rage and Abomination
+            // can use the same bodies in Main Phase 2 after they attack.
+            bool keepDamage = (id == CardId.Rage || id == CardId.Abomination) && extra.Data != null
+                && observed.Enemies == 0 && Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1
+                && Duel.MainPhase.CanBattlePhase && !_noDirectAttack && Bot.Hand.Count == 0
+                && (Used(CardId.SpiralWave, 0) || !Bot.Graveyard.Any(c => c.Id == CardId.SpiralWave))
+                && !Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled())
+                && pool.Any(c => c.Id == CardId.KaDiabound && c.IsAttack() && !c.Attacked && c.Attack > 0);
             if (id == CardId.Goddess) pool.AddRange(Enemy.GetMonsters().Where(c => c.IsFaceup() && c.Id != 0));
             // At most 14 public field monsters, 16383 subsets. One deadline starts
             // before enumeration; no persistent worker/queue can outlive the offer.
@@ -871,6 +879,8 @@ namespace WindBot.Game.AI.Decks
                 for (int i = 0; i < pool.Count; i++) if ((mask & (1 << i)) != 0) chosen.Add(pool[i]);
                 if (!SuitableMaterials(id, chosen)) continue;
                 if (chosen.Count(c => c.Controller == 0) == 0) continue;
+                if (keepDamage && chosen.Where(c => c.IsAttack() && !c.Attacked)
+                    .Sum(c => Math.Max(0, c.Attack)) > extra.Data.Attack) continue;
                 if (!HasExtraDestination(id, chosen)) continue;
                 if (id == CardId.Rage && !Bot.GetMonsters().Any(c => !chosen.Contains(c) && !IsLetter(c) && IsFiend(c))) continue;
                 if (id == CardId.Muckraker && !Bot.Graveyard.Concat(chosen).Any(c => c.Id != CardId.Muckraker && IsFiend(c)
