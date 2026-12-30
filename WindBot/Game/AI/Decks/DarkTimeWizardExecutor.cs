@@ -74,6 +74,9 @@ namespace WindBot.Game.AI.Decks
                 Card.Location == CardLocation.Grave || Respond()) && UseLastTimeMagic());
             AddExecutor(ExecutorType.Activate, CardId.Fisherman, () => Ready() && Enemy.GetMonsterCount() > 0);
             AddExecutor(ExecutorType.Activate, CardId.Jinzo, () => Ready() && Enemy.GetSpellCount() > 0);
+            // Chain Sleepy first so Robber can revive Knight before we fill the remaining zones.
+            AddExecutor(ExecutorType.Activate, CardId.Sleepy, () => Duel.CurrentChain.Count != 0
+                && FreeMainZones() > 1 && UseSleepy());
             AddExecutor(ExecutorType.Activate, CardId.Robber, UseRobber);
             AddExecutor(ExecutorType.Activate, CardId.Exceed, ReviveWithExceed);
             AddExecutor(ExecutorType.Activate, CardId.Queen, () => Ready() &&
@@ -337,10 +340,21 @@ namespace WindBot.Game.AI.Decks
             return picks.Count >= min ? picks : null;
         }
 
+        private bool PendingSetCard(int id, int lowerLinks = int.MaxValue)
+        {
+            return Duel.CurrentChainInfo.Take(lowerLinks).Where((link, i) => !Duel.NegatedChainIndexList.Contains(i + 1))
+                .Any(c => c.ActivatePlayer == 0 && c.ActivateLocation == CardLocation.SpellZone && c.IsActivateCode(id));
+        }
+
         private bool UseSleepy()
         {
-            if (!Ready() || FreeMainZones() < 1 || Duel.CurrentChain.Count != 0) return false;
-            if (Duel.Player == 0)
+            if (!Ready() || FreeMainZones() < 1) return false;
+            if (Duel.CurrentChain.Count != 0)
+            {
+                if (Card.Location != CardLocation.SpellZone || !BackrowWipe() || PendingSetCard(CardId.Sleepy)
+                    || (FreeMainZones() == 1 && PendingSetCard(CardId.Robber))) return false;
+            }
+            else if (Duel.Player == 0)
             {
                 if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return false;
                 if (_knightSearch || Hand(CardId.Knight) || Field(CardId.Sheep)) return false;
@@ -350,11 +364,14 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private void SelectSheepCount()
+        private void SelectSheepCount(int lowerLinks = int.MaxValue)
         {
             // Three leave one to release for Knight and two for contact Queen.
             int reserve = Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.Panther) ? 1 : 0;
-            AI.SelectNumber(Math.Max(1, Math.Min(3, FreeMainZones() - reserve)));
+            if (PendingSetCard(CardId.Robber, lowerLinks)) reserve++;
+            int free = FreeMainZones();
+            // At one free zone the script summons directly without asking for a number.
+            AI.SelectNumber(free > 1 ? Math.Max(1, Math.Min(3, free - reserve)) : -1);
         }
 
         public override void OnChainSolved(int chainIndex)
@@ -364,7 +381,7 @@ namespace WindBot.Game.AI.Decks
             if (chainIndex > 1 && chainIndex <= Duel.CurrentChainInfo.Count)
             {
                 ChainInfo next = Duel.CurrentChainInfo[chainIndex - 2];
-                if (next.ActivatePlayer == 0 && next.IsActivateCode(CardId.Sleepy)) SelectSheepCount();
+                if (next.ActivatePlayer == 0 && next.IsActivateCode(CardId.Sleepy)) SelectSheepCount(chainIndex - 2);
             }
         }
 
@@ -503,10 +520,12 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave)
-                return !_robberSetUsed && Bot.GetSpellCountWithoutField() < 5 &&
+                return !_robberSetUsed && !BackrowWipe() && Bot.GetSpellCountWithoutField() < 5 &&
                     (CanSetDark() || (Grave(CardId.Box) && !Field(CardId.Box)) || Grave(CardId.Sleepy)
                         || (Grave(CardId.LastTimeMagic) && Duel.Player == 1)
                         || Enemy.Graveyard.Any(RecoverableBackrow));
+            if (Card.Location == CardLocation.SpellZone && BackrowWipe())
+                return FreeMainZones() > 0 && !PendingSetCard(CardId.Robber);
             return Enemy.GetMonsterCount() > 0 || (Duel.Player == 1 && Duel.Phase == DuelPhase.End);
         }
 
@@ -577,7 +596,8 @@ namespace WindBot.Game.AI.Decks
                 if (link.IsActivateCode(CardId.Robber) && desc == Util.GetStringId(CardId.Robber, 2))
                     return FreeMainZones() > 0;
                 if (link.IsActivateCode(CardId.Sleepy) && desc == Util.GetStringId(CardId.Sleepy, 2))
-                    return FreeMainZones() > 0 && Enemy.GetMonsterCount() != 0 && Bot.HasInDeck(CardId.Panther);
+                    return FreeMainZones() > (PendingSetCard(CardId.Robber, Duel.SolvingChainIndex - 1) ? 1 : 0)
+                        && Enemy.GetMonsterCount() != 0 && Bot.HasInDeck(CardId.Panther);
             }
             return base.OnSelectYesNo(desc);
         }

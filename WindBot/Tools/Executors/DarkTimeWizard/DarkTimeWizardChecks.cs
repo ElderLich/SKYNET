@@ -1553,6 +1553,116 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private void SaveSleepyAndRobber()
+    {
+        _duel.Player = 1;
+        // The IMPH 1766 board on the opponent's first Main Phase.
+        Place(Queen, CardLocation.MonsterZone);
+        Place(Rocket, CardLocation.MonsterZone, 1);
+        Place(Box, CardLocation.SpellZone);
+        var robber = Place(Robber, CardLocation.SpellZone, 1);
+        var sleepy = Place(Sleepy, CardLocation.SpellZone, 2);
+        robber.Position = sleepy.Position = (int)CardPosition.FaceDownDefence;
+        Chain(Place(Duster, CardLocation.SpellZone, 0, 1));
+        Check(_ai.OnSelectChain(new[] { robber, sleepy }, new[] { Robber * 16, Sleepy * 16 },
+            new[] { false, false }, 0) == 1, "chain Sleepy first to Duster with three open zones");
+        sleepy.Position = (int)CardPosition.FaceUpAttack;
+        Chain(sleepy, Sleepy * 16);
+        Check(_ai.OnSelectChain(new[] { robber }, new[] { Robber * 16 }, new[] { false }, 0) == 0,
+            "chain set Graverobber above Sleepy even without an opposing monster");
+        robber.Position = (int)CardPosition.FaceUpAttack;
+        Chain(robber, Robber * 16);
+        _duel.SolvingChainIndex = 3;
+        Check(Pick(HintMsg.ToGrave, Card(Fisherman), Card(Knight), Card(Rocket)).Id == Knight,
+            "send a fresh Knight before Sheep occupy the other zones");
+        var knight = Place(Knight, CardLocation.Grave);
+        Check(_ai.OnSelectYesNo(Robber * 16 + 2) && Pick(HintMsg.SpSummon, knight) == knight,
+            "revive the newly sent Knight with Graverobber");
+        Bot.Graveyard.Remove(knight);
+        knight.Location = CardLocation.MonsterZone;
+        knight.Sequence = 2;
+        Bot.MonsterZone[2] = knight;
+        _ai.OnChainSolved(3);
+        _duel.SolvingChainIndex = 2;
+        var numbers = new[] { 1, 2, 1 };
+        Check(numbers[_ai.OnAnnounceNumber(numbers)] == 2,
+            "recount two remaining zones after the higher revival resolves");
+        Token(3, Sheep);
+        var sheep = Token(4, Sheep + 1);
+        _ai.OnChainSolved(2);
+        _duel.SolvingChainIndex = 1;
+        Check(_ai.OnSelectEffectYn(sheep, 96), "use an offered Sheep replacement to protect face-up Box from Duster");
+    }
+
+    private void ReserveRobberZone(int free)
+    {
+        _duel.Player = 1;
+        Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        for (int i = 0; i < 5 - free; i++)
+            Place(new[] { Rocket, Queen, Knight, Wizard }[i], CardLocation.MonsterZone, i);
+        var robber = Place(Robber, CardLocation.SpellZone);
+        var sleepy = Place(Sleepy, CardLocation.SpellZone, 1);
+        robber.Position = sleepy.Position = (int)CardPosition.FaceDownDefence;
+        Chain(Place(Duster, CardLocation.SpellZone, 0, 1));
+        if (free == 1)
+            Check(_ai.OnSelectChain(new[] { sleepy, robber }, new[] { Sleepy * 16, Robber * 16 },
+                new[] { false, false }, 0) == 1, "prefer the set Graverobber in the last open zone");
+        // Graverobber is already on the chain when Sleepy is offered.
+        robber.Position = (int)CardPosition.FaceUpAttack;
+        Chain(robber, Robber * 16);
+        int answer = _ai.OnSelectChain(new[] { sleepy }, new[] { Sleepy * 16 }, new[] { false }, 0);
+        if (free == 1)
+        {
+            Check(answer == -1, "do not let a Sheep consume the final zone promised to Graverobber");
+            return;
+        }
+        Check(answer == 0, "chain Sleepy with space beside a pending Graverobber revival");
+        sleepy.Position = (int)CardPosition.FaceUpAttack;
+        Chain(sleepy, Sleepy * 16);
+        _duel.SolvingChainIndex = 3;
+        var counts = free == 4 ? new[] { 1, 4, 3, 2, 1 } : new[] { 1, 2, 1 };
+        int sheep = counts[_ai.OnAnnounceNumber(counts)];
+        Check(sheep == (free == 4 ? 2 : 1), "reserve the revival slot while declaring Sheep");
+        for (int i = 0; i < sheep; i++) Token(5 - free + i, Sheep + i);
+        Check(_ai.OnSelectYesNo(Sleepy * 16 + 2) == (free == 4),
+            free == 4 ? "recruit Panther while leaving one revival slot" : "decline Panther in Graverobber's last slot");
+        if (free == 4) Place(Panther, CardLocation.MonsterZone, 3);
+        _ai.OnChainSolved(3);
+        _duel.SolvingChainIndex = 2;
+        Check(Pick(HintMsg.ToGrave, Card(Knight), Card(Fisherman)).Id == Fisherman,
+            "send Fisherman into a live opposing board");
+        var fisherman = Place(Fisherman, CardLocation.Grave);
+        Check(_ai.OnSelectYesNo(Robber * 16 + 2) && Pick(HintMsg.SpSummon, fisherman) == fisherman,
+            "use the reserved slot to revive Fisherman");
+    }
+
+    private void WaitToResetBox()
+    {
+        _duel.Player = 1;
+        var robber = Place(Robber, CardLocation.Grave);
+        var box = Place(Box, CardLocation.Grave);
+        var sleepy = Place(Sleepy, CardLocation.SpellZone);
+        sleepy.Position = (int)CardPosition.FaceDownDefence;
+        var duster = Place(Duster, CardLocation.SpellZone, 0, 1);
+        Chain(duster);
+        Check(_ai.OnSelectChain(new[] { robber }, new[] { Robber * 16 + 1 }, new[] { false }, 0) == -1,
+            "delay the GY Graverobber reset while Duster would destroy it");
+        End();
+        Bot.SpellZone[0] = Enemy.SpellZone[0] = null;
+        sleepy.Location = duster.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(sleepy);
+        Enemy.Graveyard.Add(duster);
+        Check(_ai.OnSelectChain(new[] { robber }, new[] { Robber * 16 + 1 }, new[] { false }, 0) == 0,
+            "use GY Graverobber immediately after Duster resolves");
+        Chain(robber, Robber * 16 + 1);
+        Bot.Graveyard.Remove(robber);
+        robber.Location = CardLocation.Removed;
+        Bot.Banished.Add(robber);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Set, duster, sleepy, box) == box, "recover Box over spent Duster and Sleepy");
+        End();
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1633,6 +1743,11 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().BackrowWipe(DarkMagicAttack, true);
         new DarkTimeWizardChecks().OgreOnKnight(false);
         new DarkTimeWizardChecks().OgreOnKnight(true);
+        new DarkTimeWizardChecks().SaveSleepyAndRobber();
+        new DarkTimeWizardChecks().ReserveRobberZone(1);
+        new DarkTimeWizardChecks().ReserveRobberZone(2);
+        new DarkTimeWizardChecks().ReserveRobberZone(4);
+        new DarkTimeWizardChecks().WaitToResetBox();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
