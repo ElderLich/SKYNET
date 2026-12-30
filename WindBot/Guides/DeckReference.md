@@ -150,13 +150,17 @@ Check the cards actually excavated before expecting a particular board.
 - Applied can use Partner and Cross-Sheep. Oviraptor can supply Wolf, Dolkka
   and I:P. Keep a zone available for the Link Summon and enough material for
   Report on the next turn.
+- If Applied sends Selande to the GY and a Dinosaur remains in hand, Princess
+  can revive Selande to search Report. S:P can then banish one monster while
+  VELOX handles its replacement. Check the existing chain targets and Dolkka's
+  remaining materials before spending an ally on Princess.
 - Going second, COMPREX can clear multiple monsters. Check current LP and the
   attackers already available before paying for another excavation.
 
 Use the [Standard opening command](#run-the-checks) with `--deck GMX` for seven
 ordered hands. The two guide variants requiring the Pill or Synchro package
-are outside this list. Further review covers Droll without Applied and removal
-choices after the opening board.
+are outside this list. Droll without Applied can still leave the deck short
+of follow-up even when it reaches VELOX and I:P.
 
 ## Planner comparisons in Arena
 

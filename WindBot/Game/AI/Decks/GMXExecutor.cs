@@ -47,12 +47,14 @@ namespace WindBot.Game.AI.Decks
             public const int LittleKnight = 29301450; // S:P Little Knight
         }
 
-        private enum TargetPrompt { None, Squad, Allos, Destroy, Banish, Protect, Opponent }
+        private enum TargetPrompt { None, Squad, Allos, Destroy, Banish, Protect, Opponent, PrincessAlly, PrincessEnemy }
         private TargetPrompt pendingTarget;
         private ClientCard pendingMasquerena;
         private bool normalSpent;
         private bool appliedActivated;
         private bool partnerActivated;
+        private bool selandeSearchUsed;
+        private bool veloxUsed;
         private bool miscBanishUsed;
         private ClientCard usedComprex;
         private ChainInfo fusionLink;
@@ -64,8 +66,9 @@ namespace WindBot.Game.AI.Decks
         {
             AddExecutor(ExecutorType.Activate, CardId.Dolkka, () => Ready() && Respond());
             AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
+            // VELOX may excavate a second Link Material for I:P.
             AddExecutor(ExecutorType.Activate, CardId.Velox, VeloxEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
             AddExecutor(ExecutorType.GoToBattlePhase, PreserveAttackers);
             AddExecutor(ExecutorType.Activate, CardId.Selande, SelandeEffect);
             // Chain Evolved or Partner to Sheep so the revival resolves first.
@@ -155,8 +158,28 @@ namespace WindBot.Game.AI.Decks
 
         private bool NeedDaneen()
         {
+            if (DrollRecovery() && (Field(CardId.Allos) || Field(CardId.Velox)))
+            {
+                // ALLOS revives the fusion material itself. Spend Misc only
+                // when the summoned Daneen can help make I:P before End Phase.
+                if (Field(CardId.Allos) && Grave(CardId.Daneen) || !Field(CardId.Selande) ||
+                    !Bot.HasInExtra(CardId.Masquerena) || !Bot.HasInExtra(CardId.LittleKnight)) return false;
+            }
             return !miscBanishUsed && !Field(CardId.Daneen) && !Field(CardId.Evolved) && !Field(CardId.Sheep) &&
                 !Field(CardId.Wolf) && !Field(CardId.Masquerena) && Bot.HasInDeck(CardId.Daneen);
+        }
+
+        private bool DrollRecovery()
+        {
+            return Duel.Player == 0 && Util.IsTurn1OrMain2() && resolvedEffectIdList.Contains(_CardId.LockBird);
+        }
+
+        private bool CanRecruitWithMisc()
+        {
+            return !miscBanishUsed && Grave(CardId.Misc) && Bot.HasInDeck(CardId.Daneen) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Misc) && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea) &&
+                !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) &&
+                !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
         }
 
         private bool DigEffect()
@@ -356,6 +379,17 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanReviveForReport()
+        {
+            if (!partnerActivated || selandeSearchUsed || DefaultCheckWhetherCardIdIsNegated(CardId.Selande) ||
+                HaveBackrow(CardId.Report) || !Searchable(CardId.Report) || Field(CardId.Velox) ||
+                !Bot.HasInExtra(CardId.Velox) || Bot.LifePoints <= 2000 || !Bot.Hand.Any(IsDinosaur)) return false;
+            // Report can use one GMX from the Deck while the opponent controls
+            // a monster. Do not rely on Wolf resolving to supply a material.
+            int[] gmx = { CardId.Selande, CardId.Squad, CardId.Partner, CardId.Chairman };
+            return Bot.HasInHand(gmx) || Bot.HasInDeck(gmx);
+        }
+
         private bool PrincessEffect()
         {
             if (!Ready()) return false;
@@ -365,7 +399,39 @@ namespace WindBot.Game.AI.Decks
                 Bot.HasInSpellZone(CardId.Report) && Bot.HasInExtra(CardId.Velox) &&
                 Bot.GetFaceupMonsters().Concat(Bot.Hand).Any(IsDinosaur))
                 return false;
-            return Enemy.GetMonsterCount() > 0 && Bot.GetFaceupMonsters().Any(c => c.HasAttribute(CardAttribute.Fire));
+            if (!Bot.GetFaceupMonsters().Any(PrincessAlly) || !Enemy.GetMonsters().Any(PrincessEnemy))
+                return false;
+            pendingTarget = TargetPrompt.PrincessAlly;
+            return true;
+        }
+
+        private bool PendingRemoval(ClientCard target)
+        {
+            // ChainTargets also includes opposing buffs and unrelated targets.
+            // Keep each removal tied to the exact instance on its own link.
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; ++i)
+            {
+                var link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer == 0 && link.IsActivateCode(CardId.LittleKnight, CardId.Velox) &&
+                    link.Targets.Contains(target) && !Duel.NegatedChainIndexList.Contains(i + 1))
+                    return true;
+            }
+            return false;
+        }
+
+        private bool PrincessAlly(ClientCard card)
+        {
+            if (card.Controller != 0 || card.Location != CardLocation.MonsterZone || !card.IsFaceup() ||
+                !card.HasAttribute(CardAttribute.Fire) || PendingRemoval(card)) return false;
+            // Destroying a FIRE in the Extra Monster Zone cannot open a main
+            // zone for Princess. Keep an unused monster negate on the field.
+            if (card.Sequence >= 5 && Bot.GetMonstersInMainZone().Count == 5) return false;
+            return !card.IsCode(CardId.Dolkka) || !card.HasXyzMaterial() || DefaultCheckWhetherCardIsNegated(card);
+        }
+
+        private bool PrincessEnemy(ClientCard card)
+        {
+            return card.Location == CardLocation.MonsterZone && CanTarget(card) && !PendingRemoval(card);
         }
 
         private bool MakeMasquerena()
@@ -374,6 +440,10 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (!Field(CardId.Wolf))
             {
+                // Leave the Fusion in play for the opponent's turn. The
+                // replacement Daneen has no search under Droll.
+                if (DrollRecovery() && (Field(CardId.Velox) || Field(CardId.Allos)) &&
+                    LinkPair(CardId.Selande, CardId.Daneen)) return true;
                 // A stopped starter or a crowded Raptor line can leave three
                 // spare bodies but no Wolf. Preserve a partner for S:P.
                 return Util.IsTurn1OrMain2() && Field(CardId.Partner) && !Field(CardId.Sheep) &&
@@ -471,6 +541,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (card.IsCode(CardId.Applied)) appliedActivated = true;
                 if (card.IsCode(CardId.Partner) && card.Location == CardLocation.Hand) partnerActivated = true;
+                if (card.IsCode(CardId.Velox)) veloxUsed = true;
                 if (card.IsCode(CardId.Comprex)) usedComprex = card;
             }
             base.OnChaining(player, card);
@@ -478,7 +549,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
-            normalSpent = appliedActivated = partnerActivated = miscBanishUsed = false;
+            normalSpent = appliedActivated = partnerActivated = selandeSearchUsed = veloxUsed = miscBanishUsed = false;
             usedComprex = null;
             pendingMasquerena = null;
             ClearPrompts();
@@ -508,6 +579,9 @@ namespace WindBot.Game.AI.Decks
                 (link.ActivateDescription == Util.GetStringId(CardId.Misc, 1) ||
                     link.ActivateDescription == -1 && link.ActivateLocation == CardLocation.Grave)))
                 miscBanishUsed = true;
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Selande) &&
+                link.ActivateDescription == Util.GetStringId(CardId.Selande, 1)))
+                selandeSearchUsed = true;
             ClearPrompts();
             base.OnChainEnd();
         }
@@ -550,6 +624,33 @@ namespace WindBot.Game.AI.Decks
             {
                 var stage = pendingTarget;
                 pendingTarget = TargetPrompt.None;
+                // Princess targets a FIRE ally, then an enemy monster. Both
+                // selections are made at activation, before either is destroyed.
+                if (stage == TargetPrompt.PrincessAlly && hint == HintMsg.Destroy && min == 1)
+                {
+                    var ally = cards.Where(PrincessAlly).OrderByDescending(c => c.IsDisabled())
+                        .ThenByDescending(c => c.IsCode(CardId.Dolkka) && !c.HasXyzMaterial())
+                        .ThenBy(c => c.Attack).FirstOrDefault();
+                    if (ally == null) return null;
+                    pendingTarget = TargetPrompt.PrincessEnemy;
+                    return new[] { ally };
+                }
+                if (stage == TargetPrompt.PrincessEnemy && hint == HintMsg.Destroy && min == 1)
+                {
+                    var targets = cards.Where(PrincessEnemy).ToList();
+                    // When VELOX can still answer the largest monster, clear
+                    // an active opposing body first. Destruction alone does
+                    // not negate its effect.
+                    if (Duel.Player == 1 && !veloxUsed && Bot.LifePoints > 2000 &&
+                        Bot.HasInMonstersZone(CardId.Velox, notDisabled: true, faceUp: true))
+                    {
+                        var active = targets.Where(c => Duel.CurrentChainInfo.Any(link =>
+                            link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone &&
+                            link.RelatedCard == c)).ToList();
+                        if (active.Count > 0) return Threat(active, min, max);
+                    }
+                    return Threat(targets, min, max);
+                }
                 if (stage == TargetPrompt.Squad && hint == HintMsg.Target)
                     return Prefer(cards, min, max, CardId.Squad);
                 if (stage == TargetPrompt.Allos && hint == HintMsg.SpSummon)
@@ -635,6 +736,14 @@ namespace WindBot.Game.AI.Decks
             int primary = CardId.Allos;
             if (sweep) primary = CardId.Comprex;
             else if (interruption) primary = CardId.Velox;
+            else if (source == CardId.Daneen && DrollRecovery() && !CanLinkWithApplied())
+            {
+                // No Evolved search. A milled Misc supplies the third body
+                // alongside VELOX. Otherwise ALLOS can revive Daneen for I:P.
+                bool velox = Bot.LifePoints > 2000 && !Field(CardId.Velox) && offered.Any(c => c.IsCode(CardId.Velox));
+                primary = velox && (CanRecruitWithMisc() || !offered.Any(c => c.IsCode(CardId.Allos)))
+                    ? CardId.Velox : CardId.Allos;
+            }
             else if (source == CardId.Daneen) primary = CardId.Evolved;
             else if (Field(CardId.Allos) && !Field(CardId.Velox) && Bot.LifePoints > 2000) primary = CardId.Velox;
             var result = Prefer(offered, 1, 1, primary, source == CardId.Daneen ? CardId.Evolved : CardId.Allos,
@@ -864,6 +973,11 @@ namespace WindBot.Game.AI.Decks
                     !Field(CardId.Daneen) && Searchable(CardId.Misc) && Bot.HasInDeck(CardId.Daneen)) &&
                 cards.Any(c => c.Controller == 0 && c.IsCode(CardId.Raptor)))
                 return Prefer(cards, min, max, CardId.Raptor);
+            // Applied may have sent Selande to the Grave after Partner's
+            // revival. With a Dinosaur in hand, Report stays live even after
+            // I:P consumes both Fusions. Wolf can still recover Partner.
+            if (source == CardId.Princess && hint == HintMsg.SpSummon && CanReviveForReport())
+                return Prefer(cards, min, max, CardId.Selande, CardId.Partner, CardId.Misc, CardId.AshBlossomJoyousSpring);
             if (source == CardId.Princess || source == CardId.Wolf)
                 return Prefer(cards, min, max, partnerActivated ? CardId.Partner : CardId.Selande,
                     CardId.Selande, CardId.Partner, CardId.Misc, CardId.AshBlossomJoyousSpring);

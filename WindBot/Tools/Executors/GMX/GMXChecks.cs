@@ -64,7 +64,7 @@ internal static class GMXChecks
             return card;
         }
 
-        private void Observe(ClientCard card, int race = 0)
+        private void Observe(ClientCard card, int race = 0, bool disabled = false)
         {
             var data = card.Data;
             if (data == null) throw new InvalidDataException("Missing card " + card.RawId);
@@ -72,13 +72,14 @@ internal static class GMXChecks
             using (var writer = new BinaryWriter(buffer))
             {
                 writer.Write((int)(Query.Type | Query.Level | Query.Attribute | Query.Race |
-                    Query.Attack | Query.Defence | Query.Link));
+                    Query.Attack | Query.Defence | Query.Link | (disabled ? Query.Status : 0)));
                 writer.Write(data.Type);
                 writer.Write(data.IsExtraCard() && !data.HasType(CardType.Fusion) ? 0 : data.Level);
                 writer.Write(data.Attribute);
                 writer.Write(race == 0 ? data.Race : race);
                 writer.Write(data.Attack);
                 writer.Write(data.Defense);
+                if (disabled) writer.Write(1); // STATUS_DISABLED
                 writer.Write(data.HasType(CardType.Link) ? data.Level : 0);
                 writer.Write(data.LinkMarker);
                 buffer.Position = 0;
@@ -89,6 +90,11 @@ internal static class GMXChecks
         internal void ChangeRace(ClientCard squad)
         {
             Observe(squad, (int)CardRace.Dinosaur);
+        }
+
+        internal void Disable(ClientCard card)
+        {
+            Observe(card, disabled: true);
         }
 
         private void AddCard(ClientCard card, L zone, int slot)
@@ -130,7 +136,8 @@ internal static class GMXChecks
         internal void Move(ClientCard card, L to, int slot = 0)
         {
             var from = card.Location;
-            Duel.RemoveCard(from, card, 0, card.Sequence);
+            int player = card.Controller;
+            Duel.RemoveCard(from, card, player, card.Sequence);
             card.LastLocation = from;
             if (from == L.MonsterZone) Observe(card);
             if (to == L.Deck)
@@ -140,7 +147,7 @@ internal static class GMXChecks
                 card.SetId(0);
             }
             AddCard(card, to, slot);
-            AI.OnMove(card, 0, (int)from, 0, (int)to);
+            AI.OnMove(card, player, (int)from, player, (int)to);
         }
 
         internal int Desc(ClientCard card, int offset)
@@ -163,9 +170,20 @@ internal static class GMXChecks
         {
             Duel.LastChainLocation = card.Location;
             AI.OnChaining(card, card.Controller);
+            Duel.ChainTargetOnly.Clear();
             Duel.CurrentChain.Add(card);
             Duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, Desc(card, offset)));
             Duel.LastChainPlayer = card.Controller;
+        }
+
+        // Mirror the MSG_BECOME_TARGET packet that follows an activation.
+        internal void Target(ClientCard card)
+        {
+            Duel.LastChainTargets.Clear();
+            Duel.LastChainTargets.Add(card);
+            Duel.ChainTargets.Add(card);
+            Duel.ChainTargetOnly.Add(card);
+            Duel.CurrentChainInfo.Last().Targets.Add(card);
         }
 
         internal void Resolve(ClientCard card, int offset = 0)
@@ -180,6 +198,9 @@ internal static class GMXChecks
             AI.OnChainEnd();
             Duel.CurrentChain.Clear();
             Duel.CurrentChainInfo.Clear();
+            Duel.ChainTargets.Clear();
+            Duel.LastChainTargets.Clear();
+            Duel.ChainTargetOnly.Clear();
             Duel.NegatedChainIndexList.Clear();
             Duel.SolvingChainIndex = 0;
             Duel.LastChainPlayer = -1;
@@ -198,6 +219,26 @@ internal static class GMXChecks
             Duel.SolvingChainIndex = 2;
             Duel.NegatedChainIndexList.Add(1);
             AI.OnChainSolved(2);
+            Duel.SolvingChainIndex = 1;
+            End();
+        }
+
+        internal void Droll(bool negated = false)
+        {
+            var bird = Enemy(0, 94145021, L.Hand);
+            Link(bird);
+            Move(bird, L.Grave);
+            if (negated)
+            {
+                var called = Add(C.CalledByTheGrave, L.SpellZone);
+                Link(called);
+                Target(bird);
+                Duel.SolvingChainIndex = 2;
+                Move(bird, L.Removed);
+                Duel.NegatedChainIndexList.Add(1);
+                AI.OnChainSolved(2);
+                Move(called, L.Grave);
+            }
             Duel.SolvingChainIndex = 1;
             End();
         }
@@ -806,6 +847,354 @@ internal static class GMXChecks
         Check(remaining.Single() == ordinary, "Count a changed Squad as GMX and the third Dinosaur for COMPREX protection");
     }
 
+    private const int SkullGuardian = 10774240;
+
+    private static void PrincessAfterKnight()
+    {
+        // Turn two of interruption 08. Dolkka detached Misc before I:P linked
+        // with Wolf. Guardian and Lo trigger before our two optional effects.
+        var f = new Fixture(2, 1);
+        var dolkka = f.Add(C.Dolkka);
+        dolkka.RawOverlays.Add(C.Raptor);
+        var knight = f.Add(C.LittleKnight, L.MonsterZone, 5);
+        var princess = f.Add(C.Princess, L.Grave);
+        var guardian = f.Enemy(0, SkullGuardian);
+        var lo = f.Enemy(0, 25801745, L.Grave);
+        f.Link(guardian);
+        f.Link(lo);
+        Check(f.AI.OnSelectChain(new[] { princess, knight }, new[] { f.Desc(princess, 1), f.Desc(knight, 0) },
+            new[] { false, false }) == 1, "Use S:P before Princess on the Guardian and Lo chain");
+        Check(f.Pick(HintMsg.Remove, lo, dolkka, guardian) == guardian, "S:P banishes Guardian before Lo returns");
+        f.Link(knight);
+        f.Target(guardian);
+        Check(!f.Activate(princess, 1), "Keep the last Dolkka negate when S:P already covers Guardian");
+
+        f = new Fixture(2, 1);
+        var wolf = f.Add(C.Wolf, L.MonsterZone, 5);
+        knight = f.Add(C.LittleKnight, L.MonsterZone, 1);
+        princess = f.Add(C.Princess, L.Grave);
+        guardian = f.Enemy(0, SkullGuardian);
+        f.Add(C.Selande, L.Grave);
+        f.Link(knight);
+        f.Target(guardian);
+        Check(!f.Activate(princess, 1), "Hold Princess even with spare Wolf if the only enemy is covered");
+        f.Link(wolf);
+        Check(!f.Activate(princess, 1), "Wolf's later trigger does not erase the earlier S:P target");
+    }
+
+    private static void PrincessTargets(bool reverse)
+    {
+        var f = new Fixture(2, 1);
+        var dolkka = f.Add(C.Dolkka);
+        dolkka.RawOverlays.Add(C.Raptor);
+        var wolf = f.Add(C.Wolf, L.MonsterZone, 5);
+        var knight = f.Add(C.LittleKnight, L.MonsterZone, 1);
+        var princess = f.Add(C.Princess, L.Grave);
+        var covered = f.Enemy(0, SkullGuardian);
+        var free = f.Enemy(1, SkullGuardian);
+        f.Link(knight);
+        f.Target(covered);
+        string order = reverse ? "reversed offers" : "original offers";
+        Check(f.Activate(princess, 1), "Use Princess against a second Guardian with " + order);
+        // c2772337.sptg2 chooses our FIRE then their monster at activation.
+        var ally = f.Pick(HintMsg.Destroy, reverse ? new[] { wolf, dolkka } : new[] { dolkka, wolf });
+        var foe = f.Pick(HintMsg.Destroy, reverse ? new[] { free, covered } : new[] { covered, free });
+        Check(ally == wolf, "Princess preserves the loaded Dolkka with " + order);
+        Check(foe == free, "Princess selects only the uncovered Guardian copy with " + order);
+    }
+
+    private static void PrincessGuards()
+    {
+        var f = new Fixture(2, 1);
+        var princess = f.Add(C.Princess, L.Grave);
+        var dolkka = f.Add(C.Dolkka);
+        dolkka.RawOverlays.Add(C.Raptor);
+        f.Enemy(0, SkullGuardian);
+        Check(!f.Activate(princess, 1), "Save a loaded Dolkka as the only FIRE even against a fresh Guardian");
+        dolkka.RawOverlays.Clear();
+        Check(f.Activate(princess, 1), "Spend an empty Dolkka to interrupt a fresh Guardian");
+
+        f = new Fixture(2, 1);
+        princess = f.Add(C.Princess, L.Grave);
+        var wolf = f.Add(C.Wolf, L.MonsterZone, 5);
+        var ascalon = f.Enemy(0, 48891960);
+        f.Link(f.Enemy(0, 12496261, L.Grave), 1); // Luin equips itself to Ascalon.
+        f.Target(ascalon);
+        Check(f.Activate(princess, 1), "An opponent's equip target is still available to Princess");
+        f.Pick(HintMsg.Destroy, wolf);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        Check(!f.AI.HaveSelectedCards() &&
+            f.AI.Executor.OnSelectCard(new[] { ascalon }, 1, 1, HintMsg.Destroy, false) == null,
+            "An unfinished Princess prompt cannot claim a later destruction selection");
+
+        f = new Fixture(2, 1);
+        princess = f.Add(C.Princess, L.Grave);
+        f.Enemy(0, SkullGuardian);
+        f.Add(C.Wolf, L.MonsterZone, 5);
+        var ip = f.Add(C.Masquerena);
+        Check(!f.Activate(princess, 1), "Keep I:P into S:P available before the Princess FIRE lock");
+        f.Move(ip, L.Grave);
+        f.Add(C.Report, L.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        f.Add(C.Raptor, L.Hand);
+        Check(!f.Activate(princess, 1), "Keep set Report into VELOX available before the Princess FIRE lock");
+    }
+
+    // Case 10. Droll resolves after Daneen found Squad and before Squad mills.
+    private static Fixture DrollBoard(bool negated = false, bool paid = false, int mill = C.Misc)
+    {
+        var f = new Fixture();
+        var selande = f.Add(C.Selande, L.Hand);
+        f.Normal(selande);
+        if (paid)
+        {
+            f.Ash(selande);
+            var first = f.Add(C.Misc, L.Grave);
+            f.Link(first, 1);
+            f.Move(first, L.Removed);
+            f.Duel.SolvingChainIndex = 1;
+            f.End();
+        }
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 1);
+        f.Resolve(daneen);
+        var squad = f.Add(C.Squad, L.Hand);
+        f.End();
+        f.Droll(negated);
+        f.Move(squad, L.MonsterZone, 2);
+        f.Resolve(squad, 1);
+        f.ChangeRace(squad);
+        f.Add(mill, L.Grave);
+        f.End();
+        return f;
+    }
+
+    private static int DrollFusion(Fixture f, bool offerVelox = true)
+    {
+        f.Resolve(f.Bot.MonsterZone[1], 1);
+        var evolved = f.Extra(C.Evolved);
+        var allos = f.Extra(C.Allos);
+        var offered = offerVelox ? new[] { evolved, allos, f.Extra(C.Velox) } : new[] { evolved, allos };
+        return f.Pick(HintMsg.SpSummon, offered).Id;
+    }
+
+    private static void DrollControls()
+    {
+        Check(DrollFusion(DrollBoard(negated: true)) == C.Evolved, "Called by negates Droll and restores the Evolved search");
+        var f = DrollBoard();
+        f.Add(C.Applied, L.Hand);
+        Check(DrollFusion(f) == C.Evolved, "Droll with drawn Applied still makes Evolved for Sheep");
+        f = DrollBoard();
+        f.Turn(2, 1);
+        f.Turn(3, 0);
+        f.Duel.Phase = DuelPhase.Main2;
+        f.AI.OnNewPhase();
+        Check(DrollFusion(f) == C.Evolved, "Droll expires before the next own Main Phase 2");
+        Check(DrollFusion(DrollBoard(mill: C.Raptor)) == C.Allos, "Use ALLOS to revive Daneen if Squad missed Misc");
+        Check(DrollFusion(DrollBoard(paid: true)) == C.Allos, "A second milled Misc cannot repay the spent banish under Droll");
+        Check(DrollFusion(DrollBoard(), false) == C.Allos, "Use offered ALLOS if VELOX is missing under Droll");
+        f = DrollBoard();
+        f.Add(C.Daneen, L.Hand);
+        f.Add(C.Daneen, L.Hand);
+        Check(DrollFusion(f) == C.Allos, "Do not count a Misc recruit with no Daneen in deck");
+        f = DrollBoard();
+        f.Bot.LifePoints = 2000;
+        Check(DrollFusion(f) == C.Allos, "Avoid relying on VELOX at 2000 LP under Droll");
+    }
+
+    private static void DrollRecovery()
+    {
+        var f = DrollBoard();
+        var selande = f.Bot.MonsterZone[0];
+        var daneen = f.Bot.MonsterZone[1];
+        var squad = f.Bot.MonsterZone[2];
+        Check(DrollFusion(f) == C.Velox, "Resolved Droll without Applied makes VELOX with a live Misc");
+        var materials = new[] { selande, squad, daneen };
+        var first = f.Pick(HintMsg.FusionMaterial, materials);
+        var second = f.Pick(HintMsg.FusionMaterial, materials.Where(c => c != first).ToArray());
+        Check(first != selande && second != selande, "Keep Selande for I:P by fusing changed Squad and Daneen");
+        f.Move(daneen, L.Grave);
+        f.Move(squad, L.Grave);
+        var velox = f.Add(C.Velox, L.MonsterZone, 2);
+        f.End();
+        var misc = f.Bot.Graveyard.Single(c => c.IsCode(C.Misc));
+        Check(f.Activate(misc, 1), "Use the milled Misc to supply the second I:P material");
+        f.Link(misc, 1);
+        f.Move(misc, L.Removed);
+        f.Duel.SolvingChainIndex = 1;
+        var recruit = f.Add(C.Daneen, L.MonsterZone, 1);
+        f.End();
+        CheckDrollLink(f, recruit, selande, velox);
+
+        f.Move(selande, L.Grave);
+        f.Move(recruit, L.Grave);
+        var ip = f.Add(C.Masquerena, L.MonsterZone, 5);
+        f.Turn(2, 1);
+        var guardian = f.Enemy(0, SkullGuardian);
+        Check(f.AI.OnSelectChain(new[] { ip, velox }, new[] { f.Desc(ip, 0), f.Desc(velox, 1) },
+            new[] { false, false }) == 1, "Use VELOX before I:P would consume the only other body");
+        Check(f.Pick(HintMsg.Destroy, guardian) == guardian, "Use the VELOX interruption after Droll expires");
+        f.Resolve(velox, 1);
+        var spare = f.Add(C.Squad, L.MonsterZone, 1);
+        f.Move(guardian, L.Grave);
+        f.End();
+        f.Enemy(0, SkullGuardian);
+        f.Resolve(ip);
+        Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Sheep), f.Extra(C.LittleKnight)) == f.Extra(C.LittleKnight),
+            "Use the excavated body with I:P to make S:P");
+        f.End();
+        var pair = f.AI.OnSelectCard(new[] { velox, spare, ip }, 2, 2, HintMsg.LinkMaterial, false);
+        Check(pair.Contains(ip) && pair.Contains(spare), "Preserve VELOX when a spare material is offered to I:P");
+
+        f = DrollBoard(mill: C.Raptor);
+        selande = f.Bot.MonsterZone[0];
+        daneen = f.Bot.MonsterZone[1];
+        f.Move(daneen, L.Grave);
+        f.Move(f.Bot.MonsterZone[2], L.Grave);
+        var allos = f.Add(C.Allos, L.MonsterZone, 2);
+        var raptor = f.Bot.Graveyard.Single(c => c.IsCode(C.Raptor));
+        Check(f.Activate(allos, 1) && f.Pick(HintMsg.SpSummon, raptor, daneen) == daneen,
+            "ALLOS revives Daneen under Droll when Squad missed Misc");
+        f.Resolve(allos, 1);
+        f.Move(daneen, L.MonsterZone, 1);
+        f.End();
+        CheckDrollLink(f, daneen, selande, allos);
+
+        f = DrollBoard();
+        f.Move(f.Extra(C.LittleKnight), L.Grave);
+        f.Move(f.Bot.MonsterZone[1], L.Grave);
+        f.Move(f.Bot.MonsterZone[2], L.Grave);
+        f.Add(C.Velox, L.MonsterZone, 2);
+        misc = f.Bot.Graveyard.Single(c => c.IsCode(C.Misc));
+        Check(!f.Activate(misc, 1), "Keep Misc under Droll when I:P has no S:P payoff");
+    }
+
+    private static void CheckDrollLink(Fixture f, ClientCard daneen, ClientCard selande, ClientCard fusion)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpecialSummonableCards.Add(f.Extra(C.Masquerena));
+        Check(f.AI.OnSelectIdleCmd(menu).Action == Cmd.SpSummon, "Make I:P alongside " + fusion.Name);
+        var pair = f.AI.OnSelectCard(new[] { fusion, daneen, selande }, 2, 2, HintMsg.LinkMaterial, false);
+        Check(pair.Contains(daneen) && pair.Contains(selande), "I:P keeps " + fusion.Name + " for the opponent's turn");
+    }
+
+    private enum VeloxState { Ready, Absent, Spent, Disabled, LowLife }
+
+    // Case 11. Lo triggers before Wolf, while Guardian is already face up.
+    // Princess can split the two threats with an available VELOX.
+    private static void PrincessWithVelox(VeloxState state)
+    {
+        var f = new Fixture(2, 1);
+        var princess = f.Add(C.Princess, L.Grave);
+        var wolf = f.Add(C.Wolf, L.MonsterZone, 5);
+        var dolkka = f.Add(C.Dolkka);
+        f.Add(C.Selande, L.Grave);
+        if (state == VeloxState.Absent)
+        {
+            dolkka.RawOverlays.Add(C.Misc);
+            f.Disable(dolkka);
+        }
+        else
+        {
+            var velox = f.Add(C.Velox, L.MonsterZone, 1);
+            if (state == VeloxState.Disabled) f.Disable(velox);
+            if (state == VeloxState.LowLife) f.Bot.LifePoints = 2000;
+            if (state == VeloxState.Spent)
+            {
+                var previous = f.Enemy(0);
+                f.Resolve(velox, 1);
+                f.Target(previous);
+                f.Move(previous, L.Grave);
+                f.End();
+            }
+        }
+        var guardian = f.Enemy(0, SkullGuardian);
+        var lo = f.Enemy(1, 25801745);
+        f.Link(lo);
+        f.Link(wolf);
+        bool activate = f.Activate(princess, 1);
+        var ally = f.Pick(HintMsg.Destroy, wolf, dolkka);
+        bool split = state == VeloxState.Ready;
+        var foe = f.Pick(HintMsg.Destroy, split ? new[] { guardian, lo } : new[] { lo, guardian });
+        if (split || state == VeloxState.Absent)
+            Check(ally == dolkka, "Princess spends " + (split ? "empty" : "disabled") + " Dolkka before Wolf");
+        Check(activate && foe == (split ? lo : guardian),
+            "Princess targets " + (split ? "Lo" : "Guardian") + " with VELOX " + state);
+    }
+
+    // Oviraptor route after Partner has used its hand effect and Applied
+    // supplies FIRE material for Princess's on-field revival.
+    private static int PrincessRevival(Fixture f, bool spare = true, int hit = C.Selande)
+    {
+        if (spare) f.Add(C.Misc, L.Hand);
+        var partner = f.Add(C.Partner, L.Hand);
+        f.Resolve(partner);
+        f.Move(partner, L.MonsterZone);
+        f.End();
+        var applied = f.Add(C.Applied, L.SpellZone);
+        f.Resolve(applied);
+        f.Add(hit, L.Grave);
+        f.Add(hit == C.Selande ? C.Daneen : C.Misc, L.Grave);
+        f.Add(C.Allos, L.MonsterZone, 2);
+        f.Move(applied, L.Grave);
+        f.End();
+        f.Move(partner, L.Grave);
+        f.Add(C.Evolved);
+        f.Add(C.Raptor, L.MonsterZone, 3);
+        var princess = f.Add(C.Princess, L.MonsterZone, 5);
+        f.Resolve(princess);
+        var fire = f.Bot.Graveyard.Where(c => c.IsMonster() && c.HasAttribute(CardAttribute.Fire))
+            .OrderByDescending(c => c == partner).ToArray();
+        var picked = f.Pick(HintMsg.SpSummon, fire);
+        f.End();
+        return picked.Id;
+    }
+
+    private static void PrincessReport()
+    {
+        var f = new Fixture();
+        Check(PrincessRevival(f) == C.Selande, "Revive the excavated Selande to find Report with a spare hand Dinosaur");
+        var selande = f.Bot.Graveyard.Single(c => c.IsCode(C.Selande));
+        var partner = f.Bot.Graveyard.Single(c => c.IsCode(C.Partner));
+        f.Move(selande, L.MonsterZone, 4);
+        Check(f.AI.OnSelectEffectYn(selande, f.Desc(selande, 1)), "Use the Selande trigger after Princess revives it");
+        f.Resolve(selande, 1);
+        f.Search(C.Report, C.Applied, C.Report);
+        f.Add(C.Report, L.Hand);
+        f.Move(selande, L.Grave);
+        f.Move(f.Bot.MonsterZone[5], L.Grave);
+        var wolf = f.Add(C.Wolf, L.MonsterZone, 5);
+        f.Add(C.Misc, L.MonsterZone, 1);
+        f.Resolve(wolf);
+        Check(f.Pick(HintMsg.AddToHand, selande, partner) == partner, "Wolf can still recover Partner after Report");
+
+        Check(PrincessRevival(new Fixture(), hit: C.Chairman) == C.Partner,
+            "The Chairman and Misc excavation still revives Partner");
+        Check(PrincessRevival(new Fixture(), spare: false) == C.Partner, "Hold the Partner line without a Dinosaur for Report");
+        f = new Fixture();
+        f.Add(C.Report, L.Hand);
+        Check(PrincessRevival(f) == C.Partner, "Do not duplicate a drawn Report");
+        f = new Fixture();
+        f.Droll();
+        Check(PrincessRevival(f) == C.Partner, "Droll prevents a Report search from Princess's revival");
+        f = new Fixture();
+        f.Ash(f.Add(C.Selande), 1);
+        f.Move(f.Bot.MonsterZone[0], L.Grave);
+        Check(PrincessRevival(f) == C.Partner, "Ash against Selande's search spends it for all copies");
+        f = new Fixture();
+        selande = f.Add(C.Selande, L.Hand);
+        f.Normal(selande);
+        f.Resolve(selande);
+        f.End();
+        f.Move(selande, L.Grave);
+        Check(PrincessRevival(f) == C.Selande, "The Normal Summon effect leaves Selande's search available");
+        f = new Fixture();
+        for (int i = 0; i < 3; i++) f.Add(C.Report, L.Grave);
+        Check(PrincessRevival(f) == C.Partner, "No extra Report search with all copies in the Graveyard");
+        f = new Fixture();
+        f.Bot.LifePoints = 2000;
+        Check(PrincessRevival(f) == C.Partner, "At 2000 LP Report cannot support the planned VELOX interruption");
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -833,6 +1222,15 @@ internal static class GMXChecks
         SelandeDisable();
         FollowUpBattle();
         SparseExcavation();
+        PrincessAfterKnight();
+        PrincessTargets(false);
+        PrincessTargets(true);
+        PrincessGuards();
+        DrollControls();
+        DrollRecovery();
+        foreach (VeloxState state in Enum.GetValues(typeof(VeloxState)))
+            PrincessWithVelox(state);
+        PrincessReport();
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
