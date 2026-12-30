@@ -181,6 +181,10 @@ SCENARIOS = (
     {"name": "ka-denied", "hand": [KA, OCTHROS, CAMOUFLAGE, BOARD, SANCTUARY], "route": "attack-refresh",
      "draws": list(MESSAGES[:2]), "opponent_policy": "Burn", "opponent_cards": [FIRE, FIRE, FIRE, FIRE, SWORDS]},
     burn_case("two", [FIRE, FIRE, MARSHMALLON], second_ruler=True),
+    {"name": "ka-spirit", "hand": [KA, OCTHROS, CAMOUFLAGE, BOARD, SANCTUARY], "route": "attack-refresh",
+     "draws": [BANISHMENT, *MESSAGES[:2]], "opponent_policy": "Burn", "opponent_cards": [FIRE] * 4},
+    {"name": "ka-malice", "hand": [KA, OCTHROS, CAMOUFLAGE, BOARD, SANCTUARY], "route": "attack-refresh",
+     "draws": [MALICE, *MESSAGES[:2]], "opponent_policy": "Burn", "opponent_cards": [FIRE] * 4},
 )
 
 # Some Ka searches begin with a hand shared by both lists, so checking the
@@ -638,6 +642,12 @@ def inspect_log(path, names, scenario):
                   0 <= first < health < first_move(MESSAGES[1], "Hand", "MonsterZone", 4)
                   and flip < 0 and refresh < 0 and second < 0 and sent < 0)
         else:
+            partner = scenario["draws"][0]
+            if partner in (BANISHMENT, MALICE):
+                check("Ka and the summoned Spirit stayed on the field for battle",
+                      0 <= first_move(partner, "Hand", "MonsterZone", 3) < first
+                      and not moved(partner, "MonsterZone", "Grave", 3)
+                      and not moved(MUCKRAKER, "Extra", "MonsterZone", 3))
             check("Camouflage refreshed Ka only after the first attack dealt damage",
                   0 <= flip < first < health < refresh < sent < first_move(KA, "Grave", "MonsterZone", 3) < second)
             check("The revived Ka attacked again with Octhros in the GY",

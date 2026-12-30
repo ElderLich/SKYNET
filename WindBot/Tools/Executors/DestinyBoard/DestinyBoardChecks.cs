@@ -2647,6 +2647,104 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture CamouflageOpening(int spirit = Malice)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 3;
+        f.Duel.Fields[1].LifePoints = 6000;
+        f.Add(Ka, CardLocation.MonsterZone);
+        f.Add(spirit, CardLocation.MonsterZone);
+        f.Add(Camouflage, CardLocation.SpellZone);
+        f.Add(Doomdog, CardLocation.Grave);
+        f.Add(Rhino, CardLocation.Hand);
+        var main = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        main.SpecialSummonableCards.Add(f.Bot.ExtraDeck.First(c => c.Id == Muckraker));
+        f.Duel.MainPhase = main;
+        return f;
+    }
+
+    private static void CamouflageFinish()
+    {
+        Run("An open Ka and Dark Spirit preserve Camouflage for the second attack", () =>
+        {
+            foreach (int spirit in new[] { Malice, Banishment })
+            foreach (int life in new[] { 6000, 7600 })
+            {
+                var f = CamouflageOpening(spirit);
+                f.Duel.Fields[1].LifePoints = life;
+                var ka = f.Bot.MonsterZone[0];
+                var partner = f.Bot.MonsterZone[1];
+                var camo = f.Bot.SpellZone[0];
+                var main = f.Duel.MainPhase;
+                main.ActivableCards.Add(camo);
+                main.ActivableDescs.Add(Desc(Camouflage, 0));
+                main.ActivableIndexes.Add(0);
+                Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                    "Spent Ka on Muckraker or an early refresh at " + life);
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                Require(BattleMenu(f, camo, ka, partner) == BattlePhaseAction.BattleAction.Attack,
+                    "Spent Camouflage before the first attack");
+                f.Duel.Fields[1].LifePoints -= ka.Attack;
+                Require(BattleMenu(f, camo, partner) == BattlePhaseAction.BattleAction.Activate,
+                    "Missed the refresh with a second attacker still available");
+                f.Announce(camo, 0);
+                Is(f.Select(HintMsg.ToGrave, ka), ka, "Refresh missed the spent Ka");
+            }
+        });
+        Run("An unavailable second attack does not suppress offered Muckraker lines", () =>
+        {
+            foreach (string state in new[] { "7601 LP", "no battle", "set", "used", "Decree", "borrowed",
+                "disabled", "Swords", "Macro Cosmos", "Necrovalley", "S:P" })
+            {
+                var f = CamouflageOpening();
+                var ka = f.Bot.MonsterZone[0];
+                var camo = f.Bot.SpellZone[0];
+                if (state == "7601 LP") f.Duel.Fields[1].LifePoints = 7601;
+                if (state == "no battle") f.Duel.MainPhase.CanBattlePhase = false;
+                if (state == "set") camo.Position = (int)CardPosition.FaceDownDefence;
+                if (state == "used")
+                {
+                    f.Duel.Fields[1].LifePoints = 9000;
+                    Require(f.Activate(camo, 0), "Could not spend Camouflage on the live Ka search");
+                    f.EndChain(true);
+                    f.Duel.Fields[1].LifePoints = 6000;
+                }
+                if (state == "Decree") f.Add(51452091, CardLocation.SpellZone, 1);
+                if (state == "borrowed") Set(ka, "Owner", 1);
+                if (state == "disabled") Set(ka, "Disabled", 1);
+                if (state == "Swords") f.Add(Swords, CardLocation.SpellZone, 1);
+                if (state == "Macro Cosmos") f.Add(30241314, CardLocation.SpellZone, 1);
+                if (state == "Necrovalley") f.Add(47355498, CardLocation.SpellZone, 1, 5);
+                if (state == "S:P")
+                {
+                    var sp = f.Add(LittleKnight, CardLocation.MonsterZone);
+                    f.Chain(sp, Desc(LittleKnight, 0));
+                    f.EndChain();
+                    f.Move(sp, CardLocation.Grave);
+                }
+                Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.SpSummon,
+                    "Projected an unavailable second swing under " + state);
+            }
+        });
+        Run("A targeted or disabled Ka may still use Camouflage before battle", () =>
+        {
+            foreach (bool targeted in new[] { true, false })
+            {
+                var f = CamouflageOpening();
+                var ka = f.Bot.MonsterZone[0];
+                if (targeted)
+                {
+                    f.Chain(f.Add(10045474, CardLocation.SpellZone, 1), -1);
+                    f.Target(ka);
+                }
+                else Set(ka, "Disabled", 1);
+                Require(f.Activate(f.Bot.SpellZone[0], 0), "Held Camouflage past a necessary response");
+                Is(f.Select(HintMsg.ToGrave, ka), ka, "Missed the threatened Ka");
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -2685,6 +2783,7 @@ internal static class DestinyBoardChecks
             AttackRestrictions();
             KaRevivalDamage();
             MuckrakerFinish();
+            CamouflageFinish();
         }
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {

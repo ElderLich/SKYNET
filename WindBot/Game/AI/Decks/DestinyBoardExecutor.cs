@@ -492,20 +492,39 @@ namespace WindBot.Game.AI.Decks
         {
             return c.Controller == 0 && c.Location == CardLocation.Removed && c.IsFaceup() && c.IsTrap();
         }
+        private bool BattleWindow
+        {
+            get { return Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStep || Duel.Phase == DuelPhase.Battle; }
+        }
+        private bool CamouflageBody(ClientCard c)
+        {
+            return c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.IsFaceup() && RevivableFiend(c)
+                && c.Owner != 1 && (c.Sequence < 5 || FreeMonsters > 0) && !DefaultCheckWhetherBotWillBeBanished(c);
+        }
+        private bool CamouflageLethal()
+        {
+            // Hold one live field copy for an extra attack. Use only printed
+            // ATK after the refresh; boosts on the current instance may expire.
+            if (Duel.Player != 0 || Duel.Turn <= 1 || !(BattleWindow || Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase)
+                || GraveLocked() || DefaultCheckWhetherNumber41IsActive() || SkillDrainActive()
+                || !Bot.GetSpells().Any(c => c.Id == CardId.ShadowCamouflage && c.IsFaceup()
+                    && !_camouflageUsed.Contains(c) && !DefaultTrapWillBeNegated(c))) return false;
+            return Bot.GetMonsters().Any(c => !c.Attacked && c.IsAttack() && c.Attack > 0 && CamouflageBody(c)
+                && !DefaultCheckWhetherCardIsNegated(c) && HasDirectLethal(c.Data.Attack, true));
+        }
         private bool CanRefreshAttack(ClientCard c)
         {
             // This host can stay in BattleStart between commands. Attacked is
             // also set for every unavailable monster, so require our own order
             // for this field instance and a later menu where it is now spent.
-            return Duel.Player == 0 && (Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStep || Duel.Phase == DuelPhase.Battle)
+            return Duel.Player == 0 && BattleWindow
                 && _attackOrders.Contains(c) && c.Attacked && c.IsAttack() && c.Attack > 0 && Bot.BattlingMonster == null
                 && (!_noDirectAttack || Enemy.GetMonsterCount() != 0) && !Enemy.GetSpells().Any(ActiveSwords)
                 && !DefaultCheckWhetherNumber41IsActive();
         }
         private int CamouflageScore(ClientCard c)
         {
-            if (c.Controller != 0 || c.Location != CardLocation.MonsterZone || !c.IsFaceup() || !RevivableFiend(c)
-                || c.Owner == 1 || DefaultCheckWhetherBotWillBeBanished(c)) return 0;
+            if (!CamouflageBody(c)) return 0;
             if (Duel.CurrentChainInfo.Where((link, index) => !Duel.NegatedChainIndexList.Contains(index + 1))
                 .Any(link => link.ActivatePlayer == 1 && link.Targets.Contains(c))) return 100;
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.ShadowCamouflage))) return 0;
@@ -513,6 +532,7 @@ namespace WindBot.Game.AI.Decks
             // name still suppressed by Called by the Grave or Crossout.
             if (c.IsDisabled() && !DefaultCheckWhetherCardIdIsNegated(c.Id)) return 80;
             if (CanRefreshAttack(c)) return 70;
+            if (CamouflageLethal()) return 0;
             if (c.Id == CardId.KaDiabound && KaSearchAvailable()) return 60;
             return Bot.Graveyard.Any(x => (x.Id == CardId.Banishment || x.Id == CardId.Malice) && !Used(x.Id, 1)) ? 40 : 0;
         }
@@ -781,7 +801,7 @@ namespace WindBot.Game.AI.Decks
         }
         private bool ExtraSummon()
         {
-            if (Card.Location != CardLocation.Extra || HasDirectLethal()) return false;
+            if (Card.Location != CardLocation.Extra || HasDirectLethal() || CamouflageLethal()) return false;
             if (_failedExtraSummons.Contains(Card.Id)) return false;
             if (Card.Id == CardId.Machinex && Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1
                 && Bot.GetMonsters().Any(c => c.Id == CardId.Darius && !c.Attacked && Enemy.GetMonsters().Any(d => CanUseDariusBattle(c, d)))) return false;
@@ -875,9 +895,10 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
-        private bool HasDirectLethal(int addedAttack = 0)
+        private bool HasDirectLethal(int addedAttack = 0, bool includeBattle = false)
         {
-            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Enemy.LifePoints > 0 && Enemy.GetMonsterCount() == 0
+            return Duel.Player == 0 && Duel.Turn > 1 && (Duel.Phase == DuelPhase.Main1 || includeBattle && BattleWindow)
+                && Enemy.LifePoints > 0 && Enemy.GetMonsterCount() == 0
                 && !_noDirectAttack && !Enemy.GetSpells().Any(ActiveSwords)
                 && addedAttack + Bot.GetMonsters().Where(c => c.IsAttack() && !c.Attacked && !IsLetter(c))
                     .Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints;
