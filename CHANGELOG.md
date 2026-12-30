@@ -6,6 +6,10 @@
 
 ## Latest changes
 
+### 30 December 2026
+
+- **WindBot** · [Syncing the Solo bots](WindBot/README.md#sync-the-mdpro4-solo-bots) preserves MDPro4's retry prompt when the selected deck fails to load.
+
 ### 29 December 2026
 
 - **WindBot** · The [room launcher](WindBot/README.md#windows-room-launcher) has a teal and violet card icon for desktop shortcuts and the taskbar.

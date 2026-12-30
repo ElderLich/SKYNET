@@ -83,14 +83,23 @@ namespace WindBot.Game
                 + ", STOCMessage=" + (CurrentSTOCMessage ?? "<none>");
         }
 
-        internal static void RunSession(WindBotInfo info)
+        // The embedded Solo selector owns the retry UI for a failed deck load.
+        internal bool DeckLoadFailed { get; set; }
+
+        internal static void RunSession(WindBotInfo info, Action onDeckFailure = null)
         {
-            RunSession(info, null, CancellationToken.None);
+            RunSessionCore(info, null, CancellationToken.None, onDeckFailure);
         }
 
         // A desktop host can observe this client's connection and retire just
         // this session. Keep the same tick loop and cleanup as the CLI.
         public static void RunSession(WindBotInfo info, Action<GameClient> started, CancellationToken cancellation)
+        {
+            RunSessionCore(info, started, cancellation, null);
+        }
+
+        private static void RunSessionCore(WindBotInfo info, Action<GameClient> started,
+            CancellationToken cancellation, Action onDeckFailure)
         {
             // All errors should be caught instead of causing the program to crash.
             GameClient client = null;
@@ -121,6 +130,10 @@ namespace WindBot.Game
                     }
                 }
                 Logger.DebugWriteLine(client.Username + " end.");
+            }
+            catch (InvalidDataException) when (onDeckFailure != null && client?.DeckLoadFailed == true)
+            {
+                onDeckFailure();
             }
             catch (Exception ex)
             {
