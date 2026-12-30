@@ -8,6 +8,7 @@
 
 ### 30 December 2026
 
+- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Ka Diabound can trigger a revived Ruler to take the last defender and deal damage before battle.
 - **Bakura** · [Dark Spirit of Malice](WindBot/Guides/DeckReference.md#bakura--destiny-board) can rescue Ka from D.D. Crow or Called by the Grave before Shadow Camouflage recycles Spiral Wave.
 - **WindBot checks** · The [regular scenario suite](WindBot/Guides/DeckReference.md#run-the-checks) now checks GMX material choices, excavation costs and recovery against Standard data.
 - **Bakura** · [Spiral Wave and Shadow Camouflage](WindBot/Guides/DeckReference.md#bakura--destiny-board) can revive Ka Diabound and recycle Wave while keeping space for the Spirit Messages. Standard rooms retain a full 40-card list.

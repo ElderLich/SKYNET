@@ -309,6 +309,28 @@ namespace WindBot.Game.AI.Decks
         {
             return FreeMonsters == 1 && FreeBackrow == 0 && HasBoard && HasBackrow(CardId.Sanctuary) && LetterCount == 3;
         }
+        private static long RulerBurn(ClientCard c)
+        {
+            return c.IsFaceup() && c.Attack > 0 ? (c.Attack + 1L) / 2 : 0;
+        }
+        private bool CanReturnRuler()
+        {
+            return !Used(CardId.Ruler, 1) && !DefaultCheckWhetherCardIdIsNegated(CardId.Ruler) && !GraveLocked();
+        }
+        private bool RulerFinisher(ClientCard ruler)
+        {
+            // Reborn -> Ka destroys Ruler -> take the last defender -> resummon
+            // Ruler. Its own trip back to the hand leaves three OTHER GY bodies.
+            if (ruler.Controller != 0 || ruler.Id != CardId.Ruler || ruler.Location != CardLocation.Grave
+                || Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || Enemy.LifePoints <= 0
+                || Enemy.GetMonsterCount() != 1 || FreeMonsters < 3 || Used(CardId.Ruler, 0) || !CanReturnRuler()
+                || Used(CardId.KaDiabound, 0) || Bot.GetMonsters().Any(c => c.Id == CardId.Rhino && c.IsFaceup() && !c.IsDisabled())) return false;
+            ClientCard ka = Bot.Hand.FirstOrDefault(c => c.Id == CardId.KaDiabound && !DefaultCheckWhetherCardIsNegated(c));
+            ClientCard enemy = Enemy.GetMonsters().First();
+            if (ka == null || !enemy.IsFaceup() || !enemy.IsAttack() || enemy.Attack <= 0
+                || RulerBurn(enemy) + enemy.Attack + ka.Data.Attack + ruler.Data.Attack < Enemy.LifePoints) return false;
+            return Bot.Graveyard.Count(c => c != ruler && (IsFiend(c) || c.HasRace(CardRace.Zombie))) >= 3;
+        }
         private double KaTargetScore(ClientCard c)
         {
             if (c.Location != CardLocation.MonsterZone || ProtectedFromDestruction(c)) return 0;
@@ -323,7 +345,16 @@ namespace WindBot.Game.AI.Decks
             // room for the hand summon. Leave the Tour Guide link pair intact.
             if ((FreeMonsters == 0 || LastMessageZoneNeeded()) && c.Sequence >= 5 || !c.IsFaceup() || IsLetter(c)) return 0;
             if (_temporaryControl.Contains(c)) return 140;
-            if (c.Id == CardId.Ruler && FreeMonsters > 0 && !LastMessageZoneNeeded() && CanDestroyRuler()) return 130;
+            if (c.Id == CardId.Ruler && c.Owner != 1 && FreeMonsters > 0 && !LastMessageZoneNeeded()
+                && Enemy.GetMonsterCount() > 0 && CanReturnRuler())
+            {
+                // Ruler takes control without targeting. Preserve Ka's ordinary
+                // removal unless the burn ends the duel or stealing improves damage.
+                bool battle = Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1;
+                if (Enemy.GetMonsters().Any(x => RulerBurn(x) > 0 && (RulerBurn(x) >= Enemy.LifePoints
+                    || battle && x.IsAttack() && RulerBurn(x) + x.Attack > c.Attack))) return double.MaxValue;
+                return 130;
+            }
             if (c.Id == CardId.Octhros && !Used(c.Id, 0)) return 120;
             if (c.Id == CardId.Rhino && !Used(c.Id, 0)) return 110;
             if (c.Id == CardId.Banishment || c.Id == CardId.Malice) return CanSpendDarkSpirit() ? 50 : 0;
@@ -335,6 +366,9 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.MonsterZone)
                 return MatchesEffect(1) && KaSearchAvailable() && Accept(1);
             if (Card.Location != CardLocation.Hand || !MatchesEffect(0) || Used(CardId.KaDiabound, 0)) return false;
+            if (Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.Reborn && !DefaultSpellWillBeNegated(c))
+                && !Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.Ruler && c.Location == CardLocation.Hand)
+                && Bot.Graveyard.Any(RulerFinisher)) return false;
             if (Enemy.GetMonsters().Any(c => KaTargetScore(c) > 0)) return Accept(0);
             if (Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == CardId.Cherubini && !_failedExtraSummons.Contains(c.Id))
                 && Capture().Mill) return false;
@@ -647,7 +681,7 @@ namespace WindBot.Game.AI.Decks
         }
         private bool ExtraSummon()
         {
-            if (Card.Location != CardLocation.Extra) return false;
+            if (Card.Location != CardLocation.Extra || HasDirectLethal()) return false;
             if (_failedExtraSummons.Contains(Card.Id)) return false;
             if (Card.Id == CardId.Machinex && Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1
                 && Bot.GetMonsters().Any(c => c.Id == CardId.Darius && !c.Attacked && Enemy.GetMonsters().Any(d => CanUseDariusBattle(c, d)))) return false;
@@ -737,7 +771,7 @@ namespace WindBot.Game.AI.Decks
         }
         private bool HasDirectLethal()
         {
-            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Enemy.GetMonsterCount() == 0
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Enemy.LifePoints > 0 && Enemy.GetMonsterCount() == 0
                 && Bot.GetMonsters().Where(c => c.IsAttack() && !c.Attacked && !IsLetter(c)).Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints;
         }
         private bool CanUseDariusBattle(ClientCard attacker, ClientCard defender)
@@ -916,7 +950,7 @@ namespace WindBot.Game.AI.Decks
                     && !Used(CardId.KaDiabound, 1) && DefaultCheckWhetherBotCanSearch();
                 return KaSearchAvailable() || recycle ? 200 : 150;
             }
-            if (c.Id == CardId.Ruler) return 160;
+            if (c.Id == CardId.Ruler) return PromptSource() == CardId.Reborn && RulerFinisher(c) ? 300 : 160;
             if (c.Id == CardId.Zorc) return Enemy.GetMonsterCount() > 0 && !Used(CardId.Zorc, 2) ? 180 : 115;
             if (c.Id == CardId.Curse) return 125;
             if (c.Id == CardId.Rhino && Bot.GetMonsterCount() > 0) return 85;
@@ -1051,7 +1085,9 @@ namespace WindBot.Game.AI.Decks
                 _intentionalRulerDestruction = pick.Any(c => c.Id == CardId.Ruler);
                 return pick;
             }
-            if (source == CardId.Ruler) return Pick(cards, cards.OrderByDescending(Threat), min, max, cancelable, false);
+            if (source == CardId.Ruler)
+                return Pick(cards, cards.OrderByDescending(c => RulerBurn(c) >= Enemy.LifePoints)
+                    .ThenByDescending(Threat), min, max, cancelable, false);
             if (source == CardId.Necrofear || source == CardId.Shield)
                 return Pick(cards, hint == HintMsg.Control ? cards.OrderByDescending(Threat) : cards.OrderBy(BanishCost), min, max, cancelable, false);
             if (source == CardId.Curse)

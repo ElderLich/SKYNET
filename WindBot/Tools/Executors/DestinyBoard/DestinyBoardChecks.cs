@@ -26,6 +26,7 @@ internal static class DestinyBoardChecks
     private const int Pot = 55144522, Charity = 79571449, Ash = 14558127, Baronne = 84815190;
     private const int Ka = 100280001, Wave = 100280007, Camouflage = 100280008;
     private const int Crow = 24508238, Called = 24224830;
+    private const int Reborn = 83764718, Warwolf = 69247929;
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     private static readonly Type ExecutorClass = typeof(Executor).Assembly.GetType("WindBot.Game.AI.Decks.DestinyBoardExecutor");
     private static readonly List<int> MainDeck = new List<int>();
@@ -1206,11 +1207,15 @@ internal static class DestinyBoardChecks
                 var f = new Fixture();
                 f.Duel.Turn = 3;
                 var muck = f.Add(Muckraker, CardLocation.MonsterZone, 0, 5);
-                f.Add(Ruler, CardLocation.MonsterZone);
+                f.Duel.Fields[1].LifePoints = 8000;
+                var enemy = f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                var spent = f.Add(Ruler, CardLocation.Grave);
+                Require(f.Activate(spent, 1), "Could not establish the spent return effect");
+                f.EndChain(true);
+                f.Move(spent, CardLocation.MonsterZone);
                 f.Add(Rhino, CardLocation.Grave);
                 var ka = f.Add(Ka, CardLocation.Hand);
                 f.Add(LetterN, CardLocation.Hand);
-                var enemy = f.Add(69247929, CardLocation.MonsterZone, 1);
                 var main = new MainPhase { CanEndPhase = true };
                 foreach (var offered in reversed ? new[] { ka, muck } : new[] { muck, ka })
                 {
@@ -1797,6 +1802,142 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static ClientCard ChooseActivation(Fixture f, params ClientCard[] cards)
+    {
+        var main = new MainPhase { CanEndPhase = true };
+        foreach (var card in cards)
+        {
+            main.ActivableCards.Add(card);
+            main.ActivableDescs.Add(card.Id == Reborn ? -1 : Desc(card.Id, 0));
+            main.ActivableIndexes.Add(main.ActivableIndexes.Count);
+        }
+        f.Duel.MainPhase = main;
+        var action = f.AI.OnSelectIdleCmd(main);
+        Require(action.Action == MainPhaseAction.MainAction.Activate && action.Index >= 0
+            && action.Index < cards.Length, "No offered activation selected");
+        return cards[action.Index];
+    }
+
+    private static Fixture RulerOpening(int fuel = 3)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Duel.Fields[1].LifePoints = 8000;
+        foreach (int id in new[] { Rhino, Rhino, Curse }.Take(fuel)) f.Add(id, CardLocation.Grave);
+        return f;
+    }
+
+    private static void RulerFinish()
+    {
+        Run("Reborn into Ka preserves the Warwolf for Ruler's control and burn", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = RulerOpening();
+                var ka = f.Add(Ka, CardLocation.Hand);
+                var reborn = f.Add(Reborn, CardLocation.Hand);
+                var ruler = f.Add(Ruler, CardLocation.Grave);
+                var enemy = f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                var offers = reverse ? new[] { reborn, ka } : new[] { ka, reborn };
+                Is(ChooseActivation(f, offers), reborn, "Ka removed the monster before Ruler could exploit it");
+                f.Move(reborn, CardLocation.SpellZone);
+                reborn.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(reborn, -1);
+                Is(f.Select(HintMsg.SpSummon, f.Bot.Graveyard.First(), ruler), ruler, "Reborn missed Ruler");
+                f.Target(ruler);
+                f.EndChain(resolve: index => f.Move(ruler, CardLocation.MonsterZone));
+                f.Move(reborn, CardLocation.Grave);
+                Is(ChooseActivation(f, ka), ka, "Ka did not resume after Reborn");
+                f.Announce(ka, 0);
+                Is(f.Select(HintMsg.Destroy, enemy, ruler), ruler, "Ka destroyed the monster needed for lethal");
+                f.Target(ruler);
+                f.EndChain(resolve: index =>
+                {
+                    f.Move(ruler, CardLocation.Grave);
+                    f.Move(ka, CardLocation.MonsterZone);
+                });
+                Require(f.Activate(ruler, 1), "Destroyed Ruler did not trigger");
+                f.EndChain(resolve: index =>
+                {
+                    f.Move(ruler, CardLocation.Hand);
+                    Is(f.Select(HintMsg.Control, enemy), enemy, "Ruler missed the last opposing monster");
+                    f.Duel.RemoveCard(CardLocation.MonsterZone, enemy, 1, enemy.Sequence);
+                    f.Duel.AddCard(CardLocation.MonsterZone, enemy, 0, 1, enemy.Position, enemy.RawId);
+                    f.AI.OnMove(enemy, 1, (int)CardLocation.MonsterZone, 0, (int)CardLocation.MonsterZone);
+                    Require(f.AI.OnSelectYesNo(Desc(Ruler, 2)), "Ruler declined the half-ATK burn");
+                });
+                Require(f.Activate(ruler, 0), "Ruler did not use the three remaining Fiends");
+            }
+        });
+        Run("Ka directly removes a defender when Ruler cannot complete the finish", () =>
+        {
+            foreach (string reason in new[] { "fuel", "zones", "Rhino", "Called", "unknown", "life points", "hand Ruler" })
+            {
+                var f = RulerOpening(reason == "fuel" ? 2 : 3);
+                var reborn = f.Add(Reborn, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                var ruler = f.Add(Ruler, CardLocation.Grave);
+                if (reason == "zones")
+                    foreach (int id in new[] { Tour, Doomdog, Zorc }) f.Add(id, CardLocation.MonsterZone);
+                if (reason == "Rhino") f.Add(Rhino, CardLocation.MonsterZone);
+                if (reason == "Called")
+                {
+                    var other = f.Add(Ruler, CardLocation.Grave);
+                    BanishThreat(f, Called, other);
+                    f.EndChain(resolve: index => f.Move(other, CardLocation.Removed));
+                }
+                if (reason == "life points") f.Duel.Fields[1].LifePoints = 9000;
+                ClientCard enemy;
+                if (reason == "unknown")
+                {
+                    enemy = new ClientCard(0, CardLocation.MonsterZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+                    f.Duel.Fields[1].MonsterZone[0] = enemy;
+                }
+                else enemy = f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                var offers = reason == "hand Ruler" ? new[] { reborn, f.Add(Ruler, CardLocation.Hand), ka }
+                    : new[] { reborn, ka };
+                Is(ChooseActivation(f, offers), ka, "Delayed removal despite " + reason);
+                f.Announce(ka, 0);
+                Is(f.Select(HintMsg.Destroy, enemy), enemy, "Ka missed the available opposing monster");
+                Require(f.Queued == 0 && ruler.Location == CardLocation.Grave, "A rejected finish left stale prompts");
+            }
+        });
+        Run("Ka destroys a live field Ruler for lethal burn after battle", () =>
+        {
+            var f = RulerOpening(0);
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Duel.Fields[1].LifePoints = 1000;
+            var ruler = f.Add(Ruler, CardLocation.MonsterZone);
+            var enemy = f.Add(Warwolf, CardLocation.MonsterZone, 1);
+            Require(f.Activate(f.Add(Ka, CardLocation.Hand), 0), "Ka declined lethal burn");
+            Is(f.Select(HintMsg.Destroy, enemy, ruler), ruler, "Ka removed Ruler's only control target");
+        });
+        Run("Ka preserves a protected Ruler or one without a spare control zone", () =>
+        {
+            foreach (bool protect in new[] { true, false })
+            {
+                var f = RulerOpening(0);
+                f.Duel.Fields[1].LifePoints = 1000;
+                var ruler = f.Add(Ruler, CardLocation.MonsterZone);
+                if (protect) f.Add(Rhino, CardLocation.MonsterZone);
+                else
+                {
+                    foreach (int id in new[] { Zorc, Curse, Necrofear }) f.Add(id, CardLocation.MonsterZone);
+                    foreach (int id in new[] { Board, Sanctuary, LetterI, LetterN, LetterA, Sentence })
+                        f.Add(id, CardLocation.SpellZone);
+                }
+                var enemy = f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                if (!protect) Require(!f.Activate(ka, 0), "Ka stole the last Sanctuary letter slot");
+                else
+                {
+                    Require(f.Activate(ka, 0), "Ka refused ordinary removal");
+                    Is(f.Select(HintMsg.Destroy, ruler, enemy), enemy, "Ka tried to destroy Rhino's protected Fiend");
+                }
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -1825,6 +1966,7 @@ internal static class DestinyBoardChecks
         WaveResolution();
         BanishmentResponses();
         MaliceRescue();
+        RulerFinish();
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },

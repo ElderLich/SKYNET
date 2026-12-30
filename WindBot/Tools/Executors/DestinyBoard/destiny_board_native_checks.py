@@ -29,6 +29,8 @@ BOARD, SANCTUARY, SENTENCE, SHIELD = 94212438, 16625614, 40771118, 8324284
 MASTERY, JUDGMENT = 14386013, 41420027
 KA, WAVE, CAMOUFLAGE, CHARITY = 100280001, 100280007, 100280008, 79571449
 MALICE, PRISON = 87988305, 70342110
+BANISHMENT, REBORN, CURSE, RULER_PRINT = 51993760, 83764718, 14509651, 90249149
+DOUBLE_SUMMON, FROSTOSAURUS = 43422537, 6631034
 CHERUBINI, MUCKRAKER = 58699500, 71607202
 DARIUS, MACHINEX = 51497409, 46593546
 MESSAGES = (31893528, 67287533, 94772232, 30170981)
@@ -105,6 +107,18 @@ SCENARIOS = (
      "opponent_policy": "Swordsoul", "interruption": CALLED},
     {"name": "malice-clean", "hand": [CHARITY, KA, WAVE, MASTERY, CAMOUFLAGE],
      "route": "recycle", "draws": [BOARD, MALICE, SANCTUARY], "opponent_policy": "Monarch"},
+    {"name": "malice-ka", "hand": [CHARITY, CHARITY, MALICE, BOARD, SANCTUARY],
+     "route": "spirit-refresh", "draws": [SHIELD, *MESSAGES[:2], KA, KA, CAMOUFLAGE],
+     "opponent_card": DOUBLE_SUMMON},
+    {"name": "banish-ka", "hand": [CHARITY, CHARITY, BANISHMENT, *MESSAGES[:2]],
+     "route": "spirit-refresh", "draws": [SHIELD, *MESSAGES[2:], KA, KA, CAMOUFLAGE],
+     "opponent_card": WARWOLF},
+    {"name": "ruler-compact", "hand": [CHARITY, REBORN, BOARD, MASTERY, SANCTUARY],
+     "route": "ruler-finish", "draws": [RHINO, CURSE, NECROFEAR, MESSAGES[0]],
+     "opponent_card": WARWOLF, "second": True},
+    {"name": "frost", "hand": [CHARITY, CHARITY, BANISHMENT, *MESSAGES[:2]],
+     "route": "ruler-battle", "draws": [SHIELD, *MESSAGES[2:], RULER_PRINT, RULER_PRINT, BOARD],
+     "opponent_cards": [DOUBLE_SUMMON, FROSTOSAURUS]},
 )
 
 
@@ -168,6 +182,10 @@ def inspect_log(path, names, scenario):
     def first_effect(code, source, player="0", by_turn=own_turn, after_index=-1):
         return next((i for i, t, owner, name, location in activations if t <= by_turn and i > after_index
                      and owner == player and name == names[code] and location == source), -1)
+
+    def turn_two_event(event):
+        bounds = [i for i, line in enumerate(lines) if line == "(Go to Draw)"] + [len(lines)]
+        return next((i for i in range(bounds[1], bounds[2]) if lines[i] == event), -1) if turn >= 2 else -1
 
     route = scenario["route"]
     if route == "tour-guide":
@@ -434,6 +452,64 @@ def inspect_log(path, names, scenario):
         check("Darius Xyz Summoned on turn one", moved(DARIUS, "Extra", "MonsterZone"))
         check("Machinex upgraded Darius on turn one", moved(MACHINEX, "Extra", "MonsterZone"))
         check("Cherubini was held with both Rhinos already drawn", not moved(CHERUBINI, "Extra", "MonsterZone"))
+    elif route == "spirit-refresh":
+        spirit = scenario["hand"][2]
+        recovered = first_move(spirit, "Grave", "Hand")
+        response = first_effect(spirit, "Hand", by_turn=2)
+        revived = first_move(KA, "Grave", "MonsterZone", 2)
+        camo = first_effect(CAMOUFLAGE, "SpellZone", by_turn=2)
+        sent = first_move(KA, "MonsterZone", "Grave", 2)
+        refreshed = first_move(KA, "Grave", "MonsterZone", 2, sent)
+        check("Spirit returned for turn two with Camouflage set",
+              0 <= first_move(spirit, "Hand", "Grave") < first_move(KA, "Hand", "Grave")
+              < recovered < first_move(CAMOUFLAGE, "Hand", "SpellZone") < response)
+        check("Spirit revived Ka before Camouflage activated",
+              0 <= response < first_move(spirit, "Hand", "Grave", 2, recovered) < revived < camo)
+        if spirit == MALICE:
+            check("Malice responded to Double Summon",
+                  0 <= first_effect(DOUBLE_SUMMON, "SpellZone", "1", 2) < response)
+        else:
+            attack = turn_two_event("(1 's " + names[WARWOLF] + " attack  0 's " + names[KA] + ")")
+            check("Banishment redirected Warwolf into Ka before the refresh",
+                  0 <= revived < attack < turn_two_event("(1 got damage , LifePoint left = 7000)") < camo
+                  and any(attack < i < camo for i, t in cleared if t == 2))
+        check("Ka searched only after Camouflage sent and revived it",
+              0 <= camo < sent < refreshed < first_effect(KA, "MonsterZone", by_turn=2)
+              < first_move(WAVE, "Deck", "Hand", 2))
+        check("Spirit returned to hand again after the refresh",
+              0 <= refreshed < first_effect(spirit, "Grave", by_turn=2, after_index=sent)
+              < first_move(spirit, "Grave", "Hand", 2, sent))
+    elif route in ("ruler-finish", "ruler-battle"):
+        revived = first_move(RULER, "Grave", "MonsterZone", 2)
+        destroyed = first_move(RULER, "MonsterZone", "Grave", 2)
+        returned = first_move(RULER, "Grave", "Hand", 2)
+        if route == "ruler-finish":
+            enemy, remaining = WARWOLF, 7000
+            check("Rhino sent Ruler and Mastery found Ka before Monster Reborn",
+                  0 <= first_effect(RHINO, "Grave") < first_move(RULER, "Deck", "Grave")
+                  < first_effect(MASTERY, "SpellZone") < first_move(KA, "Deck", "Hand")
+                  < first_effect(REBORN, "SpellZone") < revived)
+            check("Ka destroyed the revived Ruler and searched Wave",
+                  0 <= revived < first_effect(KA, "Hand") < destroyed < first_move(KA, "Hand", "MonsterZone")
+                  < first_effect(KA, "MonsterZone") < first_move(WAVE, "Deck", "Hand"))
+        else:
+            enemy, remaining = FROSTOSAURUS, 6700
+            attack = turn_two_event("(1 's " + names[enemy] + " attack  0 's " + names[RULER] + ")")
+            check("Banishment redirected Frostosaurus into Ruler",
+                  0 <= first_effect(BANISHMENT, "Hand", by_turn=2) < revived < attack
+                  < turn_two_event("(0 got damage , LifePoint left = 7600)") < destroyed)
+        control = turn_two_event("(1 's " + names[enemy] + " from MonsterZone move to MonsterZone)")
+        burn = turn_two_event("(1 got damage , LifePoint left = " + str(remaining) + ")")
+        check("Ruler returned to hand, took control and inflicted half the monster's ATK",
+              0 <= destroyed < first_effect(RULER, "Grave", by_turn=2) < returned < control < burn)
+        if route == "ruler-finish":
+            check("Ruler summoned itself and the three direct attacks finished turn two",
+                  0 <= burn < first_effect(RULER, "Hand") < first_move(RULER, "Hand", "MonsterZone")
+                  < turn_two_event("(1 got damage , LifePoint left = 4000)")
+                  < turn_two_event("(1 got damage , LifePoint left = 1800)")
+                  < turn_two_event("(1 got damage , LifePoint left = 0)") and turn == 2)
+        else:
+            check("Board still placed I after the burn", 0 <= burn < first_move(MESSAGES[0], "Hand", "SpellZone", 2))
     elif route == "ruler-destroy":
         check("opponent activated Mirror Force", activated(MIRROR_FORCE, player="1", by_turn=3))
         check("Ruler was destroyed from the field", moved(RULER, "MonsterZone", "Grave", by_turn=3))
@@ -529,7 +605,8 @@ def main():
         if scenario.get("passive"):
             opponent_cards = [SWORDS] * 40
         else:
-            fixed = [code for code in (interruption, scenario.get("opponent_card")) if code] or [SWORDS]
+            fixed = scenario.get("opponent_cards") or [code for code in (interruption, scenario.get("opponent_card"))
+                                                       if code] or [SWORDS]
             opponent_cards = fixed + [WARWOLF] * (40 - len(fixed))
         opponent = inputs / "opponent.ydk"
         fixture_deck.write_deck(opponent, opponent_cards, [])
