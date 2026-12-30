@@ -123,16 +123,24 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Box, DefaultSpellSet);
             AddExecutor(ExecutorType.SpellSet, CardId.Robber, DefaultSpellSet);
             AddExecutor(ExecutorType.SpellSet, CardId.Sleepy, DefaultSpellSet);
-            AddExecutor(ExecutorType.SpellSet, () => Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence)
-                && Bot.GetSpellCountWithoutField() == 4 && Field(CardId.Panther) && Field(CardId.Knight) && Field(CardId.Queen)
-                && Bot.HasInSpellZone(CardId.LastTimeMagic) && Bot.HasInSpellZone(CardId.Sleepy)
-                && (Bot.HasInSpellZone(CardId.Robber) || Bot.HasInSpellZone(CardId.Dark)));
+            // In the last slot prefer graveyard interaction over a second Impermanence.
+            AddExecutor(ExecutorType.SpellSet, CardId.CalledByTheGrave, () =>
+                Bot.HasInSpellZone(CardId.InfiniteImpermanence) && CanSetFifthDefense());
+            AddExecutor(ExecutorType.SpellSet, () =>
+                Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence) && CanSetFifthDefense());
             FinishRoutes();
         }
 
         public override bool OnSelectHand()
         {
             return false;
+        }
+
+        private bool CanSetFifthDefense()
+        {
+            return Bot.GetSpellCountWithoutField() == 4 && Field(CardId.Panther) && Field(CardId.Knight) && Field(CardId.Queen)
+                && Bot.HasInSpellZone(CardId.LastTimeMagic) && Bot.HasInSpellZone(CardId.Sleepy)
+                && (Bot.HasInSpellZone(CardId.Robber) || Bot.HasInSpellZone(CardId.Dark));
         }
 
         private bool ActiveSpellLock()

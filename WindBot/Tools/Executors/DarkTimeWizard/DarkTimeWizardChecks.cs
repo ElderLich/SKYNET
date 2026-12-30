@@ -2423,13 +2423,13 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
-    private enum RocketLine { SpareLast, SpareLastAsh, Solo, SoloAsh, Late }
+    private enum RocketLine { SpareLast, SpareLastAsh, Solo, SoloAsh, Late, ImpermFirst, NoCalled }
 
     private void RocketOpening(RollOutcome outcome, RocketLine line = RocketLine.SpareLast)
     {
         bool late = line == RocketLine.Late;
-        bool solo = late || line == RocketLine.Solo || line == RocketLine.SoloAsh;
-        bool withAsh = line == RocketLine.SoloAsh || line == RocketLine.SpareLastAsh;
+        bool solo = line != RocketLine.SpareLast && line != RocketLine.SpareLastAsh;
+        bool withAsh = line == RocketLine.SoloAsh || line == RocketLine.SpareLastAsh || line == RocketLine.NoCalled;
         _duel.Turn = late ? 3 : 1;
         if (late)
         {
@@ -2449,8 +2449,10 @@ internal sealed class DarkTimeWizardChecks
         var saved = solo ? null : Place(Magic, CardLocation.Hand);
         Place(Duster, late ? CardLocation.Grave : CardLocation.Hand);
         var filler = late ? null : Place(withAsh ? 14558127 : solo ? 10045474 : 24224830, CardLocation.Hand);
-        if (solo && !late) Place(24224830, CardLocation.Hand);
-        Place(10045474, CardLocation.Hand);
+        // After the hand shuffle, both Imperms can occur before Called.
+        if (line == RocketLine.ImpermFirst || line == RocketLine.NoCalled) Place(10045474, CardLocation.Hand);
+        else if (solo && !late) Place(24224830, CardLocation.Hand);
+        Place(line == RocketLine.ImpermFirst ? 24224830 : 10045474, CardLocation.Hand);
         var main = OpeningMenu(rocket);
         main.SummonableCards.Add(rocket);
         var action = _ai.OnSelectIdleCmd(main);
@@ -2620,6 +2622,12 @@ internal sealed class DarkTimeWizardChecks
             action = _ai.OnSelectIdleCmd(main);
             Check(action.Action == MainPhaseAction.MainAction.SetSpell, "set the PASO 2668 backrow in slot " + (slot + 1));
             var selected = main.SpellSetableCards[action.Index];
+            if (slot == 4 && line == RocketLine.ImpermFirst)
+                Check(Bot.HasInSpellZone(10045474) && Bot.HasInHand(10045474) && selected.IsCode(24224830),
+                    "keep Called in the fifth slot over the second offered Imperm");
+            if (slot == 4 && line == RocketLine.NoCalled)
+                Check(Bot.HasInSpellZone(10045474) && selected.IsCode(10045474),
+                    "set the second Imperm when Called is unavailable");
             Bot.Hand.Remove(selected);
             selected.Location = CardLocation.SpellZone;
             selected.Position = (int)CardPosition.FaceDownDefence;
@@ -2627,8 +2635,8 @@ internal sealed class DarkTimeWizardChecks
             Bot.SpellZone[slot] = selected;
         }
         Check(Bot.HasInSpellZone(Magic) && Bot.HasInSpellZone(Robber) && Bot.HasInSpellZone(10045474)
-            && (!withAsh || Bot.Hand.Contains(filler)) && (sets == 4 || Bot.HasInSpellZone(24224830))
-            && (line != RocketLine.Solo || Bot.HasInHand(10045474))
+            && (!withAsh || Bot.Hand.Contains(filler)) && (sets == 4 || line == RocketLine.NoCalled || Bot.HasInSpellZone(24224830))
+            && ((line != RocketLine.Solo && line != RocketLine.ImpermFirst) || Bot.HasInHand(10045474))
             && (solo ? Bot.Graveyard.Contains(rocket) : Bot.Hand.Contains(rocket)) && Bot.Graveyard.Contains(dark),
             "preserve the Dark return while setting all available defenses");
     }
@@ -3101,6 +3109,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.SoloAsh);
         new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.Solo);
         new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.Late);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.ImpermFirst);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.NoCalled);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);
