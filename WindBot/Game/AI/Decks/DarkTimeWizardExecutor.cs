@@ -122,7 +122,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Sleepy, DefaultSpellSet);
             AddExecutor(ExecutorType.SpellSet, () => Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence)
                 && Bot.GetSpellCountWithoutField() == 4 && Field(CardId.Panther) && Field(CardId.Knight) && Field(CardId.Queen)
-                && Bot.HasInSpellZone(CardId.LastTimeMagic) && Bot.HasInSpellZone(CardId.Robber) && Bot.HasInSpellZone(CardId.Sleepy));
+                && Bot.HasInSpellZone(CardId.LastTimeMagic) && Bot.HasInSpellZone(CardId.Sleepy)
+                && (Bot.HasInSpellZone(CardId.Robber) || Bot.HasInSpellZone(CardId.Dark)));
             FinishRoutes();
         }
 
@@ -295,6 +296,11 @@ namespace WindBot.Game.AI.Decks
             bool saveMaterial = Respond() && Bot.GetMonsters().Any(c => SpendForQueen(c) && ThreatenedMaterial(c));
             if (count < 2) return false;
             if (saveSpell || saveMaterial) return true;
+            // With a spare Last, fuse two Sheep now and roll the spent copy.
+            // A low roll still leaves the other copy for their Battle Phase.
+            if (main && CurrentTiming == -1 && Duel.CurrentChain.Count == 0 && Card.Location == CardLocation.Hand
+                && KeepLastCopy(1) && Grave(CardId.Sleepy)
+                && SheepCount() == 4 && CanRollPanther()) return true;
             // Wait for the idle menu before spending two cards for Queen. Panther
             // can instead turn a tribute into Knight's search and leave Last set.
             return main && Duel.CurrentChain.Count == 0 && CurrentTiming == -1
@@ -370,6 +376,9 @@ namespace WindBot.Game.AI.Decks
             // Reserve exactly one Dark in the GY for the delayed search return.
             if (_returnDark)
                 offered.Remove(offered.FirstOrDefault(c => c.Location == CardLocation.Grave && c.IsCode(CardId.Dark)));
+            if (min <= 1 && offered.Any(c => c.Location == CardLocation.Grave && c.IsCode(CardId.Sleepy))
+                && QueenWithSpareLast() && CanRollPanther())
+                offered.Remove(offered.FirstOrDefault(c => c.Location == CardLocation.Grave && c.IsCode(CardId.LastTimeMagic)));
             int[] order = { CardId.Dark, CardId.Robber, CardId.Rocket, CardId.LastTimeMagic,
                 CardId.Sleepy, CardId.Box, CardId.Fisherman, CardId.Dice, CardId.Knight, CardId.Panther, CardId.Jinzo };
             var picks = offered.Where(c => order.Contains(c.Id)).OrderBy(c => Array.IndexOf(order, c.Id))
@@ -395,12 +404,44 @@ namespace WindBot.Game.AI.Decks
                 && Bot.HasInDeck(CardId.LastTimeMagic) && Bot.HasInExtra(CardId.Queen);
         }
 
+        private int SheepCount()
+        {
+            return Bot.GetFaceupMonsters().Count(c => c.HasType(CardType.Token) && QueenMaterial(c));
+        }
+
+        private bool CanRollPanther()
+        {
+            return Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && !_searched && !_knightSearch && !EnemyBoard() && !ActiveSpellLock()
+                && !Hand(CardId.Dark) && !Hand(CardId.Panther) && !Hand(CardId.Knight) && !Hand(CardId.Rocket)
+                && Searchable(CardId.Panther) && Bot.HasInDeck(CardId.Knight)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Panther) && !DefaultCheckWhetherCardIdIsNegated(CardId.Knight)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic);
+        }
+
+        private bool KeepLastCopy(int committed = 0)
+        {
+            return Bot.Hand.Count(c => c.IsCode(CardId.LastTimeMagic)) > committed;
+        }
+
+        private bool QueenWithSpareLast()
+        {
+            return KeepLastCopy() && SheepCount() == 2
+                && Bot.HasInMonstersZone(CardId.Queen, notDisabled: true, faceUp: true);
+        }
+
+        private bool QueenAfterRoll()
+        {
+            return Duel.Player == 0 && Field(CardId.Queen) && Field(CardId.Panther) && Field(CardId.Knight)
+                && KeepLastCopy() && Hand(CardId.Sleepy) && SheepCount() == 1;
+        }
+
         private bool PantherSheepBoard()
         {
             // After a four-Sheep opening one release leaves three, so Queen
             // can still keep a token to protect the listed cards.
             return Duel.Player == 0 && Field(CardId.Panther) && Field(CardId.Knight) && Grave(CardId.Sleepy)
-                && Bot.GetFaceupMonsters().Count(c => c.HasType(CardType.Token) && QueenMaterial(c)) >= 3;
+                && SheepCount() >= 3;
         }
 
         private bool UseSleepy()
@@ -620,6 +661,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanSetDark()
         {
+            if (_returnDark && QueenAfterRoll() && Grave(CardId.Dark)) return true;
             if (_returnDark && PantherSheepBoard() && Hand(CardId.LastTimeMagic) && Grave(CardId.Dark))
             {
                 // Reset Dark only when Last, Robber, Sleepy and the other
@@ -758,6 +800,8 @@ namespace WindBot.Game.AI.Decks
 
         private int[] DiceSearchOrder()
         {
+            if (QueenWithSpareLast() && CanRollPanther())
+                return new[] { CardId.Panther, CardId.Knight, CardId.Rocket, CardId.Fisherman };
             if (Field(CardId.Rocket) && !_knightSearch && !Hand(CardId.Panther) && !Field(CardId.Panther))
                 return new[] { CardId.Panther, CardId.Knight, CardId.Fisherman, CardId.RedEyes, CardId.Jinzo, CardId.Rocket };
             if (!_knightSearch && !Hand(CardId.Knight) && CanReveal())
@@ -845,6 +889,8 @@ namespace WindBot.Game.AI.Decks
                     {
                         // The core can skip SELECT_OPTION when only search is legal.
                         _searched = _returnDark = true;
+                        if (QueenAfterRoll())
+                            return Prefer(cards, min, max, CardId.Fisherman, CardId.Rocket, CardId.Box);
                         if (PantherSheepBoard() && !Hand(CardId.LastTimeMagic) && cards.Any(c => c.IsCode(CardId.LastTimeMagic)))
                             return Prefer(cards, min, max, CardId.LastTimeMagic);
                         // After an interrupted Knight, Queen can return the Dark

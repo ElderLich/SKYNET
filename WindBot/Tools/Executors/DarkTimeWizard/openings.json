@@ -403,5 +403,30 @@
     ],
     "board": ["The Legendary Insect Queen", "Sacrificial Sheep Token", "Sacrificial Sheep Token"],
     "spells": ["Last Time Magic", "Sleepy Scapegoats", "Called by the Grave", "Infinite Impermanence"]
+  },
+  {
+    "name": "PASO 2670 rolls with a spare Last and preserves the opposing turn Fusion",
+    "first": true,
+    "hand": [
+      "Sleepy Scapegoats",
+      "Last Time Magic",
+      "Last Time Magic",
+      "Harpie's Feather Duster",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Sleepy Scapegoats", "SpellZone"],
+      ["Sleepy Scapegoats", "Grave"],
+      ["Last Time Magic", "SpellZone"],
+      ["The Legendary Insect Queen", "MonsterZone"],
+      ["Last Time Magic", "Grave"],
+      ["Sleepy Scapegoats", "Hand"],
+      ["Last Time Magic", "Removed"],
+      ["Last Time Magic", "SpellZone"],
+      ["Sleepy Scapegoats", "SpellZone"]
+    ],
+    "board": ["The Legendary Insect Queen", "Sacrificial Sheep Token"],
+    "spells": ["Last Time Magic", "Sleepy Scapegoats"]
   }
 ]

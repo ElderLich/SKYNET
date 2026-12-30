@@ -2280,6 +2280,149 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private enum RollOutcome { Low, Ash, High }
+
+    private void QueenRecoveryControl(bool spare)
+    {
+        Place(Queen, CardLocation.MonsterZone);
+        Token(1, Sheep);
+        Token(2, Sheep + 1);
+        var sleepy = Place(Sleepy, CardLocation.Grave);
+        var magic = Place(Magic, CardLocation.Grave);
+        if (spare)
+        {
+            Place(Magic, CardLocation.Hand);
+            Chain(Card(Droll, CardLocation.Grave, 1), Droll * 16);
+            End();
+        }
+        Chain(Bot.MonsterZone[0], Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var recovered = _ai.OnSelectCard(new[] { sleepy, magic }, 1, 2, HintMsg.AddToHand, false);
+        Check(recovered.Contains(magic) && recovered.Contains(sleepy),
+            spare ? "recover both spells under resolved Droll" : "recover both spells when Last has no spare");
+        End();
+    }
+
+    private void DuplicateLast(RollOutcome outcome)
+    {
+        _duel.Turn = 1;
+        var sleepy = Place(Sleepy, CardLocation.Hand);
+        var first = Place(Magic, CardLocation.Hand);
+        var second = Place(Magic, CardLocation.Hand);
+        var ash = Place(14558127, CardLocation.Hand);
+        Place(Duster, CardLocation.Hand);
+        var main = OpeningMenu(sleepy);
+        main.SummonableCards.Add(ash);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            "open with Sleepy before either Last has material");
+        var tokens = MakeFourSheep(sleepy, 0);
+        main = OpeningMenu(first, second);
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate,
+            "PASO 2670 spends one of two Last copies for Queen before the free contact option");
+        var magic = main.ActivableCards[action.Index];
+        var spare = magic == first ? second : first;
+        Bot.Hand.Remove(magic);
+        magic.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = magic;
+        Chain(magic, Magic * 16);
+        Check(_ai.OnSelectChain(new[] { spare }, new[] { Magic * 16 }, new[] { false }, 0) == -1,
+            "do not chain the spare Last to the first copy");
+        _duel.SolvingChainIndex = 1;
+        var queen = Bot.ExtraDeck.First(c => c.Id == Queen);
+        Check(Pick(HintMsg.SpSummon, queen) == queen && Pick(HintMsg.FusionMaterial, tokens) == tokens[0]
+            && Pick(HintMsg.FusionMaterial, tokens.Skip(1).ToArray()) == tokens[1], "fuse two of the four Sheep");
+        Bot.MonsterZone[0] = Bot.MonsterZone[1] = null;
+        queen = Place(Queen, CardLocation.MonsterZone);
+        End();
+        Bot.SpellZone[0] = null;
+        magic.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(magic);
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var recovery = _ai.OnSelectCard(new[] { magic, sleepy }, 1, 2, HintMsg.AddToHand, false);
+        Check(recovery.Count == 1 && recovery[0] == sleepy, "return only Sleepy and leave the spent Last for its roll");
+        Bot.Graveyard.Remove(sleepy);
+        sleepy.Location = CardLocation.Hand;
+        Bot.Hand.Add(sleepy);
+        End();
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16 + 1), "use the independent GY ignition with a live Panther");
+        BanishMagic(magic);
+        if (outcome != RollOutcome.High)
+        {
+            if (outcome == RollOutcome.Ash)
+            {
+                Chain(Card(14558127, CardLocation.Grave, 1));
+                _duel.NegatedChainIndexList.Add(1);
+            }
+            End(); // Neither a low total nor a negated roll offers a card from the Deck.
+            Check(Bot.Banished.Contains(magic) && !_ai.HaveSelectedCards() && !Bot.HasInHand(Panther),
+                "keep the banishment cost without a phantom Panther after " + outcome);
+            main = OpeningMenu(sleepy);
+            main.SummonableCards.Add(ash);
+            action = _ai.OnSelectIdleCmd(main);
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == spare,
+                "set the spare Last while keeping Queen, two Sheep and the recovered Sleepy");
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Knight), Card(Rocket), Card(RedEyes), Card(Panther)).Id == Panther,
+            "a successful roll finds Panther while Sheep can pay its tribute");
+        var panther = Place(Panther, CardLocation.Hand);
+        End();
+        main = OpeningMenu(sleepy);
+        main.SummonableCards.Add(ash);
+        main.SummonableCards.Add(panther);
+        panther.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 1, "normal summon the searched Panther");
+        Bot.Hand.Remove(panther);
+        panther.Location = CardLocation.MonsterZone;
+        panther.Sequence = 1;
+        Bot.MonsterZone[1] = panther;
+        Chain(panther, Panther * 16);
+        Check(Pick(HintMsg.Release, queen, ash, tokens[2], tokens[3]) == tokens[2],
+            "release one Sheep while keeping Queen, Ash and the last replacement");
+        Bot.MonsterZone[2] = null;
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, Card(Fisherman), Card(Knight)).Id == Knight, "recruit Knight on the high roll");
+        var knight = Place(Knight, CardLocation.MonsterZone, 2);
+        End();
+        Chain(knight, Knight * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        var pair = _ai.OnSelectCard(new[] { Card(Sleepy), Card(Dark), Card(Robber), Card(Box) }, 1, 2, HintMsg.AddToHand, false);
+        Check(pair.Count == 2 && pair.Any(c => c.Id == Robber) && pair.Any(c => c.Id == Dark),
+            "Knight supplies Dark and Graverobber after the high roll");
+        var dark = Place(Dark, CardLocation.Hand);
+        var robber = Place(Robber, CardLocation.Hand);
+        Check(Pick(HintMsg.Discard, Bot.Hand.ToArray()) == robber, "discard Graverobber without spending the spare Last");
+        Bot.Hand.Remove(robber);
+        robber.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(robber);
+        End();
+        Check(_ai.OnSelectEffectYn(dark, Dark * 16), "use Dark while the high-roll board is in place");
+        Bot.Hand.Remove(dark);
+        dark.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = dark;
+        Chain(dark, Dark * 16);
+        Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1, "preserve the Queen field after the roll");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Fisherman), Card(Knight)).Id == Fisherman,
+            "find Fisherman for the opposing turn");
+        Place(Fisherman, CardLocation.Hand);
+        End();
+        Bot.SpellZone[0] = null;
+        dark.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(dark);
+        Check(_ai.OnSelectEffectYn(robber, Robber * 16 + 1), "allow the high-roll Graverobber reset of Dark");
+        Chain(robber, Robber * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Set, dark) == dark, "set Dark for the opponent alongside the saved Last and Sleepy");
+        End();
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -2420,6 +2563,11 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().SoloSleepy(false);
         new DarkTimeWizardChecks().SoloSleepy(true);
         new DarkTimeWizardChecks().PantherAndSleepy(false, true);
+        new DarkTimeWizardChecks().QueenRecoveryControl(false);
+        new DarkTimeWizardChecks().QueenRecoveryControl(true);
+        new DarkTimeWizardChecks().DuplicateLast(RollOutcome.Low);
+        new DarkTimeWizardChecks().DuplicateLast(RollOutcome.Ash);
+        new DarkTimeWizardChecks().DuplicateLast(RollOutcome.High);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
