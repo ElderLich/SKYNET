@@ -125,6 +125,7 @@ namespace WindBot.Game.AI.Decks
                 Bot.Hand.Concat(Bot.GetFaceupMonsters()).Any(c => c != Card &&
                     c.IsCode(CardId.Daneen, CardId.Misc, CardId.Raptor, CardId.Squad, CardId.Chairman, CardId.Partner)));
             AddExecutor(ExecutorType.Summon, CardId.Squad);
+            AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, MakeLittleKnight);
             FinishRoutes();
         }
 
@@ -262,7 +263,9 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Hand)
             {
-                bool starter = Bot.GetMonsterCount() == 0 && !Hand(CardId.Selande) && Searchable(CardId.Selande) && Bot.HasInDeck(CardId.Squad);
+                bool restart = !normalSpent && Bot.GetMonsterCount() == 1 && Field(CardId.LittleKnight);
+                bool starter = (Bot.GetMonsterCount() == 0 || restart) && !Hand(CardId.Selande) &&
+                    Searchable(CardId.Selande) && Bot.HasInDeck(CardId.Squad);
                 if (Respond()) return Bot.GetFaceupMonsters().Any(IsDinosaur);
                 // A stopped Selande leaves a body, not a Daneen. Preserve the
                 // hand copy when an already-paid Misc can do the same job.
@@ -623,6 +626,21 @@ namespace WindBot.Game.AI.Decks
                     return lo;
             }
             return null;
+        }
+
+        private bool MakeLittleKnight()
+        {
+            // After a stopped starter, I:P alone has no second material.
+            // Two Main Deck bodies give S:P only its temporary banish.
+            if (Duel.Player != 0 || !Util.IsTurn1OrMain2() || !partnerActivated || !Field(CardId.Partner) ||
+                Bot.GetMonsterCount() != 2 || HaveBackrow(CardId.Report) || HaveBackrow(CardId.Applied) ||
+                Bot.Hand.Any(c => c.IsMonster() && (IsDinosaur(c) || c.HasSetcode(0x1dd))) || CanRecruitWithMisc())
+                return false;
+            var pair = Bot.GetFaceupMonsters();
+            if (pair.Any(c => !c.HasType(CardType.Effect)) ||
+                Bot.HasInExtra(CardId.Dolkka) && pair.All(c => c.Level == 4 && IsDinosaur(c))) return false;
+            return normalSpent && LinkPair(CardId.Partner, CardId.Raptor) ||
+                miscBanishUsed && LinkPair(CardId.Partner, CardId.Misc);
         }
 
         private bool LittleKnightEffect()

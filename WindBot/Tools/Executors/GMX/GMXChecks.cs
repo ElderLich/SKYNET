@@ -1857,6 +1857,122 @@ internal static class GMXChecks
             "Oviraptor still links Evolved with " + material.Name + " under Wolf");
     }
 
+    private static Fixture StoppedPair(bool raptor = true, int turn = 1)
+    {
+        var f = new Fixture(turn);
+        var partner = f.Add(C.Partner, L.Hand);
+        var starter = f.Add(raptor ? C.Raptor : C.Misc, L.Hand);
+        if (raptor)
+        {
+            f.Normal(starter);
+            f.Ash(starter);
+        }
+        else
+        {
+            f.Link(starter);
+            f.Move(starter, L.Grave);
+            f.Duel.SolvingChainIndex = 1;
+            f.End();
+            f.Ash(starter, 1, () => f.Move(starter, L.Removed));
+        }
+        f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 1);
+        f.End();
+        if (!raptor)
+        {
+            f.Resolve(partner, 1);
+            f.Move(starter, L.MonsterZone);
+            f.End();
+        }
+        return f;
+    }
+
+    private static int ChooseExtra(Fixture f, params int[] ids)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        foreach (int id in ids)
+        {
+            var card = f.Extra(id);
+            card.ActionIndex[(int)Cmd.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        var play = f.AI.OnSelectIdleCmd(menu);
+        return play.Action == Cmd.SpSummon ? menu.SpecialSummonableCards[play.Index].Id : 0;
+    }
+
+    private static void DirectKnight(bool raptor)
+    {
+        // Cases 37 and 38. I:P would have no partner for its Quick Effect.
+        // S:P made with two Main Deck monsters has only its reactive banish.
+        var f = StoppedPair(raptor);
+        var starter = f.Bot.MonsterZone[0];
+        var partner = f.Bot.MonsterZone[1];
+        Check(ChooseExtra(f, C.Masquerena, C.Sheep, C.LittleKnight) == C.LittleKnight && f.AI.HaveSelectedCards(),
+            "Link Partner and the stopped " + starter.Name + " directly into S:P");
+        f.AI.CleanSelectMaterials();
+        f.Move(starter, L.Grave);
+        f.Move(partner, L.Grave);
+        var knight = f.Add(C.LittleKnight, L.MonsterZone, 5);
+        if (!raptor) Check(!f.Activate(starter, 1), "Misc used for S:P cannot pay its banish twice this turn");
+        f.Turn(2, 1);
+        var guardian = f.Enemy(0, SkullGuardian);
+        f.Link(guardian);
+        f.Link(f.Enemy(0, 25801745, L.Grave));
+        Check(f.Activate(knight, 1) && f.Pick(HintMsg.Remove, knight) == knight &&
+            f.Pick(HintMsg.Remove, guardian) == guardian, "S:P can temporarily banish Guardian before Lo revives");
+        f.Resolve(knight, 1);
+        f.Target(knight, guardian);
+        f.Move(knight, L.Removed);
+        f.Move(guardian, L.Removed);
+        f.End();
+        f.Move(knight, L.MonsterZone, 4);
+        f.Move(guardian, L.MonsterZone);
+        f.Turn(3, 0);
+        var drawn = f.Add(C.Misc, L.Hand);
+        if (raptor)
+            Check(f.Activate(drawn), "Restart through a drawn Misc beside the returning S:P");
+        else
+            Check(!f.Activate(drawn) && f.Activate(starter, 1), "Restart through the grave Misc before the drawn copy");
+    }
+
+    private static void DirectKnightGuards()
+    {
+        foreach (int id in new[] { C.Report, C.Applied, C.Daneen, C.Squad, C.Misc })
+        {
+            var f = StoppedPair();
+            if (id == C.Report) f.Add(id, L.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            else f.Add(id, id == C.Misc ? L.Grave : L.Hand);
+            Check(ChooseExtra(f, C.LittleKnight) == 0 && !f.AI.HaveSelectedCards(),
+                "Do not spend the pair on S:P with live " + NamedCard.Get(id).Name);
+        }
+        var state = StoppedPair();
+        state.Add(C.Misc, L.MonsterZone, 2);
+        Check(ChooseExtra(state, C.LittleKnight, C.Dolkka) == C.Dolkka, "Take Dolkka when a second Level 4 Dinosaur is present");
+        state = StoppedPair();
+        state.Add(C.Selande, L.MonsterZone, 2);
+        Check(ChooseExtra(state, C.LittleKnight, C.Masquerena) == C.Masquerena, "Prefer I:P with a third body for its Link");
+        state = StoppedPair(turn: 3);
+        Check(ChooseExtra(state, C.LittleKnight) == 0, "Avoid the direct S:P fallback before Battle");
+        state.Duel.Phase = DuelPhase.Main2;
+        state.AI.OnNewPhase();
+        Check(ChooseExtra(state, C.LittleKnight) == C.LittleKnight, "Allow the spent pair to link after Battle");
+        state = new Fixture();
+        state.Add(C.Partner);
+        state.Add(C.Misc, L.MonsterZone, 1);
+        Check(ChooseExtra(state, C.LittleKnight) == 0, "Require a committed Partner and spent starter for the fallback");
+        state = new Fixture(3);
+        state.Add(C.LittleKnight, L.MonsterZone, 5);
+        var misc = state.Add(C.Misc, L.Hand);
+        var normal = state.Add(C.Chairman, L.Hand);
+        state.Normal(normal);
+        state.Move(normal, L.Grave);
+        Check(!state.Activate(misc), "Lone S:P cannot start the Selande line after using the Normal Summon");
+        state = new Fixture(3);
+        state.Add(C.LittleKnight, L.MonsterZone, 5);
+        state.Droll();
+        Check(!state.Activate(state.Add(C.Misc, L.Hand)), "Lone S:P cannot restart via the Daneen search under Droll");
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1915,6 +2031,9 @@ internal static class GMXChecks
             PartnerUnderWolf(window);
         OviraptorUnderWolf(false);
         OviraptorUnderWolf(true);
+        DirectKnight(true);
+        DirectKnight(false);
+        DirectKnightGuards();
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
