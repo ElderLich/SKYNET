@@ -75,6 +75,7 @@ namespace WindBot.Game.AI.Decks
             // Other card references
             public const int Crow = 24508238; // D.D. Crow
             public const int Foolish = 81439173; // Foolish Burial
+            public const int MagicCylinder = 62279055; // Magic Cylinder
             public const int Swords = 72302403; // Swords of Revealing Light
         }
 
@@ -105,6 +106,8 @@ namespace WindBot.Game.AI.Decks
         public DestinyBoardExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
             AddExecutor(ExecutorType.Activate, CardId.Malice, RescueWaveTarget);
+            AddExecutor(ExecutorType.Activate, CardId.Shield, ProtectSecondAttack);
+            AddExecutor(ExecutorType.Activate, CardId.Judgment, ProtectSecondAttack);
             AddExecutor(ExecutorType.Activate, CardId.ShadowCamouflage, CamouflageEffect);
             AddExecutor(ExecutorType.Activate, CardId.Judgment, JudgmentEffect);
             AddExecutor(ExecutorType.Activate, CardId.Sentence, SentenceEffect);
@@ -203,6 +206,28 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectHand() { return true; }
         private bool AlwaysEffect() { return Accept(EffectIndex(Card.Id, ActivateDescription)); }
+        private static bool AttackTrap(ChainInfo link)
+        {
+            return link.ActivatePlayer == 1 && link.IsActivateCode(_CardId.DimensionalPrison, _CardId.SakuretsuArmor, CardId.MagicCylinder);
+        }
+        private bool ProtectSecondAttack()
+        {
+            // Dodging with Camouflage cancels the current attack. Preserve
+            // both hits only when the second one is needed to finish now.
+            ClientCard attacker = Bot.BattlingMonster;
+            ChainInfo trap = Duel.CurrentChainInfo.LastOrDefault();
+            if (!BattleWindow || Duel.Player != 0 || attacker == null || !_attackOrders.Contains(attacker)
+                || trap == null || !AttackTrap(trap) || !trap.Targets.Contains(attacker)
+                || Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count)
+                || Card.Location != CardLocation.SpellZone || DefaultTrapWillBeNegated(Card)
+                || !CamouflageBody(attacker) || DefaultCheckWhetherCardIsNegated(attacker)
+                || HasDirectLethal(0, true) || !HasDirectLethal(attacker.Data.Attack, true) || !CamouflageLethal()) return false;
+            if (Card.Id == CardId.Shield)
+                return Card.IsFaceup() && trap.IsActivateCode(_CardId.SakuretsuArmor)
+                    && ActivateDescription == Util.GetStringId(CardId.Shield, 1)
+                    && Bot.Graveyard.Any(c => IsFiend(c) || c.HasRace(CardRace.Zombie)) && ShieldEffect();
+            return JudgmentEffect();
+        }
         private bool JudgmentEffect()
         {
             if (Duel.CurrentChain.Count > 0) return Duel.LastChainPlayer == 1 && Accept(-1);
@@ -488,6 +513,15 @@ namespace WindBot.Game.AI.Decks
             int messages = Math.Max(0, 4 - LetterCount - space);
             return FreeBackrow > messages + (board ? 0 : 1);
         }
+        private bool WaveTarget(ClientCard c)
+        {
+            if (!c.IsFaceup()) return false;
+            if (Duel.Player != 0 || !BattleWindow || !Duel.CurrentChainInfo.Any(link => link.RelatedCard == c && AttackTrap(link))) return true;
+            // Destroying a resolving attack Trap does not negate it. Only use
+            // Wave for that card alone if we need its slot for the final letter.
+            return FreeBackrow == 0 && HasBoard && LetterCount == 3 && (!HasBackrow(CardId.Sanctuary) || FreeMonsters == 0)
+                && Letters.Any(id => IsNaturallyDue(id) && !OnFieldLetter(id) && (HasHand(id) || Bot.HasInDeck(id)));
+        }
         private bool SpiralWaveEffect()
         {
             // Both effects spend the same use, including a negated activation.
@@ -506,7 +540,7 @@ namespace WindBot.Game.AI.Decks
                 return Accept(0);
             }
             return Card.Location == CardLocation.SpellZone && MatchesEffect(0) && Bot.GetMonsters().Any(c => c.IsFaceup() && LevelEightFiend(c))
-                && Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup()) && Accept(0);
+                && Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(WaveTarget) && Accept(0);
         }
         private static bool RecyclableTrap(ClientCard c)
         {
@@ -542,11 +576,19 @@ namespace WindBot.Game.AI.Decks
                 && (!_noDirectAttack || Enemy.GetMonsterCount() != 0) && !Enemy.GetSpells().Any(ActiveSwords)
                 && !DefaultCheckWhetherNumber41IsActive();
         }
+        private bool ShieldCounterPending(int index)
+        {
+            if (!Duel.CurrentChainInfo[index].IsActivateCode(_CardId.SakuretsuArmor)
+                || index + 1 >= Duel.CurrentChainInfo.Count || Duel.NegatedChainIndexList.Contains(index + 2)) return false;
+            ChainInfo response = Duel.CurrentChainInfo[index + 1];
+            return response.ActivatePlayer == 0 && response.IsActivateCode(CardId.Shield)
+                && response.ActivateDescription == Util.GetStringId(CardId.Shield, 1);
+        }
         private int CamouflageScore(ClientCard c)
         {
             if (!CamouflageBody(c)) return 0;
             if (c.Sequence < 5 && FreeMonsters == 0 && FinalMessagePending()) return 110;
-            if (Duel.CurrentChainInfo.Where((link, index) => !Duel.NegatedChainIndexList.Contains(index + 1))
+            if (Duel.CurrentChainInfo.Where((link, index) => !Duel.NegatedChainIndexList.Contains(index + 1) && !ShieldCounterPending(index))
                 .Any(link => link.ActivatePlayer == 1 && link.Targets.Contains(c))) return 100;
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.ShadowCamouflage))) return 0;
             // A new field instance clears Malice or Impermanence, but not a

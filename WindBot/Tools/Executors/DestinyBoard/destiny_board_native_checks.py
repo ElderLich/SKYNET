@@ -69,6 +69,19 @@ def burn_case(name, opponent_cards, second_ruler=False):
             "opponent_policy": "Burn", "opponent_cards": opponent_cards}
 
 
+def ruler_trap_case(name, trap, early=False, shield=True):
+    # Moving both Trap draws a turn earlier changes the opponent's remaining
+    # life from 3600 to 5800. Ruler's two attacks deal 4400.
+    before = 6 if early else 7
+    order = [CAMOUFLAGE, BOARD] if early else [BOARD, CAMOUFLAGE]
+    draws = [RULER_PRINT, RULER_PRINT, SHIELD if shield else MESSAGES[0], JUDGMENT, WAVE,
+             *order, OCTHROS if shield else MESSAGES[3]]
+    return {"name": name, "hand": [POT, CHARITY, BOARD, SANCTUARY, REBORN], "route": "direct-dodge",
+            "draws": draws, "early": early, "counter": None if early else SHIELD if shield and trap == ARMOR else JUDGMENT,
+            "opponent_policy": "Burn" if trap == CYLINDER else "OldSchool",
+            "opponent_cards": [GOLEM] * before + [trap] + [GOLEM] * (39 - before)}
+
+
 SCENARIOS = (
     {"name": "tour-guide-ruler", "hand": [GUIDE, BOARD, SANCTUARY, SHIELD, JUDGMENT],
      "route": "tour-guide", "draws": [SHIELD]},
@@ -213,6 +226,12 @@ SCENARIOS = (
     {"name": "ojama-free", "hand": [POT, KA, OCTHROS, CAMOUFLAGE, BOARD], "route": "ojama",
      "draws": [SANCTUARY, MESSAGES[3], *MESSAGES[:3]], "opponent_policy": "Burn",
      "opponent_cards": [OJAMA_TRIO, MARSHMALLON] + [GOLEM] * 38},
+    ruler_trap_case("ruler-prison", PRISON),
+    ruler_trap_case("ruler-armor", ARMOR),
+    ruler_trap_case("ruler-cylinder", CYLINDER),
+    ruler_trap_case("ruler-armor-no-shield", ARMOR, shield=False),
+    ruler_trap_case("early-prison", PRISON, early=True),
+    ruler_trap_case("early-armor", ARMOR, early=True),
 )
 
 # Some Ka searches begin with a hand shared by both lists, so checking the
@@ -677,7 +696,8 @@ def inspect_log(path, names, scenario):
                   < enemy_lp(0, 5) and destroyed < 0
                   and first_effect(RULER, "Grave", by_turn=4) < 0)
     elif route == "direct-dodge":
-        boss, battle_turn = (KA, 3) if KA in scenario["hand"] else (RULER, 7)
+        boss, battle_turn = (KA, 3) if KA in scenario["hand"] else (RULER, 5 if scenario.get("early") else 7)
+        counter = scenario.get("counter")
         trap = next((code for code in (PRISON, ARMOR, CYLINDER) if code in scenario["opponent_cards"]), None)
         attack = "(" + names[boss] + " direct attack!!)"
         first = turn_event(attack, battle_turn)
@@ -694,19 +714,43 @@ def inspect_log(path, names, scenario):
             check("The opposing Trap targeted the attacker before Camouflage selected it",
                   0 <= first < response < turn_event(target, battle_turn, response)
                   < camo < turn_event(target, battle_turn, camo) < sent)
-            if trap == CYLINDER:
+            spent = turn_event("(1 's " + names[trap] + " from SpellZone move to Grave)", battle_turn)
+            if counter:
+                answer = first_effect(counter, "SpellZone", by_turn=7, after_index=response)
+                cost = (first_move(RULER, "Grave", "Removed", 7, answer) if counter == SHIELD
+                        else turn_event("(0 got damage , LifePoint left = 4000)", 7, answer))
+                other = JUDGMENT if counter == SHIELD else SHIELD
+                check(names[counter] + " paid the cost and protected the first hit without spending other Traps",
+                      0 <= enemy_lp(3600, 5) < first_move(MESSAGES[2], "Deck", "MonsterZone", 6)
+                      < first < response < turn_event(target, 7, response) < answer < cost
+                      < spent < enemy_lp(1400, 7) < camo
+                      and first_effect(other, "SpellZone", by_turn=7, after_index=first) < 0
+                      and not activated(WAVE, by_turn=7))
+                check("Camouflage gave Ruler the second hit for the turn-seven win",
+                      0 <= camo < second < enemy_lp(0, 7) and turn == 7)
+            elif trap == CYLINDER:
                 check("Cylinder inflicted no reflected damage and only the second attack connected",
                       0 <= enemy_lp(6000) < first < second < enemy_lp(2900, 3)
                       and not any("got damage" in line for line in lines[first:second]))
             else:
                 check("The opposing Trap left play without damage before the second attack",
-                      0 <= camo < turn_event("(1 's " + names[trap] + " from SpellZone move to Grave)", battle_turn)
-                      < second and not any("got damage" in line for line in lines[first:second]))
+                      0 <= camo < spent < second and not any("got damage" in line for line in lines[first:second]))
             if boss == KA:
                 check("Ka dealt 3100 on the second attempt and Board placed N next turn",
                       0 <= second < enemy_lp(2900 if trap == CYLINDER else 4900, 3)
                       < first_move(MESSAGES[1], "Hand", "MonsterZone", 4))
-            else:
+            elif scenario.get("early"):
+                check("At 5800 LP Camouflage dodged on turn five, preserving Wave, Judgment and Shield's counter",
+                      0 <= enemy_lp(5800, 3) < first < second < enemy_lp(3600, 5)
+                      and not activated(WAVE, by_turn=5) and not activated(JUDGMENT, by_turn=5)
+                      and first_effect(SHIELD, "SpellZone", by_turn=5, after_index=first) < 0)
+                retry = turn_event(attack, 7)
+                finish = turn_event(attack, 7, retry)
+                check("Board placed A and the next Camouflage use won on turn seven",
+                      0 <= first_move(MESSAGES[2], "Deck", "MonsterZone", 6)
+                      < retry < enemy_lp(1400, 7) < first_effect(CAMOUFLAGE, "SpellZone", by_turn=7, after_index=retry)
+                      < finish < enemy_lp(0, 7) and turn_event(attack, 7, finish) < 0 and turn == 7)
+            elif not counter:
                 check("Without Judgment, Ruler dealt 2200 on the retry and Board finished next turn",
                       0 <= first_move(MESSAGES[2], "Deck", "MonsterZone", 6) < first < second
                       < enemy_lp(1400, 7) < turn_event("(Go to End)", 8)

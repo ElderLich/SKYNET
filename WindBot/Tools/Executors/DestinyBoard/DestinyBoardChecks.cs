@@ -28,6 +28,7 @@ internal static class DestinyBoardChecks
     private const int Crow = 24508238, Called = 24224830;
     private const int Reborn = 83764718, Warwolf = 69247929, Foolish = 81439173;
     private const int Judgment = 41420027, Shield = 8324284;
+    private const int Prison = 70342110, Armor = 56120475, Cylinder = 62279055;
     private const int Swords = 72302403, Bounder = 2851070;
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     private static readonly Type ExecutorClass = typeof(Executor).Assembly.GetType("WindBot.Game.AI.Decks.DestinyBoardExecutor");
@@ -2887,6 +2888,145 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture RulerUnderAttack(int trap, int life, bool issueOrder = true)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 7;
+        f.Duel.Phase = DuelPhase.BattleStart;
+        f.Duel.Fields[1].LifePoints = life;
+        f.Bot.LifePoints = 8000;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        var ruler = f.Add(Ruler, CardLocation.MonsterZone);
+        var camo = f.Add(Camouflage, CardLocation.SpellZone);
+        f.Add(Judgment, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        f.Add(Wave, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (issueOrder)
+            Require(BattleMenu(f, camo, ruler) == BattlePhaseAction.BattleAction.Attack, "No direct attack ordered");
+        f.Bot.BattlingMonster = ruler;
+        f.Chain(f.Add(trap, CardLocation.SpellZone, 1), -1);
+        f.Target(ruler);
+        return f;
+    }
+
+    private static ClientCard TrapResponse(Fixture f, params ClientCard[] choices)
+    {
+        var descriptions = choices.Select(c => c.Id == Judgment ? -1 : Desc(c.Id, c.Id == Shield ? 1 : 0)).ToArray();
+        int selected = f.AI.OnSelectChain(choices, descriptions, new bool[choices.Length]);
+        Require(selected >= 0 && selected < choices.Length, "No offered response selected");
+        return choices[selected];
+    }
+
+    private static void AttackTrapResponses()
+    {
+        Run("Judgment protects both Ruler hits when Camouflage must wait for damage", () =>
+        {
+            foreach (int id in new[] { Prison, Armor, Cylinder })
+            foreach (int life in new[] { 2201, 3600, 4400 })
+            {
+                var f = RulerUnderAttack(id, life);
+                var camo = f.Bot.SpellZone[0];
+                var judgment = f.Bot.SpellZone[1];
+                var ruler = f.Bot.BattlingMonster;
+                Is(TrapResponse(f, camo, f.Bot.SpellZone[2], judgment), judgment,
+                    "Lost the first hit against " + id + " at " + life);
+                f.AppendChain(judgment, -1);
+                f.Duel.NegatedChainIndexList.Add(1);
+                f.EndChain();
+                f.Bot.BattlingMonster = null;
+                f.Duel.Fields[1].LifePoints -= ruler.Attack;
+                Require(BattleMenu(f, camo) == BattlePhaseAction.BattleAction.Activate,
+                    "Did not refresh the spent attacker after Judgment");
+                f.Announce(camo, 0);
+                Is(f.Select(HintMsg.ToGrave, ruler), ruler, "Lost the second attack target");
+            }
+        });
+        Run("Spirit Shield pays for Sakuretsu Armor and keeps Camouflage for the second hit", () =>
+        {
+            var f = RulerUnderAttack(Armor, 3600);
+            var shield = f.Add(Shield, CardLocation.SpellZone);
+            var ruler = f.Add(Ruler, CardLocation.Grave);
+            var tour = f.Add(Tour, CardLocation.Grave);
+            var camo = f.Bot.SpellZone[0];
+            Is(TrapResponse(f, f.Bot.SpellZone[1], camo, shield), shield, "Paid half LP with Spirit Shield ready");
+            f.Announce(shield, 1);
+            Is(f.Select(HintMsg.Remove, ruler, tour), tour, "Banished a live Ruler before Tour Guide");
+            f.Move(tour, CardLocation.Removed);
+            Require(!f.Activate(camo, 0) && f.Queued == 0, "Camouflage chained above Shield for the same threat");
+            f.Duel.NegatedChainIndexList.Add(2);
+            Require(f.Activate(camo, 0), "Camouflage ignored the original threat after Shield was negated");
+        });
+        Run("Camouflage remains the dodge without a needed and achievable second hit", () =>
+        {
+            foreach (int id in new[] { Prison, Armor, Cylinder })
+            foreach (string state in new[] { "one hit", "short", "no counter", "no order", "no active attack" })
+            {
+                int life = state == "one hit" ? 2200 : state == "short" ? 4401 : 3600;
+                var f = RulerUnderAttack(id, life, state != "no order");
+                if (state == "no active attack") f.Bot.BattlingMonster = null;
+                var camo = f.Bot.SpellZone[0];
+                var choices = new List<ClientCard> { f.Bot.SpellZone[2], camo };
+                if (state != "no counter")
+                {
+                    choices.Insert(0, f.Bot.SpellZone[1]);
+                    if (id == Armor)
+                    {
+                        f.Add(Ruler, CardLocation.Grave);
+                        choices.Insert(0, f.Add(Shield, CardLocation.SpellZone));
+                    }
+                }
+                Is(TrapResponse(f, choices.ToArray()), camo, "Unneeded priority against " + id + " under " + state);
+            }
+        });
+        Run("A new enemy target above Spirit Shield still needs Camouflage", () =>
+        {
+            var f = RulerUnderAttack(Armor, 3600);
+            var ruler = f.Bot.BattlingMonster;
+            f.Announce(f.Add(Shield, CardLocation.SpellZone), 1);
+            f.Move(f.Add(Tour, CardLocation.Grave), CardLocation.Removed);
+            var ka = f.Add(Ka, CardLocation.MonsterZone);
+            f.AppendChain(f.Add(10045474, CardLocation.SpellZone, 1), -1);
+            f.Target(ka);
+            Require(f.Activate(f.Bot.SpellZone[0], 0), "Ignored the later targeting effect");
+            Is(f.Select(HintMsg.ToGrave, ruler, ka), ka, "Treated the countered Armor as an active threat");
+        });
+        Run("Wave saves its shared use against a transient attack Trap alone", () =>
+        {
+            foreach (int id in new[] { Prison, Armor, Cylinder })
+            {
+                var f = RulerUnderAttack(id, 5800);
+                var wave = f.Bot.SpellZone[2];
+                Require(!f.Activate(wave, 0) && f.Queued == 0, "Spent Wave on the resolving attack Trap " + id);
+                f.Add(Shield, CardLocation.SpellZone, 1);
+                Require(f.Activate(wave, 0), "Ignored another face-up card while the attack Trap was pending");
+            }
+        });
+        Run("Wave can open a necessary back row for a real fourth message", () =>
+        {
+            foreach (string state in new[] { "full", "free monster", "no Sanctuary", "missing L", "early A" })
+            {
+                var f = CrowdedBoard(state == "early A" ? LetterA : 0);
+                f.EndChain();
+                f.Duel.Player = 0;
+                f.Duel.Turn++;
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                f.Move(f.Bot.SpellZone[2], CardLocation.Grave);
+                var wave = f.Add(Wave, CardLocation.SpellZone);
+                wave.Position = (int)CardPosition.FaceDownDefence;
+                if (state == "free monster" || state == "no Sanctuary") f.Move(f.Bot.MonsterZone[1], CardLocation.Grave);
+                if (state == "no Sanctuary") f.Move(f.Bot.SpellZone[5], CardLocation.Grave);
+                if (state == "missing L") f.Add(LetterL, CardLocation.Grave);
+                f.Bot.BattlingMonster = f.Bot.MonsterZone[0];
+                f.Chain(f.Add(Prison, CardLocation.SpellZone, 1), -1);
+                f.Target(f.Bot.BattlingMonster);
+                Require(f.Activate(wave, 0) == (state == "full" || state == "no Sanctuary"),
+                    "Wrong final message exception for " + state);
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -2927,6 +3067,7 @@ internal static class DestinyBoardChecks
             MuckrakerFinish();
             CamouflageFinish();
             CamouflageMessage();
+            AttackTrapResponses();
         }
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
