@@ -116,7 +116,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Mastery, MasteryEffect);
             AddExecutor(ExecutorType.Activate, CardId.Octhros, AlwaysEffect);
             AddExecutor(ExecutorType.Activate, CardId.Rhino, RhinoEffect);
-            AddExecutor(ExecutorType.Activate, CardId.TourGuide, AlwaysEffect);
+            AddExecutor(ExecutorType.Activate, CardId.TourGuide, () => MonsterRoom && AlwaysEffect());
             AddExecutor(ExecutorType.Activate, CardId.Zorc, ZorcEffect);
             AddExecutor(ExecutorType.Activate, CardId.Foolish, FoolishEffect);
             AddExecutor(ExecutorType.Activate, CardId.SpiralWave, SpiralWaveEffect);
@@ -316,6 +316,12 @@ namespace WindBot.Game.AI.Decks
         {
             return FreeMonsters == 1 && FreeBackrow == 0 && HasBoard && HasBackrow(CardId.Sanctuary) && LetterCount == 3;
         }
+        private bool MonsterRoom { get { return FreeMonsters > 0 && !LastMessageZoneNeeded(); } }
+        private bool SpiritRoom
+        {
+            // A Spirit paying from a Main Monster Zone vacates it before revival.
+            get { return Card.Location == CardLocation.MonsterZone && Card.Sequence < 5 || MonsterRoom; }
+        }
         private static long RulerBurn(ClientCard c)
         {
             return c.IsFaceup() && c.Attack > 0 ? (c.Attack + 1L) / 2 : 0;
@@ -343,16 +349,16 @@ namespace WindBot.Game.AI.Decks
             if (c.Location != CardLocation.MonsterZone || ProtectedFromDestruction(c)) return 0;
             if (c.Controller == 1)
             {
-                if (FreeMonsters == 0 || LastMessageZoneNeeded()) return 0;
+                if (!MonsterRoom) return 0;
                 if (!c.IsFaceup()) return 220;
                 if (IsLetter(c) || c.IsShouldNotBeTarget() || c.IsShouldNotBeMonsterTarget()) return 0;
                 return 200 + Threat(c);
             }
             // Only a Main Monster Zone vacated by this destruction can make
             // room for the hand summon. Leave the Tour Guide link pair intact.
-            if ((FreeMonsters == 0 || LastMessageZoneNeeded()) && c.Sequence >= 5 || !c.IsFaceup() || IsLetter(c)) return 0;
+            if (!MonsterRoom && c.Sequence >= 5 || !c.IsFaceup() || IsLetter(c)) return 0;
             if (_temporaryControl.Contains(c)) return 140;
-            if (c.Id == CardId.Ruler && c.Owner != 1 && FreeMonsters > 0 && !LastMessageZoneNeeded()
+            if (c.Id == CardId.Ruler && c.Owner != 1 && MonsterRoom
                 && Enemy.GetMonsterCount() > 0 && CanReturnRuler())
             {
                 // Ruler takes control without targeting. Preserve Ka's ordinary
@@ -398,7 +404,7 @@ namespace WindBot.Game.AI.Decks
             if (Used(CardId.SpiralWave, 0) || DefaultCheckWhetherCardIsNegated(Card)) return false;
             if (Card.Location == CardLocation.Grave)
             {
-                if (!MatchesEffect(1) || FreeMonsters == 0 || LastMessageZoneNeeded() || GraveLocked() || !Bot.Graveyard.Any(RevivableFiend)) return false;
+                if (!MatchesEffect(1) || !MonsterRoom || GraveLocked() || !Bot.Graveyard.Any(RevivableFiend)) return false;
                 // Allow the discard/search to resolve first. Camouflage can then
                 // chain to Wave and put the banished cost back before Ka triggers.
                 if (Duel.LastChainPlayer == 0) return false;
@@ -448,10 +454,10 @@ namespace WindBot.Game.AI.Decks
         private bool RulerEffect()
         {
             if (Card.Location == CardLocation.Hand)
-                return FreeMonsters > 0 && !Used(CardId.Ruler, 0) && Accept(0);
-            return !Used(CardId.Ruler, 1) && Accept(1);
+                return MonsterRoom && !Used(CardId.Ruler, 0) && Accept(0);
+            return !LastMessageZoneNeeded() && !Used(CardId.Ruler, 1) && Accept(1);
         }
-        private bool CurseEffect() { return Accept(Card.Location == CardLocation.Hand ? 0 : 1); }
+        private bool CurseEffect() { return Card.Location == CardLocation.Hand ? MonsterRoom && Accept(0) : Accept(1); }
         private IEnumerable<ChainInfo> PendingLinks()
         {
             return Duel.CurrentChainInfo.Where((link, index) => !Duel.NegatedChainIndexList.Contains(index + 1));
@@ -473,15 +479,13 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.Hand && Card.Location != CardLocation.MonsterZone
                 || Duel.LastChainPlayer != 1 || GraveLocked() || DefaultCheckWhetherCardIsNegated(Card)
                 || DefaultCheckWhetherBotWillBeBanished(Card)) return false;
-            return (FreeMonsters > 0 || Card.Location == CardLocation.MonsterZone) && !Used(CardId.Malice, 0)
+            return SpiritRoom && !Used(CardId.Malice, 0)
                 && Bot.Graveyard.Any(c => RevivableFiend(c) && WaveTargets(c) && FacingBanish(c)) && Accept(0);
         }
         private bool SpiritEffect()
         {
             if (Card.Location == CardLocation.Grave) return Accept(1);
-            // Sending a fielded Dark Spirit as the activation cost opens its own
-            // Main Monster Zone before the target is revived.
-            if (FreeMonsters == 0 && Card.Location != CardLocation.MonsterZone || Used(Card.Id, 0)) return false;
+            if (!SpiritRoom || Used(Card.Id, 0)) return false;
             if (Card.Id == CardId.Malice && Bot.Graveyard.Any(WaveTargets)) return false;
             return Bot.Graveyard.Any(RevivableFiend) && Accept(0);
         }
@@ -492,14 +496,14 @@ namespace WindBot.Game.AI.Decks
                 if (Used(CardId.Zorc, 0) || !DefaultCheckWhetherBotCanSearch()) return false;
                 return Bot.Hand.Any(c => c != Card && !IsBoardPiece(c) && DiscardScore(c) < 70) && Accept(0);
             }
-            if (Card.Location == CardLocation.Grave) return FreeMonsters > 0 && Accept(1);
+            if (Card.Location == CardLocation.Grave) return MonsterRoom && Accept(1);
             if (Card.IsDisabled() || Used(CardId.Zorc, 2) || Enemy.GetMonsterCount() == 0) return false;
             return Bot.GetMonsters().Concat(Bot.GetSpells()).Any(c => !IsBoardPiece(c) || IsLetter(c) && c.Location == CardLocation.MonsterZone)
                 && Accept(2);
         }
         private bool NormalSummon()
         {
-            if (_normalUsed || FreeMonsters == 0) return false;
+            if (_normalUsed || !MonsterRoom) return false;
             if (Card.Id != CardId.TourGuide && HasHand(CardId.TourGuide)) return false;
             if ((Card.Id == CardId.Banishment || Card.Id == CardId.Malice) && Bot.GetMonsterCount() == 0 && !HasBoard)
             {
@@ -513,14 +517,15 @@ namespace WindBot.Game.AI.Decks
         }
         private bool RebornEffect()
         {
-            if (FreeMonsters == 0) return false;
+            // A set Reborn will clear its own backrow slot after resolution.
+            if (FreeMonsters == 0 || Card.Location == CardLocation.Hand && LastMessageZoneNeeded()) return false;
             return Bot.Graveyard.Concat(Enemy.Graveyard).Any(c => c.IsMonster() && !IsLetter(c)
                 && SummonAllowed(c) && (c.Id != CardId.Necrofear || c.ProcCompleted != 0)) && Accept(-1);
         }
         private bool NecrofearSummon()
         {
             // Do not turn off a live Ruler hand summon or consume our revival target.
-            if (FreeMonsters == 0 || GraveFiends < 3 || HasHand(CardId.Ruler) && GraveFiends < 6) return false;
+            if (!MonsterRoom || GraveFiends < 3 || HasHand(CardId.Ruler) && GraveFiends < 6) return false;
             if (HasMonster(CardId.Necrofear) && HasBoard) return false;
             _pendingSummon = CardId.Necrofear;
             return true;
@@ -529,12 +534,15 @@ namespace WindBot.Game.AI.Decks
         {
             if (IsLetter(Card)) return false;
             if (Card.Id == CardId.Board) return !HasBoard && !Bot.GetSpells().Any(c => c.Id == CardId.Board);
-            if (Card.Id == CardId.SpiralWave || Card.Id == CardId.ShadowCamouflage)
-                return CanSetSupport() && !Bot.GetSpells().Any(c => c.Id == Card.Id);
-            if (Card.Id != CardId.Judgment && Card.Id != CardId.Shield && Card.Id != CardId.Sentence) return false;
             if (Bot.GetSpells().Any(c => c.Id == Card.Id)) return false;
-            int reserve = HasBackrow(CardId.Sanctuary) ? 1 : Math.Max(1, 4 - LetterCount);
-            return FreeBackrow > reserve || Card.Id == CardId.Sentence && FreeBackrow > 1;
+            // Sentence sends itself as cost before placing the final message.
+            if (Card.Id == CardId.Sentence)
+                return FreeBackrow > 1 || FreeBackrow == 1 && LetterCount == 3 && CanAccelerate()
+                    && !DefaultTrapWillBeNegated(Card) && !DefaultCheckWhetherBotWillBeBanished(CardType.Trap, CardLocation.SpellZone);
+            if (Card.Id == CardId.SpiralWave || Card.Id == CardId.ShadowCamouflage) return CanSetSupport();
+            if (Card.Id != CardId.Judgment && Card.Id != CardId.Shield) return false;
+            if (HasHand(CardId.Board) || Bot.GetSpells().Any(c => c.Id == CardId.Board)) return CanSetSupport();
+            return FreeBackrow > (HasBackrow(CardId.Sanctuary) ? 1 : Math.Max(1, 4 - LetterCount));
         }
         private bool Reposition() { return !IsLetter(Card) && DefaultMonsterRepos(); }
 
@@ -751,7 +759,7 @@ namespace WindBot.Game.AI.Decks
                     return !Used(Card.Id, 0) && Bot.Hand.Any(c => !IsBoardPiece(c))
                         && !Duel.MainPhase.ActivableCards.Any(c => (c.Id == CardId.Pot || c.Id == CardId.Charity) && c.Location == CardLocation.Hand)
                         && FreeMonsters > 0 && Accept(0);
-                case CardId.Dharc: return Card.Location == CardLocation.MonsterZone ? Accept(0) : DefaultCheckWhetherBotCanSearch() && Accept(1);
+                case CardId.Dharc: return Card.Location == CardLocation.MonsterZone ? MonsterRoom && Accept(0) : DefaultCheckWhetherBotCanSearch() && Accept(1);
                 case CardId.Darius:
                     ClientCard battling = Enemy.BattlingMonster;
                     return effect == 1 && battling != null
@@ -1152,7 +1160,7 @@ namespace WindBot.Game.AI.Decks
             if (desc == Util.GetStringId(CardId.ShadowCamouflage, 3))
                 return PromptSource() == CardId.ShadowCamouflage && FreeMonsters > 0 && !GraveLocked();
             if (desc == Util.GetStringId(CardId.Sanctuary, 0)) return FreeMonsters > 0;
-            if (desc == Util.GetStringId(CardId.Zorc, 3)) return FreeMonsters > 0 && _zorcSelected != null;
+            if (desc == Util.GetStringId(CardId.Zorc, 3)) return MonsterRoom && _zorcSelected != null;
             if (desc == Util.GetStringId(CardId.Ruler, 2) || desc == Util.GetStringId(CardId.Curse, 2)) return true;
             return base.OnSelectYesNo(desc);
         }

@@ -31,13 +31,27 @@ KA, WAVE, CAMOUFLAGE, CHARITY = 100280001, 100280007, 100280008, 79571449
 MALICE, PRISON = 87988305, 70342110
 BANISHMENT, REBORN, CURSE, RULER_PRINT = 51993760, 83764718, 14509651, 90249149
 DOUBLE_SUMMON, FROSTOSAURUS = 43422537, 6631034
-FOOLISH = 81439173
+FOOLISH, GOLEM = 81439173, 83104731
 CHERUBINI, MUCKRAKER = 58699500, 71607202
 DARIUS, MACHINEX = 51497409, 46593546
 MESSAGES = (31893528, 67287533, 94772232, 30170981)
 ASH, VEILER, IMPERM, DROLL = 14558127, 97268402, 10045474, 94145021
 CROW, CALLED, SANGAN, RAZEN = 24508238, 24224830, 26202165, 29302858
 WARWOLF, SWORDS, MIRROR_FORCE = 69247929, 72302403, 44095762
+
+
+def backrow_cases(filler):
+    # Standard has a third Board in place of the otherwise idle Wave.
+    return (
+        {"name": "judgment", "hand": [JUDGMENT, BOARD, *MESSAGES[:3]], "route": "backrow",
+         "draws": [MESSAGES[3], BOARD, filler], "opponent_cards": [GOLEM] * 40},
+        {"name": "board", "hand": [BOARD, JUDGMENT, *MESSAGES[:3]], "route": "backrow",
+         "draws": [MESSAGES[3], BOARD, filler], "opponent_cards": [GOLEM] * 40},
+        {"name": "t7-sentence", "hand": [BOARD, *MESSAGES], "route": "late-sentence",
+         "draws": [BOARD, filler, SENTENCE], "opponent_cards": [GOLEM] * 6},
+    )
+
+
 SCENARIOS = (
     {"name": "tour-guide-ruler", "hand": [GUIDE, BOARD, SANCTUARY, SHIELD, JUDGMENT],
      "route": "tour-guide", "draws": [SHIELD]},
@@ -120,13 +134,21 @@ SCENARIOS = (
     {"name": "frost", "hand": [CHARITY, CHARITY, BANISHMENT, *MESSAGES[:2]],
      "route": "ruler-battle", "draws": [SHIELD, *MESSAGES[2:], RULER_PRINT, RULER_PRINT, BOARD],
      "opponent_cards": [DOUBLE_SUMMON, FROSTOSAURUS]},
+    *backrow_cases(WAVE),
+    {"name": "sanctuary", "hand": [BOARD, SANCTUARY, JUDGMENT, SHIELD, RHINO], "route": "sanctuary-room",
+     "draws": [WAVE, CAMOUFLAGE, OCTHROS], "opponent_cards": [GOLEM] * 40},
+    {"name": "space", "hand": [BOARD, SANCTUARY, JUDGMENT, SHIELD, RHINO], "route": "sanctuary-room",
+     "draws": [WAVE, BOARD, OCTHROS], "opponent_cards": [GOLEM] * 40},
+    {"name": "mixed", "hand": [BOARD, *MESSAGES], "route": "mixed",
+     "draws": [BOARD, SANCTUARY, SENTENCE], "opponent_cards": [GOLEM] * 40},
 )
 
 # Some Ka searches begin with a hand shared by both lists, so checking the
 # opening cards alone would run unsupported searches against the Standard deck.
 SHARED_ROUTES = {"tour-guide", "zorc-rhino", "board", "sentence", "interruption",
-                 "rank-three", "ruler-destroy", "ruler-battle"}
+                 "rank-three", "ruler-destroy", "ruler-battle", "mixed"}
 STANDARD_SCENARIOS = tuple(case for case in SCENARIOS if case["route"] in SHARED_ROUTES) + (
+    *backrow_cases(BOARD),
     {"name": "standard-foolish", "hand": [FOOLISH, REBORN, BOARD, SANCTUARY, MESSAGES[0]],
      "route": "foolish", "draws": [], "opponent_card": WARWOLF},
     {"name": "standard-ash", "hand": [FOOLISH, REBORN, BOARD, SANCTUARY, MESSAGES[0]],
@@ -469,7 +491,7 @@ def inspect_log(path, names, scenario):
                   < sent < first_move(KA, "Grave", "MonsterZone", 4, sent)
                   < first_effect(KA, "MonsterZone", by_turn=4, after_index=sent)
                   < first_move(WAVE, "Deck", "Hand", 4))
-    elif route in ("board", "sentence"):
+    elif route in ("board", "sentence", "backrow", "late-sentence", "sanctuary-room", "mixed"):
         letter_names = {names[code] for code in MESSAGES}
         placed = [(index, t, name, destination) for index, t, name, origin, destination in moves
                   if name in letter_names and origin in ("Hand", "Deck", "Grave")
@@ -483,9 +505,46 @@ def inspect_log(path, names, scenario):
         check("messages were not consumed before the win", not any(name in letter_names
               and origin in ("MonsterZone", "SpellZone") and destination not in ("MonsterZone", "SpellZone")
               for _, _, name, origin, destination in moves))
-        check("Sanctuary placed message monsters", all(any(name == names[code] and destination == "MonsterZone"
-              for _, _, name, destination in placed) for code in MESSAGES))
-        if route == "board":
+        if route in ("board", "sentence"):
+            check("Sanctuary placed message monsters", all(any(name == names[code] and destination == "MonsterZone"
+                  for _, _, name, destination in placed) for code in MESSAGES))
+        if route in ("backrow", "late-sentence", "sanctuary-room", "mixed"):
+            zones = ["SpellZone"] * 4
+            check("Board completed I/N/A/L on turns two, four, six and eight",
+                  [(t, name) for _, t, name, _ in placed] == [(2 * n, names[c]) for n, c in enumerate(MESSAGES, 1)]
+                  and turn == 8 and bool(winning) and winning[0][1] == 8)
+            if route == "backrow":
+                check("Judgment stayed in hand regardless of opening order",
+                      moved(BOARD, "Hand", "SpellZone") and not moved(JUDGMENT, "Hand", "SpellZone", 8))
+            elif route == "sanctuary-room":
+                crowded = CAMOUFLAGE in scenario["draws"]
+                zones[:3] = ["MonsterZone"] * 3
+                if crowded:
+                    zones[3] = "MonsterZone"
+                check("Sanctuary had the expected support traps in play",
+                      all(moved(code, "Hand", "SpellZone") for code in (JUDGMENT, SHIELD))
+                      and moved(WAVE, "Hand", "SpellZone", 3)
+                      and moved(CAMOUFLAGE, "Hand", "SpellZone", 5) == crowded)
+                check("Octhros summoned only with a spare backrow slot for L",
+                      moved(RHINO, "Hand", "MonsterZone")
+                      and moved(OCTHROS, "Hand", "MonsterZone", 7) == (not crowded))
+            else:
+                if route == "mixed":
+                    zones[2:] = ["MonsterZone"] * 2
+                    check("Sanctuary arrived between N and A", 0 <= first_move(MESSAGES[1], "Hand", "SpellZone", 4)
+                          < first_effect(SANCTUARY, "SpellZone", by_turn=5)
+                          < first_move(MESSAGES[2], "Hand", "MonsterZone", 6))
+                else:
+                    check("Warwolf pressure left 2000 LP before the last letter",
+                          "(0 got damage , LifePoint left = 2000)" in lines)
+                placed_at = first_move(SENTENCE, "Hand", "SpellZone", 7)
+                flip = first_effect(SENTENCE, "SpellZone", by_turn=8)
+                check("Sentence set after A and paid its own cost before placing L",
+                      0 <= first_move(MESSAGES[2], "Hand", zones[2], 6) < placed_at < flip
+                      < first_effect(SENTENCE, "SpellZone", by_turn=8, after_index=flip)
+                      < first_move(SENTENCE, "SpellZone", "Grave", 8) < first_move(MESSAGES[3], "Hand", zones[3], 8))
+            check("Each letter used its available zone", [zone for _, _, _, zone in placed] == zones)
+        elif route == "board":
             check("natural I/N/A/L sequence observed", [name for _, _, name, _ in placed] == [names[c] for c in MESSAGES])
             check("natural Board win reached by turn eight", bool(winning) and winning[0][1] <= 8)
             check("duel ended by turn eight", turn <= 8)

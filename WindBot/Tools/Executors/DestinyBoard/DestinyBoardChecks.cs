@@ -27,6 +27,7 @@ internal static class DestinyBoardChecks
     private const int Ka = 100280001, Wave = 100280007, Camouflage = 100280008;
     private const int Crow = 24508238, Called = 24224830;
     private const int Reborn = 83764718, Warwolf = 69247929, Foolish = 81439173;
+    private const int Judgment = 41420027, Shield = 8324284;
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     private static readonly Type ExecutorClass = typeof(Executor).Assembly.GetType("WindBot.Game.AI.Decks.DestinyBoardExecutor");
     private static readonly List<int> MainDeck = new List<int>();
@@ -2014,6 +2015,145 @@ internal static class DestinyBoardChecks
         });
     }
 
+    // Three Sanctuary messages and one body leave just one Main Monster
+    // Zone. A spare Spell/Trap Zone is the control for every optional play.
+    private static Fixture FinalMessage(bool spare, int body = Tour)
+    {
+        var f = new Fixture();
+        f.Add(Sanctuary, CardLocation.SpellZone);
+        f.Add(Board, CardLocation.SpellZone);
+        foreach (int id in new[] { Reborn, Shield, Sentence, Judgment }.Take(spare ? 3 : 4))
+            f.Add(id, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        foreach (int id in new[] { LetterI, LetterN, LetterA })
+            MessageMonster(f.Add(id, CardLocation.MonsterZone));
+        f.Add(body, CardLocation.MonsterZone);
+        f.Add(LetterL, CardLocation.Hand);
+        return f;
+    }
+
+    private static void MessageCapacity()
+    {
+        Run("Judgment and Shield preserve all five backrow slots for Board and letters", () =>
+        {
+            foreach (int id in new[] { Judgment, Shield })
+            foreach (string state in new[] { "absent", "hand", "set", "active" })
+            foreach (bool sanctuary in new[] { false, true })
+            {
+                var f = new Fixture();
+                if (state == "hand") f.Add(Board, CardLocation.Hand);
+                if (state == "set" || state == "active")
+                {
+                    var board = f.Add(Board, CardLocation.SpellZone);
+                    if (state == "set") board.Position = (int)CardPosition.FaceDownDefence;
+                }
+                if (sanctuary) f.Add(Sanctuary, CardLocation.SpellZone);
+                Require(f.CanSet(f.Add(id, CardLocation.Hand)) == (sanctuary || state == "absent"),
+                    "Unsafe support reservation for " + state + " Board with trap " + id);
+            }
+        });
+        Run("Sentence can free its own last backrow slot to place an accessible L", () =>
+        {
+            foreach (CardLocation source in new[] { CardLocation.Hand, CardLocation.Deck, CardLocation.Grave, CardLocation.Removed })
+            foreach (int floodgate in new[] { 0, 51452091, 30241314 })
+            {
+                var f = new Fixture();
+                foreach (int id in new[] { Board, LetterI, LetterN, LetterA }) f.Add(id, CardLocation.SpellZone);
+                if (source != CardLocation.Deck) f.Add(LetterL, source);
+                if (floodgate != 0) f.Add(floodgate, CardLocation.SpellZone, 1);
+                bool eligible = source != CardLocation.Removed && floodgate == 0;
+                Require(f.CanSet(f.Add(Sentence, CardLocation.Hand)) == eligible,
+                    "Last-slot Sentence misread " + source + " and floodgate " + floodgate);
+            }
+            var early = new Fixture();
+            foreach (int id in new[] { Board, LetterI, LetterN, Shield }) early.Add(id, CardLocation.SpellZone);
+            Require(!early.CanSet(early.Add(Sentence, CardLocation.Hand)), "Set Sentence too early with no spare slot");
+        });
+        Run("Tour Guide and the other normal summons leave space for the final message", () =>
+        {
+            foreach (bool spare in new[] { false, true })
+            {
+                foreach (int id in new[] { Tour, Rhino, Doomdog, Malice, Banishment })
+                {
+                    var f = FinalMessage(spare);
+                    var main = new MainPhase { CanEndPhase = true };
+                    main.SummonableCards.Add(f.Add(id, CardLocation.Hand));
+                    f.Duel.MainPhase = main;
+                    Require((f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon) == spare,
+                        "Normal summon ignored remaining message capacity for " + id);
+                }
+                var guide = FinalMessage(spare);
+                Require(guide.Activate(guide.Bot.MonsterZone[3], 0) == spare, "Tour Guide miscounted recruitment space");
+            }
+        });
+        Run("A field Spirit can replace itself where a hand Spirit would displace L", () =>
+        {
+            foreach (int id in new[] { Malice, Banishment })
+            foreach (bool spare in new[] { false, true })
+            foreach (bool onField in new[] { false, true })
+            {
+                var f = FinalMessage(spare, onField ? id : Tour);
+                var spirit = onField ? f.Bot.MonsterZone[3] : f.Add(id, CardLocation.Hand);
+                f.Add(Ruler, CardLocation.Grave);
+                f.Duel.Player = 1;
+                if (id == Malice) f.Chain(f.Add(Baronne, CardLocation.MonsterZone, 1), Desc(Baronne, 0));
+                else f.Duel.Fields[1].BattlingMonster = f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                Require(f.Activate(spirit, 0) == (onField || spare), "Miscounted Dark Spirit cost for " + id);
+            }
+        });
+        Run("Optional Level 8 summons leave room for L and mandatory Curse still resolves", () =>
+        {
+            foreach (bool spare in new[] { false, true })
+            {
+                foreach (int id in new[] { Curse, Ruler, Necrofear })
+                {
+                    var f = FinalMessage(spare);
+                    foreach (int fuel in new[] { Rhino, Malice, Banishment })
+                        f.Add(fuel, id == Curse ? CardLocation.Removed : CardLocation.Grave);
+                    var body = f.Add(id, CardLocation.Hand);
+                    if (id == Necrofear)
+                    {
+                        var main = new MainPhase { CanEndPhase = true };
+                        main.SpecialSummonableCards.Add(body);
+                        f.Duel.MainPhase = main;
+                        Require((f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon) == spare,
+                            "Necrofear ignored final letter capacity");
+                    }
+                    else Require(f.Activate(body, 0) == spare, "Hand summon miscounted remaining space for " + id);
+                }
+                var forced = FinalMessage(spare);
+                Require(forced.Activate(forced.Add(Curse, CardLocation.Grave), 1), "Suppressed Curse maintenance");
+            }
+        });
+        Run("Optional control and revival effects preserve the final Sanctuary zone", () =>
+        {
+            foreach (bool spare in new[] { false, true })
+            {
+                var field = FinalMessage(spare, Zorc);
+                var enemy = field.Add(Warwolf, CardLocation.MonsterZone, 1);
+                field.Chain(field.Bot.MonsterZone[3], Desc(Zorc, 2), true);
+                Is(field.Select(HintMsg.OperateCard, enemy), enemy, "Zorc failed the public monster selection");
+                Require(field.AI.OnSelectYesNo(Desc(Zorc, 3)) == spare, "Zorc did not choose destruction when crowded");
+                foreach (int id in new[] { Ruler, Zorc })
+                {
+                    var f = FinalMessage(spare);
+                    f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                    Require(f.Activate(f.Add(id, CardLocation.Grave), 1) == spare, "GY effect ignored space for " + id);
+                }
+                var dharc = FinalMessage(spare);
+                dharc.Add(Doomdog, CardLocation.Grave, 1);
+                Require(dharc.Activate(dharc.Add(Dharc, CardLocation.MonsterZone, 0, 6), 0) == spare,
+                    "Dharc ignored remaining message capacity");
+            }
+        });
+        Run("A set Monster Reborn frees an alternate slot for L", () =>
+        {
+            var f = FinalMessage(false);
+            f.Add(Ruler, CardLocation.Grave);
+            var reborn = f.Bot.SpellZone.First(c => c != null && c.Id == Reborn);
+            Is(ChooseActivation(f, reborn), reborn, "Treated set Reborn as a permanent occupant");
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -2038,6 +2178,7 @@ internal static class DestinyBoardChecks
         bool standard = MainDeck.Contains(Foolish) && !MainDeck.Any(id => id == Ka || id == Wave || id == Camouflage);
         Effects();
         StandardFallback();
+        MessageCapacity();
         if (!standard)
         {
             KaDiabound();
