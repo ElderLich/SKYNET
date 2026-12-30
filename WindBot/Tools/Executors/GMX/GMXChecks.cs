@@ -1727,6 +1727,66 @@ internal static class GMXChecks
         Check(f.AI.OnSelectPlace(0, 1, both) == Zones.z3, "A summon without a place prompt leaves no pending Sheep choice");
     }
 
+    private enum CalledWindow
+    {
+        Discard, BeforeCost, Field, Grave, MovedAgain, OtherOwner, ChangedCode, Targeted,
+        Negated, LaterLink, SameDeck, BlockedColumn, Dolkka, Droll
+    }
+
+    private static void CalledOnDiscard(CalledWindow window)
+    {
+        const int saffira = 51296484;
+        var f = new Fixture(4, 1);
+        var called = f.Add(C.CalledByTheGrave, L.SpellZone, 2);
+        called.Position = (int)CardPosition.FaceDownDefence;
+        if (window == CalledWindow.BlockedColumn)
+        {
+            var previous = f.Enemy(2, C.InfiniteImpermanence, L.SpellZone);
+            f.Resolve(previous);
+            f.Target(f.Add(C.Squad));
+            f.AI.OnHintZone(1, 0x400);
+            f.Move(previous, L.Grave);
+            f.End();
+        }
+
+        // Case 18. The public link identifies Saffira in hand. Its discard
+        // cost moves the same instance to the Graveyard before the response.
+        var other = f.Enemy(0, saffira, L.Grave);
+        int id = window == CalledWindow.Field ? 41999284 : window == CalledWindow.Droll ? 94145021 :
+            window == CalledWindow.SameDeck ? C.Misc : saffira;
+        var from = window == CalledWindow.Field ? L.MonsterZone : window == CalledWindow.Grave ? L.Grave : L.Hand;
+        var active = f.Enemy(0, id, from);
+        f.Link(active, from == L.Grave ? 1 : 0);
+        if (window != CalledWindow.BeforeCost) f.Move(active, from == L.Grave ? L.Removed : L.Grave);
+        if (window == CalledWindow.MovedAgain) f.Move(active, L.Removed);
+        if (window == CalledWindow.Targeted) f.Target(active);
+        if (window == CalledWindow.Negated) f.Duel.NegatedChainIndexList.Add(1);
+        if (window == CalledWindow.ChangedCode) active.SetId(25801745);
+        if (window == CalledWindow.LaterLink) f.Link(f.Add(C.AshBlossomJoyousSpring, L.Hand));
+        if (window == CalledWindow.OtherOwner)
+        {
+            var packet = BitConverter.GetBytes((int)Query.Owner).Concat(BitConverter.GetBytes(f.Duel.GetLocalPlayer(0)));
+            using (var reader = new BinaryReader(new MemoryStream(packet.ToArray())))
+                active.Update(reader, f.Duel);
+        }
+        if (window == CalledWindow.Dolkka)
+        {
+            var dolkka = f.Add(C.Dolkka);
+            dolkka.RawOverlays.Add(C.Raptor);
+            Check(f.AI.OnSelectChain(new[] { called, dolkka }, new[] { f.Desc(called, 0), f.Desc(dolkka, 0) },
+                new[] { false, false }) == 1, "Use an offered Dolkka negate before the new Called by response");
+            return;
+        }
+        bool use = f.Activate(called);
+        if (window == CalledWindow.Discard || window == CalledWindow.Droll)
+        {
+            Check(use && f.Pick(HintMsg.Remove, other, active) == active,
+                "Called by chooses the activating " + active.Name + " after the hand cost");
+            return;
+        }
+        Check(!use && !f.AI.HaveSelectedCards(), "Hold Called by and leave no target queued, window " + window);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1779,6 +1839,8 @@ internal static class GMXChecks
         SheepWithKnight(false);
         SheepWithKnight(true);
         SheepMasks();
+        foreach (CalledWindow window in Enum.GetValues(typeof(CalledWindow)))
+            CalledOnDiscard(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

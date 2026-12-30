@@ -71,6 +71,7 @@ namespace WindBot.Game.AI.Decks
             : base(ai, duel)
         {
             AddExecutor(ExecutorType.Activate, CardId.Dolkka, () => Ready() && Respond());
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, CalledOnDiscard);
             AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
             // VELOX may excavate a second Link Material for I:P.
             AddExecutor(ExecutorType.Activate, CardId.Velox, VeloxEffect);
@@ -125,6 +126,33 @@ namespace WindBot.Game.AI.Decks
                     c.IsCode(CardId.Daneen, CardId.Misc, CardId.Raptor, CardId.Squad, CardId.Chairman, CardId.Partner)));
             AddExecutor(ExecutorType.Summon, CardId.Squad);
             FinishRoutes();
+        }
+
+        private bool CalledOnDiscard()
+        {
+            // The shared handler already covers common hand traps. Some
+            // starters discard themselves for cost and have a second effect
+            // in the Graveyard. Confirm the same public card on both ends.
+            if (Duel.Player != 1 || Duel.SolvingChainIndex != 0 || !Respond() || !Ready() || Card.Location != CardLocation.SpellZone ||
+                !UniqueFaceupSpell() || DefaultCheckWhetherSpellActivateWillBeNegated(Card) ||
+                Duel.CurrentChainInfo.Count == 0 || Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count))
+                return false;
+            var link = Duel.CurrentChainInfo.Last();
+            var target = link.RelatedCard;
+            if (link.ActivatePlayer != 1 || link.ActivateController != 1 || link.ActivateLocation != CardLocation.Hand ||
+                target == null || target.Controller != 1 || target.Owner == 0 || target.Location != CardLocation.Grave ||
+                target.LastLocation != CardLocation.Hand || !Enemy.Graveyard.Contains(target) ||
+                ((CardType)link.ActivateType & CardType.Monster) == 0 || !target.IsMonster() || link.ActivateOriginalCodeRule <= 0 ||
+                target.OriginalCodeRule != link.ActivateOriginalCodeRule || DefaultCheckWhetherCardIsNegated(target) ||
+                Util.IsChainTarget(target) || target.IsShouldNotBeTarget() || target.IsShouldNotBeSpellTrapTarget())
+                return false;
+            // Called also disables our own copies through the next turn.
+            int code = link.ActivateOriginalCodeRule;
+            if (Bot.HasInDeckByOriginalCodeRule(code) ||
+                Bot.Hand.Concat(Bot.GetMonsters()).Concat(Bot.Graveyard).Any(c => c.OriginalCodeRule == code))
+                return false;
+            AI.SelectCard(target);
+            return true;
         }
 
         private bool ImpermBeforeBattle()
