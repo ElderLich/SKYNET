@@ -18,6 +18,7 @@ import sys
 from types import SimpleNamespace
 
 import bot_tool
+import prerelease
 
 
 TOOLS = Path(__file__).resolve().parent
@@ -53,7 +54,10 @@ def check_trace(log, case):
     # OldSchool and a going-second profile can both elect to go second.
     # A sixth card in our next Draw Phase identifies the latter's opening.
     second_draw = after.partition("(Go to Standby)")[0]
-    if "(Go to Draw)\n(0 draw 1 card)" in second_draw:
+    went_second = "(Go to Draw)\n(0 draw 1 card)" in second_draw
+    if "first" in case and case["first"] == went_second:
+        raise ValueError("Unexpected first player for this opening")
+    if went_second:
         hand = re.search(r"\*Bot Hand\*+\n(.*?)\*+Bot Spell", second_draw, re.DOTALL)
         if ("draw" not in case or not hand
                 or Counter(hand.group(1).strip().splitlines()) != Counter(case["hand"] + [case["draw"]])):
@@ -130,17 +134,36 @@ def run_case(number, name, case, args, folder, names):
     return result
 
 
+def numbered_cases(cases):
+    # native_smoke uses Scissors in seat zero and Rock in seat one. OldSchool
+    # chooses second. When the target also chooses second we can test either
+    # order without changing its executor or sharing state between duels.
+    number = 0
+    for name, case in cases:
+        number += 1
+        if "first" in case and bool(number % 2) != case["first"]:
+            number += 1
+        yield number, name, case
+
+
 def main():
     files = {path.parent.name: path for path in sorted((TOOLS / "Executors").glob("*/openings.json"))}
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("bot-exe", "server", "database", "scripts"):
         parser.add_argument("--" + key, type=lambda s: Path(s).resolve(strict=True), required=True)
     parser.add_argument("--deck", choices=sorted(files), action="append", help="repeat to select specific decks")
+    parser.add_argument("--prerelease", action="store_true", help="Verify the pinned WindBot expansion and Standard inputs")
     parser.add_argument("--timeout", type=int, default=40, help="seconds per duel")
     args = parser.parse_args()
     version = json.loads((ROOT / "DeckWorkshop/data-provenance.json").read_text(encoding="utf-8-sig"))
     provenance = version["formats"]["standard"]
     decks = list(dict.fromkeys(args.deck or files))
+    if not args.prerelease and prerelease.DECKS.intersection(decks):
+        message = "Use --prerelease and matching exported data for " + ", ".join(sorted(prerelease.DECKS.intersection(decks)))
+        if args.deck:
+            parser.error(message)
+        print("Skipping prerelease fixtures. " + message, file=sys.stderr)
+        decks = [name for name in decks if name not in prerelease.DECKS]
     cases = [(name, case) for name in decks
              for case in json.loads(files[name].read_text(encoding="utf-8-sig"))]
     if not cases or args.timeout < 1:
@@ -154,8 +177,10 @@ def main():
     for source, dest, key in [(args.database, "cards.cdb", "databaseSha256"), (args.scripts, "script.zip", "archiveSha256")]:
         shutil.copyfile(source, inputs / dest)
         report[key] = smoke.digest(inputs / dest)
-        if report[key] != provenance[key]:
+        if not args.prerelease and report[key] != provenance[key]:
             parser.error(f"{source} does not match the repository's Standard {key}")
+    if args.prerelease:
+        prerelease.verify_inputs(inputs / "cards.cdb", inputs / "script.zip", provenance)
     db = sqlite3.connect((inputs / "cards.cdb").as_uri() + "?mode=ro", uri=True)
     try:
         names = dict(db.execute("SELECT id, name FROM texts"))
@@ -163,7 +188,7 @@ def main():
         db.close()
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         futures = [pool.submit(run_case, number, name, case, args, folder, names)
-                   for number, (name, case) in enumerate(cases, 1)]
+                   for number, name, case in numbered_cases(cases)]
         for future in futures:
             result = future.result()
             report["duels"].append(result)

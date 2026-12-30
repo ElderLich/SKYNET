@@ -65,7 +65,7 @@ For existing bots, Light and Darkness Ritual maps to `ChaosRitual`, Living Dead 
 
 ### Run the checks
 
-Use a Visual Studio Developer PowerShell, .NET Framework 4.8 and 64-bit Python 3.11+ from the workspace root. Rebuild after changing source. The offline checks use the bundled English Standard card database.
+Use a Visual Studio Developer PowerShell, .NET Framework 4.8 and 64-bit Python 3.11+ from the workspace root. Rebuild after changing source. The offline checks use the bundled English Standard card database. The ID and registration audits include the [four prerelease cards](../../DeckWorkshop/README.md#prepare-the-windbot-prerelease-cards) in a temporary copy. The scenario runner uses this copy only for DestinyBoard and DarkTimeWizard.
 
 ```powershell
 msbuild WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
@@ -87,7 +87,13 @@ For a real duel use an explicitly trusted, loopback-only x64 server compatible w
 python WindBot/Tools/check_route_openings.py --bot-exe WindBot/bin/Debug/WindBot.exe --server D:/YourGame/loopback/ygoserver.dll --database DeckWorkshop/Data/standard/cards.cdb --scripts D:/YourGame/Data/script.zip --deck GemKnight --deck Memento
 ```
 
-Omit the repeated `--deck` options to run all registered [opening fixtures](../Tools/Executors/). The Debug log supplies the observed hand, ordered movement milestones and cards required on the next opposing draw. Extra cards are allowed. Check `Artifacts/<Deck>/openings-<unique>/` for one deck or `Artifacts/Batches/` for several. Each report records inputs and results.
+Omit the repeated `--deck` options to run the [opening fixtures](../Tools/Executors/) for the selected data. Standard skips prerelease hands. For the expanded set, use the [prepared runtime](../../DeckWorkshop/README.md#prepare-the-windbot-prerelease-cards) with a compatible loopback server. The runner verifies the database and each archive member.
+
+```powershell
+python WindBot/Tools/check_route_openings.py --prerelease --bot-exe WindBot/bin/Debug/WindBot.exe --server D:/YourGame/loopback/ygoserver.dll --database Artifacts/Batches/prerelease-01/data/locales/en-US/cards.cdb --scripts Artifacts/Batches/prerelease-01/data/script.zip --deck DarkTimeWizard
+```
+
+The Debug log supplies the observed hand, ordered movement milestones and cards required on the next opposing draw. Extra cards are allowed. For bots that choose second against OldSchool, a fixture can specify `"first": true` or `false` to fix and verify the play order. An early win cannot establish the next-draw board. Check `Artifacts/<Deck>/openings-<unique>/` for one deck or `Artifacts/Batches/` for several. Each report records inputs and results.
 
 The run keeps the original database and script archive in `inputs/`. After a successful check, the tool removes identical server copies. Failed checks retain their files.
 

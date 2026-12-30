@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 import bot_tool
+import prerelease
 from Sync.rosters import DECK_ATTRIBUTE
 
 BOT = bot_tool.ROOT
@@ -41,14 +42,14 @@ def probe(args, directory):
     shutil.copyfile(build / "WindBot.exe.config", harness.with_suffix(".exe.config"))
     report = {"configuration": args.configuration, "binarySha256": digest(build / "WindBot.exe"),
               "databaseSha256": {}, "decks": []}
-    for mode in ("standard", "rush"):
-        db = bot_tool.existing_file(WORKSHOP / "Data" / mode / "cards.cdb")
-        report["databaseSha256"][mode] = digest(db)
-        raw = directory / (mode + ".json")
-        subprocess.run(bot_tool.runtime_command(harness) + [str(db), mode, str(raw)],
-                       cwd=build, check=True, timeout=120)
-        rows = json.loads(raw.read_text(encoding="utf-8-sig"))
-        report["decks"].extend(dict(row, format=mode) for row in rows)
+    with prerelease.database() as expanded:
+        for mode, db in (("standard", expanded), ("rush", WORKSHOP / "Data/rush/cards.cdb")):
+            report["databaseSha256"][mode] = digest(db)
+            raw = directory / (mode + ".json")
+            subprocess.run(bot_tool.runtime_command(harness) + [str(db), mode, str(raw)],
+                           cwd=build, check=True, timeout=120)
+            rows = json.loads(raw.read_text(encoding="utf-8-sig"))
+            report["decks"].extend(dict(row, format=mode) for row in rows)
     return report
 
 

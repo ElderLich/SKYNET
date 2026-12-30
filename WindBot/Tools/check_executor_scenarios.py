@@ -1,5 +1,6 @@
 """Compile and run the reviewed Standard prompt harnesses alongside a WindBot build."""
 import argparse
+from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import tempfile
 
 import bot_tool
+import prerelease
 
 
 ROOT = bot_tool.ROOT
@@ -17,7 +19,7 @@ DATABASE_ONLY = {"Angelechy", "BES", "ClownCrew", "Elfnote", "Exosister", "Invok
 WITH_DECK = {"AncientGear", "ChaosRitual", "Chimera", "CubicVajra", "CyberDragonFusion", "DarkMagician", "DoomZ",
              "FireKing", "FlameSwordsman", "GateGuardian", "GemKnight", "MagnetWarrior", "Memento", "MillenniumEXOD",
              "RaiseMoon", "Springans", "Tachyon", "DarkTimeWizard", "Kairyu-Shin"}
-WITH_REPORT = {"Blue-Eyes_2025", "Shaddoll_2025"}
+WITH_REPORT = {"Blue-Eyes_2025", "DestinyBoard", "Shaddoll_2025"}
 
 
 def run_case(deck, compiler, build, database, output):
@@ -68,8 +70,12 @@ def main():
     decks = list(dict.fromkeys(args.deck or suites))
     output = bot_tool.new_artifact_directory("scenarios", decks)
     print(output, flush=True)
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        results = list(pool.map(lambda name: run_case(name, compiler, build, database, output), decks))
+    data = prerelease.database() if prerelease.DECKS.intersection(decks) else nullcontext()
+    with data as expanded, ThreadPoolExecutor(max_workers=3) as pool:
+        def check(name):
+            db = expanded if name in prerelease.DECKS else database
+            return run_case(name, compiler, build, db, output)
+        results = list(pool.map(check, decks))
     print(f"{args.configuration} passed {sum(results)} of {len(results)} suites.")
     return int(not all(results))
 

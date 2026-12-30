@@ -1,9 +1,12 @@
 """Verify grouped CardId declarations against the Standard YDK and English CDB."""
 import argparse
+from contextlib import closing
 import json
 from pathlib import Path
 import re
 import sqlite3
+
+import prerelease
 
 
 BOT = Path(__file__).resolve().parents[1]
@@ -74,8 +77,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("decks", nargs="*", help="Registration names. Defaults to grouped executors.")
     args = parser.parse_args()
-    db = WORKSHOP / "Data/standard/cards.cdb"
-    with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
+    with prerelease.database() as db, closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
         cards = {i: (alias, kind, name.strip()) for i, alias, kind, name in conn.execute(
             "SELECT d.id,d.alias,d.type,t.name FROM datas d JOIN texts t ON t.id=d.id")}
     prints = {int(k): v for k, v in json.loads((WORKSHOP / "overframes.json").read_text("utf8")).items()}

@@ -9,14 +9,34 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 import bot_tool
 import check_route_openings
 import fixture_deck
+import prerelease
 
 
 class PortableToolTests(unittest.TestCase):
+    def test_expansion_requires_both_pinned_inputs(self):
+        standard = json.loads((prerelease.WORKSHOP / "data-provenance.json").read_text(
+            encoding="utf-8-sig"))["formats"]["standard"]
+        with prerelease.database() as db, tempfile.TemporaryDirectory() as work:
+            with closing(sqlite3.connect(db)) as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM datas").fetchone()[0], standard["cardCount"] + 4)
+            scripts = Path(work) / "script.zip"
+            with zipfile.ZipFile(scripts, "w") as archive:
+                archive.writestr("script/c100280001.lua", b"-- incomplete")
+            with self.assertRaisesRegex(ValueError, "Standard scripts"):
+                prerelease.verify_inputs(db, scripts, standard)
+            with self.assertRaisesRegex(ValueError, "Expected Standard with"):
+                prerelease.verify_inputs(prerelease.STANDARD / "cards.cdb", scripts, standard)
+
+    def test_fixed_play_order_is_independent_of_previous_cases(self):
+        cases = [("A", {}), ("B", {"first": True}), ("B", {"first": True}), ("B", {"first": False})]
+        self.assertEqual([1, 3, 5, 6], [n for n, _, _ in check_route_openings.numbered_cases(cases)])
+
     def test_opening_cleanup_preserves_inputs_and_changed_server_files(self):
         with tempfile.TemporaryDirectory() as temp:
             inputs = Path(temp) / "inputs"

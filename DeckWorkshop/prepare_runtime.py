@@ -25,7 +25,8 @@ def readonly(path):
     return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
 
 
-def prepare(standard, expansion, output):
+def prepare_database(standard, expansion, output):
+    """Build the same checked database for offline tests and native exports."""
     standard, output = standard.resolve(), output.resolve()
     database = standard / "cards.cdb"
     scripts = standard / "scripts"
@@ -80,6 +81,14 @@ def prepare(standard, expansion, output):
         if target.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ValueError("Prepared database failed integrity_check.")
         receipt["cardCount"] = target.execute("SELECT COUNT(*) FROM datas").fetchone()[0]
+    receipt["databaseSha256"] = digest(result_db)
+    return result_db, receipt, overlay_scripts
+
+
+def prepare(standard, expansion, output):
+    standard, output = standard.resolve(), output.resolve()
+    _, receipt, overlay_scripts = prepare_database(standard, expansion, output)
+    scripts = standard / "scripts"
     entries = {"script/" + p.relative_to(scripts).as_posix(): p for p in scripts.rglob("*") if p.is_file()}
     metadata = standard / "archive-metadata"
     entries.update({p.relative_to(metadata).as_posix(): p for p in metadata.rglob("*") if p.is_file()})
@@ -92,7 +101,7 @@ def prepare(standard, expansion, output):
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o100644 << 16
             archive.writestr(info, source.read_bytes())
-    receipt.update({"databaseSha256": digest(result_db), "scriptsSha256": digest(script_archive),
+    receipt.update({"scriptsSha256": digest(script_archive),
                     "archiveFiles": len(entries)})
     (output / "data-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     return receipt
