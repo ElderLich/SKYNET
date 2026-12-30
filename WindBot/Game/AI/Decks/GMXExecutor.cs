@@ -133,6 +133,7 @@ namespace WindBot.Game.AI.Decks
                     c.IsCode(CardId.Daneen, CardId.Misc, CardId.Raptor, CardId.Squad, CardId.Chairman, CardId.Partner)));
             AddExecutor(ExecutorType.Summon, CardId.Squad);
             AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, MakeLittleKnight);
+            AddExecutor(ExecutorType.Summon, CardId.Misc, NormalMiscForDolkka);
             FinishRoutes();
         }
 
@@ -495,6 +496,22 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetFaceupMonsters().Any(c => c.Level == 4 && c.HasRace(CardRace.Dinosaur));
         }
 
+        private bool CanFinishDolkkaAfterBattle()
+        {
+            return Duel.Player == 0 && Duel.Turn == 2 && Duel.Phase == DuelPhase.Main2 &&
+                Bot.HasInMonstersZone(CardId.Allos, faceUp: true) && !Field(CardId.Wolf) &&
+                !Field(CardId.Dolkka) && Bot.HasInExtra(CardId.Dolkka) &&
+                Bot.GetFaceupMonsters().Count(c => c.Level == 4 && c.HasRace(CardRace.Dinosaur)) == 1;
+        }
+
+        private bool NormalMiscForDolkka()
+        {
+            // Called by can stop Misc's effects, but its Normal Summon still
+            // supplies the second Level 4 beside a converted Squad.
+            return !normalSpent && Card.Location == CardLocation.Hand && CanFinishDolkkaAfterBattle() &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Squad) && c.Level == 4 && c.HasRace(CardRace.Dinosaur));
+        }
+
         private bool MakeDolkka()
         {
             List<ClientCard> dinosaurs = Bot.GetFaceupMonsters().Where(c => c.Level == 4 && c.HasRace(CardRace.Dinosaur))
@@ -571,6 +588,16 @@ namespace WindBot.Game.AI.Decks
             {
                 var daneen = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(CardId.Daneen));
                 if (daneen != null) return new[] { daneen };
+            }
+            // Keep both Fusions for Report while the banished Misc completes
+            // the Rank 4 pair without needing Wolf.
+            if (min <= 1 && max == 1 && CanFinishDolkkaAfterBattle() &&
+                Bot.HasInMonstersZone(CardId.Evolved, faceUp: true) && HaveBackrow(CardId.Report))
+            {
+                var misc = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Removed &&
+                    c.IsFaceup() && c.IsCode(CardId.Misc) && IsDinosaur(c) &&
+                    (c.Level == 4 || c.Level == 0 && c.Data?.Level == 4));
+                if (misc != null) return new[] { misc };
             }
             if (Field(CardId.Wolf) && Bot.HasInExtra(CardId.Dolkka) && !Field(CardId.Dolkka) &&
                 Bot.GetFaceupMonsters().Count(c => c.Level == 4 && IsDinosaur(c)) == 1 && min <= 1 && max >= 1)

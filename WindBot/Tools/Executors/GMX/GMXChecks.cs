@@ -3148,6 +3148,184 @@ internal static class GMXChecks
             "An Imperm without a column hint does not reserve a spell zone");
     }
 
+    private static void OverlayDolkka(Fixture f, ClientCard first, ClientCard second)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpecialSummonableCards.Add(f.Extra(C.Dolkka));
+        var action = f.AI.OnSelectIdleCmd(menu);
+        bool selected = f.AI.HaveSelectedCards();
+        var pair = f.AI.OnSelectCard(new[] { second, first }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(action.Action == Cmd.SpSummon && selected && pair.Contains(first) && pair.Contains(second),
+            "Overlay " + first.Name + " and " + second.Name + " for the offered Dolkka");
+    }
+
+    private enum MiscNormalWindow
+    {
+        Live, LastSlot, Unchanged, FaceDown, NoAllos, NoExtra, Established, ReadyPair,
+        NormalUsed, FirstMain, Later, Raptor
+    }
+
+    private static void MiscNormalForDolkka(MiscNormalWindow window)
+    {
+        // After battle the remaining Misc can still be Normal Summoned.
+        // Its Level and race are unchanged after Called by resolves.
+        var f = new Fixture(window == MiscNormalWindow.Later ? 4 : 2);
+        f.Add(C.Report, L.Grave);
+        f.Add(C.Raigeki, L.Grave);
+        var other = f.Add(C.Misc, L.Hand);
+        f.Link(other);
+        f.Move(other, L.Grave);
+        var called = f.Enemy(0, C.CalledByTheGrave, L.SpellZone);
+        f.Resolve(called);
+        f.Target(other);
+        f.Move(other, L.Removed);
+        f.Duel.NegatedChainIndexList.Add(1);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        f.Move(called, L.Grave);
+        f.Enemy(2, 69540484, L.SpellZone);
+        var squad = f.Add(C.Squad, L.Hand);
+        if (window == MiscNormalWindow.NormalUsed) f.Normal(squad);
+        else f.Move(squad, L.MonsterZone);
+        if (window != MiscNormalWindow.NoAllos) f.Add(C.Allos, L.MonsterZone, 2);
+        var misc = f.Add(C.Misc, L.Hand);
+        if (window != MiscNormalWindow.Unchanged)
+        {
+            f.Resolve(squad, 1);
+            f.Target(squad);
+            f.ChangeRace(squad);
+            f.Add(C.Daneen, L.Grave);
+            f.End();
+        }
+        if (window == MiscNormalWindow.FaceDown) squad.Position = (int)CardPosition.FaceDownDefence;
+        if (window == MiscNormalWindow.Established) f.Add(C.Dolkka, L.MonsterZone, 3);
+        if (window == MiscNormalWindow.ReadyPair) f.Add(C.Raptor, L.MonsterZone, 3);
+        if (window == MiscNormalWindow.LastSlot)
+        {
+            f.Add(C.Partner, L.MonsterZone, 3);
+            f.Add(C.Evolved, L.MonsterZone, 4);
+        }
+        if (window == MiscNormalWindow.NoExtra)
+            for (int i = 0; i < 2; i++) f.Add(C.Dolkka, L.Removed);
+        if (window != MiscNormalWindow.FirstMain) f.Duel.Phase = DuelPhase.Main2;
+        f.AI.OnNewPhase();
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = window == MiscNormalWindow.FirstMain };
+        if (window != MiscNormalWindow.NormalUsed)
+        {
+            menu.SummonableCards.Add(misc);
+            menu.MonsterSetableCards.Add(misc);
+        }
+        if (window == MiscNormalWindow.Raptor)
+        {
+            var raptor = f.Add(C.Raptor, L.Hand);
+            raptor.ActionIndex[(int)Cmd.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(raptor);
+        }
+        if (window != MiscNormalWindow.FaceDown && window != MiscNormalWindow.NoAllos)
+        {
+            menu.SpecialSummonableCards.Add(f.Extra(C.LittleKnight));
+            menu.SpecialSummonableCards.Add(f.Extra(C.Sheep));
+        }
+        if (window == MiscNormalWindow.ReadyPair)
+        {
+            var dolkka = f.Extra(C.Dolkka);
+            dolkka.ActionIndex[(int)Cmd.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(dolkka);
+        }
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(misc);
+        menu.ActivableDescs.Add(f.Desc(misc, 0));
+        var play = f.AI.OnSelectIdleCmd(menu);
+        if (window == MiscNormalWindow.ReadyPair)
+        {
+            Check(play.Action == Cmd.SpSummon && menu.SpecialSummonableCards[play.Index].IsCode(C.Dolkka),
+                "Make an already offered Dolkka without spending the Normal Summon");
+            return;
+        }
+        if (window == MiscNormalWindow.Raptor)
+        {
+            Check(play.Action == Cmd.Summon && menu.SummonableCards[play.Index].IsCode(C.Raptor),
+                "Keep a live Oviraptor search ahead of the spare Misc Normal Summon");
+            return;
+        }
+        bool overlay = window == MiscNormalWindow.Live || window == MiscNormalWindow.LastSlot;
+        Check((play.Action == Cmd.Summon && menu.SummonableCards[play.Index] == misc) == overlay,
+            "Normal Misc beside a converted Squad after battle, window " + window);
+        if (!overlay) return;
+        f.Normal(misc, 1);
+        OverlayDolkka(f, squad, misc);
+    }
+
+    private enum AllosRankWindow
+    {
+        Live, Reversed, HandReport, NoExtra, NoRaptor, NoEvolved, NoReport, Established,
+        NotOffered, FirstMain, Later, Search
+    }
+
+    private static void ReviveForDolkka(AllosRankWindow window)
+    {
+        // Of five offered targets, only the face-up banished Misc is a
+        // Level 4 Dinosaur. Squad has its printed race in the Graveyard.
+        var f = new Fixture(window == AllosRankWindow.Later ? 4 : 2);
+        var raptor = f.Add(C.Raptor, L.Hand);
+        f.Normal(raptor, 2);
+        var allos = f.Add(C.Allos, L.MonsterZone, 3);
+        var second = f.Add(C.Daneen, L.Grave);
+        var partner = f.Add(C.Partner, L.Grave);
+        f.Add(C.Applied, L.Grave);
+        var misc = f.Add(C.Misc, L.Grave);
+        f.Link(misc, 1);
+        f.Move(misc, L.Removed);
+        f.Duel.SolvingChainIndex = 1;
+        var daneen = f.Add(C.Daneen);
+        f.End();
+        f.Resolve(daneen);
+        f.Add(C.Partner, L.Hand);
+        f.End();
+        var squad = f.Add(C.Squad, L.MonsterZone, 4);
+        f.ChangeRace(squad);
+        f.Resolve(daneen, 1);
+        f.Move(daneen, L.Grave);
+        f.Move(squad, L.Grave);
+        var evolved = f.Add(C.Evolved, L.MonsterZone, 1);
+        f.End();
+        var selande = window == AllosRankWindow.Search ? f.Add(C.Selande, L.Grave) : null;
+        if (window == AllosRankWindow.HandReport) f.Add(C.Report, L.Hand);
+        else if (selande == null && window != AllosRankWindow.NoReport)
+            f.Add(C.Report, L.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        if (window == AllosRankWindow.NoRaptor) f.Move(raptor, L.Hand);
+        if (window == AllosRankWindow.NoEvolved) f.Move(evolved, L.Extra);
+        if (window == AllosRankWindow.NotOffered) misc.Position = (int)CardPosition.FaceDownDefence;
+        if (window == AllosRankWindow.Established) f.Add(C.Dolkka, L.MonsterZone, 4);
+        if (window == AllosRankWindow.NoExtra)
+            for (int i = 0; i < 2; i++) f.Add(C.Dolkka, L.Removed);
+        f.Enemy(2, 73542331);
+        f.Enemy(5, 71832012, L.SpellZone);
+        if (window != AllosRankWindow.FirstMain) f.Duel.Phase = DuelPhase.Main2;
+        f.AI.OnNewPhase();
+        bool activate = f.Activate(allos, 1);
+        if (window == AllosRankWindow.FirstMain)
+        {
+            Check(!activate, "Keep the ALLOS attack before Main Phase 2");
+            return;
+        }
+        var targets = new[] { squad, daneen, partner, second, misc, selande }
+            .Where(c => c != null && (window != AllosRankWindow.NotOffered || c != misc)).ToArray();
+        if (window == AllosRankWindow.Reversed) Array.Reverse(targets);
+        var picked = f.Pick(HintMsg.SpSummon, targets);
+        bool overlay = window == AllosRankWindow.Live || window == AllosRankWindow.Reversed ||
+            window == AllosRankWindow.HandReport;
+        Check(activate && (overlay ? picked == misc : selande != null ? picked == selande : picked.IsCode(C.Daneen)),
+            "Choose a legal ALLOS revival without Wolf after battle, window " + window);
+        if (!overlay) return;
+        f.Resolve(allos, 1);
+        f.Target(misc);
+        f.Move(misc, L.MonsterZone, 0);
+        f.End();
+        OverlayDolkka(f, raptor, misc);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -3247,6 +3425,10 @@ internal static class GMXChecks
         foreach (DrollPayoff window in Enum.GetValues(typeof(DrollPayoff)))
             AppliedUnderDroll(window);
         SpellColumns();
+        foreach (MiscNormalWindow window in Enum.GetValues(typeof(MiscNormalWindow)))
+            MiscNormalForDolkka(window);
+        foreach (AllosRankWindow window in Enum.GetValues(typeof(AllosRankWindow)))
+            ReviveForDolkka(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
