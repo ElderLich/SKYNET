@@ -2423,13 +2423,33 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
-    private void RocketWithLast(RollOutcome outcome, bool withAsh = false)
+    private enum RocketLine { SpareLast, SpareLastAsh, Solo, SoloAsh, Late }
+
+    private void RocketOpening(RollOutcome outcome, RocketLine line = RocketLine.SpareLast)
     {
-        _duel.Turn = 1;
+        bool late = line == RocketLine.Late;
+        bool solo = late || line == RocketLine.Solo || line == RocketLine.SoloAsh;
+        bool withAsh = line == RocketLine.SoloAsh || line == RocketLine.SpareLastAsh;
+        _duel.Turn = late ? 3 : 1;
+        if (late)
+        {
+            // Two earlier paid copies, one previous Rocket and an opposing board.
+            Place(Rocket, CardLocation.Grave);
+            for (int i = 0; i < 2; i++)
+            {
+                var previous = Place(Magic, CardLocation.Grave);
+                Bot.Graveyard.Remove(previous);
+                previous.Location = CardLocation.Removed;
+                Bot.Banished.Add(previous);
+            }
+            Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+            Place(BlueEyes, CardLocation.MonsterZone, 1, 1);
+        }
         var rocket = Place(Rocket, CardLocation.Hand);
-        var saved = Place(Magic, CardLocation.Hand);
-        Place(Duster, CardLocation.Hand);
-        var filler = Place(withAsh ? 14558127 : 24224830, CardLocation.Hand);
+        var saved = solo ? null : Place(Magic, CardLocation.Hand);
+        Place(Duster, late ? CardLocation.Grave : CardLocation.Hand);
+        var filler = late ? null : Place(withAsh ? 14558127 : solo ? 10045474 : 24224830, CardLocation.Hand);
+        if (solo && !late) Place(24224830, CardLocation.Hand);
         Place(10045474, CardLocation.Hand);
         var main = OpeningMenu(rocket);
         main.SummonableCards.Add(rocket);
@@ -2437,7 +2457,8 @@ internal sealed class DarkTimeWizardChecks
         Check(action.Action == MainPhaseAction.MainAction.Activate, "PASO 2668 keeps the normal summon for Panther");
         Chain(rocket, Rocket * 16);
         Check(Pick(HintMsg.ToGrave, Card(Box), Card(Robber), Card(Magic)).Id == Magic,
-            "pay a deck copy of Last while keeping the hand copy");
+            solo ? "start from Rocket alone by paying Last from the deck"
+                : "pay a deck copy of Last while keeping the hand copy");
         var spent = Place(Magic, CardLocation.Grave);
         Bot.Hand.Remove(rocket);
         rocket.Location = CardLocation.MonsterZone;
@@ -2445,6 +2466,9 @@ internal sealed class DarkTimeWizardChecks
         End();
         Check(_ai.OnSelectEffectYn(spent, Magic * 16 + 1), "roll the copy paid for Rocket");
         BanishMagic(spent);
+        if (late)
+            Check(!Bot.HasInDeck(Magic) && Bot.Banished.Count(c => c.Id == Magic) == 3,
+                "all three Last copies are now banished");
         if (outcome != RollOutcome.High)
         {
             if (outcome == RollOutcome.Ash)
@@ -2455,6 +2479,15 @@ internal sealed class DarkTimeWizardChecks
             End();
             main = OpeningMenu();
             action = _ai.OnSelectIdleCmd(main);
+            if (solo)
+            {
+                Check(Bot.Banished.Contains(spent) && !_ai.HaveSelectedCards() && Bot.MonsterZone[0] == rocket
+                    && !Bot.HasInHand(Magic) && !Bot.HasInHand(Panther)
+                    && action.Action == MainPhaseAction.MainAction.SetSpell
+                    && main.SpellSetableCards[action.Index].IsCode(10045474, 24224830),
+                    "set only available defense after Rocket's failed roll with no spare Last");
+                return;
+            }
             Check(Bot.Banished.Contains(spent) && !_ai.HaveSelectedCards() && Bot.MonsterZone[0] == rocket
                 && action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == saved,
                 "preserve Rocket and set the original Last after " + outcome);
@@ -2465,7 +2498,7 @@ internal sealed class DarkTimeWizardChecks
             "choose Panther on a high roll with Rocket on the field");
         var panther = Place(Panther, CardLocation.Hand);
         End();
-        main = OpeningMenu(saved);
+        main = solo ? OpeningMenu() : OpeningMenu(saved);
         main.SummonableCards.Add(panther);
         if (withAsh) main.SummonableCards.Add(filler);
         action = _ai.OnSelectIdleCmd(main);
@@ -2475,10 +2508,10 @@ internal sealed class DarkTimeWizardChecks
         panther.Location = CardLocation.MonsterZone;
         panther.Sequence = 1;
         Bot.MonsterZone[1] = panther;
-        main = OpeningMenu(saved, panther);
+        main = solo ? OpeningMenu(panther) : OpeningMenu(saved, panther);
         main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
         action = _ai.OnSelectIdleCmd(main);
-        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == panther,
             "recruit Knight before an early contact Queen");
         Chain(panther, Panther * 16);
         var releases = withAsh ? new[] { filler, rocket } : new[] { rocket };
@@ -2504,10 +2537,11 @@ internal sealed class DarkTimeWizardChecks
         robber.Location = CardLocation.Grave;
         Bot.Graveyard.Add(robber);
         End();
-        main = OpeningMenu(saved, dark);
+        main = solo ? OpeningMenu(dark) : OpeningMenu(saved, dark);
         main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
         action = _ai.OnSelectIdleCmd(main);
-        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1, "search before contact Queen");
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == dark,
+            "search before contact Queen");
         Bot.Hand.Remove(dark);
         dark.Location = CardLocation.SpellZone;
         Bot.SpellZone[0] = dark;
@@ -2521,10 +2555,10 @@ internal sealed class DarkTimeWizardChecks
         Bot.SpellZone[0] = null;
         dark.Location = CardLocation.Grave;
         Bot.Graveyard.Add(dark);
-        main = OpeningMenu(saved, robber, sleepy);
+        main = solo ? OpeningMenu(robber, sleepy) : OpeningMenu(saved, robber, sleepy);
         main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
         action = _ai.OnSelectIdleCmd(main);
-        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2,
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == sleepy,
             "activate Sleepy even though Knight has finished searching");
         Bot.Hand.Remove(sleepy);
         sleepy.Location = CardLocation.SpellZone;
@@ -2552,12 +2586,12 @@ internal sealed class DarkTimeWizardChecks
         sleepy.Position = (int)CardPosition.FaceDownDefence;
         Bot.SpellZone[0] = sleepy;
         End();
-        main = OpeningMenu(saved);
+        main = solo ? OpeningMenu() : OpeningMenu(saved);
         main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
         Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon
             && Pick(HintMsg.FusionMaterial, knight, panther, first, second, reserve) == first
             && Pick(HintMsg.FusionMaterial, knight, panther, second, reserve) == second,
-            "contact Queen with two Sheep and keep the original Last");
+            "contact Queen with two Sheep while preserving Panther and Knight");
         _ai.CleanSelectMaterials();
         _ai.OnSpSummoning();
         Bot.MonsterZone[2] = Bot.MonsterZone[3] = null;
@@ -2565,16 +2599,21 @@ internal sealed class DarkTimeWizardChecks
         _ai.OnSpSummoned();
         Chain(queen, Queen * 16);
         _duel.SolvingChainIndex = 1;
-        var recovered = _ai.OnSelectCard(new[] { spent, dark, rocket, robber }, 1, 2, HintMsg.AddToHand, false);
-        Check(recovered.Count == 2 && recovered.Contains(rocket) && recovered.Contains(robber),
-            "recover Rocket and Graverobber over the spent Last and returning Dark");
-        Bot.Banished.Remove(robber);
-        Bot.Graveyard.Remove(rocket);
-        rocket.Location = robber.Location = CardLocation.Hand;
-        Bot.Hand.Add(rocket);
-        Bot.Hand.Add(robber);
+        var offers = Bot.Graveyard.Concat(Bot.Banished).Where(c => c.IsCode(Magic, Rocket, Dark, Robber)).ToList();
+        var recovered = _ai.OnSelectCard(offers, 1, 2, HintMsg.AddToHand, false);
+        Check(recovered.Count == 2 && recovered.Contains(robber)
+            && (solo ? recovered.Any(c => c.IsCode(Magic) && Bot.Banished.Contains(c)) : recovered.Contains(rocket)),
+            solo ? "restore a banished Last alongside Graverobber when no copy is in hand"
+                : "recover Rocket and Graverobber over the spent Last and returning Dark");
+        foreach (var card in recovered)
+        {
+            Bot.Graveyard.Remove(card);
+            Bot.Banished.Remove(card);
+            card.Location = CardLocation.Hand;
+            Bot.Hand.Add(card);
+        }
         End();
-        int sets = withAsh ? 4 : 5;
+        int sets = late || (withAsh && !solo) ? 4 : 5;
         for (int slot = 1; slot < sets; slot++)
         {
             main = OpeningMenu();
@@ -2588,9 +2627,10 @@ internal sealed class DarkTimeWizardChecks
             Bot.SpellZone[slot] = selected;
         }
         Check(Bot.HasInSpellZone(Magic) && Bot.HasInSpellZone(Robber) && Bot.HasInSpellZone(10045474)
-            && (withAsh ? Bot.Hand.Contains(filler) : Bot.HasInSpellZone(24224830))
-            && Bot.Hand.Contains(rocket) && Bot.Graveyard.Contains(dark),
-            "preserve Rocket and the Dark return while setting all available defenses");
+            && (!withAsh || Bot.Hand.Contains(filler)) && (sets == 4 || Bot.HasInSpellZone(24224830))
+            && (line != RocketLine.Solo || Bot.HasInHand(10045474))
+            && (solo ? Bot.Graveyard.Contains(rocket) : Bot.Hand.Contains(rocket)) && Bot.Graveyard.Contains(dark),
+            "preserve the Dark return while setting all available defenses");
     }
 
     private enum KnightLine { Normal, NegateQueen, NoQueen, NegatePanther, WithDeployment, DuplicateLast }
@@ -2899,10 +2939,15 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().DuplicateLast(RollOutcome.Low);
         new DarkTimeWizardChecks().DuplicateLast(RollOutcome.Ash);
         new DarkTimeWizardChecks().DuplicateLast(RollOutcome.High);
-        new DarkTimeWizardChecks().RocketWithLast(RollOutcome.Low);
-        new DarkTimeWizardChecks().RocketWithLast(RollOutcome.Ash);
-        new DarkTimeWizardChecks().RocketWithLast(RollOutcome.High);
-        new DarkTimeWizardChecks().RocketWithLast(RollOutcome.High, true);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.Low);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.Ash);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.High);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.SpareLastAsh);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.Low, RocketLine.SoloAsh);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.Ash, RocketLine.SoloAsh);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.SoloAsh);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.Solo);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.Late);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);

@@ -381,7 +381,12 @@ namespace WindBot.Game.AI.Decks
             if (min <= 1 && offered.Any(c => c.Location == CardLocation.Grave && c.IsCode(CardId.Sleepy))
                 && QueenWithSpareLast() && CanRollPanther())
                 offered.Remove(offered.FirstOrDefault(c => c.Location == CardLocation.Grave && c.IsCode(CardId.LastTimeMagic)));
-            int[] order = { CardId.Dark, CardId.Robber, CardId.Rocket, CardId.LastTimeMagic,
+            // When Rocket paid for the only Last, recover the banished copy
+            // for their Battle Phase instead of a second summon already spent.
+            bool needLast = ReleasedRocket() && !Bot.HasInHandOrInSpellZone(CardId.LastTimeMagic)
+                && offered.Any(c => c.Location == CardLocation.Removed && c.IsCode(CardId.LastTimeMagic));
+            int[] order = { CardId.Dark, CardId.Robber, needLast ? CardId.LastTimeMagic : CardId.Rocket,
+                needLast ? CardId.Rocket : CardId.LastTimeMagic,
                 CardId.Sleepy, CardId.Box, CardId.Fisherman, CardId.Dice, CardId.Knight, CardId.Panther, CardId.Jinzo };
             var picks = offered.Where(c => order.Contains(c.Id)).OrderBy(c => Array.IndexOf(order, c.Id))
                 .ThenByDescending(c => c.Location == CardLocation.Removed).GroupBy(c => c.Id).Select(g => g.First())
@@ -446,11 +451,20 @@ namespace WindBot.Game.AI.Decks
                 && SheepCount() >= 3;
         }
 
-        private bool RocketForKnight()
+        private bool LastAfterRoll()
+        {
+            return Hand(CardId.LastTimeMagic) || Bot.Banished.Any(c => c.IsFaceup() && c.IsCode(CardId.LastTimeMagic));
+        }
+
+        private bool ReleasedRocket()
         {
             return Duel.Player == 0 && _rocketUsed && _knightSearch && Grave(CardId.Rocket)
-                && Field(CardId.Panther) && Field(CardId.Knight) && Hand(CardId.LastTimeMagic)
-                && Bot.HasInExtra(CardId.Queen) && !Field(CardId.Queen);
+                && Field(CardId.Panther) && Field(CardId.Knight);
+        }
+
+        private bool RocketForKnight()
+        {
+            return ReleasedRocket() && LastAfterRoll() && Bot.HasInExtra(CardId.Queen) && !Field(CardId.Queen);
         }
 
         private bool KnightSleepyLine()
@@ -896,7 +910,7 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Tomorrow);
                     break;
                 case CardId.Panther:
-                    if (hint == HintMsg.Release && _rocketUsed && !_knightSearch && Hand(CardId.LastTimeMagic)
+                    if (hint == HintMsg.Release && _rocketUsed && !_knightSearch && LastAfterRoll()
                         && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.IsCode(CardId.Rocket)))
                         return Prefer(cards.Where(c => c.Location == CardLocation.MonsterZone).ToList(),
                             min, max, CardId.Sheep, CardId.Rocket);
