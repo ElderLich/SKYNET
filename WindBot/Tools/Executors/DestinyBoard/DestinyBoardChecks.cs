@@ -3267,6 +3267,177 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void ZorcDiscard()
+    {
+        Run("Zorc keeps a live Octhros after Mastery discarded Wave to find Ka", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            foreach (bool announced in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                UnknownBackrow(f);
+                f.Add(Sanctuary, CardLocation.SpellZone);
+                var zorc = f.Add(Zorc, CardLocation.Hand);
+                var dog = f.Add(Doomdog, CardLocation.Hand);
+                var shield = f.Add(Shield, CardLocation.Hand);
+                var wave = f.Add(Wave, CardLocation.Hand);
+                var mastery = f.Add(Mastery, CardLocation.Hand);
+                var ka = Card(Ka, CardLocation.Deck);
+                var ruler = Card(Ruler, CardLocation.Deck);
+                Is(ChooseActivation(f, zorc, mastery), mastery, "Did not begin with Mastery");
+                f.Move(mastery, CardLocation.SpellZone);
+                mastery.Position = (int)CardPosition.FaceUpAttack;
+                f.Announce(mastery, 0);
+                Is(f.Select(HintMsg.Discard, zorc, dog, shield, wave), wave, "Missed the Wave discard");
+                f.Move(wave, CardLocation.Grave);
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.AddToHand, Card(Board, CardLocation.Deck), ruler, ka), ka, "Missed Ka");
+                    f.Move(ka, CardLocation.Hand);
+                });
+                f.Move(mastery, CardLocation.Grave);
+                Is(ChooseActivation(f, ka, zorc), zorc, "Did not offer the Zorc search before Ka");
+                // Exercise both the accepted action and the announced link.
+                // Zorc itself is excluded by Lua from the additional discard.
+                if (announced) f.Announce(zorc, 0);
+                var offered = reverse ? new[] { shield, dog, ka } : new[] { dog, shield, ka };
+                Is(f.Select(HintMsg.Discard, offered), shield, "Spent Octhros because the offer order changed");
+                if (!announced) f.Announce(zorc, 0);
+                f.Move(shield, CardLocation.Grave);
+                f.Move(zorc, CardLocation.Grave);
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.AddToHand, Card(Ka, CardLocation.Deck), ruler), ruler, "Missed Ruler");
+                    f.Move(ruler, CardLocation.Hand);
+                });
+                StartWave(f, wave, zorc);
+                f.EndChain(resolve: link =>
+                {
+                    f.Move(zorc, CardLocation.MonsterZone);
+                    Require(f.AI.OnSelectYesNo(Desc(Wave, 2)), "Wave declined the optional removal");
+                    Is(f.Select(HintMsg.Discard, dog, ka, ruler), ruler, "Wave discarded the saved starter");
+                    f.Move(ruler, CardLocation.Grave);
+                });
+                Require(f.Bot.Hand.Contains(dog) && f.Bot.Hand.Contains(ka) && f.Queued == 0,
+                    "The discard sequence lost a starter or retained a selector");
+            }
+        });
+        Run("A searchable Ka makes Octhros live before Zorc's discard", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                var zorc = f.Add(Zorc, CardLocation.Hand);
+                var shield = f.Add(Shield, CardLocation.Hand);
+                var dog = f.Add(Doomdog, CardLocation.Hand);
+                var ka = Card(Ka, CardLocation.Deck);
+                var ruler = Card(Ruler, CardLocation.Deck);
+                Require(f.Activate(zorc, 0), "Zorc declined a live Ka search");
+                var offered = reverse ? new[] { shield, dog } : new[] { dog, shield };
+                Is(f.Select(HintMsg.Discard, offered), shield, "Spent Octhros before searching Ka");
+                f.Move(shield, CardLocation.Grave);
+                f.Move(zorc, CardLocation.Grave);
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.AddToHand, ruler, ka), ka, "Did not search Ka with Octhros retained");
+                    f.Move(ka, CardLocation.Hand);
+                });
+                var main = new MainPhase { CanEndPhase = true };
+                main.SummonableCards.Add(dog);
+                f.Duel.MainPhase = main;
+                Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon,
+                    "Did not normal summon the retained Octhros");
+                f.Move(dog, CardLocation.MonsterZone);
+                Require(f.Activate(ka, 0), "Ka declined to use the summoned Octhros");
+                Is(f.Select(HintMsg.Destroy, dog), dog, "Missed Octhros as Ka's target");
+                f.Target(dog);
+                f.EndChain(resolve: link =>
+                {
+                    f.Move(dog, CardLocation.Grave);
+                    f.Move(ka, CardLocation.MonsterZone);
+                });
+                f.Announce(dog, 0);
+                f.EndChain(resolve: link =>
+                    Is(f.Select(HintMsg.AddToHand, Card(Ka, CardLocation.Deck), ruler), ruler,
+                        "The Octhros trigger did not preserve the Ruler search"));
+            }
+        });
+        Run("Zorc retains Shield when Ka cannot use the normal Octhros line", () =>
+        {
+            foreach (string state in new[] { "no Ka", "Called", "Guide", "normal spent", "full", "Macro", "dog spent" })
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = state == "Called" ? AfterBanish(Called) : new Fixture();
+                if (state == "normal spent")
+                {
+                    var main = new MainPhase { CanEndPhase = true };
+                    var rhino = f.Add(Rhino, CardLocation.Hand);
+                    main.SummonableCards.Add(rhino);
+                    f.Duel.MainPhase = main;
+                    Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon, "Normal was not spent");
+                    f.Move(rhino, CardLocation.MonsterZone);
+                }
+                if (state == "full")
+                    foreach (int body in new[] { Tour, Rhino, Malice, Ruler, Curse }) f.Add(body, CardLocation.MonsterZone);
+                if (state == "Macro") f.Add(30241314, CardLocation.SpellZone, 1);
+                if (state == "Guide") f.Add(Tour, CardLocation.Hand);
+                if (state == "no Ka")
+                {
+                    f.Add(Ka, CardLocation.Removed);
+                    f.Add(Ka, CardLocation.Removed);
+                    Require(!f.Bot.HasInDeck(Ka), "Ka was still searchable");
+                }
+                else f.Add(Ka, CardLocation.Hand);
+                var dog = f.Add(Doomdog, state == "dog spent" ? CardLocation.Grave : CardLocation.Hand);
+                if (state == "dog spent")
+                {
+                    f.Announce(dog, 0);
+                    f.EndChain(true);
+                    f.Move(dog, CardLocation.Hand);
+                }
+                var shield = f.Add(Shield, CardLocation.Hand);
+                var zorc = f.Add(Zorc, CardLocation.Hand);
+                Require(f.Activate(zorc, 0), "Zorc declined a payable search at " + state);
+                var offered = f.Bot.Hand.Where(c => c != zorc).ToList();
+                if (reverse) offered.Reverse();
+                Is(f.Select(HintMsg.Discard, offered.ToArray()), dog, "Lost Shield despite " + state);
+            }
+        });
+        Run("Unrelated discard ties retain the existing offer order", () =>
+        {
+            foreach (string state in new[] { "no Shield", "no Octhros", "Mastery" })
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                var ka = f.Add(Ka, CardLocation.Hand);
+                var a = f.Add(state == "no Octhros" ? Shield : Doomdog, CardLocation.Hand);
+                var b = f.Add(state == "Mastery" ? Shield : Judgment, CardLocation.Hand);
+                var source = state == "Mastery" ? f.Add(Mastery, CardLocation.SpellZone) : f.Add(Zorc, CardLocation.Hand);
+                Require(f.Activate(source, 0), "Declined a payable effect without the Shield and Octhros choice");
+                var offered = reverse ? new[] { b, a, ka } : new[] { a, b, ka };
+                Is(f.Select(HintMsg.Discard, offered), offered[0], "Changed an unrelated tie for " + state);
+            }
+        });
+        Run("A better discard still takes precedence over Shield and Octhros", () =>
+        {
+            foreach (int id in new[] { Wave, Malice, Rhino })
+            {
+                var f = new Fixture();
+                var dog = f.Add(Doomdog, CardLocation.Hand);
+                var shield = f.Add(Shield, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                var other = f.Add(id, CardLocation.Hand);
+                Require(f.Activate(f.Add(Zorc, CardLocation.Hand), 0), "Zorc declined the live discard");
+                Is(f.Select(HintMsg.Discard, dog, shield, ka, other), other, "Overrode a better discard " + id);
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -3310,6 +3481,7 @@ internal static class DestinyBoardChecks
             AttackTrapResponses();
             KaBeforeLink();
             OpenBattleDamage();
+            ZorcDiscard();
         }
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {

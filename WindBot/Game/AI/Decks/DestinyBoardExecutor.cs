@@ -1033,6 +1033,14 @@ namespace WindBot.Game.AI.Decks
         {
             if (IsLetter(c)) return IsNaturallyDue(c.Id) ? 250 : 200;
             if (c.Id == CardId.Board) return HasBoard || Bot.Hand.Count(x => x.Id == CardId.Board) > 1 ? 35 : 150;
+            // Break the Shield tie only for Zorc. Octhros searches from
+            // the field if we can keep it for Ka, including a Ka Zorc finds.
+            if (c.Id == CardId.Octhros && PromptSource() == CardId.Zorc && HasHand(CardId.Shield))
+                return !_normalUsed && MonsterRoom && !HasHand(CardId.TourGuide) && DefaultCheckWhetherBotCanSearch()
+                    && (HasHand(CardId.KaDiabound) || Bot.HasInDeck(CardId.KaDiabound) && !DefaultCheckWhetherCardIdIsNegated(CardId.Zorc))
+                    && !Used(CardId.KaDiabound, 0) && !DefaultCheckWhetherCardIdIsNegated(CardId.KaDiabound)
+                    && !Used(CardId.Octhros, 0) && !DefaultCheckWhetherCardIdIsNegated(CardId.Octhros)
+                    && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone) ? 55 : 49;
             if (c.Id == CardId.Rhino && !Used(CardId.Rhino, 0)) return -30;
             if (c.Id == CardId.SpiralWave)
             {
