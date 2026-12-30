@@ -496,9 +496,24 @@ namespace WindBot.Game.AI.Decks
             return PendingEnemyLinks().Any(c => c.IsActivateCode(_CardId.LockBird)) && CanSearchDark();
         }
 
+        private bool PreserveExceed(Board board)
+        {
+            if (Duel.Player != 0) return false;
+            var boss = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Exceed) && !c.IsDisabled());
+            if (boss == null) return false;
+            // Exceed resists opposing spells, but our own missed toss destroys it.
+            // Let its summon and Fisherman's removal resolve before reassessing.
+            if (Duel.CurrentChainInfo.Where((c, i) => !Duel.NegatedChainIndexList.Contains(i + 1))
+                .Any(c => c.ActivatePlayer == 0 && c.ActivateLocation == CardLocation.MonsterZone
+                    && c.IsActivateCode(CardId.Exceed, CardId.Fisherman))) return true;
+            return (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && board.EnemyCount == Enemy.GetFaceupMonsters().Count && board.EnemyPower < boss.Attack;
+        }
+
         private bool WantFlip(bool answering = false)
         {
-            if (_flipped || !Observe().TryDark()) return false;
+            var board = Observe();
+            if (_flipped || !board.TryDark() || PreserveExceed(board)) return false;
             if (Duel.Player == 0 && !_searched && _rocketUsed && Hand(CardId.Rocket) && Field(CardId.Queen)
                 && Searchable(CardId.LastTimeMagic) && Bot.HasInExtra(CardId.Exceed)) return false;
             if (Duel.Player == 0 && !_searched && Field(CardId.Sheep)

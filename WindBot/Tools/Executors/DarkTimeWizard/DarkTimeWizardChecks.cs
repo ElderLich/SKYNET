@@ -1941,6 +1941,110 @@ internal sealed class DarkTimeWizardChecks
         Check(!_ai.Executor.OnPreActivate(hand), "preserve Crossout's observed negation of " + hand.Name);
     }
 
+    private void ExceedIntoAlditia()
+    {
+        const int Alditia = 92990170, Vijam = 15610297;
+        var enemy = Place(Alditia, CardLocation.MonsterZone, 0, 1);
+        var seeds = new[] { Place(Vijam, CardLocation.Grave, 0, 1), Place(Vijam, CardLocation.Grave, 1, 1) };
+        Set(enemy, "Attack", 1600); // 800 for each public Vijam in the GY.
+        var knight = Place(Knight, CardLocation.MonsterZone);
+        var dragon = Place(RedEyes, CardLocation.Hand);
+        var fisherman = Place(Fisherman, CardLocation.Hand);
+        Chain(knight, Knight * 16 + 1);
+        Chain(Card(Ogre, CardLocation.Grave, 1));
+        Chain(Place(Magic, CardLocation.SpellZone), Magic * 16);
+        Bot.Hand.Remove(dragon);
+        dragon.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(dragon);
+        Bot.MonsterZone[0] = null;
+        knight.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(knight);
+        var exceed = Place(Exceed, CardLocation.MonsterZone);
+        var dark = Place(Dark, CardLocation.Hand);
+        Place(Robber, CardLocation.Grave);
+        End();
+        var magic = Bot.SpellZone[0];
+        Bot.SpellZone[0] = null;
+        magic.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(magic);
+        Chain(exceed, Exceed * 16);
+        Check(_ai.OnSelectChain(new[] { dark }, new[] { Dark * 16 }, new[] { false }, 0) == -1,
+            "wait for Exceed's summon before risking the field against Alditia");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, knight, dragon, fisherman) == fisherman,
+            "summon Fisherman to answer Alditia");
+        Bot.Hand.Remove(fisherman);
+        fisherman.Location = CardLocation.MonsterZone;
+        fisherman.Sequence = 1;
+        Bot.MonsterZone[1] = fisherman;
+        End();
+        Chain(fisherman, Fisherman * 16 + 1);
+        _duel.CurrentChainInfo.Last().Targets.Add(enemy);
+        _duel.ChainTargets.Add(enemy);
+        Chain(enemy, Alditia * 16 + 1);
+        Check(_ai.OnSelectChain(new[] { dark }, new[] { Dark * 16 }, new[] { false }, 0) == -1,
+            "allow Fisherman's target to resolve its response before using Dark");
+        enemy.Location = CardLocation.Extra;
+        Enemy.ExtraDeck.Add(enemy);
+        for (int i = 0; i < seeds.Length; i++)
+        {
+            Enemy.Graveyard.Remove(seeds[i]);
+            seeds[i].Location = CardLocation.MonsterZone;
+            Enemy.MonsterZone[i] = seeds[i];
+        }
+        End();
+        Check(_ai.OnSelectEffectYn(dark, Dark * 16), "Dark can still search after both Vijam return");
+        Bot.Hand.Remove(dark);
+        dark.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = dark;
+        Chain(dark, Dark * 16);
+        Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1, "protect Exceed and Fisherman from a low-value flip");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Knight), Card(Panther), Card(Rocket)).Id == Rocket,
+            "acquire Rocket after Knight's search and the escape from Ogre");
+        End();
+    }
+
+    private void DarkBesideExceed(int enemyAttack, bool toss, bool disabled = false, bool opposingTurn = false)
+    {
+        var exceed = Place(Exceed, CardLocation.MonsterZone);
+        if (disabled) Set(exceed, "Disabled", 1);
+        var enemy = Place(enemyAttack < 0 ? 0 : BlueEyes, CardLocation.MonsterZone, 0, 1);
+        if (enemyAttack >= 0) Set(enemy, "Attack", enemyAttack);
+        _duel.Player = opposingTurn ? 1 : 0;
+        _duel.Phase = opposingTurn ? DuelPhase.BattleStep : DuelPhase.Main2;
+        _ai.OnNewPhase();
+        var dark = Place(Dark, opposingTurn ? CardLocation.SpellZone : CardLocation.Hand);
+        if (opposingTurn) dark.Position = (int)CardPosition.FaceDownDefence;
+        Check(_ai.OnSelectEffectYn(dark, Dark * 16), "keep a live Dark action with Exceed present");
+        Bot.Hand.Remove(dark);
+        dark.Position = (int)CardPosition.FaceUpAttack;
+        dark.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = dark;
+        Chain(dark, Dark * 16);
+        Check(_ai.OnSelectOption(new[] { Search, Toss }) == (toss ? 1 : 0),
+            opposingTurn ? "keep the defensive flip in the enemy Battle Phase"
+                : disabled ? "a disabled Exceed does not suppress the flip"
+                : enemyAttack < 0 ? "an unknown defender is outside the visible ATK comparison"
+                : toss ? "keep the flip against equal or greater visible ATK"
+                : "use the search with Exceed ahead in Main Phase 2");
+        End();
+    }
+
+    private void WaitForJoey(int source)
+    {
+        var exceed = Place(Exceed, CardLocation.MonsterZone);
+        var handler = source == Exceed ? exceed : Place(Fisherman, CardLocation.MonsterZone, 1);
+        if (source == Exceed) Place(Fisherman, CardLocation.Hand);
+        var dark = Place(Dark, CardLocation.Hand);
+        Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        Place(BlueEyes, CardLocation.MonsterZone, 1, 1);
+        Chain(handler, source == Exceed ? Exceed * 16 : Fisherman * 16 + 1);
+        Check(_ai.OnSelectChain(new[] { dark }, new[] { Dark * 16 }, new[] { false }, 0) == -1,
+            "finish " + handler.Name + " before considering a toss against the stronger board");
+        End();
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -2063,6 +2167,15 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().ConfirmedOrderScope();
         new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.ChainOrder);
         new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.ChainAntiSpell);
+        new DarkTimeWizardChecks().DarkBesideExceed(3400, true);
+        new DarkTimeWizardChecks().DarkBesideExceed(4000, true);
+        new DarkTimeWizardChecks().DarkBesideExceed(1600, true, disabled: true);
+        new DarkTimeWizardChecks().DarkBesideExceed(1600, true, opposingTurn: true);
+        new DarkTimeWizardChecks().DarkBesideExceed(-1, true);
+        new DarkTimeWizardChecks().ExceedIntoAlditia();
+        new DarkTimeWizardChecks().DarkBesideExceed(3000, false);
+        new DarkTimeWizardChecks().WaitForJoey(Exceed);
+        new DarkTimeWizardChecks().WaitForJoey(Fisherman);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
