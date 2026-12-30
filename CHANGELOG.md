@@ -8,6 +8,7 @@
 
 ### 30 December 2026
 
+- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Shadow Camouflage can revive Ka Diabound after its first attack so it can attack again in the same Battle Phase.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Unchained Abomination can destroy Ruler of Demise for the last points of damage while leaving its target available.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Ka and a borrowed monster can make Phoenix to clear Swords of Revealing Light. Discarding Spiral Wave brings Ka back for battle.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Bakura can finish with Sentence in the last open slot and hold a summon that would block the final letter.

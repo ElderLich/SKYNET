@@ -87,6 +87,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> _muckrakerSummoned = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _temporaryControl = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _camouflageUsed = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _attackOrders = new HashSet<ClientCard>();
         private readonly List<ClientCard> _materials = new List<ClientCard>();
         private readonly HashSet<int> _failedExtraSummons = new HashSet<int>();
         private int _acceptedId;
@@ -475,6 +476,16 @@ namespace WindBot.Game.AI.Decks
         {
             return c.Controller == 0 && c.Location == CardLocation.Removed && c.IsFaceup() && c.IsTrap();
         }
+        private bool CanRefreshAttack(ClientCard c)
+        {
+            // This host can stay in BattleStart between commands. Attacked is
+            // also set for every unavailable monster, so require our own order
+            // for this field instance and a later menu where it is now spent.
+            return Duel.Player == 0 && (Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStep || Duel.Phase == DuelPhase.Battle)
+                && _attackOrders.Contains(c) && c.Attacked && c.IsAttack() && c.Attack > 0 && Bot.BattlingMonster == null
+                && (!_noDirectAttack || Enemy.GetMonsterCount() != 0) && !Enemy.GetSpells().Any(ActiveSwords)
+                && !DefaultCheckWhetherNumber41IsActive();
+        }
         private int CamouflageScore(ClientCard c)
         {
             if (c.Controller != 0 || c.Location != CardLocation.MonsterZone || !c.IsFaceup() || !RevivableFiend(c)
@@ -485,7 +496,7 @@ namespace WindBot.Game.AI.Decks
             // A new field instance clears Malice or Impermanence, but not a
             // name still suppressed by Called by the Grave or Crossout.
             if (c.IsDisabled() && !DefaultCheckWhetherCardIdIsNegated(c.Id)) return 80;
-            if (c.Attacked && Duel.Player == 0 && (Duel.Phase == DuelPhase.BattleStep || Duel.Phase == DuelPhase.Battle)) return 70;
+            if (CanRefreshAttack(c)) return 70;
             if (c.Id == CardId.KaDiabound && KaSearchAvailable()) return 60;
             return Bot.Graveyard.Any(x => (x.Id == CardId.Banishment || x.Id == CardId.Malice) && !Used(x.Id, 1)) ? 40 : 0;
         }
@@ -1291,12 +1302,19 @@ namespace WindBot.Game.AI.Decks
                 if (Duel.BattlePhase.CanEndPhase) return AI.ToEndPhase();
                 return null;
             }
-            if (defenders.Count == 0) return AI.Attack(useful[0], null);
+            if (defenders.Count == 0)
+            {
+                _attackOrders.Add(useful[0]);
+                return AI.Attack(useful[0], null);
+            }
             return base.OnBattle(attackers, defenders);
         }
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
-            return IsLetter(attacker) ? null : base.OnSelectAttackTarget(attacker, defenders);
+            if (IsLetter(attacker)) return null;
+            BattlePhaseAction action = base.OnSelectAttackTarget(attacker, defenders);
+            if (action != null && action.Action == BattlePhaseAction.BattleAction.Attack) _attackOrders.Add(attacker);
+            return action;
         }
         public override void OnChaining(int player, ClientCard card)
         {
@@ -1330,6 +1348,7 @@ namespace WindBot.Game.AI.Decks
             _failedExtraSummons.Clear();
             if (card != null)
             {
+                _attackOrders.Remove(card);
                 ChainInfo solving = Duel.GetCurrentSolvingChainInfo();
                 if (solving != null && solving.ActivatePlayer == 0 && solving.IsActivateCode(CardId.SpiralWave)
                     && previousControler == 0 && previousLocation == (int)CardLocation.Grave
@@ -1364,7 +1383,11 @@ namespace WindBot.Game.AI.Decks
         {
             _failedExtraSummons.Clear();
             if (card != null && card.Id == CardId.Board && (currentPosition & (int)CardPosition.FaceDown) != 0) _boardProgress.Remove(card);
-            if (card != null && (currentPosition & (int)CardPosition.FaceDown) != 0) _camouflageUsed.Remove(card);
+            if (card != null && (currentPosition & (int)CardPosition.FaceDown) != 0)
+            {
+                _camouflageUsed.Remove(card);
+                _attackOrders.Remove(card);
+            }
             base.OnPosChange(card, previousPosition, currentPosition);
         }
         public override void OnChainEnd()
@@ -1380,6 +1403,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewPhase()
         {
             _failedExtraSummons.Clear();
+            if (Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.Main2 || Duel.Phase == DuelPhase.End) _attackOrders.Clear();
             _pendingSummon = 0;
             _materials.Clear();
             _acceptedId = 0;
@@ -1393,6 +1417,7 @@ namespace WindBot.Game.AI.Decks
             _used.Clear();
             _muckrakerSummoned.Clear();
             _camouflageUsed.Clear();
+            _attackOrders.Clear();
             _temporaryControl.Clear();
             _materials.Clear();
             _normalUsed = false;

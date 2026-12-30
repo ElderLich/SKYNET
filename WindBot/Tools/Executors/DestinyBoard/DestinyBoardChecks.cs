@@ -1382,6 +1382,31 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static BattlePhaseAction.BattleAction BattleMenu(Fixture f, ClientCard camo, params ClientCard[] attackers)
+    {
+        var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        if (camo != null)
+        {
+            battle.ActivableCards.Add(camo);
+            battle.ActivableDescs.Add(Desc(Camouflage, 0));
+            battle.ActivableIndexes.Add(0);
+        }
+        foreach (var attacker in attackers)
+        {
+            attacker.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(attacker);
+        }
+        // GameBehavior maps absence from the host's current attack menu to
+        // Attacked, including cards that have never issued an attack command.
+        foreach (var monster in f.Bot.GetMonsters())
+        {
+            monster.Attacked = !battle.AttackableCards.Contains(monster);
+            monster.CanDirectAttack = !monster.Attacked && f.Duel.Fields[1].GetMonsterCount() == 0;
+        }
+        f.Duel.BattlePhase = battle;
+        return f.AI.OnSelectBattleCmd(battle).Action;
+    }
+
     private static void ShadowCamouflage()
     {
         Run("Camouflage saves the exact targeted Fiend and accepts its revival", () =>
@@ -1419,14 +1444,81 @@ internal static class DestinyBoardChecks
         });
         Run("Camouflage refreshes a spent Level 8 during battle", () =>
         {
+            foreach (DuelPhase phase in new[] { DuelPhase.BattleStart, DuelPhase.BattleStep, DuelPhase.Battle })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 3;
+                f.Duel.Phase = phase;
+                var camo = f.Add(Camouflage, CardLocation.SpellZone);
+                var ruler = f.Add(Ruler, CardLocation.MonsterZone);
+                var other = f.Add(Zorc, CardLocation.MonsterZone);
+                Require(BattleMenu(f, camo, ruler) == BattlePhaseAction.BattleAction.Attack, "Spent Camouflage before battle");
+                Require(BattleMenu(f, camo) == BattlePhaseAction.BattleAction.Activate, "Missed a second attack in " + phase);
+                f.Announce(camo, 0);
+                Is(f.Select(HintMsg.ToGrave, other, ruler), ruler, "Camouflage selected a body without an attack order");
+                f.Target(ruler);
+                f.EndChain(resolve: index =>
+                {
+                    f.Move(ruler, CardLocation.Grave);
+                    Require(f.AI.OnSelectYesNo(Desc(Camouflage, 3)), "Declined the spent attacker's revival");
+                    f.Move(ruler, CardLocation.MonsterZone);
+                });
+                Require(BattleMenu(f, camo, ruler) == BattlePhaseAction.BattleAction.Attack, "Missed the revived attacker");
+                Require(BattleMenu(f, camo) != BattlePhaseAction.BattleAction.Activate, "Reused the same Camouflage");
+            }
+        });
+        Run("Camouflage accepts a spent attack into a defeated defender", () =>
+        {
             var f = new Fixture();
             f.Duel.Turn = 3;
-            f.Duel.Phase = DuelPhase.Battle;
+            f.Duel.Phase = DuelPhase.BattleStart;
             var camo = f.Add(Camouflage, CardLocation.SpellZone);
             var ruler = f.Add(Ruler, CardLocation.MonsterZone);
-            ruler.Attacked = true;
-            Require(f.Activate(camo, 0), "Camouflage missed a second attack");
-            Is(f.Select(HintMsg.ToGrave, ruler), ruler, "Camouflage did not refresh the spent attacker");
+            var enemy = f.Add(Warwolf, CardLocation.MonsterZone, 1);
+            Require(BattleMenu(f, camo, ruler) == BattlePhaseAction.BattleAction.Attack, "Missed the battle target");
+            f.Move(enemy, CardLocation.Grave);
+            Require(BattleMenu(f, camo) == BattlePhaseAction.BattleAction.Activate, "Lost the attack order against a defender");
+        });
+        Run("Camouflage ignores unavailable, moved and still battling attackers", () =>
+        {
+            foreach (string state in new[] { "never attacked", "still available", "moved", "battling", "next turn",
+                "Swords", "S:P", "opponent", "Main Phase 2" })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 3;
+                f.Duel.Phase = DuelPhase.Battle;
+                var camo = f.Add(Camouflage, CardLocation.SpellZone);
+                var ruler = f.Add(Ruler, CardLocation.MonsterZone);
+                if (state != "never attacked")
+                    Require(BattleMenu(f, null, ruler) == BattlePhaseAction.BattleAction.Attack, "No opening attack");
+                if (state == "moved")
+                {
+                    f.Move(ruler, CardLocation.Grave);
+                    f.Move(ruler, CardLocation.MonsterZone);
+                }
+                if (state == "next turn")
+                {
+                    f.Duel.Turn += 2;
+                    f.AI.OnNewTurn();
+                }
+                if (state == "Swords") f.Add(Swords, CardLocation.SpellZone, 1);
+                if (state == "S:P")
+                {
+                    var sp = f.Add(LittleKnight, CardLocation.MonsterZone);
+                    f.Chain(sp, Desc(LittleKnight, 0));
+                    f.EndChain();
+                }
+                if (state == "battling") f.Bot.BattlingMonster = ruler;
+                if (state == "opponent") f.Duel.Player = 1;
+                if (state == "Main Phase 2") f.Duel.Phase = DuelPhase.Main2;
+                if (state == "still available")
+                    Require(BattleMenu(f, camo, ruler) == BattlePhaseAction.BattleAction.Attack, "Refreshed an available attacker");
+                else
+                {
+                    ruler.Attacked = true;
+                    Require(!f.Activate(camo, 0), "False attack refresh: " + state);
+                }
+            }
         });
         Run("Camouflage does not send its only Fiend into Macro Cosmos", () =>
         {

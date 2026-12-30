@@ -172,6 +172,14 @@ SCENARIOS = (
      "opponent_cards": [DOUBLE_SUMMON, SWORDS]},
     burn_case("full", [SWORDS, BOUNDER]),
     burn_case("mallow", [FIRE, FIRE, FIRE, MARSHMALLON], second_ruler=True),
+    {"name": "ka-refresh", "hand": [KA, OCTHROS, CAMOUFLAGE, BOARD, SANCTUARY],
+     "route": "attack-refresh", "draws": list(MESSAGES[:2]), "opponent_policy": "Burn", "opponent_cards": [FIRE] * 4},
+    {"name": "no-camo", "hand": [KA, OCTHROS, MESSAGES[3], BOARD, SANCTUARY],
+     "route": "attack-refresh", "draws": list(MESSAGES[:2]), "opponent_policy": "Burn", "opponent_cards": [FIRE] * 4},
+    {"name": "ka-poke", "hand": [KA, OCTHROS, CAMOUFLAGE, BOARD, SANCTUARY],
+     "route": "attack-refresh", "draws": list(MESSAGES[:2]), "opponent_policy": "Burn", "opponent_cards": [FIRE] * 3},
+    {"name": "ka-denied", "hand": [KA, OCTHROS, CAMOUFLAGE, BOARD, SANCTUARY], "route": "attack-refresh",
+     "draws": list(MESSAGES[:2]), "opponent_policy": "Burn", "opponent_cards": [FIRE, FIRE, FIRE, FIRE, SWORDS]},
 )
 
 # Some Ka searches begin with a hand shared by both lists, so checking the
@@ -607,6 +615,37 @@ def inspect_log(path, names, scenario):
         check("Darius Xyz Summoned on turn one", moved(DARIUS, "Extra", "MonsterZone"))
         check("Machinex upgraded Darius on turn one", moved(MACHINEX, "Extra", "MonsterZone"))
         check("Cherubini was held with both Rhinos already drawn", not moved(CHERUBINI, "Extra", "MonsterZone"))
+    elif route == "attack-refresh":
+        initial = 8000 - scenario["opponent_cards"].count(FIRE) * 500
+        attack = "(" + names[KA] + " direct attack!!)"
+        first = turn_event(attack, 3)
+        health = enemy_lp(initial - 3000, 3)
+        second = turn_event(attack, 3, first)
+        flip = first_effect(CAMOUFLAGE, "SpellZone", by_turn=2)
+        refresh = first_effect(CAMOUFLAGE, "SpellZone", by_turn=3, after_index=flip)
+        sent = first_move(KA, "MonsterZone", "Grave", 3)
+        check("Ka searched Wave and Board placed I before battle",
+              0 <= first_move(KA, "Hand", "MonsterZone") < first_move(WAVE, "Deck", "Hand")
+              < first_effect(WAVE, "SpellZone", by_turn=2) < enemy_lp(initial)
+              < first_move(MESSAGES[0], "Deck", "MonsterZone", 2))
+        if SWORDS in scenario["opponent_cards"]:
+            check("Swords blocked the attack and Camouflage kept Ka in play",
+                  0 <= flip < first_effect(SWORDS, "SpellZone", "1", 2)
+                  and first < 0 and sent < 0 and refresh < 0 and moved(MESSAGES[1], "Hand", "MonsterZone", 4))
+        elif CAMOUFLAGE not in scenario["hand"]:
+            check("Without Camouflage, Ka attacked only once and Board continued",
+                  0 <= first < health < first_move(MESSAGES[1], "Hand", "MonsterZone", 4)
+                  and flip < 0 and refresh < 0 and second < 0 and sent < 0)
+        else:
+            check("Camouflage refreshed Ka only after the first attack dealt damage",
+                  0 <= flip < first < health < refresh < sent < first_move(KA, "Grave", "MonsterZone", 3) < second)
+            check("The revived Ka attacked again with Octhros in the GY",
+                  0 <= second < enemy_lp(max(0, initial - 6100), 3) and turn_event(attack, 3, second) < 0)
+            if initial == 6000:
+                check("Ka finished the duel on turn three", turn == 3 and enemy_lp(0, 3) >= 0)
+            else:
+                check("Board continued after the nonlethal second attack",
+                      0 <= enemy_lp(400, 3) < first_move(MESSAGES[1], "Hand", "MonsterZone", 4))
     elif route == "bounder":
         blocked = SWORDS in scenario["opponent_cards"]
         start_lp = 7500 if FIRE in scenario["opponent_cards"] else 8000
