@@ -483,6 +483,14 @@ namespace WindBot.Game.AI.Decks
                 if (Enemy.GetMonsters().Any(x => PreferRulerTrade(x, c.Attack))) return double.MaxValue;
                 return 130;
             }
+            // Cherubini's boost expires this turn. After milling, trade the
+            // lone Link for Ka and its Trap only when no extender is offered.
+            if (c.Id == CardId.Cherubini && c.Owner != 1 && Duel.Player == 0 && Duel.Turn == 1
+                && Duel.Phase == DuelPhase.Main1 && _normalUsed && Used(CardId.Cherubini, 0)
+                && MonsterRoom && LetterCount == 0 && Bot.GetMonsterCount() == 1 && Enemy.GetMonsterCount() == 0
+                && HasHand(CardId.KaDiabound) && KaSearchAvailable() && !SkillDrainActive() && !HasHand(CardId.Ruler)
+                && !Duel.MainPhase.SpecialSummonableCards.Any()
+                && !Duel.MainPhase.ActivableCards.Any(x => x.Id != CardId.KaDiabound)) return 50;
             if (c.Id == CardId.Octhros && !Used(c.Id, 0)) return 120;
             if (c.Id == CardId.Rhino && !Used(c.Id, 0)) return 110;
             if (c.Id == CardId.Banishment || c.Id == CardId.Malice) return CanSpendDarkSpirit() ? 50 : 0;

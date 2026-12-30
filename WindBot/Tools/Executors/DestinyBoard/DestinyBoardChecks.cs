@@ -3609,6 +3609,177 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static MainPhaseAction CherubiniMenu(Fixture f, ClientCard ka, ClientCard other = null)
+    {
+        var main = new MainPhase { CanEndPhase = true };
+        foreach (var card in f.Bot.Hand.Where(c => c.Id == Sentence || c.Id == Board || c.Id == Wave || c.Id == Camouflage))
+        {
+            card.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = main.SpellSetableCards.Count;
+            main.SpellSetableCards.Add(card);
+        }
+        foreach (var card in new[] { ka, other }.Where(c => c != null))
+        {
+            if (card.Id == Necrofear || card.Location == CardLocation.Extra)
+            {
+                main.SpecialSummonableCards.Add(card);
+                continue;
+            }
+            main.ActivableCards.Add(card);
+            main.ActivableDescs.Add(card.Id == Reborn ? -1 : Desc(card.Id, 0));
+            main.ActivableIndexes.Add(main.ActivableIndexes.Count);
+        }
+        f.Duel.MainPhase = main;
+        return f.AI.OnSelectIdleCmd(main);
+    }
+
+    private static Fixture CherubiniOpening(bool mill = true, int turn = 1)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = turn;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Add(Sentence, CardLocation.Hand);
+        f.Add(Board, CardLocation.Hand);
+        var ka = f.Add(Ka, CardLocation.Hand);
+        var tour = f.Add(Tour, CardLocation.Hand);
+        var main = new MainPhase { CanEndPhase = true };
+        main.SummonableCards.Add(tour);
+        f.Duel.MainPhase = main;
+        Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon, "Missed Tour Guide");
+        f.Move(tour, CardLocation.MonsterZone);
+        var rhino = Card(Rhino, CardLocation.Deck);
+        Require(f.Activate(tour, 0), "Tour Guide declined its effect");
+        f.EndChain(resolve: link =>
+        {
+            Is(f.Select(HintMsg.SpSummon, Card(Tour, CardLocation.Deck), rhino), rhino, "Tour missed Rhino");
+            f.Move(rhino, CardLocation.MonsterZone);
+            Set(rhino, "Disabled", 1);
+        });
+        // Present the Extra Deck offer alongside Ka on the live material pair.
+        var cherubini = f.Bot.ExtraDeck.First(c => c.Id == Cherubini);
+        Require(CherubiniMenu(f, ka, cherubini).Action == MainPhaseAction.MainAction.SpSummon, "Ka consumed the link pair");
+        f.Select(HintMsg.LinkMaterial, 2, 2, tour, rhino);
+        f.Move(tour, CardLocation.Grave);
+        f.Move(rhino, CardLocation.Grave);
+        Set(rhino, "Disabled", 0);
+        f.Duel.RemoveCard(CardLocation.Extra, cherubini, 0, f.Bot.ExtraDeck.IndexOf(cherubini));
+        f.Duel.AddCard(CardLocation.MonsterZone, cherubini, 0, 5, cherubini.Position, cherubini.RawId);
+        f.AI.OnMove(cherubini, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        f.AI.OnSpSummoning();
+        f.AI.OnSpSummoned();
+        Require(f.Activate(rhino, 0), "Material Rhino did not trigger");
+        f.EndChain(resolve: link =>
+        {
+            var malice = Card(Malice, CardLocation.Deck);
+            Is(f.Select(HintMsg.ToGrave, Card(Zorc, CardLocation.Deck), malice), malice, "Rhino lost Malice");
+            f.Move(malice, CardLocation.Grave);
+        });
+        if (!mill) return f;
+        var choice = CherubiniMenu(f, ka, cherubini);
+        Require(choice.Action == MainPhaseAction.MainAction.Activate && choice.Index == 1, "Ka preempted the mill");
+        var second = Card(Rhino, CardLocation.Deck);
+        Is(f.Select(HintMsg.ToGrave, second, Card(Tour, CardLocation.Deck)), second, "Cherubini lost its cost");
+        f.Move(second, CardLocation.Grave);
+        Is(f.Select(HintMsg.Faceup, cherubini), cherubini, "Cherubini lost its boost target");
+        f.Announce(cherubini, 0);
+        f.Target(cherubini);
+        f.EndChain();
+        return f;
+    }
+
+    private static void SpentCherubini()
+    {
+        Run("After the opening mill Ka converts lone Cherubini and still sets Sentence and Board", () =>
+        {
+            foreach (bool alreadySet in new[] { false, true })
+            {
+                var f = CherubiniOpening();
+                var ka = f.Bot.Hand.Single(c => c.Id == Ka);
+                var board = f.Bot.Hand.Single(c => c.Id == Board);
+                var sentence = f.Bot.Hand.Single(c => c.Id == Sentence);
+                var cherubini = f.Bot.MonsterZone[5];
+                if (alreadySet)
+                {
+                    f.Move(sentence, CardLocation.SpellZone);
+                    f.Move(board, CardLocation.SpellZone);
+                }
+                var choice = CherubiniMenu(f, ka);
+                Require(choice.Action == MainPhaseAction.MainAction.Activate && choice.Index == 0,
+                    "Ka stranded a spent Cherubini before setting or ending");
+                f.Announce(ka, 0);
+                Is(f.Select(HintMsg.Destroy, cherubini), cherubini, "Ka lost the offered spent Link");
+                f.Target(cherubini);
+                f.EndChain(resolve: link =>
+                {
+                    f.Move(cherubini, CardLocation.Grave);
+                    f.Move(ka, CardLocation.MonsterZone);
+                });
+                Require(f.AI.OnSelectChain(new[] { ka }, new[] { Desc(Ka, 1) }, new bool[1]) == 0,
+                    "Ka missed the summon search");
+                f.Announce(ka, 1);
+                var wave = Card(Wave, CardLocation.Deck);
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.AddToHand, Card(Camouflage, CardLocation.Deck), wave), wave,
+                        "Ka missed Wave after the spent Link trade");
+                    f.Move(wave, CardLocation.Hand);
+                });
+                if (!alreadySet)
+                {
+                    var first = SetMenu(f, false, wave, sentence, board);
+                    Require(first.Action == MainPhaseAction.MainAction.SetSpell && first.Index == 1,
+                        "Wave displaced Sentence");
+                    f.Move(sentence, CardLocation.SpellZone);
+                    var next = SetMenu(f, false, wave, board);
+                    Require(next.Action == MainPhaseAction.MainAction.SetSpell && next.Index == 1,
+                        "Wave displaced Board");
+                    f.Move(board, CardLocation.SpellZone);
+                }
+                Require(!f.CanSet(wave) && f.Bot.SpellZone.Contains(board) && f.Bot.SpellZone.Contains(sentence)
+                    && f.Bot.Hand.Contains(wave) && f.Bot.MonsterZone.Contains(ka) && f.Queued == 0,
+                    "The opening lost its body, held Wave or Board package");
+            }
+        });
+        Run("Ka preserves an available Ruler, revival spell or independent Special Summon", () =>
+        {
+            foreach (int id in new[] { Ruler, Reborn, Necrofear })
+            {
+                var f = CherubiniOpening();
+                var ka = f.Bot.Hand.Single(c => c.Id == Ka);
+                var other = f.Add(id, CardLocation.Hand);
+                var choice = CherubiniMenu(f, ka, other);
+                Require(id == Necrofear ? choice.Action == MainPhaseAction.MainAction.SpSummon
+                    : choice.Action == MainPhaseAction.MainAction.Activate && choice.Index == 1,
+                    "Ka preempted extender " + id);
+                Require(f.Bot.MonsterZone[5].Id == Cherubini && f.Queued == 0, "Lost Cherubini prematurely");
+            }
+        });
+        Run("Ka holds Cherubini without a live opening trade or a searchable Trap", () =>
+        {
+            foreach (string state in new[] { "unused", "later turn", "Droll", "no Traps", "occupied", "full" })
+            {
+                var f = CherubiniOpening(state != "unused", state == "later turn" ? 3 : 1);
+                var ka = f.Bot.Hand.Single(c => c.Id == Ka);
+                if (state == "Droll")
+                {
+                    f.Chain(f.Add(94145021, CardLocation.Grave, 1), Desc(94145021, 0), true);
+                    f.EndChain();
+                }
+                if (state == "no Traps")
+                {
+                    f.Add(Wave, CardLocation.Hand);
+                    f.Add(Camouflage, CardLocation.Hand);
+                }
+                if (state == "occupied") f.Add(Ruler, CardLocation.MonsterZone);
+                if (state == "full")
+                    foreach (int id in new[] { Ruler, Necrofear, Curse, Zorc, Ka }) f.Add(id, CardLocation.MonsterZone);
+                var choice = CherubiniMenu(f, ka);
+                Require(choice.Action == MainPhaseAction.MainAction.SetSpell && f.Queued == 0,
+                    "Ka spent the Link with " + state);
+            }
+        });
+    }
+
     private static void BoardAfterBattle()
     {
         Run("Board stays in hand before combat and is still set after the field is cleared", () =>
@@ -3756,6 +3927,7 @@ internal static class DestinyBoardChecks
             KaDiabound();
             SpiralWave();
             WaveBesideBoard();
+            SpentCherubini();
             ShadowCamouflage();
             WaveResolution();
             BanishmentResponses();
