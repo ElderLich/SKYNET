@@ -2861,6 +2861,96 @@ internal sealed class DarkTimeWizardChecks
         if (canExtend) RevealAfterRoll(reveal, spare == reveal ? null : spare);
     }
 
+    private void KeepFieldRocket()
+    {
+        // S_508882345, actions 24-35. Rocket summoned itself and Graverobber reset Dark.
+        var field = Place(Rocket, CardLocation.Hand);
+        var rocket = Place(Rocket, CardLocation.Hand);
+        var fish = Place(Fisherman, CardLocation.Hand);
+        var magic = Place(Magic, CardLocation.Hand);
+        var held = Place(Robber, CardLocation.Hand);
+        Chain(field, Rocket * 16);
+        var robber = Place(Robber, CardLocation.Grave);
+        Bot.Hand.Remove(field);
+        field.Location = CardLocation.MonsterZone;
+        Bot.MonsterZone[0] = field;
+        SpecialSummon(field);
+        End();
+        var dark = Place(Dark, CardLocation.Grave);
+        Chain(robber, Robber * 16 + 1);
+        Bot.Graveyard.Remove(robber);
+        robber.Location = CardLocation.Removed;
+        Bot.Banished.Add(robber);
+        Bot.Graveyard.Remove(dark);
+        dark.Location = CardLocation.SpellZone;
+        dark.Position = (int)CardPosition.FaceDownDefence;
+        Bot.SpellZone[0] = dark;
+        End();
+        var main = OpeningMenu(magic);
+        main.SummonableCards.Add(rocket);
+        main.SummonableCards.Add(fish);
+        fish.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+            "use Last before committing either normal summon when Rocket is already live");
+        Bot.Hand.Remove(magic);
+        magic.Location = CardLocation.SpellZone;
+        magic.Sequence = 1;
+        Bot.SpellZone[1] = magic;
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = 1;
+        var queen = Bot.ExtraDeck.First(c => c.Id == Queen);
+        Check(Pick(HintMsg.SpSummon, queen) == queen
+            && Pick(HintMsg.FusionMaterial, field, rocket, fish) == fish
+            && Pick(HintMsg.FusionMaterial, field, rocket) == rocket,
+            "fuse the hand Rocket and Fisherman while keeping the field Rocket");
+        foreach (var material in new[] { fish, rocket })
+        {
+            Bot.Hand.Remove(material);
+            material.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(material);
+        }
+        queen = Place(Queen, CardLocation.MonsterZone, 1);
+        SpecialSummon(queen);
+        End();
+        Bot.SpellZone[1] = null;
+        magic.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(magic);
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var pair = _ai.OnSelectCard(new[] { magic, fish, rocket, robber }, 1, 2, HintMsg.AddToHand, false);
+        Check(pair.Count == 2 && pair.Contains(magic) && pair.Contains(fish)
+            && Bot.Hand.Contains(held) && Bot.MonsterZone[0] == field && Bot.SpellZone[0] == dark,
+            "take Last and Fisherman over duplicate Rocket and Graverobber in the field Rocket line");
+        End();
+    }
+
+    private enum QueenOffer { HeldRocket, NoRocket, LastInHand, LastSet, LiveDark, RobberSet }
+
+    private void QueenAfterKnightSave(QueenOffer line)
+    {
+        // S_508882361, action 34. Queen has just saved Knight using Last.
+        var queen = Place(Queen, CardLocation.MonsterZone);
+        if (line != QueenOffer.NoRocket) Place(Rocket, CardLocation.Hand);
+        Place(Panther, CardLocation.Hand);
+        Place(Wizard, CardLocation.Hand);
+        if (line == QueenOffer.LastInHand) Place(Magic, CardLocation.Hand);
+        if (line == QueenOffer.LastSet) Place(Magic, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (line == QueenOffer.RobberSet) Place(Robber, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        var magic = Place(Magic, CardLocation.Grave);
+        var robber = Place(Robber, CardLocation.Grave);
+        Place(Knight, CardLocation.Grave);
+        var rocket = Place(Rocket, CardLocation.Grave);
+        var dark = line == QueenOffer.LiveDark ? Place(Dark, CardLocation.Grave) : null;
+        var fish = line == QueenOffer.RobberSet ? Place(Fisherman, CardLocation.Grave) : null;
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var pair = _ai.OnSelectCard(Bot.Graveyard.ToList(), 1, 2, HintMsg.AddToHand, false);
+        bool original = line == QueenOffer.NoRocket || line == QueenOffer.LastInHand || line == QueenOffer.LastSet;
+        Check(pair.Count == 2 && pair.Contains(original ? rocket : magic) && pair.Contains(dark ?? fish ?? robber),
+            "take Last over a duplicate Rocket after Knight's escape while preserving live recovery under " + line);
+        End();
+    }
+
     private ClientCard FishermanRemoval(bool negated)
     {
         var fisherman = Place(Fisherman, CardLocation.MonsterZone, 3);
@@ -3337,6 +3427,9 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().FishermanContactRoll(false);
         foreach (NormalRoll line in Enum.GetValues(typeof(NormalRoll)))
             new DarkTimeWizardChecks().RollAfterNormal(line);
+        new DarkTimeWizardChecks().KeepFieldRocket();
+        foreach (QueenOffer line in Enum.GetValues(typeof(QueenOffer)))
+            new DarkTimeWizardChecks().QueenAfterKnightSave(line);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);

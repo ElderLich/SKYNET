@@ -418,6 +418,16 @@ namespace WindBot.Game.AI.Decks
             int[] order = { CardId.Dark, CardId.Robber, needLast ? CardId.LastTimeMagic : CardId.Rocket,
                 needLast ? CardId.Rocket : CardId.LastTimeMagic,
                 CardId.Sleepy, CardId.Box, CardId.Fisherman, CardId.Dice, CardId.Knight, CardId.Panther, CardId.Jinzo };
+            // After fusing with Last, a spare Rocket already covers the next
+            // turn. Recover Last for battle and keep a distinct interruption.
+            if (Duel.Player == 0 && Field(CardId.Queen) && !Bot.HasInHandOrInSpellZone(CardId.LastTimeMagic)
+                && (Hand(CardId.Rocket) || Bot.HasInMonstersZone(CardId.Rocket, notDisabled: true, faceUp: true))
+                && offered.Any(c => c.Location == CardLocation.Grave && c.IsCode(CardId.LastTimeMagic))
+                && offered.Any(c => c.Location == CardLocation.Grave && c.IsCode(CardId.Rocket)))
+            {
+                int defense = Bot.HasInHandOrInSpellZone(CardId.Robber) ? CardId.Fisherman : CardId.Robber;
+                order = new[] { CardId.Dark, CardId.LastTimeMagic, defense }.Concat(order).Distinct().ToArray();
+            }
             var picks = offered.Where(c => order.Contains(c.Id)).OrderBy(c => Array.IndexOf(order, c.Id))
                 .ThenByDescending(c => c.Location == CardLocation.Removed).GroupBy(c => c.Id).Select(g => g.First())
                 .Take(Math.Min(2, max)).ToList();
