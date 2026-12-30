@@ -1973,6 +1973,195 @@ internal static class GMXChecks
         Check(!state.Activate(state.Add(C.Misc, L.Hand)), "Lone S:P cannot restart via the Daneen search under Droll");
     }
 
+    private enum RaptorWindow
+    {
+        Locked, NoDroll, Negated, NoKnight, NormalFree, MiscFree, LaterMain2, ExtraBody,
+        Applied, SetReport, Partner, Selande, Dinosaur, Squad
+    }
+
+    private static void RaptorUnderDroll(RaptorWindow window)
+    {
+        // Case 22. Raptor searches Misc. Droll is chain link two over
+        // Misc's hand effect, before the separate Graveyard banish.
+        var f = new Fixture(window == RaptorWindow.LaterMain2 ? 3 : 1);
+        if (window == RaptorWindow.LaterMain2)
+        {
+            f.Duel.Phase = DuelPhase.Main2;
+            f.AI.OnNewPhase();
+        }
+        var raptor = f.Add(C.Raptor, L.Hand);
+        if (window == RaptorWindow.NormalFree) f.Move(raptor, L.MonsterZone);
+        else f.Normal(raptor);
+        f.Resolve(raptor);
+        var misc = f.Add(C.Misc, L.Hand);
+        f.End();
+        f.Link(misc);
+        f.Move(misc, L.Grave);
+        if (window != RaptorWindow.NoDroll)
+        {
+            var bird = f.Enemy(0, 94145021, L.Hand);
+            f.Link(bird);
+            f.Move(bird, L.Grave);
+            if (window == RaptorWindow.Negated)
+            {
+                var called = f.Add(C.CalledByTheGrave, L.SpellZone);
+                f.Resolve(called);
+                f.Target(bird);
+                f.Move(bird, L.Removed);
+                f.Duel.NegatedChainIndexList.Add(2);
+                f.AI.OnChainSolved(3);
+                f.Move(called, L.Grave);
+            }
+            f.Duel.SolvingChainIndex = 2;
+            f.AI.OnChainSolved(2);
+        }
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        if (window != RaptorWindow.MiscFree)
+        {
+            f.Resolve(misc, 1);
+            f.Move(misc, L.Removed);
+            f.End();
+        }
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 1);
+        if (window == RaptorWindow.ExtraBody) f.Add(C.Squad, L.MonsterZone, 2);
+        if (window == RaptorWindow.Applied) f.Add(C.Applied, L.Hand);
+        if (window == RaptorWindow.SetReport) f.Add(C.Report, L.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (window == RaptorWindow.Partner) f.Add(C.Partner, L.Hand);
+        if (window == RaptorWindow.Selande) f.Add(C.Selande, L.Hand);
+        if (window == RaptorWindow.Dinosaur) f.Add(C.Misc, L.Hand);
+        if (window == RaptorWindow.Locked)
+            foreach (int id in new[] { C.InfiniteImpermanence, C.AshBlossomJoyousSpring, C.EffectVeiler, C.HarpiesFeatherDuster })
+                f.Add(id, L.Hand);
+
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(daneen);
+        menu.ActivableDescs.Add(f.Desc(daneen, 1));
+        if (window == RaptorWindow.Squad)
+        {
+            var squad = f.Add(C.Squad, L.Hand);
+            menu.ActivableIndexes.Add(1);
+            menu.ActivableCards.Add(squad);
+            menu.ActivableDescs.Add(f.Desc(squad, 0));
+        }
+        foreach (int id in new[] { C.Sheep, C.Masquerena, C.LittleKnight })
+        {
+            if (window == RaptorWindow.NoKnight && id == C.LittleKnight) continue;
+            var card = f.Extra(id);
+            card.ActionIndex[(int)Cmd.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        var play = f.AI.OnSelectIdleCmd(menu);
+        if (window == RaptorWindow.Locked)
+        {
+            Check(play.Action == Cmd.SpSummon && menu.SpecialSummonableCards[play.Index].IsCode(C.LittleKnight) &&
+                f.AI.HaveSelectedCards(), "Under Droll use Raptor and Daneen for S:P before the unsearchable Evolved");
+            return;
+        }
+        Check(play.Action == Cmd.Activate && menu.ActivableCards[play.Index].IsCode(window == RaptorWindow.Squad ? C.Squad : C.Daneen),
+            "Preserve the Raptor continuation instead of direct S:P, window " + window);
+    }
+
+    private enum EvolvedWindow
+    {
+        Live, DaneenInDeck, NoSelande, DisabledSelande, SelandeSearch, SetReport, NotOffered, NoVelox,
+        Allos, Sheep, Velox, NoBattle, FirstTurn, Opponent, Main2, AlreadyAttacked,
+        Defending, Empty, Hidden, SecondMonster, Equal, Stronger, Defender
+    }
+
+    private static void EvolvedBeforeBattle(EvolvedWindow window)
+    {
+        // Case 22, after both Knights respond to Squad. Our Knight and the
+        // Ritual are temporarily banished. Squad sent the last Daneen to Grave.
+        var f = new Fixture(window == EvolvedWindow.FirstTurn ? 1 : window == EvolvedWindow.Opponent ? 4 : 3,
+            window == EvolvedWindow.Opponent ? 1 : 0);
+        f.Bot.LifePoints = 6400;
+        if (window == EvolvedWindow.Main2) f.Duel.Phase = DuelPhase.Main2;
+        f.Duel.MainPhase = new MainPhase { CanBattlePhase = window != EvolvedWindow.NoBattle };
+        f.Add(C.Raptor, L.Grave);
+        f.Add(C.Misc, L.Removed);
+        f.Add(C.LittleKnight, L.Removed);
+        f.Add(C.Squad, L.Grave);
+        f.Add(C.Daneen, L.Grave);
+        f.Add(C.Daneen, L.Grave);
+        if (window != EvolvedWindow.DaneenInDeck) f.Add(C.Daneen, L.Grave);
+        var selande = window == EvolvedWindow.NoSelande ? null : f.Add(C.Selande);
+        var evolved = f.Add(C.Evolved, L.MonsterZone, 1);
+        if (window == EvolvedWindow.DisabledSelande) f.Disable(selande);
+        if (window == EvolvedWindow.AlreadyAttacked) evolved.Attacked = true;
+        if (window == EvolvedWindow.Defending) evolved.Position = (int)CardPosition.FaceUpDefence;
+        if (window == EvolvedWindow.SetReport) f.Add(C.Report, L.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (window == EvolvedWindow.Allos) f.Add(C.Allos, L.MonsterZone, 2);
+        if (window == EvolvedWindow.Sheep) f.Add(C.Sheep, L.MonsterZone, 5);
+        if (window == EvolvedWindow.Velox) f.Add(C.Velox, L.MonsterZone, 2);
+        if (window == EvolvedWindow.NoVelox)
+        {
+            f.Add(C.Velox, L.Grave);
+            f.Add(C.Velox, L.Grave);
+        }
+        if (window == EvolvedWindow.Hidden)
+            f.Duel.AddCard(L.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        else if (window != EvolvedWindow.Empty)
+        {
+            var foe = f.Enemy(0, window == EvolvedWindow.Defender ? C.Raptor : C.LittleKnight);
+            if (window == EvolvedWindow.Defender) foe.Position = (int)CardPosition.FaceUpDefence;
+            if (window == EvolvedWindow.Equal) f.Observe(foe, attack: evolved.Attack);
+            if (window == EvolvedWindow.Stronger) f.Observe(foe, attack: evolved.Attack + 1);
+            if (window == EvolvedWindow.SecondMonster) f.Enemy(1, C.Daneen);
+        }
+        if (window == EvolvedWindow.SelandeSearch) f.Resolve(selande, 1);
+        else f.Resolve(evolved);
+        var offered = window == EvolvedWindow.NotOffered
+            ? new[] { f.Card(C.Partner), f.Card(C.Applied) }
+            : new[] { f.Card(C.Applied), f.Card(C.Report) };
+        int expected = window == EvolvedWindow.Live ? C.Report : C.Applied;
+        Check(f.Pick(HintMsg.AddToHand, offered).IsCode(expected),
+            "Search " + NamedCard.Get(expected).Name + " before battle, window " + window);
+        f.End();
+    }
+
+    private enum VeloxBattleWindow { Live, Exact, Short, Blocker, Partner, Knight }
+
+    private static void BattleBeforeSheep(VeloxBattleWindow window)
+    {
+        // Case 42. A fresh turn clears the Knight restriction. The four
+        // attackers already deal 2400 + 1600 + 2700 + 1500 direct damage.
+        var f = new Fixture(5);
+        f.Duel.Fields[1].LifePoints = window == VeloxBattleWindow.Exact ? 8200 :
+            window == VeloxBattleWindow.Short ? 8201 : 7200;
+        f.Add(C.Evolved);
+        var knight = f.Add(C.LittleKnight, L.MonsterZone, 1);
+        f.Add(C.Velox, L.MonsterZone, 2);
+        f.Add(C.Selande, L.MonsterZone, 3);
+        var applied = f.Add(C.Applied, L.Hand);
+        f.Add(C.Report, L.Hand);
+        if (window == VeloxBattleWindow.Blocker) f.Enemy(0, 3985011);
+        if (window == VeloxBattleWindow.Partner)
+        {
+            var partner = f.Add(C.Partner, L.Hand);
+            f.Resolve(partner);
+            f.Move(partner, L.MonsterZone, 4);
+            f.End();
+        }
+        if (window == VeloxBattleWindow.Knight)
+        {
+            var foe = f.Enemy(0, 3985011);
+            f.Resolve(knight);
+            f.Target(foe);
+            f.Move(foe, L.Removed);
+            f.End();
+        }
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SpecialSummonableCards.Add(f.Extra(C.Sheep));
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(applied);
+        menu.ActivableDescs.Add(f.Desc(applied, 0));
+        bool lethal = window == VeloxBattleWindow.Live || window == VeloxBattleWindow.Exact;
+        Check(f.AI.OnSelectIdleCmd(menu).Action == (lethal ? Cmd.ToBattlePhase : Cmd.SpSummon),
+            "Battle or Cross-Sheep with VELOX, window " + window);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -2034,6 +2223,12 @@ internal static class GMXChecks
         DirectKnight(true);
         DirectKnight(false);
         DirectKnightGuards();
+        foreach (RaptorWindow window in Enum.GetValues(typeof(RaptorWindow)))
+            RaptorUnderDroll(window);
+        foreach (EvolvedWindow window in Enum.GetValues(typeof(EvolvedWindow)))
+            EvolvedBeforeBattle(window);
+        foreach (VeloxBattleWindow window in Enum.GetValues(typeof(VeloxBattleWindow)))
+            BattleBeforeSheep(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

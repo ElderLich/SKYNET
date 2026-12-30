@@ -91,6 +91,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Selande);
             AddExecutor(ExecutorType.Summon, CardId.Daneen, () => Ready() && CanPrepareComprex(false));
             AddExecutor(ExecutorType.Activate, CardId.Squad, SquadEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, KnightUnderDroll);
             AddExecutor(ExecutorType.Activate, CardId.Daneen, () => Ready() &&
                 (ActivateDescription != Util.GetStringId(CardId.Daneen, 0) || DefaultCheckWhetherBotCanSearch()));
             AddExecutor(ExecutorType.Activate, CardId.Dig, DigEffect);
@@ -175,7 +176,9 @@ namespace WindBot.Game.AI.Decks
         private bool PreserveAttackers(bool beforeImperm)
         {
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || partnerActivated || directAttackBlocked ||
-                (!Field(CardId.Comprex) && !Field(CardId.Allos)) || Enemy.GetMonsterCount() > 1) return false;
+                Enemy.GetMonsterCount() > 1) return false;
+            if (!Field(CardId.Comprex) && !Field(CardId.Allos) &&
+                (!Field(CardId.Velox) || Enemy.GetMonsterCount() != 0)) return false;
             var attacks = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked &&
                 c != allosWithoutAttack && c.Attack > 0).Select(c => c.Attack).ToList();
             int pressure = attacks.Sum();
@@ -198,6 +201,23 @@ namespace WindBot.Game.AI.Decks
                 blocker.Attack < 0 || blocker.Attack >= attack) return false;
             if (!blocker.HasType(CardType.Effect)) return blocker.HasType(CardType.Normal);
             return (beforeImperm || blocker.IsDisabled()) && Field(CardId.Allos) && Field(CardId.Velox);
+        }
+
+        private bool KeepEvolvedForBattle(ClientCard evolved)
+        {
+            // With Daneen exhausted, Applied has fewer Dinosaur hits. Keep
+            // Evolved to clear the blocker and supply Report on the next turn
+            // instead of linking both attackers away before an uncertain dig.
+            if (Duel.Player != 0 || Duel.Turn < 3 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || Enemy.GetMonsterCount() != 1 ||
+                Bot.HasInDeck(CardId.Daneen) || HaveBackrow(CardId.Report) || !Bot.HasInExtra(CardId.Velox) ||
+                Field(CardId.Allos) || Field(CardId.Sheep) || Field(CardId.Velox) ||
+                !Bot.HasInMonstersZone(CardId.Selande, notDisabled: true, faceUp: true) ||
+                !Bot.GetFaceupMonsters().Contains(evolved) || !evolved.IsAttack() || evolved.Attacked ||
+                DefaultCheckWhetherCardIsNegated(evolved)) return false;
+            var blocker = Enemy.GetFaceupMonsters().FirstOrDefault();
+            return blocker != null && blocker.IsAttack() && blocker.Attack >= 0 && blocker.Attack < evolved.Attack &&
+                !blocker.IsMonsterInvincible() && !blocker.IsMonsterDangerous();
         }
 
         private static bool CanDisable(ClientCard card)
@@ -626,6 +646,19 @@ namespace WindBot.Game.AI.Decks
                     return lo;
             }
             return null;
+        }
+
+        private bool KnightUnderDroll()
+        {
+            // After Oviraptor and Misc have both committed, Droll stops
+            // Evolved's search. Without a GMX material there is no VELOX
+            // or ALLOS line, but S:P still has its temporary banish.
+            if (Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1 || !DrollRecovery() ||
+                !normalSpent || !miscBanishUsed || Bot.GetMonsterCount() != 2 ||
+                HaveBackrow(CardId.Applied) || HaveBackrow(CardId.Report) ||
+                Bot.Hand.Any(c => c.IsMonster() && (IsDinosaur(c) || c.HasSetcode(0x1dd)))) return false;
+            return Bot.GetFaceupMonsters().Count(c => c.HasType(CardType.Effect)) == 2 &&
+                LinkPair(CardId.Raptor, CardId.Daneen);
         }
 
         private bool MakeLittleKnight()
@@ -1143,7 +1176,11 @@ namespace WindBot.Game.AI.Decks
             if ((source == CardId.Evolved || source == CardId.Selande) && hint == HintMsg.AddToHand)
             {
                 if (!appliedActivated && !HaveBackrow(CardId.Applied) && CanExcavate())
+                {
+                    if (source == CardId.Evolved && KeepEvolvedForBattle(RouteLink().RelatedCard))
+                        return Prefer(cards, min, max, CardId.Report, CardId.Applied, CardId.Partner);
                     return Prefer(cards, min, max, CardId.Applied, CardId.Report, CardId.Partner);
+                }
                 if (source == CardId.Evolved && Field(CardId.Allos) && Field(CardId.Selande)
                     && !partnerActivated && !Hand(CardId.Partner) && Bot.HasInExtra(CardId.Sheep))
                     return Prefer(cards, min, max, CardId.Partner, CardId.Report);
