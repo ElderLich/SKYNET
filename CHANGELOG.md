@@ -8,6 +8,7 @@
 
 ### 30 December 2026
 
+- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Ka and a borrowed monster can make Phoenix to clear Swords of Revealing Light. Discarding Spiral Wave brings Ka back for battle.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Bakura can finish with Sentence in the last open slot and hold a summon that would block the final letter.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · The Standard fallback uses Foolish Burial to set up Ruler through Rhino.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Ka Diabound can trigger a revived Ruler to take the last defender and deal damage before battle.

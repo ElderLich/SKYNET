@@ -28,6 +28,7 @@ internal static class DestinyBoardChecks
     private const int Crow = 24508238, Called = 24224830;
     private const int Reborn = 83764718, Warwolf = 69247929, Foolish = 81439173;
     private const int Judgment = 41420027, Shield = 8324284;
+    private const int Swords = 72302403, Bounder = 2851070;
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     private static readonly Type ExecutorClass = typeof(Executor).Assembly.GetType("WindBot.Game.AI.Decks.DestinyBoardExecutor");
     private static readonly List<int> MainDeck = new List<int>();
@@ -2154,6 +2155,189 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void AttackRestrictions()
+    {
+        Run("Only our resolved first S:P effect removes the direct attack finish", () =>
+        {
+            foreach (string state in new[] { "resolved", "negated", "quick", "opponent", "next turn" })
+            {
+                var f = RulerOpening();
+                f.Duel.Fields[1].LifePoints = 7500;
+                var sp = f.Add(LittleKnight, CardLocation.MonsterZone, state == "opponent" ? 1 : 0);
+                f.Chain(sp, Desc(LittleKnight, state == "quick" ? 1 : 0));
+                f.EndChain(state == "negated");
+                f.Move(sp, CardLocation.Grave);
+                if (state == "next turn")
+                {
+                    f.Duel.Turn += 2;
+                    f.AI.OnNewTurn();
+                    f.AI.OnNewPhase();
+                }
+                f.Add(Bounder, CardLocation.MonsterZone, 1);
+                f.Add(Ruler, CardLocation.Grave);
+                var reborn = f.Add(Reborn, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                Is(ChooseActivation(f, ka, reborn), state == "resolved" ? ka : reborn,
+                    "Ruler projected the wrong direct attacks after S:P " + state);
+            }
+        });
+        Run("Swords requires one removable blocker, live Wave and available Phoenix", () =>
+        {
+            foreach (string state in new[] { "search", "in hand", "two blockers", "missing Wave",
+                "missing Phoenix", "Called Phoenix", "disabled", "unknown", "Macro Cosmos" })
+            {
+                var f = RulerOpening();
+                f.Duel.Fields[1].LifePoints = 7500;
+                f.Add(Bounder, CardLocation.MonsterZone, 1);
+                f.Add(Ruler, CardLocation.Grave);
+                var reborn = f.Add(Reborn, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                if (state == "unknown") UnknownBackrow(f);
+                else
+                {
+                    var blocker = f.Add(Swords, CardLocation.SpellZone, 1);
+                    if (state == "disabled") Set(blocker, "Disabled", 1);
+                    if (state == "two blockers") f.Add(Swords, CardLocation.SpellZone, 1);
+                    if (state == "Macro Cosmos") f.Add(30241314, CardLocation.SpellZone, 1);
+                }
+                if (state == "in hand") f.Add(Wave, CardLocation.Hand);
+                if (state == "missing Wave" || state == "disabled" || state == "unknown")
+                    f.Add(Wave, CardLocation.Removed);
+                var phoenix = f.Bot.ExtraDeck.First(c => c.Id == Phoenix);
+                if (state == "missing Phoenix") f.Move(phoenix, CardLocation.Grave);
+                if (state == "Called Phoenix")
+                {
+                    f.Move(phoenix, CardLocation.Grave);
+                    BanishThreat(f, Called, phoenix);
+                    f.EndChain(resolve: index => f.Move(phoenix, CardLocation.Removed));
+                    f.Move(f.Duel.Fields[1].SpellZone.First(c => c != null && c.Id == Called), CardLocation.Grave);
+                    f.Move(phoenix, CardLocation.Extra);
+                }
+                bool finish = state == "search" || state == "in hand" || state == "disabled" || state == "unknown";
+                Is(ChooseActivation(f, ka, reborn), finish ? reborn : ka, "Misread the Swords line: " + state);
+            }
+        });
+        Run("Swords prevents direct attack estimates from suppressing Phoenix", () =>
+        {
+            foreach (bool disabled in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 2;
+                f.Duel.Fields[1].LifePoints = 2000;
+                f.Add(Tour, CardLocation.MonsterZone);
+                f.Add(Rhino, CardLocation.MonsterZone);
+                f.Add(Malice, CardLocation.Hand);
+                var swords = f.Add(Swords, CardLocation.SpellZone, 1);
+                if (disabled) Set(swords, "Disabled", 1);
+                Require(f.Summon(Phoenix) != disabled, "Phoenix failed to distinguish disabled Swords");
+            }
+        });
+        Run("Phoenix discards a live Wave and selects Swords over unknown backrow", () =>
+        {
+            foreach (bool blocked in new[] { false, true })
+            {
+                var f = new Fixture();
+                UnknownBackrow(f);
+                var swords = f.Add(Swords, CardLocation.SpellZone, 1);
+                if (blocked) f.Add(30241314, CardLocation.SpellZone, 1);
+                f.Add(Ka, CardLocation.Grave);
+                var wave = f.Add(Wave, CardLocation.Hand);
+                var rhino = f.Add(Rhino, CardLocation.Hand);
+                Require(f.Activate(f.Add(Phoenix, CardLocation.MonsterZone), 0), "Phoenix declined Swords");
+                Is(f.Select(HintMsg.Discard, rhino, wave), blocked ? rhino : wave, "Incorrect Wave discard value");
+                Is(f.Select(HintMsg.Destroy, f.Duel.Fields[1].SpellZone[0], swords), swords, "Missed active Swords");
+            }
+        });
+        Run("Wave revives spent Ka over a second Ruler only for an available direct finish", () =>
+        {
+            foreach (string state in new[] { "clear", "Swords", "life points", "S:P" })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 2;
+                f.Duel.Fields[1].LifePoints = state == "life points" ? 8000 : 6650;
+                var ka = f.Add(Ka, CardLocation.MonsterZone);
+                Require(f.Activate(ka, 1), "Ka did not spend the search");
+                f.EndChain();
+                f.Move(ka, CardLocation.Grave);
+                f.Add(Phoenix, CardLocation.MonsterZone);
+                f.Add(Ruler, CardLocation.MonsterZone);
+                var ruler = f.Add(Ruler, CardLocation.Grave);
+                if (state == "Swords") f.Add(Swords, CardLocation.SpellZone, 1);
+                if (state == "S:P")
+                {
+                    var sp = f.Add(LittleKnight, CardLocation.MonsterZone);
+                    f.Chain(sp, Desc(LittleKnight, 0));
+                    f.EndChain();
+                    f.Move(sp, CardLocation.Grave);
+                }
+                var wave = f.Add(Wave, CardLocation.Grave);
+                Require(f.Activate(wave, 1), "Wave missed the second Level 8");
+                f.Move(wave, CardLocation.Removed);
+                Is(f.Select(HintMsg.SpSummon, ruler, ka), state == "clear" ? ka : ruler,
+                    "Misread Wave's available damage under " + state);
+            }
+        });
+    }
+
+    private static void KaRevivalDamage()
+    {
+        Run("Swords projection counts the remaining GY monsters and excludes the Reborn target", () =>
+        {
+            foreach (string state in new[] { "exact", "short", "opponent GY", "Skill Drain", "same name" })
+            {
+                var f = RulerOpening();
+                f.Add(state == "same name" ? Ka : Bounder, CardLocation.MonsterZone, 1);
+                f.Add(Swords, CardLocation.SpellZone, 1);
+                f.Add(Ruler, CardLocation.Grave);
+                f.Add(Mastery, CardLocation.Grave);
+                if (state == "opponent GY") f.Add(Ash, CardLocation.Grave, 1);
+                if (state == "Skill Drain") f.Add(82732705, CardLocation.SpellZone, 1);
+                // Bounder burn 850 + Phoenix 1900 + Ruler 2200 + Ka 3000
+                // plus 100 for each GY monster other than the departing Ruler.
+                f.Duel.Fields[1].LifePoints = state == "short" || state == "opponent GY" ? 8251 : 8250;
+                var reborn = f.Add(Reborn, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                bool finish = state == "exact" || state == "opponent GY";
+                Is(ChooseActivation(f, ka, reborn), finish ? reborn : ka, "Invalid Phoenix damage estimate: " + state);
+            }
+        });
+        Run("Wave counts only monsters remaining after Ka leaves the graveyard", () =>
+        {
+            foreach (string state in new[] { "exact", "short", "Skill Drain", "disabled Drain", "Bagooska" })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 2;
+                f.Duel.Fields[1].LifePoints = state == "short" ? 6601 : 6600;
+                var ka = f.Add(Ka, CardLocation.MonsterZone);
+                Require(f.Activate(ka, 1), "Did not spend Ka's search");
+                f.EndChain();
+                f.Move(ka, CardLocation.Grave);
+                f.Add(Muckraker, CardLocation.MonsterZone);
+                var live = f.Add(Ruler, CardLocation.MonsterZone);
+                var ruler = f.Add(Ruler, CardLocation.Grave);
+                f.Add(Curse, CardLocation.Grave);
+                f.Add(Necrofear, CardLocation.Grave);
+                f.Add(Ash, CardLocation.Grave, 1);
+                f.Add(Reborn, CardLocation.Grave);
+                if (state == "Skill Drain" || state == "disabled Drain")
+                {
+                    var drain = f.Add(82732705, CardLocation.SpellZone, 1);
+                    if (state == "disabled Drain") Set(drain, "Disabled", 1);
+                }
+                if (state == "Bagooska")
+                {
+                    live.Position = (int)CardPosition.FaceUpDefence;
+                    f.Add(90590303, CardLocation.MonsterZone).Position = (int)CardPosition.FaceUpDefence;
+                }
+                var wave = f.Add(Wave, CardLocation.Grave);
+                Require(f.Activate(wave, 1), "Declined Wave after Muckraker");
+                f.Move(wave, CardLocation.Removed);
+                bool finish = state == "exact" || state == "disabled Drain";
+                Is(f.Select(HintMsg.SpSummon, ruler, ka), finish ? ka : ruler, "Invalid Ka revival estimate: " + state);
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -2188,6 +2372,8 @@ internal static class DestinyBoardChecks
             BanishmentResponses();
             MaliceRescue();
             RulerFinish();
+            AttackRestrictions();
+            KaRevivalDamage();
         }
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {

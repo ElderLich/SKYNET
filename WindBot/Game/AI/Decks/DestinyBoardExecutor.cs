@@ -75,6 +75,7 @@ namespace WindBot.Game.AI.Decks
             // Other card references
             public const int Crow = 24508238; // D.D. Crow
             public const int Foolish = 81439173; // Foolish Burial
+            public const int Swords = 72302403; // Swords of Revealing Light
         }
 
         private static readonly int[] Letters = { CardId.I, CardId.N, CardId.A, CardId.L };
@@ -94,6 +95,7 @@ namespace WindBot.Game.AI.Decks
         private int _replacementId;
         private bool _fiendLock;
         private bool _kaLock;
+        private bool _noDirectAttack;
         private bool _normalUsed;
         private bool _intentionalRulerDestruction;
         private ClientCard _zorcSelected;
@@ -326,9 +328,58 @@ namespace WindBot.Game.AI.Decks
         {
             return c.IsFaceup() && c.Attack > 0 ? (c.Attack + 1L) / 2 : 0;
         }
+        private static bool ActiveSwords(ClientCard c)
+        {
+            return c.Controller == 1 && c.IsFaceup() && c.Id == CardId.Swords && !c.IsDisabled()
+                && (c.Type == 0 || c.Type == (int)CardType.Spell);
+        }
+        private bool LiveWaveDiscard()
+        {
+            return !Used(CardId.SpiralWave, 0) && !DefaultCheckWhetherCardIdIsNegated(CardId.SpiralWave)
+                && !GraveLocked() && !DefaultCheckWhetherBotWillBeBanished(CardType.Trap, CardLocation.Hand)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone);
+        }
+        private bool SkillDrainActive()
+        {
+            return Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.SkillDrain && !c.IsDisabled());
+        }
+        private int KaRevivalBonus(ClientCard departing)
+        {
+            // Count only public monsters still in either GY. At the Reborn
+            // decision Ruler will leave, at Wave's target prompt Ka will leave.
+            if (DefaultCheckWhetherCardIdIsNegated(CardId.KaDiabound) || SkillDrainActive()) return 0;
+            return 100 * Bot.Graveyard.Concat(Enemy.Graveyard).Count(c => c != departing && c.IsMonster());
+        }
+        private bool PhoenixWaveAvailable()
+        {
+            return !Used(CardId.Phoenix, 0) && !DefaultCheckWhetherCardIdIsNegated(CardId.Phoenix)
+                && !SkillDrainActive() && LiveWaveDiscard();
+        }
+        private int RulerAttack(ClientCard enemy, ClientCard departing = null)
+        {
+            if (_noDirectAttack || Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1
+                || !enemy.IsFaceup() || !enemy.IsAttack() || enemy.Attack <= 0 || DefaultCheckWhetherNumber41IsActive()) return 0;
+            int blockers = Enemy.GetSpells().Count(ActiveSwords);
+            if (blockers == 0) return enemy.Attack;
+            // Only Phoenix's different-name pair puts Ka in the GY before
+            // discarding Wave to remove Swords. No future GY cards are counted.
+            if (blockers != 1 || Enemy.GetMonsterCount() != 1 || enemy.CurrentCode == CardId.KaDiabound || !PhoenixWaveAvailable()
+                || !HasHand(CardId.SpiralWave) && !(KaSearchAvailable() && Bot.HasInDeck(CardId.SpiralWave))) return 0;
+            ClientCard phoenix = Bot.ExtraDeck.FirstOrDefault(c => c.Id == CardId.Phoenix);
+            return phoenix != null && SummonAllowed(phoenix) && HasExtraDestination(CardId.Phoenix, new ClientCard[0])
+                ? phoenix.Data.Attack + KaRevivalBonus(departing) : 0;
+        }
         private bool CanReturnRuler()
         {
             return !Used(CardId.Ruler, 1) && !DefaultCheckWhetherCardIdIsNegated(CardId.Ruler) && !GraveLocked();
+        }
+        private bool PreferRulerTrade(ClientCard enemy, int rulerAttack)
+        {
+            long burn = RulerBurn(enemy);
+            if (burn == 0) return false;
+            if (burn >= Enemy.LifePoints) return true;
+            int attack = RulerAttack(enemy);
+            return attack > 0 && burn + attack > rulerAttack;
         }
         private bool RulerFinisher(ClientCard ruler)
         {
@@ -340,8 +391,8 @@ namespace WindBot.Game.AI.Decks
                 || Used(CardId.KaDiabound, 0) || Bot.GetMonsters().Any(c => c.Id == CardId.Rhino && c.IsFaceup() && !c.IsDisabled())) return false;
             ClientCard ka = Bot.Hand.FirstOrDefault(c => c.Id == CardId.KaDiabound && !DefaultCheckWhetherCardIsNegated(c));
             ClientCard enemy = Enemy.GetMonsters().First();
-            if (ka == null || !enemy.IsFaceup() || !enemy.IsAttack() || enemy.Attack <= 0
-                || RulerBurn(enemy) + enemy.Attack + ka.Data.Attack + ruler.Data.Attack < Enemy.LifePoints) return false;
+            int attack = RulerAttack(enemy, ruler);
+            if (ka == null || attack == 0 || RulerBurn(enemy) + attack + ka.Data.Attack + ruler.Data.Attack < Enemy.LifePoints) return false;
             return Bot.Graveyard.Count(c => c != ruler && (IsFiend(c) || c.HasRace(CardRace.Zombie))) >= 3;
         }
         private double KaTargetScore(ClientCard c)
@@ -363,9 +414,7 @@ namespace WindBot.Game.AI.Decks
             {
                 // Ruler takes control without targeting. Preserve Ka's ordinary
                 // removal unless the burn ends the duel or stealing improves damage.
-                bool battle = Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1;
-                if (Enemy.GetMonsters().Any(x => RulerBurn(x) > 0 && (RulerBurn(x) >= Enemy.LifePoints
-                    || battle && x.IsAttack() && RulerBurn(x) + x.Attack > c.Attack))) return double.MaxValue;
+                if (Enemy.GetMonsters().Any(x => PreferRulerTrade(x, c.Attack))) return double.MaxValue;
                 return 130;
             }
             if (c.Id == CardId.Octhros && !Used(c.Id, 0)) return 120;
@@ -665,6 +714,9 @@ namespace WindBot.Game.AI.Decks
         {
             ClientCard extra = Bot.ExtraDeck.FirstOrDefault(c => c.Id == id);
             if (extra == null || !SummonAllowed(extra)) return null;
+            bool clearSwords = id == CardId.Phoenix && Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1
+                && !_noDirectAttack && observed.Enemies == 0 && Enemy.GetSpells().Count(ActiveSwords) == 1
+                && HasHand(CardId.SpiralWave) && PhoenixWaveAvailable();
             var pool = Bot.GetMonsters().Where(c => c.IsFaceup() && !IsLetter(c)).ToList();
             if (id == CardId.Goddess) pool.AddRange(Enemy.GetMonsters().Where(c => c.IsFaceup() && c.Id != 0));
             // At most 14 public field monsters, 16383 subsets. One deadline starts
@@ -687,6 +739,8 @@ namespace WindBot.Game.AI.Decks
                     && !Used(CardId.Ruler, 1) && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.Id != 0 && c.Attack > 0)
                     && !Enemy.GetSpells().Any(c => c.IsFaceup() && c.Id != 0 && !c.IsDisabled())) continue;
                 double score = SummonValue(id, observed, chosen) - chosen.Sum(c => MaterialCost(c));
+                if (clearSwords && chosen.Any(c => c.Id == CardId.KaDiabound && !_temporaryControl.Contains(c))
+                    && chosen.Any(_temporaryControl.Contains)) score += 200;
                 // Preserve the imminent Board win and don't turn all our attackers
                 // into a weaker body just because an Extra Deck summon is legal.
                 if (observed.Board && observed.Letters >= 2) score -= 20;
@@ -784,10 +838,12 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
-        private bool HasDirectLethal()
+        private bool HasDirectLethal(int addedAttack = 0)
         {
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Enemy.LifePoints > 0 && Enemy.GetMonsterCount() == 0
-                && Bot.GetMonsters().Where(c => c.IsAttack() && !c.Attacked && !IsLetter(c)).Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints;
+                && !_noDirectAttack && !Enemy.GetSpells().Any(ActiveSwords)
+                && addedAttack + Bot.GetMonsters().Where(c => c.IsAttack() && !c.Attacked && !IsLetter(c))
+                    .Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints;
         }
         private bool CanUseDariusBattle(ClientCard attacker, ClientCard defender)
         {
@@ -811,6 +867,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (c == null) return 0;
             if (c.IsFacedown() || c.Id == 0) return 20;
+            if (ActiveSwords(c)) return 200;
             return 20 + Math.Max(c.Attack, c.Defense) / 100.0 + (c.HasType(CardType.Link) || c.HasType(CardType.Xyz) ? 15 : 0) + (c.IsDisabled() ? -15 : 0);
         }
         private double DiscardScore(ClientCard c)
@@ -820,6 +877,8 @@ namespace WindBot.Game.AI.Decks
             if (c.Id == CardId.Rhino && !Used(CardId.Rhino, 0)) return -30;
             if (c.Id == CardId.SpiralWave)
             {
+                if (PromptSource() == CardId.Phoenix && Enemy.GetSpells().Any(ActiveSwords)
+                    && LiveWaveDiscard() && Bot.Graveyard.Any(RevivableFiend)) return -40;
                 // A monster already targeted for revival will leave the GY
                 // before Wave can use it. Keep the wipe live for that body.
                 ChainInfo resolving = Duel.GetCurrentSolvingChainInfo();
@@ -959,6 +1018,8 @@ namespace WindBot.Game.AI.Decks
             if (c.Id == CardId.KaDiabound)
             {
                 if (DefaultCheckWhetherCardIdIsNegated(c.Id)) return 105;
+                if (PromptSource() == CardId.SpiralWave && !DefaultCheckWhetherNumber41IsActive()
+                    && HasDirectLethal(c.Data.Attack + KaRevivalBonus(c))) return 220;
                 bool recycle = PromptSource() == CardId.SpiralWave && !Used(CardId.ShadowCamouflage, 2)
                     && Bot.Graveyard.Any(x => x.Id == CardId.ShadowCamouflage) && CanSetSupport()
                     && Bot.Banished.Any(x => RecyclableTrap(x) && x.Id == CardId.SpiralWave)
@@ -1239,6 +1300,10 @@ namespace WindBot.Game.AI.Decks
             if (chain != null && chain.ActivatePlayer == 0 && !Duel.NegatedChainIndexList.Contains(chainIndex))
             {
                 if (chain.ActivateId == CardId.Muckraker) _fiendLock = true;
+                // S:P's first effect restricts direct attacks even if the
+                // banish target disappeared. Its quick effect has no such cost.
+                if (chain.ActivateId == CardId.LittleKnight && chain.ActivateDescription == Util.GetStringId(CardId.LittleKnight, 0))
+                    _noDirectAttack = true;
                 // Applied after the destruction attempt even on a lost target,
                 // never by the separate on-summon search.
                 if (chain.ActivateId == CardId.KaDiabound && chain.ActivateLocation == CardLocation.Hand) _kaLock = true;
@@ -1318,6 +1383,7 @@ namespace WindBot.Game.AI.Decks
             _normalUsed = false;
             _fiendLock = false;
             _kaLock = false;
+            _noDirectAttack = false;
             _acceptedId = 0;
             _pendingSummon = 0;
             _replacementId = 0;
