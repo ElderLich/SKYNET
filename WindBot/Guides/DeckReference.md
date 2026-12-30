@@ -33,7 +33,7 @@ The [YGO Tactics index](https://ygotac.com/combo_list/) supplies reference posit
 | Synchro and Spell Zones | `Angelechy`, `WhiteForest`, `WhiteForestAzamina` | Check column and back-row space before moving a monster into a Spell Zone. |
 | Xyz and rank changes | `PhantomKnights`, `Tachyon`, `Springans`, `DoomZ` | Follow the detached or equipped card into its next location. |
 | Graveyard and tribute costs | `Vampire`, `FireKing`, `Memento`, `Ogdoadic`, `Rikka`, `Mitsurugi` | Check what was sent, destroyed or tributed and whether the effect resolved. |
-| Alternative costs and engines | `ClownCrew`, `VanquishSoul`, `MagnetWarrior`, `GMX`, `SacredBeastFiendsmith`, `Cubic`, `CubicVajra` | Check the available scales, attributes, revivals and engine-specific restrictions. |
+| Alternative costs and engines | `ClownCrew`, `VanquishSoul`, `MagnetWarrior`, [`GMX`](#gmx-openings), `SacredBeastFiendsmith`, `Cubic`, `CubicVajra` | Check the available scales, attributes, revivals and engine-specific restrictions. |
 
 Keep `CyberDragon` and `SacredBeast` available for their original game plans. The train and Fiendsmith packages have separate registrations because their starters, material priorities and Extra Decks differ. White Forest's Azamina build also has separate Fusion costs. The two Cubic variants share common decisions. The Standard `CubicVajra` list retains Wave and two Unifications.
 
@@ -134,6 +134,25 @@ The [opening runner](#run-the-checks) checks seven fixed hands. Its first-player
 cases require the next opposing draw to verify the board. The 201 prompt checks
 also exercise interruption and recovery. Target removal during the Fusion and
 other coin outcomes still need native review.
+
+### GMX openings
+
+The stock 40/15 list covers five routes in the [GMX guide](https://ygotac.com/gmx_combo/).
+Check the cards actually excavated before expecting a particular board.
+
+- Selande can reach I:P with a Dinosaur hit, or Dolkka with two Level 4 hits.
+  When Applied is already available, search for the missing follow-up. If Ash
+  stops Selande, Fossil Dig can find Miscellaneousaurus to reach Daneen.
+- Applied can use Partner and Cross-Sheep. Oviraptor can supply Wolf, Dolkka
+  and I:P. Keep a zone available for the Link Summon and enough material for
+  Report on the next turn.
+- Going second, COMPREX can clear multiple monsters. Check current LP and the
+  attackers already available before paying for another excavation.
+
+Use the [Standard opening command](#run-the-checks) with `--deck GMX` for seven
+ordered hands. The two guide variants requiring the Pill or Synchro package
+are outside this list. Further review covers Droll without Applied and removal
+choices after the opening board.
 
 ## Planner comparisons in Arena
 

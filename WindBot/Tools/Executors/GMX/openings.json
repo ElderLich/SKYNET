@@ -13,17 +13,30 @@
       ["Returned Dino Daneen", "MonsterZone"],
       ["GMX Suppression Squad", "Hand"],
       ["GMX Suppression Squad", "MonsterZone"],
+      ["Returned Dino Daneen", "Grave"],
+      ["GMX Suppression Squad", "Grave"],
       ["Evolved Daneen", "MonsterZone"],
       ["GMX Applied Experiment #55", "Hand"],
       ["Cross-Sheep", "MonsterZone"],
+      ["GMX Applied Experiment #55", "SpellZone"],
       ["GMX - ALLOS", "MonsterZone"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["Returned Dino Daneen", "MonsterZone"],
       ["Promethean Princess, Bestower of Flames", "MonsterZone"],
-      ["Salamangreat Sunlight Wolf", "MonsterZone"]
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["GMX 55th Experiment Report", "Hand"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["GMX Researcher Selande", "Hand"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["GMX 55th Experiment Report", "SpellZone"]
     ],
     "board": [
       "GMX - ALLOS",
+      "I:P Masquerena",
       "Salamangreat Sunlight Wolf"
-    ]
+    ],
+    "spells": ["GMX 55th Experiment Report"]
   },
   {
     "name": "Oviraptor",
@@ -37,15 +50,32 @@
     "moves": [
       ["Souleating Oviraptor", "MonsterZone"],
       ["Miscellaneousaurus", "Hand"],
+      ["Miscellaneousaurus", "Grave"],
+      ["Miscellaneousaurus", "Removed"],
       ["Returned Dino Daneen", "MonsterZone"],
-      ["GMX Suppression Squad", "MonsterZone"],
+      ["GMX Partner Selandea", "Hand"],
+      ["Souleating Oviraptor", "Grave"],
       ["Evolved Daneen", "MonsterZone"],
       ["GMX Applied Experiment #55", "Hand"],
-      ["GMX - ALLOS", "MonsterZone"]
+      ["GMX Partner Selandea", "MonsterZone"],
+      ["Returned Dino Daneen", "MonsterZone"],
+      ["Cross-Sheep", "MonsterZone"],
+      ["GMX Applied Experiment #55", "SpellZone"],
+      ["GMX - ALLOS", "MonsterZone"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["Souleating Oviraptor", "MonsterZone"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["GMX Partner Selandea", "MonsterZone"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["Miscellaneousaurus", "MonsterZone"],
+      ["GMX Partner Selandea", "Hand"],
+      ["Evolzar Dolkka", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"]
     ],
     "board": [
-      "Evolved Daneen",
-      "GMX - ALLOS"
+      "Salamangreat Sunlight Wolf",
+      "Evolzar Dolkka",
+      "I:P Masquerena"
     ]
   },
   {
@@ -61,14 +91,16 @@
     "moves": [
       ["GMX Researcher Selande", "MonsterZone"],
       ["Returned Dino Daneen", "MonsterZone"],
+      ["GMX Suppression Squad", "Hand"],
       ["GMX Suppression Squad", "MonsterZone"],
       ["Miscellaneousaurus", "Grave"],
+      ["GMX Suppression Squad", "Grave"],
       ["Evolved Daneen", "MonsterZone"],
       ["GMX Applied Experiment #55", "Hand"],
       ["Cross-Sheep", "MonsterZone"],
       ["GMX - ALLOS", "MonsterZone"],
-      ["Miscellaneousaurus", "MonsterZone"],
       ["Evolved Daneen", "MonsterZone"],
+      ["Miscellaneousaurus", "MonsterZone"],
       ["Promethean Princess, Bestower of Flames", "MonsterZone"],
       ["GMX Researcher Selande", "MonsterZone"],
       ["GMX 55th Experiment Report", "Hand"],
@@ -82,7 +114,8 @@
       "Salamangreat Sunlight Wolf",
       "GMX - ALLOS",
       "I:P Masquerena"
-    ]
+    ],
+    "spells": ["GMX 55th Experiment Report"]
   },
   {
     "name": "Miscellaneousaurus into Dolkka",
@@ -103,10 +136,14 @@
       ["GMX Suppression Squad", "MonsterZone"],
       ["Miscellaneousaurus", "Grave"],
       ["Evolved Daneen", "MonsterZone"],
+      ["GMX Applied Experiment #55", "Hand"],
       ["Cross-Sheep", "MonsterZone"],
       ["GMX - ALLOS", "MonsterZone"],
+      ["Evolved Daneen", "MonsterZone"],
       ["Miscellaneousaurus", "MonsterZone"],
       ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["GMX 55th Experiment Report", "Hand"],
       ["Salamangreat Sunlight Wolf", "MonsterZone"],
       ["Miscellaneousaurus", "MonsterZone"],
       ["GMX Researcher Selande", "Hand"],
@@ -117,6 +154,124 @@
       "Salamangreat Sunlight Wolf",
       "GMX - ALLOS",
       "Evolzar Dolkka"
-    ]
+    ],
+    "spells": ["GMX 55th Experiment Report"]
+  },
+  {
+    "name": "Selande with two Level 4 excavations",
+    "draw": "Miscellaneousaurus",
+    "hand": [
+      "GMX Researcher Selande",
+      "Returned Dino Daneen",
+      "Returned Dino Daneen",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["Returned Dino Daneen", "MonsterZone"],
+      ["GMX Suppression Squad", "Hand"],
+      ["GMX Suppression Squad", "MonsterZone"],
+      ["Miscellaneousaurus", "Grave"],
+      ["GMX Suppression Squad", "Grave"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["GMX Applied Experiment #55", "Hand"],
+      ["Cross-Sheep", "MonsterZone"],
+      ["GMX Applied Experiment #55", "SpellZone"],
+      ["Miscellaneousaurus", "Grave"],
+      ["GMX - ALLOS", "MonsterZone"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["Miscellaneousaurus", "MonsterZone"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["GMX 55th Experiment Report", "Hand"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["Miscellaneousaurus", "MonsterZone"],
+      ["GMX Researcher Selande", "Hand"],
+      ["Evolzar Dolkka", "MonsterZone"],
+      ["GMX 55th Experiment Report", "SpellZone"]
+    ],
+    "board": [
+      "Salamangreat Sunlight Wolf",
+      "GMX - ALLOS",
+      "Evolzar Dolkka"
+    ],
+    "spells": ["GMX 55th Experiment Report"]
+  },
+  {
+    "name": "Applied into Partner and Dolkka",
+    "draw": "Miscellaneousaurus",
+    "hand": [
+      "GMX Applied Experiment #55",
+      "Returned Dino Daneen",
+      "Returned Dino Daneen",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      ["GMX Applied Experiment #55", "SpellZone"],
+      ["Miscellaneousaurus", "Grave"],
+      ["GMX - ALLOS", "MonsterZone"],
+      ["Miscellaneousaurus", "Removed"],
+      ["Returned Dino Daneen", "MonsterZone"],
+      ["GMX Researcher Selande", "Hand"],
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["GMX Suppression Squad", "MonsterZone"],
+      ["Miscellaneousaurus", "Grave"],
+      ["GMX Suppression Squad", "Grave"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["GMX Partner Selandea", "Hand"],
+      ["Cross-Sheep", "MonsterZone"],
+      ["GMX Partner Selandea", "MonsterZone"],
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["Miscellaneousaurus", "MonsterZone"],
+      ["GMX 55th Experiment Report", "Hand"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["GMX Partner Selandea", "MonsterZone"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["Miscellaneousaurus", "MonsterZone"],
+      ["GMX Partner Selandea", "Hand"],
+      ["Evolzar Dolkka", "MonsterZone"],
+      ["GMX 55th Experiment Report", "SpellZone"]
+    ],
+    "board": [
+      "Salamangreat Sunlight Wolf",
+      "GMX - ALLOS",
+      "GMX Researcher Selande",
+      "Evolzar Dolkka"
+    ],
+    "spells": ["GMX 55th Experiment Report"]
+  },
+  {
+    "name": "Selande with Applied already in hand",
+    "hand": [
+      "GMX Researcher Selande",
+      "GMX Applied Experiment #55",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["Returned Dino Daneen", "MonsterZone"],
+      ["GMX Suppression Squad", "Hand"],
+      ["GMX Suppression Squad", "MonsterZone"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["GMX 55th Experiment Report", "Hand"],
+      ["Cross-Sheep", "MonsterZone"],
+      ["GMX Applied Experiment #55", "SpellZone"],
+      ["GMX - ALLOS", "MonsterZone"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["GMX 55th Experiment Report", "SpellZone"]
+    ],
+    "board": [
+      "Salamangreat Sunlight Wolf",
+      "GMX - ALLOS",
+      "I:P Masquerena"
+    ],
+    "spells": ["GMX 55th Experiment Report"]
   }
 ]
