@@ -2633,6 +2633,159 @@ internal sealed class DarkTimeWizardChecks
             "preserve the Dark return while setting all available defenses");
     }
 
+    private ClientCard FishermanRemoval(bool negated)
+    {
+        var fisherman = Place(Fisherman, CardLocation.MonsterZone, 3);
+        var target = Place(92990170, CardLocation.MonsterZone, 0, 1); // Alditia
+        Check(_ai.OnSelectEffectYn(fisherman, Fisherman * 16 + 1), "use Fisherman's field trigger on Alditia");
+        Chain(fisherman, Fisherman * 16 + 1);
+        Check(Pick(HintMsg.Destroy, target) == target, "select the offered opposing monster");
+        _duel.CurrentChainInfo.Last().Targets.Add(target);
+        _duel.ChainTargets.Add(target);
+        End(negated);
+        Enemy.MonsterZone[0] = null;
+        target.Location = negated ? CardLocation.Extra : CardLocation.Grave;
+        if (negated) Enemy.ExtraDeck.Add(target); // Alditia can leave for the Extra Deck on its own.
+        else Enemy.Graveyard.Add(target);
+        return fisherman;
+    }
+
+    private enum FishermanLine
+    {
+        Fresh, HandTrigger, EnemyTrigger, Removed, Negated, SpentKnight, Crossout, DrollPending,
+        DrollResolved, NoSpellTrap, NoKnight, NewTurn
+    }
+
+    private void PantherAfterFisherman(FishermanLine line)
+    {
+        _duel.Player = 1;
+        var panther = Place(Panther, CardLocation.MonsterZone);
+        var original = Place(Knight, CardLocation.MonsterZone, 1);
+        Place(Queen, CardLocation.MonsterZone, 2);
+        if (line == FishermanLine.HandTrigger)
+        {
+            var enemy = Place(92990170, CardLocation.MonsterZone, 0, 1);
+            Chain(enemy, enemy.Id * 16);
+            var hand = Place(Fisherman, CardLocation.Hand);
+            Chain(hand, Fisherman * 16);
+            Bot.Hand.Remove(hand);
+            hand.Location = CardLocation.MonsterZone;
+            hand.Sequence = 3;
+            Bot.MonsterZone[3] = hand;
+            End();
+        }
+        else if (line == FishermanLine.EnemyTrigger)
+        {
+            Chain(Place(Fisherman, CardLocation.MonsterZone, 0, 1), Fisherman * 16 + 1);
+            End(true);
+        }
+        else if (line != FishermanLine.Fresh)
+            FishermanRemoval(line == FishermanLine.Negated);
+
+        Place(15610297, CardLocation.MonsterZone, 1, 1); // Vijam
+        if (line == FishermanLine.SpentKnight)
+        {
+            Chain(original, Knight * 16 + 1);
+            End(true);
+        }
+        if (line == FishermanLine.Crossout)
+        {
+            Chain(Card(65681983, CardLocation.SpellZone, 1));
+            _duel.SolvingChainIndex = 1;
+            var revealed = Card(Knight, CardLocation.Removed, 1);
+            Enemy.Banished.Add(revealed);
+            _ai.OnMove(revealed, 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
+            End();
+        }
+        if (line == FishermanLine.NoSpellTrap)
+            foreach (int id in new[] { Dark, Magic, Box, Robber, Sleepy, Dice })
+                while (Bot.HasInDeck(id)) Place(id, CardLocation.Grave);
+        if (line == FishermanLine.NoKnight)
+            while (Bot.HasInDeck(Knight)) Place(Knight, CardLocation.Grave);
+        if (line == FishermanLine.NewTurn)
+        {
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        var sheep = Token(4, Sheep);
+        if (line == FishermanLine.DrollPending || line == FishermanLine.DrollResolved)
+        {
+            Chain(Card(Droll, CardLocation.Grave, 1), Droll * 16);
+            if (line == FishermanLine.DrollResolved) End();
+        }
+        Check(_ai.OnSelectEffectYn(panther, Panther * 16), "use Panther into a visible threat after " + line);
+        Chain(panther, Panther * 16);
+        Check(Pick(HintMsg.Release, original, sheep) == sheep, "pay the Sheep to open a zone for Panther");
+        Bot.MonsterZone[4] = null;
+        if (line != FishermanLine.NoSpellTrap)
+            Check(_ai.OnSelectOption(new[] { Panther * 16 + 3, Panther * 16 + 2 }) == 1, "recruit a monster with Panther");
+        _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        var offers = new List<ClientCard> { Card(Jinzo), Card(Fisherman) };
+        if (Bot.HasInDeck(Knight)) offers.Add(Card(Knight));
+        bool live = line == FishermanLine.Removed || line == FishermanLine.Negated;
+        Check(Pick(HintMsg.SpSummon, offers.ToArray()).Id == (live ? Knight : Fisherman),
+            "prefer Knight only after spending our own removal with a live search remaining under " + line);
+        End();
+        if (!live) return;
+        var knight = Place(Knight, CardLocation.MonsterZone, 4);
+        Check(_ai.OnSelectEffectYn(knight, Knight * 16 + 1), "the newly recruited Knight can search");
+        Chain(knight, Knight * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        var pair = _ai.OnSelectCard(new[] { Card(Robber), Card(Box), Card(Dark), Card(Sleepy) },
+            1, 2, HintMsg.AddToHand, false);
+        Check(pair.Count == 2 && pair[0].Id != pair[1].Id, "Knight takes two distinct listed spells or traps");
+        foreach (var card in pair) Place(card.Id, CardLocation.Hand);
+        Check(Bot.Hand.Contains(Pick(HintMsg.Discard, Bot.Hand.ToArray())), "discard from the actual Knight adds");
+        End();
+    }
+
+    private enum FishermanCost { Returning, Negated, Revived, Threatened, Disabled, Sole }
+
+    private void ReturningFisherman(FishermanCost line)
+    {
+        _duel.Player = 1;
+        var magic = Place(Magic, CardLocation.SpellZone);
+        magic.Position = (int)CardPosition.FaceDownDefence;
+        var fisherman = FishermanRemoval(line == FishermanCost.Negated);
+        if (line == FishermanCost.Revived)
+        {
+            Bot.MonsterZone[3] = null;
+            fisherman.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(fisherman);
+            _ai.OnMove(fisherman, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+            Bot.Graveyard.Remove(fisherman);
+            fisherman.Location = CardLocation.MonsterZone;
+            Bot.MonsterZone[3] = fisherman;
+            _ai.OnMove(fisherman, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        }
+        if (line == FishermanCost.Disabled) Set(fisherman, "Disabled", 1);
+        var own = new List<ClientCard> { fisherman };
+        if (line != FishermanCost.Sole)
+        {
+            var knight = Place(Knight, CardLocation.MonsterZone);
+            Chain(knight, Knight * 16 + 1);
+            End(true);
+            own.Add(knight);
+        }
+        var vijam = Place(15610297, CardLocation.MonsterZone, 1, 1);
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        if (line == FishermanCost.Threatened) OpposingTarget(4178474, fisherman);
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16), "start Last in the opposing Battle Phase after " + line);
+        magic.Position = (int)CardPosition.FaceUpAttack;
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        var exceed = Bot.ExtraDeck.First(c => c.Id == Exceed);
+        var fusions = own.Count == 1 ? new[] { exceed } : new[] { Bot.ExtraDeck.First(c => c.Id == Queen), exceed };
+        Check(Pick(HintMsg.SpSummon, fusions) == exceed
+            && Pick(HintMsg.FusionMaterial, own.Concat(new[] { vijam }).ToArray()) == vijam,
+            "consume Vijam as Red-Eyes for Exceed");
+        Check(Pick(HintMsg.FusionMaterial, own.ToArray()) == (line == FishermanCost.Returning ? own[1] : fisherman),
+            "save a returning Fisherman only as the tie-break for " + line);
+        End();
+    }
+
     private enum KnightLine { Normal, NegateQueen, NoQueen, NegatePanther, WithDeployment, DuplicateLast }
 
     private void KnightWithLast(KnightLine line)
@@ -2954,6 +3107,10 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.Normal);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NegateQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NegatePanther);
+        foreach (FishermanLine line in Enum.GetValues(typeof(FishermanLine)))
+            new DarkTimeWizardChecks().PantherAfterFisherman(line);
+        foreach (FishermanCost line in Enum.GetValues(typeof(FishermanCost)))
+            new DarkTimeWizardChecks().ReturningFisherman(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

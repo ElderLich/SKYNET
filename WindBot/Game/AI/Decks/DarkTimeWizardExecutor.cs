@@ -62,6 +62,8 @@ namespace WindBot.Game.AI.Decks
         private bool _rocketUsed;
         private bool _robberSetUsed;
         private bool _deploymentUsed;
+        private bool _fishermanUsed;
+        private ClientCard _returningFisherman;
         private ChainInfo _fusionLink;
         private int _fusionId;
 
@@ -73,7 +75,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Dice, UseDice);
             AddExecutor(ExecutorType.Activate, CardId.LastTimeMagic, () => (Duel.Player == 1 ||
                 Card.Location == CardLocation.Grave || Respond()) && UseLastTimeMagic());
-            AddExecutor(ExecutorType.Activate, CardId.Fisherman, () => Ready() && Enemy.GetMonsterCount() > 0);
+            AddExecutor(ExecutorType.Activate, CardId.Fisherman, () => Ready() && Enemy.GetMonsterCount() > 0
+                && (Card.Location != CardLocation.MonsterZone || !_fishermanUsed));
             AddExecutor(ExecutorType.Activate, CardId.Jinzo, () => Ready() && Enemy.GetSpellCount() > 0);
             // Chain Sleepy first so Robber can revive Knight before we fill the remaining zones.
             AddExecutor(ExecutorType.Activate, CardId.Sleepy, () => Duel.CurrentChain.Count != 0
@@ -153,6 +156,8 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             _searched = _returnDark = _flipped = _knightSearch = _rocketUsed = _robberSetUsed = _deploymentUsed = false;
+            _fishermanUsed = false;
+            _returningFisherman = null;
             _fusionLink = null;
         }
 
@@ -168,6 +173,8 @@ namespace WindBot.Game.AI.Decks
                 _robberSetUsed = true;
             if (card.IsCode(CardId.Deployment))
                 _deploymentUsed = true;
+            if (card.IsCode(CardId.Fisherman) && card.Location == CardLocation.MonsterZone)
+                _fishermanUsed = true;
             // With only one legal mode, the core need not send SELECT_OPTION.
             // A negated search still spends that mode, but does not book the return.
             if (card.IsCode(CardId.Dark))
@@ -175,6 +182,13 @@ namespace WindBot.Game.AI.Decks
                 if (_searched) _flipped = true;
                 else if (_flipped || Bot.GetMonsterCount() + Enemy.GetMonsterCount() == 0) _searched = true;
             }
+        }
+
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
+        {
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (card == _returningFisherman && (currentControler != 0 || currentLocation != (int)CardLocation.MonsterZone))
+                _returningFisherman = null;
         }
 
         public override void OnChainEnd()
@@ -343,6 +357,7 @@ namespace WindBot.Game.AI.Decks
                     choices.AddRange(own.Where(c => c.CurrentCode == CardId.RedEyes).Take(1));
                 if (choices.Count < 2)
                     choices.AddRange(own.Where(MentionsDark).Except(choices).OrderBy(MaterialCost)
+                        .ThenBy(c => c == _returningFisherman && c.IsFaceup())
                         .ThenByDescending(c => c.Location == CardLocation.Hand).Take(1));
             }
             else
@@ -517,6 +532,12 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             base.OnChainSolved(chainIndex);
+            // Only a resolved destruction effect registers the End Phase return.
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Fisherman)
+                && link.ActivateLocation == CardLocation.MonsterZone && !Duel.IsCurrentSolvingChainNegated()
+                && link.RelatedCard.Location == CardLocation.MonsterZone && link.RelatedCard.IsFaceup() && !link.RelatedCard.IsDisabled())
+                _returningFisherman = link.RelatedCard;
             // A higher link may have changed the number of open monster zones.
             if (chainIndex > 1 && chainIndex <= Duel.CurrentChainInfo.Count)
             {
@@ -918,6 +939,13 @@ namespace WindBot.Game.AI.Decks
                         return Prefer(cards, min, max, CardId.Sheep, CardId.Wizard, CardId.Jinzo, _CardId.AshBlossom,
                             CardId.Fisherman, CardId.Knight, CardId.Rocket, CardId.RedEyes);
                     if (hint == HintMsg.ToGrave) return Prefer(cards, min, max, CardId.Robber, CardId.Box, CardId.Dark);
+                    // A second Fisherman cannot destroy again this turn.
+                    if (hint == HintMsg.SpSummon && Duel.Player == 1 && _fishermanUsed && !_knightSearch
+                        && DefaultCheckWhetherBotCanSearch() && !DefaultCheckWhetherCardIdIsNegated(CardId.Knight)
+                        && !PendingEnemyLinks().Any(c => c.IsActivateCode(_CardId.LockBird))
+                        && Bot.HasInDeck(CardId.Dark, CardId.Sleepy, CardId.LastTimeMagic, CardId.Robber, CardId.Box, CardId.Dice)
+                        && cards.Any(c => c.Controller == 0 && c.IsCode(CardId.Knight)))
+                        return Prefer(cards, min, max, CardId.Knight);
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, Recruits());
                     break;
                 case CardId.Knight:
