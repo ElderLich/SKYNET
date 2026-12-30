@@ -3094,6 +3094,60 @@ internal static class GMXChecks
             "Keep ALLOS, Oviraptor and any spare Misc when fusing VELOX, window " + window);
     }
 
+    private static void ResolveImperm(Fixture f, int column, int hint)
+    {
+        var imperm = f.Enemy(column, C.InfiniteImpermanence, L.SpellZone);
+        f.Resolve(imperm);
+        f.Target(f.Add(C.Squad, L.MonsterZone, column == 2 ? 0 : column));
+        if (hint != 0) f.AI.OnHintZone(1, hint);
+        f.End();
+        f.Move(imperm, L.Grave);
+    }
+
+    private static void SpellColumns()
+    {
+        // Case 704. The zone hint uses the full field bitmap. The executor
+        // receives the local five-bit mask and the card ID may be absent.
+        const uint center = 1024;
+        const uint left = 512;
+        const uint right = 2048;
+        const uint outer = 4096;
+        var f = new Fixture(2);
+        ResolveImperm(f, 2, 1024);
+        Check(f.AI.OnSelectPlace(0, 1, center | left) == left,
+            "The public Imperm hint 1024 blocks the default center spell column");
+        Check(f.AI.OnSelectPlace(C.Applied, 1, center | right) == right,
+            "Place Applied away from the resolved Imperm");
+        Check(f.AI.OnSelectPlace(C.Report, 1, center) == center,
+            "Do not invent an unoffered spell column when only the blocked one is legal");
+        Check(f.AI.OnSelectPlace(0, 1, (center | left) << 16) == center << 16,
+            "Leave opposing spell placement unchanged");
+        Check(f.AI.OnSelectPlace(C.Allos, 1, Zones.z2 | Zones.z4) == Zones.z2,
+            "A blocked spell column does not change monster placement");
+        Check(f.AI.Executor.OnSelectPlace(0, 0, L.FieldZone, Zones.FieldZone) == 0,
+            "Keep the Field Zone outside the five spell columns");
+        ResolveImperm(f, 1, 512);
+        Check(f.AI.OnSelectPlace(C.Dig, 1, right | outer) == outer,
+            "Mirror opposing column 1 to our column 3");
+        Check(f.AI.OnSelectPlace(0, 1, center | right | outer) == outer,
+            "Avoid both active Imperm columns using only the supplied placements");
+        Check(f.AI.OnSelectPlace(0, 1, left | right) == left,
+            "Keep our own column 1 legal after the opposing column 1 hint");
+        Check(f.AI.OnSelectPlace(0, 1, center | right) == center,
+            "Keep the ordinary fallback if every offered spell column is blocked");
+        f.Turn(3, 1);
+        Check(f.AI.OnSelectPlace(0, 1, center | left) == center,
+            "Clear both spell restrictions at the start of the next turn");
+        f = new Fixture(2);
+        ResolveImperm(f, 3, 2048);
+        Check(f.AI.OnSelectPlace(0, 1, left | outer) == outer,
+            "Mirror opposing column 3 to our column 1");
+        f = new Fixture(2);
+        ResolveImperm(f, 2, 0);
+        Check(f.AI.OnSelectPlace(C.Applied, 1, center | left) == center,
+            "An Imperm without a column hint does not reserve a spell zone");
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -3192,6 +3246,7 @@ internal static class GMXChecks
         MiscResponse(C.EffectVeiler, true);
         foreach (DrollPayoff window in Enum.GetValues(typeof(DrollPayoff)))
             AppliedUnderDroll(window);
+        SpellColumns();
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

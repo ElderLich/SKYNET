@@ -878,6 +878,16 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
+            if (player == 0 && location == CardLocation.SpellZone)
+            {
+                // OnHintZone already mirrors resolved Impermanence columns
+                // to our side. Keep the usual order among the legal choices.
+                int offered = available & Zones.SpellZones;
+                int safe = offered;
+                foreach (int column in infiniteImpermanenceNegatedColumns)
+                    safe &= ~(1 << column);
+                if (safe != 0 && safe != offered) return safe;
+            }
             if (player == 0 && location == CardLocation.MonsterZone)
             {
                 int sheep = pendingSheepZones;
