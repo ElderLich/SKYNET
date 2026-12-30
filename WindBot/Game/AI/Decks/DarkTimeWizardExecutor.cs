@@ -141,6 +141,20 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
+        {
+            if (player == 0 && location == CardLocation.SpellZone)
+            {
+                // GameAI supplies the five local bits, sometimes without a card
+                // hint. Only a resolved Impermanence zone hint marks a column.
+                int safe = available & Zones.SpellZones;
+                foreach (int column in infiniteImpermanenceNegatedColumns)
+                    safe &= ~(1 << column);
+                if (safe != 0 && safe != available) return safe;
+            }
+            return base.OnSelectPlace(cardId, player, location, available);
+        }
+
         private bool CanSetFifthDefense()
         {
             return Bot.GetSpellCountWithoutField() == 4 && Field(CardId.Panther) && Field(CardId.Knight) && Field(CardId.Queen)

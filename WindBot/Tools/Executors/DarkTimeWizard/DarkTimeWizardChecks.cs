@@ -2997,6 +2997,110 @@ internal sealed class DarkTimeWizardChecks
             "hold duplicate Sleepy at four sets on a full monster board");
     }
 
+    private enum ImpermResult { Column, FromHand, Negated }
+
+    private void ImpermColumn(int player, int sequence, ImpermResult result, int targetSlot = 0)
+    {
+        const int Imperm = 10045474;
+        var owner = _duel.Fields[player];
+        var target = _duel.Fields[1 - player].MonsterZone[targetSlot];
+        var trap = owner.SpellZone[sequence] ?? Place(player == 0 ? Imperm : 0, result == ImpermResult.FromHand ?
+            CardLocation.Hand : CardLocation.SpellZone, sequence, player);
+        if (result == ImpermResult.FromHand)
+        {
+            owner.Hand.Remove(trap);
+            owner.SpellZone[sequence] = trap;
+            trap.Location = CardLocation.SpellZone;
+            _ai.OnMove(trap, player, (int)CardLocation.Hand, player, (int)CardLocation.SpellZone);
+        }
+        // Only the activated card becomes public. The core sends a zone hint on a successful set copy.
+        if (player == 1) trap.SetId(Imperm);
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        Chain(trap, Imperm * 16);
+        _duel.CurrentChainInfo.Last().Targets.Add(target);
+        _duel.ChainTargets.Add(target);
+        _duel.SolvingChainIndex = 1;
+        if (result == ImpermResult.Column) _ai.OnHintZone(player, 0x100 << sequence);
+        End(result == ImpermResult.Negated);
+        owner.SpellZone[sequence] = null;
+        trap.Location = CardLocation.Grave;
+        owner.Graveyard.Add(trap);
+        _ai.OnMove(trap, player, (int)CardLocation.SpellZone, player, (int)CardLocation.Grave);
+    }
+
+    private void PlaceAfterImperm()
+    {
+        // S_508882344, actions 46-51. GameAI receives raw place bits 8-12 for our Spell/Trap zones.
+        Place(Queen, CardLocation.MonsterZone);
+        Place(0, CardLocation.SpellZone, 0, 1);
+        Place(0, CardLocation.SpellZone, 2, 1);
+        Check(_ai.OnSelectPlace(0, 1, 0x1f00u) == 0x400u, "unidentified backrow alone does not close a column");
+        ImpermColumn(1, 2, ImpermResult.Column);
+        Check(_ai.OnSelectPlace(Sleepy, 1, 0x1f00u) == 0x200u && _ai.OnSelectPlace(0, 1, 0x1f00u) == 0x200u,
+            "place Sleepy outside the resolved center column even with an empty card hint");
+        Check(_ai.OnSelectPlace(Magic, 1, 0x400u) == 0x400u,
+            "keep the only legal Spell/Trap zone when it is marked");
+        Check(_ai.OnSelectPlace(Queen, 1, 0x1eu) == 0x4u && _ai.OnSelectPlace(0, 1, 0x1e000000u) == 0x4000000u,
+            "leave monster and opposing Spell/Trap placement unchanged");
+        Place(Knight, CardLocation.MonsterZone, 1);
+        ImpermColumn(1, 3, ImpermResult.Column, 1);
+        Check(_ai.OnSelectPlace(Dark, 1, 0x1f00u) == 0x800u,
+            "avoid both the center and our column one after enemy column three resolves");
+        Check(_ai.OnSelectPlace(0, 1, 0x600u) == 0x400u, "fall back to legal placement when every offer is marked");
+        _duel.Turn++;
+        _duel.Player = 1;
+        _ai.OnNewTurn();
+        Check(_ai.OnSelectPlace(0, 1, 0x1f00u) == 0x400u, "the center column is available again next turn");
+    }
+
+    private void ImpermPlacementControl(int player, ImpermResult result)
+    {
+        Place(player == 0 ? BlueEyes : Queen, CardLocation.MonsterZone, 0, 1 - player);
+        ImpermColumn(player, player == 0 ? 1 : 2, result);
+        Check(player == 0 ? _ai.OnSelectPlace(0, 1, 0xa00u) == 0x800u
+            : _ai.OnSelectPlace(0, 1, 0x1f00u) == 0x400u,
+            player == 0 ? "our own set Imperm uses its actual column without mirroring"
+                : "no column is marked by an unhinted Imperm after " + result);
+    }
+
+    private void LastAboveImperm()
+    {
+        var knight = Place(Knight, CardLocation.MonsterZone);
+        var partner = Place(Fisherman, CardLocation.Hand);
+        var last = Place(Magic, CardLocation.Hand);
+        var trap = Place(0, CardLocation.SpellZone, 2, 1);
+        trap.SetId(10045474);
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        Chain(trap, 10045474 * 16);
+        _duel.CurrentChainInfo.Last().Targets.Add(knight);
+        _duel.ChainTargets.Add(knight);
+        Check(_ai.OnSelectChain(new[] { last }, new[] { Magic * 16 }, new[] { false }) == 0
+            && _ai.OnSelectPlace(Magic, 1, 0x1f00u) == 0x400u,
+            "Last can resolve in the same column above a pending set Imperm");
+        Bot.Hand.Remove(last);
+        last.Location = CardLocation.SpellZone;
+        last.Sequence = 2;
+        Bot.SpellZone[2] = last;
+        Chain(last, Magic * 16);
+        _duel.SolvingChainIndex = 2;
+        var queen = Bot.ExtraDeck.First(c => c.Id == Queen);
+        Check(Pick(HintMsg.SpSummon, queen) == queen && Pick(HintMsg.FusionMaterial, partner, knight) == knight
+            && Pick(HintMsg.FusionMaterial, partner) == partner, "take Knight away from Imperm into Queen");
+        Bot.MonsterZone[0] = null;
+        Bot.Hand.Remove(partner);
+        knight.Location = partner.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(knight);
+        Bot.Graveyard.Add(partner);
+        SpecialSummon(Place(Queen, CardLocation.MonsterZone));
+        End(); // The lower link lost its target and emitted no zone hint.
+        Bot.SpellZone[2] = Enemy.SpellZone[2] = null;
+        last.Location = trap.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(last);
+        Enemy.Graveyard.Add(trap);
+        Check(_ai.OnSelectPlace(Sleepy, 1, 0x1f00u) == 0x400u,
+            "a lost Imperm target leaves no lasting column restriction");
+    }
+
     private ClientCard FishermanRemoval(bool negated)
     {
         var fisherman = Place(Fisherman, CardLocation.MonsterZone, 3);
@@ -3478,6 +3582,11 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().QueenAfterKnightSave(line);
         foreach (DefenseMenu menu in Enum.GetValues(typeof(DefenseMenu)))
             new DarkTimeWizardChecks().DefenseBeforeDuplicates(menu);
+        new DarkTimeWizardChecks().PlaceAfterImperm();
+        new DarkTimeWizardChecks().ImpermPlacementControl(0, ImpermResult.Column);
+        new DarkTimeWizardChecks().ImpermPlacementControl(1, ImpermResult.FromHand);
+        new DarkTimeWizardChecks().ImpermPlacementControl(1, ImpermResult.Negated);
+        new DarkTimeWizardChecks().LastAboveImperm();
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);
