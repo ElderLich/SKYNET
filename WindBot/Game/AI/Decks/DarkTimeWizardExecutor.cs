@@ -89,6 +89,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Knight, () => Ready() && Card.Location == CardLocation.Hand
                 && (Hand(CardId.Dark) || Hand(CardId.Rocket) || Hand(CardId.Sleepy) || Hand(CardId.LastTimeMagic)));
             AddExecutor(ExecutorType.Activate, CardId.Deployment, () => Ready() && DeployRedEyes());
+            AddExecutor(ExecutorType.Summon, CardId.Panther, () => FreeMainZones() == 5 && LeadWithPanther());
             AddExecutor(ExecutorType.Activate, CardId.Sleepy, UseSleepy);
             // Rocket normally survives each wipe and can be tributed for Exceed afterwards.
             AddExecutor(ExecutorType.Activate, CardId.Rocket, () => Ready() &&
@@ -119,6 +120,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Box, DefaultSpellSet);
             AddExecutor(ExecutorType.SpellSet, CardId.Robber, DefaultSpellSet);
             AddExecutor(ExecutorType.SpellSet, CardId.Sleepy, DefaultSpellSet);
+            AddExecutor(ExecutorType.SpellSet, () => Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence)
+                && Bot.GetSpellCountWithoutField() == 4 && Field(CardId.Panther) && Field(CardId.Knight) && Field(CardId.Queen)
+                && Bot.HasInSpellZone(CardId.LastTimeMagic) && Bot.HasInSpellZone(CardId.Robber) && Bot.HasInSpellZone(CardId.Sleepy));
             FinishRoutes();
         }
 
@@ -380,6 +384,25 @@ namespace WindBot.Game.AI.Decks
                 .Any(c => c.ActivatePlayer == 0 && c.ActivateLocation == CardLocation.SpellZone && c.IsActivateCode(id));
         }
 
+        private bool LeadWithPanther()
+        {
+            return Duel.Player == 0 && !EnemyBoard() && !_searched && !_knightSearch
+                && !Hand(CardId.Knight) && !Hand(CardId.Dark) && !Hand(CardId.LastTimeMagic)
+                && Hand(CardId.Sleepy) && Bot.GetSpellCountWithoutField() < 5 && !ActiveSpellLock()
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Sleepy) && !DefaultCheckWhetherCardIdIsNegated(CardId.Panther)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Knight) && !DefaultCheckWhetherCardIdIsNegated(CardId.Dark)
+                && Searchable(CardId.Knight) && Bot.HasInDeck(CardId.Dark) && Bot.HasInDeck(CardId.Robber)
+                && Bot.HasInDeck(CardId.LastTimeMagic) && Bot.HasInExtra(CardId.Queen);
+        }
+
+        private bool PantherSheepBoard()
+        {
+            // After a four-Sheep opening one release leaves three, so Queen
+            // can still keep a token to protect the listed cards.
+            return Duel.Player == 0 && Field(CardId.Panther) && Field(CardId.Knight) && Grave(CardId.Sleepy)
+                && Bot.GetFaceupMonsters().Count(c => c.HasType(CardType.Token) && QueenMaterial(c)) >= 3;
+        }
+
         private bool UseSleepy()
         {
             if (!Ready() || FreeMainZones() < 1) return false;
@@ -392,6 +415,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return false;
                 if (_knightSearch || Hand(CardId.Knight) || Field(CardId.Sheep)) return false;
+                if (CurrentTiming != -1 && Hand(CardId.Panther) && FreeMainZones() == 5 && LeadWithPanther()) return false;
             }
             else if (Enemy.GetMonsterCount() == 0 && Duel.Phase != DuelPhase.End) return false;
             SelectSheepCount();
@@ -404,8 +428,10 @@ namespace WindBot.Game.AI.Decks
             int reserve = Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.Panther) ? 1 : 0;
             if (PendingSetCard(CardId.Robber, lowerLinks)) reserve++;
             int free = FreeMainZones();
+            int limit = Duel.Player == 0 && !_searched && !_knightSearch && Field(CardId.Panther)
+                && !EnemyBoard() && !Hand(CardId.Dark) && !Hand(CardId.LastTimeMagic) ? 4 : 3;
             // At one free zone the script summons directly without asking for a number.
-            AI.SelectNumber(free > 1 ? Math.Max(1, Math.Min(3, free - reserve)) : -1);
+            AI.SelectNumber(free > 1 ? Math.Max(1, Math.Min(limit, free - reserve)) : -1);
         }
 
         public override void OnChainSolved(int chainIndex)
@@ -554,6 +580,7 @@ namespace WindBot.Game.AI.Decks
         private bool PantherRecruit()
         {
             if (!Ready() || Duel.LastChainPlayer == 0) return false;
+            if (FreeMainZones() == 4 && LeadWithPanther()) return false;
             if (Duel.Player == 1 && Enemy.GetMonsterCount() == 0 && !Respond()) return false;
             return Live(CardId.Knight) || Live(CardId.Rocket) || Live(CardId.Jinzo) || Live(CardId.Fisherman);
         }
@@ -569,10 +596,15 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave)
+            {
+                if (PantherSheepBoard() && !Hand(CardId.LastTimeMagic) && Searchable(CardId.LastTimeMagic)
+                    && ((Hand(CardId.Dark) && CanSearchDark())
+                        || Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Dark)))) return false;
                 return !_robberSetUsed && !BackrowWipe() && Bot.GetSpellCountWithoutField() < 5 &&
                     (CanSetDark() || (Grave(CardId.Box) && !Field(CardId.Box)) || Grave(CardId.Sleepy)
                         || (Grave(CardId.LastTimeMagic) && Duel.Player == 1)
                         || Enemy.Graveyard.Any(RecoverableBackrow));
+            }
             if (Card.Location == CardLocation.SpellZone && BackrowWipe())
                 return FreeMainZones() > 0 && !PendingSetCard(CardId.Robber);
             return Enemy.GetMonsterCount() > 0 || (Duel.Player == 1 && Duel.Phase == DuelPhase.End);
@@ -580,6 +612,14 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanSetDark()
         {
+            if (_returnDark && PantherSheepBoard() && Hand(CardId.LastTimeMagic) && Grave(CardId.Dark))
+            {
+                // Reset Dark only when Last, Robber, Sleepy and the other
+                // defensive cards still fit. Otherwise keep its End Phase return.
+                int others = Bot.Hand.Count(c => !c.IsCode(CardId.LastTimeMagic, CardId.Robber, CardId.Sleepy)
+                    && (c.IsTrap() || c.HasType(CardType.QuickPlay)));
+                if (Bot.GetSpellCountWithoutField() + others <= 1) return true;
+            }
             // The search returns a copy in the End Phase. Leave it in the
             // grave so Rocket can send Reversal Box for Graverobber instead.
             return Bot.Graveyard.Count(c => c.IsCode(CardId.Dark)) > (_returnDark ? 1 : 0);
@@ -797,6 +837,8 @@ namespace WindBot.Game.AI.Decks
                     {
                         // The core can skip SELECT_OPTION when only search is legal.
                         _searched = _returnDark = true;
+                        if (PantherSheepBoard() && !Hand(CardId.LastTimeMagic) && cards.Any(c => c.IsCode(CardId.LastTimeMagic)))
+                            return Prefer(cards, min, max, CardId.LastTimeMagic);
                         // After an interrupted Knight, Queen can return the Dark
                         // sent for Rocket and Rocket itself. Keep that normal
                         // summon and set up Exceed on the opposing Battle Phase.

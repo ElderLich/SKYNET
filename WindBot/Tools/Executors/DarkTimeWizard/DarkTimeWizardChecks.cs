@@ -2045,6 +2045,163 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private MainPhase OpeningMenu(params ClientCard[] activations)
+    {
+        var main = _duel.MainPhase = new MainPhase { CanEndPhase = true };
+        foreach (var card in activations)
+        {
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
+            main.ActivableCards.Add(card);
+            main.ActivableDescs.Add(card.Id * 16 + (card.Location == CardLocation.Grave ? 1 : 0));
+        }
+        foreach (var card in Bot.Hand.Where(c => c.IsSpell() || c.IsTrap()))
+        {
+            card.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = main.SpellSetableCards.Count;
+            main.SpellSetableCards.Add(card);
+        }
+        return main;
+    }
+
+    private ClientCard[] MakeFourSheep(ClientCard sleepy, int start)
+    {
+        Bot.Hand.Remove(sleepy);
+        sleepy.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = sleepy;
+        Chain(sleepy, Sleepy * 16);
+        _duel.SolvingChainIndex = 1;
+        var counts = new[] { 1, 4, 3, 2, 1 };
+        Check(counts[_ai.OnAnnounceNumber(counts)] == 4, "choose four Sheep from the offered counts");
+        var tokens = Enumerable.Range(0, 4).Select(i => Token(start + i, Sheep + i)).ToArray();
+        End();
+        Bot.SpellZone[0] = null;
+        sleepy.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(sleepy);
+        return tokens;
+    }
+
+    private void PantherAndSleepy(bool overflow)
+    {
+        _duel.Turn = 1;
+        var sleepy = Place(Sleepy, CardLocation.Hand);
+        var panther = Place(Panther, CardLocation.Hand);
+        Place(Duster, CardLocation.Hand);
+        var filler = Place(overflow ? 24224830 : 14558127, CardLocation.Hand);
+        Place(10045474, CardLocation.Hand);
+        var main = OpeningMenu(sleepy);
+        main.SummonableCards.Add(panther);
+        if (!overflow) main.SummonableCards.Add(filler);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 0,
+            "PASO 2669 normal summons Panther before activating Sleepy");
+        Bot.Hand.Remove(panther);
+        panther.Location = CardLocation.MonsterZone;
+        Bot.MonsterZone[0] = panther;
+        main = overflow ? OpeningMenu(sleepy) : OpeningMenu(panther, sleepy);
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == sleepy,
+            "fill the four remaining zones before releasing any hand monster");
+        var tokens = MakeFourSheep(sleepy, 1);
+        Check(_ai.OnSelectEffectYn(panther, Panther * 16), "start Panther on the full board");
+        Chain(panther, Panther * 16);
+        var costs = overflow ? tokens : new[] { filler }.Concat(tokens).ToArray();
+        Check(Pick(HintMsg.Release, costs) == tokens[0], "release a Sheep to free Knight's zone");
+        Bot.MonsterZone[1] = null;
+        Check(_ai.OnSelectOption(new[] { Panther * 16 + 3, Panther * 16 + 2 }) == 1,
+            "choose Panther's summon after paying the tribute");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, Card(Fisherman), Card(Knight)).Id == Knight, "use the freed slot for Knight");
+        var knight = Place(Knight, CardLocation.MonsterZone, 1);
+        End();
+        Chain(knight, Knight * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        var picks = _ai.OnSelectCard(new[] { Card(Magic), Card(Sleepy), Card(Dark), Card(Robber), Card(Box) },
+            1, 2, HintMsg.AddToHand, false);
+        Check(picks.Count == 2 && picks.Any(c => c.Id == Dark) && picks.Any(c => c.Id == Robber),
+            "Knight fetches Dark and Graverobber on the four-Sheep opening");
+        var dark = Place(Dark, CardLocation.Hand);
+        var robber = Place(Robber, CardLocation.Hand);
+        Check(Pick(HintMsg.Discard, Bot.Hand.ToArray()) == robber, "discard the reusable trap");
+        Bot.Hand.Remove(robber);
+        robber.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(robber);
+        End();
+        main = OpeningMenu(robber, dark);
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "search with Dark before resetting Sleepy or summoning Queen");
+        Bot.Hand.Remove(dark);
+        dark.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = dark;
+        Chain(dark, Dark * 16);
+        Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1, "preserve all three remaining Sheep");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Panther), Card(Magic)).Id == Magic,
+            "take Last on a full Panther board");
+        var magic = Place(Magic, CardLocation.Hand);
+        End();
+        Bot.SpellZone[0] = null;
+        dark.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(dark);
+        main = OpeningMenu(robber, magic);
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            "banish Graverobber before contact summoning Queen");
+        Chain(robber, Robber * 16 + 1);
+        Bot.Graveyard.Remove(robber);
+        robber.Location = CardLocation.Removed;
+        Bot.Banished.Add(robber);
+        _duel.SolvingChainIndex = 1;
+        var reset = Pick(HintMsg.Set, sleepy, dark);
+        Check(reset == (overflow ? sleepy : dark), overflow ? "reset Sleepy to leave Dark for its delayed return"
+            : "reset Dark immediately when all five cards can fit");
+        Bot.Graveyard.Remove(reset);
+        reset.Location = CardLocation.SpellZone;
+        reset.Position = (int)CardPosition.FaceDownDefence;
+        Bot.SpellZone[0] = reset;
+        End();
+        main = OpeningMenu(magic);
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon,
+            "keep Last for the opponent and contact summon Queen");
+        Check(Pick(HintMsg.FusionMaterial, panther, knight, tokens[1], tokens[2], tokens[3]) == tokens[1]
+            && Pick(HintMsg.FusionMaterial, knight, tokens[2], tokens[3], panther) == tokens[2],
+            "use two Sheep for Queen and leave one to protect the field");
+        _ai.CleanSelectMaterials();
+        _ai.OnSpSummoning();
+        Bot.MonsterZone[2] = Bot.MonsterZone[3] = null;
+        var queen = Place(Queen, CardLocation.MonsterZone, 2);
+        _ai.OnSpSummoned();
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var recovered = _ai.OnSelectCard(new[] { overflow ? dark : sleepy, robber }, 1, 2, HintMsg.AddToHand, false);
+        Check(recovered.Contains(robber) && recovered.Count == (overflow ? 1 : 2) && !recovered.Contains(dark),
+            overflow ? "Queen gets only Graverobber while Dark is reserved" : "Queen gets Sleepy and banished Graverobber");
+        foreach (var card in recovered)
+        {
+            Bot.Graveyard.Remove(card);
+            Bot.Banished.Remove(card);
+            card.Location = CardLocation.Hand;
+            Bot.Hand.Add(card);
+        }
+        End();
+        for (int slot = 1; slot < 5; slot++)
+        {
+            main = Bot.Hand.Contains(magic) ? OpeningMenu(magic) : OpeningMenu();
+            action = _ai.OnSelectIdleCmd(main);
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell, "use backrow slot " + (slot + 1));
+            var selected = main.SpellSetableCards[action.Index];
+            Bot.Hand.Remove(selected);
+            selected.Location = CardLocation.SpellZone;
+            selected.Position = (int)CardPosition.FaceDownDefence;
+            selected.Sequence = slot;
+            Bot.SpellZone[slot] = selected;
+        }
+        int[] expected = { Magic, Robber, Sleepy, 10045474, overflow ? 24224830 : Dark };
+        Check(expected.All(id => Bot.HasInSpellZone(id)), "keep all five intended interactions for the next turn");
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -2176,6 +2333,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().DarkBesideExceed(3000, false);
         new DarkTimeWizardChecks().WaitForJoey(Exceed);
         new DarkTimeWizardChecks().WaitForJoey(Fisherman);
+        new DarkTimeWizardChecks().PantherAndSleepy(false);
+        new DarkTimeWizardChecks().PantherAndSleepy(true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

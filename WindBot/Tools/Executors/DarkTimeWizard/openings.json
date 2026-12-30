@@ -297,5 +297,68 @@
       ["Last Time Magic", "Removed"]
     ],
     "board": ["Red-Eyes Black Dragon Exceed"]
+  },
+  {
+    "name": "PASO 2669 sets Dark and retrieves Sleepy with Queen",
+    "first": true,
+    "hand": [
+      "Sleepy Scapegoats",
+      "Swiftwind Panther Warrior",
+      "Harpie's Feather Duster",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Swiftwind Panther Warrior", "MonsterZone"],
+      ["Sleepy Scapegoats", "SpellZone"],
+      ["Sleepy Scapegoats", "Grave"],
+      ["Alligator's Dragon Knight", "MonsterZone"],
+      ["Foolish Graverobber", "Hand"],
+      ["Dark Time Wizard", "Hand"],
+      ["Foolish Graverobber", "Grave"],
+      ["Dark Time Wizard", "SpellZone"],
+      ["Last Time Magic", "Hand"],
+      ["Dark Time Wizard", "Grave"],
+      ["Foolish Graverobber", "Removed"],
+      ["Dark Time Wizard", "SpellZone"],
+      ["The Legendary Insect Queen", "MonsterZone"],
+      ["Sleepy Scapegoats", "Hand"],
+      ["Foolish Graverobber", "Hand"],
+      ["Last Time Magic", "SpellZone"]
+    ],
+    "board": ["Swiftwind Panther Warrior", "Alligator's Dragon Knight", "The Legendary Insect Queen", "Sacrificial Sheep Token"],
+    "spells": ["Last Time Magic", "Sleepy Scapegoats", "Foolish Graverobber", "Infinite Impermanence", "Dark Time Wizard"]
+  },
+  {
+    "name": "PASO 2669 leaves Dark for the End Phase with five other sets",
+    "first": true,
+    "hand": [
+      "Sleepy Scapegoats",
+      "Swiftwind Panther Warrior",
+      "Harpie's Feather Duster",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Swiftwind Panther Warrior", "MonsterZone"],
+      ["Sleepy Scapegoats", "SpellZone"],
+      ["Sleepy Scapegoats", "Grave"],
+      ["Alligator's Dragon Knight", "MonsterZone"],
+      ["Foolish Graverobber", "Hand"],
+      ["Dark Time Wizard", "Hand"],
+      ["Foolish Graverobber", "Grave"],
+      ["Dark Time Wizard", "SpellZone"],
+      ["Last Time Magic", "Hand"],
+      ["Dark Time Wizard", "Grave"],
+      ["Foolish Graverobber", "Removed"],
+      ["Sleepy Scapegoats", "SpellZone"],
+      ["The Legendary Insect Queen", "MonsterZone"],
+      ["Foolish Graverobber", "Hand"],
+      ["Last Time Magic", "SpellZone"]
+    ],
+    "board": ["Swiftwind Panther Warrior", "Alligator's Dragon Knight", "The Legendary Insect Queen", "Sacrificial Sheep Token"],
+    "spells": ["Last Time Magic", "Sleepy Scapegoats", "Foolish Graverobber", "Infinite Impermanence", "Called by the Grave"]
   }
 ]
