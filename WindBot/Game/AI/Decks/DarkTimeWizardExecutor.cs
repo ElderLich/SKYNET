@@ -569,6 +569,9 @@ namespace WindBot.Game.AI.Decks
                 && !Respond() && CurrentTiming != -1) return false;
             if (Duel.Player == 0 && Duel.Phase < DuelPhase.Main1 && !Respond()) return false;
             if (Duel.Player == 0 && Duel.Phase == DuelPhase.End && _returnDark && !Respond()) return false;
+            // After Knight adds Dark, let a possible Droll start the chain.
+            if (CurrentTiming != -1 && Duel.CurrentChain.Count == 0 && _knightSearch && !_searched
+                && Card.Location == CardLocation.Hand && PantherSheepBoard()) return false;
             if (Duel.Player == 0 && (Hand(CardId.Knight) || Hand(CardId.Sleepy)) && Card.Location == CardLocation.Hand && CurrentTiming != -1 &&
                 Duel.CurrentChain.Count == 0 && Duel.Phase == DuelPhase.Main1) return false;
             return SearchBeforeDroll() || WantFlip() || (Duel.CurrentChain.Count == 0 && CanSearchDark());

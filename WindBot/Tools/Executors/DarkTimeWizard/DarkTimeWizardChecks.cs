@@ -2079,7 +2079,7 @@ internal sealed class DarkTimeWizardChecks
         return tokens;
     }
 
-    private void PantherAndSleepy(bool overflow)
+    private void PantherAndSleepy(bool overflow, bool droll = false)
     {
         _duel.Turn = 1;
         var sleepy = Place(Sleepy, CardLocation.Hand);
@@ -2125,17 +2125,30 @@ internal sealed class DarkTimeWizardChecks
         robber.Location = CardLocation.Grave;
         Bot.Graveyard.Add(robber);
         End();
-        main = OpeningMenu(robber, dark);
-        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
-        action = _ai.OnSelectIdleCmd(main);
-        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
-            "search with Dark before resetting Sleepy or summoning Queen");
+        var offers = new[] { robber, dark };
+        var descriptions = new[] { Robber * 16 + 1, Dark * 16 };
+        Check(_ai.OnSelectChain(offers, descriptions, new[] { false, false }, 0) == -1,
+            "wait through Knight's add window before committing Dark or Graverobber");
+        if (droll)
+        {
+            Chain(Card(Droll, CardLocation.Grave, 1), Droll * 16);
+            Check(_ai.OnSelectChain(offers, descriptions, new[] { false, false }, 0) == 1,
+                "chain Dark above Droll on the full Panther board");
+        }
+        else
+        {
+            main = OpeningMenu(robber, dark);
+            main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+            action = _ai.OnSelectIdleCmd(main);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+                "search with Dark before resetting Sleepy or summoning Queen");
+        }
         Bot.Hand.Remove(dark);
         dark.Location = CardLocation.SpellZone;
         Bot.SpellZone[0] = dark;
         Chain(dark, Dark * 16);
         Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1, "preserve all three remaining Sheep");
-        _duel.SolvingChainIndex = 1;
+        _duel.SolvingChainIndex = droll ? 2 : 1;
         Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Panther), Card(Magic)).Id == Magic,
             "take Last on a full Panther board");
         var magic = Place(Magic, CardLocation.Hand);
@@ -2406,6 +2419,7 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().ThreeSheepControl(14558127, opposingSet: true);
         new DarkTimeWizardChecks().SoloSleepy(false);
         new DarkTimeWizardChecks().SoloSleepy(true);
+        new DarkTimeWizardChecks().PantherAndSleepy(false, true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
