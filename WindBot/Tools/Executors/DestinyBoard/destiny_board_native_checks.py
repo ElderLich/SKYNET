@@ -34,6 +34,8 @@ DOUBLE_SUMMON, FROSTOSAURUS = 43422537, 6631034
 FOOLISH, GOLEM = 81439173, 83104731
 FIRE, BOUNDER, PHOENIX = 46918794, 2851070, 2857636
 CYBER_DRAGON, RAGE, MARSHMALLON = 70095154, 21419436, 31305911
+POT, ABOMINATION, DARK_ROOM = 55144522, 29479265, 85562745
+ARMOR, CYLINDER = 56120475, 62279055
 CHERUBINI, MUCKRAKER = 58699500, 71607202
 DARIUS, MACHINEX = 51497409, 46593546
 MESSAGES = (31893528, 67287533, 94772232, 30170981)
@@ -185,12 +187,31 @@ SCENARIOS = (
      "draws": [BANISHMENT, *MESSAGES[:2]], "opponent_policy": "Burn", "opponent_cards": [FIRE] * 4},
     {"name": "ka-malice", "hand": [KA, OCTHROS, CAMOUFLAGE, BOARD, SANCTUARY], "route": "attack-refresh",
      "draws": [MALICE, *MESSAGES[:2]], "opponent_policy": "Burn", "opponent_cards": [FIRE] * 4},
+    {"name": "abomination-800", "hand": [GUIDE, BOARD, SHIELD, MESSAGES[0], SANCTUARY],
+     "route": "abomination", "draws": [POT, GUIDE, SHIELD, *MESSAGES[1:3]], "opponent_policy": "Burn",
+     "opponent_cards": [DARK_ROOM, FIRE, FIRE, WARWOLF, WARWOLF, WARWOLF, BOUNDER]},
+    {"name": "abomination-1300", "hand": [GUIDE, BOARD, SHIELD, MESSAGES[0], SANCTUARY],
+     "route": "abomination", "draws": [POT, GUIDE, SHIELD, *MESSAGES[1:3]], "opponent_policy": "Burn",
+     "opponent_cards": [DARK_ROOM, FIRE, WARWOLF, WARWOLF, WARWOLF, WARWOLF, BOUNDER]},
+    {"name": "ka-prison", "hand": [KA, OCTHROS, CAMOUFLAGE, BOARD, SANCTUARY],
+     "route": "direct-dodge", "draws": list(MESSAGES[:2]), "opponent_cards": [PRISON] + [GOLEM] * 39},
+    {"name": "ka-armor", "hand": [KA, OCTHROS, CAMOUFLAGE, BOARD, SANCTUARY],
+     "route": "direct-dodge", "draws": list(MESSAGES[:2]), "opponent_cards": [ARMOR] + [GOLEM] * 39},
+    {"name": "ka-cylinder", "hand": [KA, OCTHROS, CAMOUFLAGE, BOARD, SANCTUARY],
+     "route": "direct-dodge", "draws": list(MESSAGES[:2]), "opponent_policy": "Burn",
+     "opponent_cards": [FIRE] * 4 + [CYLINDER] + [GOLEM] * 35},
+    {"name": "ruler-free", "hand": [POT, CHARITY, BOARD, SANCTUARY, REBORN], "route": "direct-dodge",
+     "draws": [RULER_PRINT, RULER_PRINT, SHIELD, JUDGMENT, WAVE, BOARD, CAMOUFLAGE, OCTHROS],
+     "opponent_cards": [GOLEM] * 40},
+    {"name": "ruler-prison-dodge", "hand": [POT, CHARITY, BOARD, SANCTUARY, REBORN], "route": "direct-dodge",
+     "draws": [RULER_PRINT, RULER_PRINT, SHIELD, SHIELD, MESSAGES[3], BOARD, CAMOUFLAGE, SANCTUARY],
+     "opponent_cards": [GOLEM] * 7 + [PRISON] + [GOLEM] * 32},
 )
 
 # Some Ka searches begin with a hand shared by both lists, so checking the
 # opening cards alone would run unsupported searches against the Standard deck.
 SHARED_ROUTES = {"tour-guide", "zorc-rhino", "board", "sentence", "interruption",
-                 "rank-three", "ruler-destroy", "ruler-battle", "mixed"}
+                 "rank-three", "ruler-destroy", "ruler-battle", "mixed", "abomination"}
 STANDARD_SCENARIOS = tuple(case for case in SCENARIOS if case["route"] in SHARED_ROUTES) + (
     *backrow_cases(BOARD),
     {"name": "standard-foolish", "hand": [FOOLISH, REBORN, BOARD, SANCTUARY, MESSAGES[0]],
@@ -620,6 +641,76 @@ def inspect_log(path, names, scenario):
         check("Darius Xyz Summoned on turn one", moved(DARIUS, "Extra", "MonsterZone"))
         check("Machinex upgraded Darius on turn one", moved(MACHINEX, "Extra", "MonsterZone"))
         check("Cherubini was held with both Rhinos already drawn", not moved(CHERUBINI, "Extra", "MonsterZone"))
+    elif route == "abomination":
+        remaining = 1800 - 500 * scenario["opponent_cards"].count(FIRE)
+        third_end = turn_event("(Go to End)", 3)
+        fourth_end = turn_event("(Go to End)", 4)
+        first = first_effect(ABOMINATION, "MonsterZone", by_turn=3)
+        second = first_effect(ABOMINATION, "MonsterZone", by_turn=4, after_index=first)
+        destroyed = first_move(RULER, "MonsterZone", "Grave", 4, second)
+        check("The first End Phase trigger removed Dark Room after three direct attacks",
+              0 <= first_move(RULER, "Grave", "MonsterZone") < first_move(ABOMINATION, "Extra", "MonsterZone", 3)
+              < enemy_lp(remaining, 3) < third_end < first
+              < turn_event("(1 's " + names[DARK_ROOM] + " from SpellZone move to Grave)", 3)
+              and all(0 <= turn_event("(" + names[code] + " direct attack!!)", 3) < third_end
+                      for code in (ABOMINATION, RULER, GUIDE)))
+        check("Abomination triggered again in the opponent's End Phase with Board still progressing",
+              0 <= turn_event("(1 's " + names[BOUNDER] + " from Hand move to MonsterZone)", 4)
+              < fourth_end < second and fourth_end < first_move(MESSAGES[1], "Deck", "MonsterZone", 4))
+        if remaining == 800:
+            check("Abomination destroyed Ruler and the 850 burn finished turn four",
+                  0 <= second < destroyed < first_effect(RULER, "Grave", by_turn=4)
+                  < first_move(RULER, "Grave", "Hand", 4)
+                  < turn_event("(1 's " + names[BOUNDER] + " from MonsterZone move to MonsterZone)", 4)
+                  < enemy_lp(0, 4) and turn == 4)
+        else:
+            check("At 1300 LP Abomination removed Bounder, preserved Ruler and attacked next turn",
+                  0 <= second < turn_event("(1 's " + names[BOUNDER] + " from MonsterZone move to Grave)", 4)
+                  < turn_event("(" + names[ABOMINATION] + " direct attack!!)", 5)
+                  < enemy_lp(0, 5) and destroyed < 0
+                  and first_effect(RULER, "Grave", by_turn=4) < 0)
+    elif route == "direct-dodge":
+        boss, battle_turn = (KA, 3) if KA in scenario["hand"] else (RULER, 7)
+        trap = next((code for code in (PRISON, ARMOR, CYLINDER) if code in scenario["opponent_cards"]), None)
+        attack = "(" + names[boss] + " direct attack!!)"
+        first = turn_event(attack, battle_turn)
+        second = turn_event(attack, battle_turn, first)
+        camo = first_effect(CAMOUFLAGE, "SpellZone", by_turn=battle_turn, after_index=first)
+        sent = first_move(boss, "MonsterZone", "Grave", battle_turn, first)
+        returned = first_move(boss, "Grave", "MonsterZone", battle_turn, sent)
+        check("Camouflage sent and revived the attacker between exactly two direct attack declarations",
+              0 <= first < camo < sent < returned < second and turn_event(attack, battle_turn, second) < 0
+              and not moved(boss, "MonsterZone", "Removed", battle_turn))
+        if trap:
+            response = first_effect(trap, "SpellZone", "1", battle_turn)
+            target = "(MonsterZone 's " + names[boss] + " become target)"
+            check("The opposing Trap targeted the attacker before Camouflage selected it",
+                  0 <= first < response < turn_event(target, battle_turn, response)
+                  < camo < turn_event(target, battle_turn, camo) < sent)
+            if trap == CYLINDER:
+                check("Cylinder inflicted no reflected damage and only the second attack connected",
+                      0 <= enemy_lp(6000) < first < second < enemy_lp(2900, 3)
+                      and not any("got damage" in line for line in lines[first:second]))
+            else:
+                check("The opposing Trap left play without damage before the second attack",
+                      0 <= camo < turn_event("(1 's " + names[trap] + " from SpellZone move to Grave)", battle_turn)
+                      < second and not any("got damage" in line for line in lines[first:second]))
+            if boss == KA:
+                check("Ka dealt 3100 on the second attempt and Board placed N next turn",
+                      0 <= second < enemy_lp(2900 if trap == CYLINDER else 4900, 3)
+                      < first_move(MESSAGES[1], "Hand", "MonsterZone", 4))
+            else:
+                check("Without Judgment, Ruler dealt 2200 on the retry and Board finished next turn",
+                      0 <= first_move(MESSAGES[2], "Deck", "MonsterZone", 6) < first < second
+                      < enemy_lp(1400, 7) < turn_event("(Go to End)", 8)
+                      < first_effect(BOARD, "SpellZone", by_turn=8, after_index=second)
+                      < max(first_move(MESSAGES[3], "Hand", zone, 8) for zone in ("MonsterZone", "SpellZone"))
+                      and first_effect(JUDGMENT, "SpellZone", by_turn=7) < 0 and turn == 8)
+        else:
+            check("Without disruption, Ruler dealt damage twice before a fourth letter was needed",
+                  0 <= first_move(MESSAGES[2], "Deck", "MonsterZone", 6) < first
+                  < enemy_lp(1400, 7) < camo < second < enemy_lp(0, 7) and turn == 7
+                  and not moved(OCTHROS, "Hand", "MonsterZone", 7))
     elif route == "attack-refresh":
         initial = 8000 - scenario["opponent_cards"].count(FIRE) * 500
         attack = "(" + names[KA] + " direct attack!!)"
