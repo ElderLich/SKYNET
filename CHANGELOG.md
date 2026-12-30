@@ -8,6 +8,7 @@
 
 ### 30 December 2026
 
+- **[Deck reference](WindBot/Guides/DeckReference.md#run-the-checks)** · Added links to the tested YGOCombo openings, the conditions for their fallback plays and instructions for repeating the Standard Bakura checks.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Bakura keeps Ka for a winning second attack when drawing either Dark Spirit would otherwise lead to a Link Summon.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · When Ruler falls short, Muckraker can revive Curse Necrofear and discard Spiral Wave to bring Ka back for a winning attack.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Shadow Camouflage can revive Ka Diabound after its first attack so it can attack again in the same Battle Phase.

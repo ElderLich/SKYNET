@@ -134,7 +134,30 @@ copies of Graceful & Skull Dice, Foolish Graverobber and Reversal Box instead.
   Exceed. Revive an eligible partner and check the actual die result before
   counting a GY search. Time Wizard of Tomorrow needs a different Fusion route.
 
-The [opening runner](#run-the-checks) checks eight fixed hands. Its first-player
+- [Sleepy alone](https://www.ygocombo.com/combo/2646/) makes four Sheep.
+  Use two for Queen, recover Sleepy and set it again. Two Sheep remain.
+- With [Panther and Sleepy](https://www.ygocombo.com/combo/2669/), Normal
+  Summon Panther first. Release one of the four Sheep for Knight. Take Dark
+  and Graverobber, discard Graverobber and have Dark search Last. If Droll
+  starts a chain after Knight, chain Dark to search before the lock.
+  Graverobber sets Dark, then Queen uses two Sheep and retrieves Sleepy and
+  Graverobber. One Sheep remains. If Called and Impermanence both need space,
+  set Sleepy with Graverobber and let Dark return to hand in the End Phase.
+- The [Sleepy and Last variation](https://www.ygocombo.com/combo/2670/)
+  needs a total of six or higher to fetch Panther (26 of 36 fair rolls).
+  Keep a lone Last for the opposing Battle Phase. With a spare, use one to
+  fuse two Sheep, recover Sleepy and try the GY search. A miss still leaves
+  Queen, two Sheep, Sleepy and the second Last.
+- The Joey list adapts two Fullmetal openings without adding Max Metalmorph.
+  With [Knight and Last](https://www.ygocombo.com/combo/2654/), Knight takes
+  Dark and Sleepy and discards Last. Dark finds Panther. Use Panther and a
+  Sheep to send Graverobber, which resets Last before Queen recovers Sleepy
+  and Graverobber. This needs no roll. With
+  [Rocket and Last](https://www.ygocombo.com/combo/2668/), if the GY roll
+  finds Panther, Normal Summon it and release the spent Rocket for Knight.
+  On a miss, keep the other Last for the opposing Battle Phase.
+
+The [opening runner](#run-the-checks) checks 17 fixed hands. Its first-player
 cases require the next opposing draw to verify the board. If removal takes a
 Fusion material, reconsider Queen using the remaining pair. With no valid pair,
 keep the materials. The opponent's coin result can change which route applies.
@@ -157,10 +180,24 @@ Check the cards actually excavated before expecting a particular board.
 - Going second, COMPREX can clear multiple monsters. Check current LP and the
   attackers already available before paying for another excavation.
 
-Use the [Standard opening command](#run-the-checks) with `--deck GMX` for seven
-ordered hands. The two guide variants requiring the Pill or Synchro package
-are outside this list. Droll without Applied can still leave the deck short
-of follow-up even when it reaches VELOX and I:P.
+The [Standard opening command](#run-the-checks) with `--deck GMX` checks ten
+ordered hands. The last three adapt Jurrac openings to the stock list.
+[Oviraptor and Miscellaneousaurus](https://www.ygocombo.com/combo/2145/)
+and [Oviraptor and Partner](https://www.ygocombo.com/combo/2143/) start with
+Oviraptor. With [Miscellaneousaurus and Partner](https://www.ygocombo.com/combo/2146/),
+use Daneen and Selande in place of Jurrac Megalo. ALLOS revives the banished
+Miscellaneousaurus for Dolkka. Link Partner and Selande into I:P where Wolf
+points. This keeps Wolf, Dolkka, ALLOS and a set Report.
+
+If Ash stops either Partner opener and only two spent Effect Monsters remain,
+S:P offers a temporary banish. Using two Main Deck monsters does not grant
+its on-summon banish. If Droll leaves only Oviraptor and Daneen, S:P can
+also defend that position. On the next turn, when no Daneen remains in
+the deck and Evolved can beat the lone attacker, find Report and keep
+Evolved for battle. On the VELOX route, the next excavation can change
+whether there is enough damage to win. Use a set Impermanence before
+declaring an attack if a lone defender could otherwise escape and stop
+that win. The Pill and Synchro variants require different lists.
 
 ## Planner comparisons in Arena
 
@@ -1529,6 +1566,18 @@ a bounded deadline; each decision is reconsidered after actual moves and chains.
   its target.
 - Without Sanctuary, hold Wave when setting it would block a Spirit Message.
   With Sanctuary and room for the letters, set Wave for interaction.
+  Reserve the last possible zone for L. Sentence can free its own slot to
+  place the letter. In Standard, Foolish Burial can send Rhino for Ruler,
+  or send Ruler directly when both Rhinos are already in hand.
+- With Swords of Revealing Light blocking attacks, revive Ruler with Monster
+  Reborn. Ka can destroy Ruler so it takes Reflect Bounder and deals 850.
+  Use Bounder and Ka for Knightmare Phoenix. Discard Spiral Wave to clear
+  Swords, then banish Wave to revive Ka. Count only the monsters still in
+  the GYs for Ka's ATK. If half a visible monster's ATK would already win,
+  Unchained Abomination can destroy a live Ruler and leave that monster for it.
+- If two attacks win, keep Ka and a live Camouflage through Main Phase 1.
+  After Ka attacks, send and revive it with Camouflage. Recheck its ATK and
+  attack permission. A newly drawn Dark Spirit can wait for this line.
 
 See [YBakura's guide](https://www.masterduelmeta.com/articles/guides/dboard-ybakura)
 for Spirit Message placement and Dark Spirit decisions. The
@@ -1590,6 +1639,15 @@ using Debug builds (movement assertions need debug traces):
 python WindBot/Tools/Executors/DestinyBoard/destiny_board_native_checks.py --bot-exe WindBot/bin/Debug/WindBot.exe --opponent-exe /path/to/frozen/WindBot.exe --data-root Artifacts/DestinyBoard/review/data --server /path/to/ygoserver.dll --deck WindBot/Decks/AI_DestinyBoard.ydk --output-dir Artifacts/DestinyBoard/review/native
 ```
 
+For Standard, point the data root at a directory containing matching
+`locales/en-US/cards.cdb` and `script.zip`. The deck selects the supported
+cases. To repeat a subset, append a comma-separated filter such as
+`--scenarios standard-foolish,standard-ash,t7-sentence`.
+
+```sh
+python WindBot/Tools/Executors/DestinyBoard/destiny_board_native_checks.py --bot-exe WindBot/bin/Debug/WindBot.exe --opponent-exe /path/to/frozen/WindBot.exe --data-root /path/to/standard/data --server /path/to/ygoserver.dll --deck WindBot/Decks/AI_DestinyBoard_Standard.ydk --output-dir Artifacts/DestinyBoard/review/native-standard
+```
+
 On Linux, supply a compatible Linux native duel library in `--server` and Mono
 on PATH (or pass `--mono /path/to/mono`). A Windows `ygoserver.dll` cannot run on
 Linux. The recorded native scenarios were executed on Windows; the Mono launch
@@ -1606,6 +1664,14 @@ scenarios with 142 assertions. The previous bot won all 12 new fixture duels
 but missed the required moves in every one. Use the movement and zone checks
 when reviewing this change. The Malice follow-up expanded this to 107 prompt
 checks and 31 native scenarios with 205 assertions.
+
+The later Camouflage, Ruler and letter placement checks brought the total to
+142 prerelease prompt checks, 58 native scenarios with 392 assertions and
+20 Standard scenarios with 137 assertions. In 15 selected prerelease replays,
+the first version with the three new cards met four route checks and won 14.
+The updated version met all 15, won the previously lost Sentence game and
+finished nine other games earlier. These were fixed hands with the same
+opponent and deck order. The core random seed was unavailable.
 
 On 2026-12-27 the released Ruler migration passed isolated Debug and Release
 builds, 63 focused checks and 10 native scenarios containing 66 assertions. These
