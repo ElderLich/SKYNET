@@ -1735,6 +1735,61 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private void SheepOnWipe(int id, bool liveBox, bool setBox = false)
+    {
+        _duel.Player = 1;
+        var sleepy = Place(Sleepy, CardLocation.SpellZone);
+        sleepy.Position = (int)CardPosition.FaceDownDefence;
+        if (liveBox || setBox)
+        {
+            var box = Place(Box, CardLocation.SpellZone, 1);
+            if (setBox) box.Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (id == DarkMagicAttack) Place(46986414, CardLocation.MonsterZone, 0, 1);
+        Chain(Place(id, CardLocation.SpellZone, 0, 1));
+        if (id == Storm) _duel.CurrentChainInfo.Last().Announces.Add(Storm * 16 + 1);
+        Check(_ai.OnSelectChain(new[] { sleepy }, new[] { Sleepy * 16 }, new[] { false }, 0) == 0,
+            "use set Sleepy under " + NamedCard.Get(id).Name);
+        sleepy.Position = (int)CardPosition.FaceUpAttack;
+        Chain(sleepy, Sleepy * 16);
+        _duel.SolvingChainIndex = 2;
+        var counts = new[] { 1, 4, 3, 2, 1 };
+        Check(counts[_ai.OnAnnounceNumber(counts)] == 3, "declare three Sheep on the open board");
+        var sheep = Token(0, Sheep);
+        Token(1, Sheep + 1);
+        Token(2, Sheep + 2);
+        if (id == DarkMagicAttack && _ai.OnSelectYesNo(Sleepy * 16 + 2)) Place(Panther, CardLocation.MonsterZone, 3);
+        _ai.OnChainSolved(2);
+        _duel.SolvingChainIndex = 1;
+        // Sleepy is still face-up until the chain ends, but has already resolved.
+        Check(_ai.OnSelectEffectYn(sheep, 96) == liveBox,
+            liveBox ? "spend a Sheep for face-up Box against " + NamedCard.Get(id).Name
+                : setBox ? "a face-down Box is ineligible for replacement"
+                : "keep the Sheep when only spent Sleepy would be protected from " + NamedCard.Get(id).Name);
+    }
+
+    private void SheepOnMonster(bool storm)
+    {
+        _duel.Player = 1;
+        var knight = Place(Knight, CardLocation.MonsterZone);
+        var sheep = Token(1, Sheep);
+        Place(Sleepy, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (storm)
+        {
+            Chain(Place(Storm, CardLocation.SpellZone, 0, 1));
+            _duel.CurrentChainInfo.Last().Announces.Add(Storm * 16);
+        }
+        else
+        {
+            Chain(Place(Duster, CardLocation.SpellZone, 0, 1));
+            OpposingTarget(4178474, knight);
+        }
+        _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        Check(!_ai.OnSelectEffectYn(sheep, 95) && _ai.OnSelectEffectYn(sheep, 96),
+            storm ? "defense Sheep may save attack Knight from Storm's monster mode"
+                : "protect Knight from a resolving Raigeki Break above an unrelated Duster");
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1830,6 +1885,14 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Crossout);
         new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Used);
         new DarkTimeWizardChecks().KnightWithRedEyes(true, false, true, DeploymentAccess.Live);
+        new DarkTimeWizardChecks().SheepOnMonster(true);
+        new DarkTimeWizardChecks().SheepOnMonster(false);
+        new DarkTimeWizardChecks().SheepOnWipe(Duster, true);
+        new DarkTimeWizardChecks().SheepOnWipe(Storm, true);
+        new DarkTimeWizardChecks().SheepOnWipe(Duster, false);
+        new DarkTimeWizardChecks().SheepOnWipe(Duster, false, true);
+        new DarkTimeWizardChecks().SheepOnWipe(Storm, false);
+        new DarkTimeWizardChecks().SheepOnWipe(DarkMagicAttack, false);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

@@ -69,7 +69,7 @@ namespace WindBot.Game.AI.Decks
         {
             AddExecutor(ExecutorType.Activate, _CardId.HarpiesFeatherDuster, () => Ready() && Enemy.GetSpellCount() > 0);
             AddExecutor(ExecutorType.Activate, CardId.Box, OpenBox);
-            AddExecutor(ExecutorType.Activate, CardId.Sheep, () => ActivateDescription == 96);
+            AddExecutor(ExecutorType.Activate, CardId.Sheep, ReplaceWithSheep);
             AddExecutor(ExecutorType.Activate, CardId.Dice, UseDice);
             AddExecutor(ExecutorType.Activate, CardId.LastTimeMagic, () => (Duel.Player == 1 ||
                 Card.Location == CardLocation.Grave || Respond()) && UseLastTimeMagic());
@@ -189,10 +189,24 @@ namespace WindBot.Game.AI.Decks
                 || card.IsDisabled() || ThreatenedMaterial(card));
         }
 
+        private bool IsBackrowWipe(ChainInfo link)
+        {
+            return link.IsActivateCode(_CardId.HarpiesFeatherDuster, _CardId.DarkMagicAttack)
+                || (link.IsActivateCode(_CardId.LightningStorm) && link.HasAnnounce(Util.GetStringId(_CardId.LightningStorm, 1)));
+        }
+
         private bool BackrowWipe()
         {
-            return PendingEnemyLinks().Any(c => c.IsActivateCode(_CardId.HarpiesFeatherDuster, _CardId.DarkMagicAttack)
-                || (c.IsActivateCode(_CardId.LightningStorm) && c.HasAnnounce(Util.GetStringId(_CardId.LightningStorm, 1))));
+            return PendingEnemyLinks().Any(IsBackrowWipe);
+        }
+
+        private bool ReplaceWithSheep()
+        {
+            if (ActivateDescription != 96) return false;
+            // Box keeps its counters. Spent Quick-Plays and normal Traps leave anyway.
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            return link == null || link.ActivatePlayer != 1 || !IsBackrowWipe(link)
+                || Bot.HasInSpellZone(CardId.Box, faceUp: true);
         }
 
         private bool ThreatenedMaterial(ClientCard card)
