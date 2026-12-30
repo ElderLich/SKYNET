@@ -59,7 +59,9 @@ namespace WindBot.Game.AI.Decks
         private bool selandeSearchUsed;
         private bool veloxUsed;
         private bool miscBanishUsed;
+        private bool directAttackBlocked;
         private ClientCard usedComprex;
+        private ClientCard allosWithoutAttack;
         private ChainInfo fusionLink;
         private int fusionId;
         private readonly List<ClientCard> selectedMaterials = new List<ClientCard>();
@@ -125,14 +127,28 @@ namespace WindBot.Game.AI.Decks
 
         private bool PreserveAttackers()
         {
-            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || !Field(CardId.Comprex) ||
-                partnerActivated || Enemy.GetMonsterCount() > 1 || Enemy.GetFaceupMonsters().Any()) return false;
-            // Reserve the largest attack for a possible blocker. Neither its
-            // identity nor the outcome of that battle is known in Main Phase.
-            int pressure = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked &&
-                !c.IsCode(CardId.Allos) && c.Attack > 0).Select(c => c.Attack)
-                .OrderByDescending(attack => attack).Skip(Enemy.GetMonsterCount()).Sum();
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || partnerActivated || directAttackBlocked ||
+                (!Field(CardId.Comprex) && !Field(CardId.Allos)) || Enemy.GetMonsterCount() > 1) return false;
+            var attacks = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked &&
+                c != allosWithoutAttack && c.Attack > 0).Select(c => c.Attack).ToList();
+            int pressure = attacks.Sum();
+            var blocker = Enemy.GetMonsters().FirstOrDefault();
+            if (blocker != null)
+            {
+                int largest = attacks.DefaultIfEmpty().Max();
+                // Reserve the largest attack for an unknown blocker. Count
+                // battle damage only against a weaker visible Normal Monster.
+                if (blocker.IsFacedown()) pressure -= largest;
+                else if (CanAttackOver(blocker, largest)) pressure -= blocker.Attack;
+                else return false;
+            }
             return Enemy.LifePoints > 0 && pressure >= Enemy.LifePoints;
+        }
+
+        private static bool CanAttackOver(ClientCard blocker, int attack)
+        {
+            return blocker != null && blocker.IsFaceup() && blocker.IsAttack() && blocker.HasType(CardType.Normal) &&
+                !blocker.HasType(CardType.Effect) && blocker.Attack >= 0 && blocker.Attack < attack;
         }
 
         private static bool CanDisable(ClientCard card)
@@ -326,7 +342,7 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (ActivateDescription == Util.GetStringId(CardId.Allos, 2) ||
                 (AI.SelectingEffectYn && ActivateDescription != Util.GetStringId(CardId.Allos, 1)))
-                return true;
+                return Bot.BattlingMonster != Card || !Card.IsAttack() || !CanAttackOver(Enemy.BattlingMonster, Card.Attack);
             if (!Util.IsTurn1OrMain2() && !Grave(CardId.Evolved)) return false;
             pendingTarget = TargetPrompt.Allos;
             return true;
@@ -598,14 +614,28 @@ namespace WindBot.Game.AI.Decks
                 if (card.IsCode(CardId.Partner) && card.Location == CardLocation.Hand) partnerActivated = true;
                 if (card.IsCode(CardId.Velox)) veloxUsed = true;
                 if (card.IsCode(CardId.Comprex)) usedComprex = card;
+                // ALLOS pays its attack for the Main Phase revival even if
+                // negated. The oath belongs only to the copy that activated.
+                if (card.IsCode(CardId.Allos) && Duel.Phase == DuelPhase.Main1) allosWithoutAttack = card;
             }
             base.OnChaining(player, card);
+        }
+
+        public override void OnChainSolved(int chainIndex)
+        {
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.LittleKnight) &&
+                link.ActivateDescription == Util.GetStringId(CardId.LittleKnight, 0) && !Duel.IsCurrentSolvingChainNegated())
+                directAttackBlocked = true;
+            base.OnChainSolved(chainIndex);
         }
 
         public override void OnNewTurn()
         {
             normalSpent = appliedActivated = partnerActivated = selandeSearchUsed = veloxUsed = miscBanishUsed = false;
+            directAttackBlocked = false;
             usedComprex = null;
+            allosWithoutAttack = null;
             pendingMasquerena = null;
             ClearPrompts();
             base.OnNewTurn();
@@ -644,6 +674,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
         {
             if (card == usedComprex && currentLocation != (int)CardLocation.MonsterZone) usedComprex = null;
+            if (card == allosWithoutAttack && currentLocation != (int)CardLocation.MonsterZone) allosWithoutAttack = null;
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
         }
 

@@ -1479,6 +1479,121 @@ internal static class GMXChecks
             "Spend the now-empty Dolkka to clear the replacement Guardian");
     }
 
+    private static Cmd BattleOrEffect(Fixture f, ClientCard source)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(source);
+        menu.ActivableDescs.Add(f.Desc(source, 1));
+        return f.AI.OnSelectIdleCmd(menu).Action;
+    }
+
+    private static Fixture AllosBoard()
+    {
+        // Case 23. Attack totals 3000 + 2300 + 1800 + 1500 = 8600.
+        var f = new Fixture(3);
+        f.Add(C.Allos);
+        f.Add(C.Dolkka, L.MonsterZone, 2);
+        f.Add(C.Wolf, L.MonsterZone, 5);
+        f.Add(C.Selande, L.MonsterZone, 3);
+        f.Add(C.Evolved, L.Grave);
+        return f;
+    }
+
+    private static void AllosBattle()
+    {
+        var f = AllosBoard();
+        Check(BattleOrEffect(f, f.Bot.MonsterZone[0]) == Cmd.ToBattlePhase,
+            "Attack for game before ALLOS revives Evolved and gives up its attack");
+        foreach (int shortfall in new[] { 0, 1 })
+        {
+            f = AllosBoard();
+            f.Enemy(0, 3985011); // Lucky Trinket, a 600 ATK Normal Monster.
+            f.Duel.Fields[1].LifePoints = 8000 + shortfall;
+            Cmd expected = shortfall == 0 ? Cmd.ToBattlePhase : Cmd.Activate;
+            Check(BattleOrEffect(f, f.Bot.MonsterZone[0]) == expected,
+                "Deduct a visible Normal Monster's ATK at opposing LP " + (8000 + shortfall));
+            f = AllosBoard();
+            f.Duel.AddCard(L.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+            f.Duel.Fields[1].LifePoints = 5600 + shortfall;
+            Check(BattleOrEffect(f, f.Bot.MonsterZone[0]) == expected,
+                "Reserve all 3000 ALLOS attack for an unknown blocker at opposing LP " + (5600 + shortfall));
+        }
+        f = AllosBoard();
+        f.Enemy(0, C.Daneen);
+        Check(BattleOrEffect(f, f.Bot.MonsterZone[0]) == Cmd.Activate, "A live Effect Monster can disrupt the damage calculation");
+        f = AllosBoard();
+        f.Enemy(0, 3985011).Position = (int)CardPosition.FaceUpDefence;
+        Check(BattleOrEffect(f, f.Bot.MonsterZone[0]) == Cmd.Activate, "Do not count battle damage through a defender");
+        f = AllosBoard();
+        var partner = f.Add(C.Partner, L.Hand);
+        f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 4);
+        f.End();
+        Check(BattleOrEffect(f, f.Bot.MonsterZone[0]) == Cmd.Activate, "Partner prevents Wolf and Dolkka from attacking directly");
+        foreach (bool negated in new[] { true, false })
+        {
+            f = AllosBoard();
+            var knight = f.Add(C.LittleKnight, L.MonsterZone, 1);
+            var foe = f.Enemy(0, 3985011);
+            f.Resolve(knight);
+            f.Target(foe);
+            if (negated) f.Duel.NegatedChainIndexList.Add(1);
+            else f.Move(foe, L.Removed);
+            f.End();
+            Check(BattleOrEffect(f, f.Bot.MonsterZone[0]) == (negated ? Cmd.ToBattlePhase : Cmd.Activate),
+                "Check direct attacks after S:P's banish was " + (negated ? "negated" : "resolved"));
+        }
+    }
+
+    private static void AllosCost()
+    {
+        // c56311997.spcost places the attack restriction on the paying
+        // instance before Imperm negates its effect. The other copy can attack.
+        var f = new Fixture(3);
+        var paid = f.Add(C.Allos);
+        f.Add(C.Allos, L.MonsterZone, 1);
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 2);
+        f.Link(paid, 1);
+        f.Target(f.Add(C.Evolved, L.Grave));
+        f.Link(f.Enemy(0, C.InfiniteImpermanence, L.SpellZone));
+        f.Target(paid);
+        f.Duel.SolvingChainIndex = 2;
+        f.Duel.NegatedChainIndexList.Add(1);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        f.Duel.Fields[1].LifePoints = 3400;
+        Check(BattleOrEffect(f, daneen) == Cmd.ToBattlePhase, "Count the second ALLOS and Daneen for 3400 damage");
+        f.Duel.Fields[1].LifePoints = 3401;
+        Check(BattleOrEffect(f, daneen) == Cmd.Activate, "Do not count the paid ALLOS even through Imperm");
+        f.Turn(4, 1);
+        f.Turn(5, 0);
+        Check(BattleOrEffect(f, daneen) == Cmd.ToBattlePhase, "Both ALLOS can attack on the next turn");
+    }
+
+    private static void AllosDestruction()
+    {
+        foreach (int id in new[] { 69247929, 89631139, C.Daneen, 0 })
+        {
+            var f = new Fixture(3);
+            var allos = f.Add(C.Allos);
+            if (id == 0) f.Duel.AddCard(L.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+            else f.Enemy(0, id);
+            f.Duel.Phase = DuelPhase.BattleStep;
+            f.AI.OnNewPhase();
+            f.Bot.BattlingMonster = allos;
+            var opponent = f.Duel.Fields[1];
+            opponent.BattlingMonster = opponent.MonsterZone[0];
+            opponent.UnderAttack = true;
+            f.AI.OnAttack();
+            bool destroy = id != 69247929; // Gene-Warped Warwolf takes 1000 battle damage.
+            Check(f.AI.OnSelectEffectYn(allos, f.Desc(allos, 2)) == destroy &&
+                f.AI.OnSelectEffectYn(allos, -1) == destroy,
+                "ALLOS battle destruction against " + (id == 0 ? "an unknown defender" : opponent.BattlingMonster.Name));
+        }
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1523,6 +1638,9 @@ internal static class GMXChecks
             ReportBeforeLink(window);
         foreach (LoWindow window in Enum.GetValues(typeof(LoWindow)))
             KnightAgainstLo(window);
+        AllosBattle();
+        AllosCost();
+        AllosDestruction();
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
