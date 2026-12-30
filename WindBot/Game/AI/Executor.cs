@@ -11,6 +11,9 @@ namespace WindBot.Game.AI
     public abstract class Executor
     {
         public string Deck { get; set; }
+        // Keep the registered name stable. Only the default YDK may depend on
+        // the loaded card data. Explicit DeckFile and DeckCode take precedence.
+        internal virtual string DefaultDeckFile { get { return Deck; } }
         public Duel Duel { get; private set; }
         public IList<CardExecutor> Executors { get; private set; }
         public GameAI AI { get; private set; }

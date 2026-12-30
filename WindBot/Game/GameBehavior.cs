@@ -64,7 +64,7 @@ namespace WindBot.Game
             }
             else
             {
-                string deckFile = Game.DeckFile ?? _ai.Executor.Deck;
+                string deckFile = Game.DeckFile ?? _ai.Executor.DefaultDeckFile;
                 Deck = Deck.Load(deckFile);
                 if (Deck == null || Deck.Cards.Count == 0)
                 {

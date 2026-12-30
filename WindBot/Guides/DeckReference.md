@@ -17,7 +17,7 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | [Witchcraft 2026](#witchcraft-2026-executor) | Planner, graveyard effects and fixed-opening guide |
 | [Voiceless](#voiceless-voice-routes-and-recovery) | Ritual setup and recovery after interruption |
 | [Sky Striker 2026](#sky-striker-2026-executor) | Planner, battle, recovery and mirror fixtures |
-| [Destiny Board](#bakura--destiny-board) | Bakura's Standard data and native scenarios |
+| [Destiny Board](#bakura--destiny-board) | Bakura's Ka Diabound loop, Standard list and native scenarios |
 | [Blue-Eyes 2025](#blue-eyes-2025) | Spirit revival targets, Tyrant Dragon trap selection and callback checks |
 | [Shaddoll 2025](#shaddoll-2025-executor) | Lev/Void routes, quick Fusions, suite and match records |
 | [Import provenance](#executor-origins) · [Recorded comparisons](#recorded-validation-and-arena-results) | Revisions, tested binaries and opponent-specific results |
@@ -1434,17 +1434,20 @@ The local archive is `Artifacts/WindBot/Archive/executor-review-20261102/`.
 
 ## Bakura / Destiny Board
 
-`Deck=DestinyBoard` loads `Decks/AI_DestinyBoard.ydk`: the selected Bakura-focused
-40-card Main / 15-card Extra Deck, using unrestricted/custom rules. It includes
-three copies each of Pot of Greed and Graceful Charity, two Dark Lord Zorc
-(`73320394`) and two Dark Necrofear, the Ruler of Demise (`90249148`). This list is not
-legal under ordinary tournament banlists. The original Necrofear, Curse, both
-Dark Spirits, Spirit Shield and full Board package retain the Bakura theme.
+`Deck=DestinyBoard` uses an unrestricted 40-card Main and 15-card Extra Deck.
+`Decks/AI_DestinyBoard.ydk` plays two Ka Diabound, one Spiral Wave and one
+Shadow Camouflage. They replace Foolish Burial and the third copies of Mastery,
+Dark Sanctuary and Destiny Board. With any of the three prerelease IDs missing,
+WindBot loads `Decks/AI_DestinyBoard_Standard.ydk` with those four slots restored.
+Both lists keep all four letters, both Dark Spirits, two Zorc (`73320394`),
+two Ruler of Demise (`90249149`, alias `90249148`) and three each of Pot of
+Greed and Graceful Charity. Use a room that allows these ratios.
 
-Prepare matching Standard data and check the executor from the workspace root.
+Prepare the [prerelease data](../../DeckWorkshop/README.md#prepare-the-windbot-prerelease-cards)
+and check the executor from the workspace root.
 
 ```sh
-python DeckWorkshop/prepare_runtime.py --output Artifacts/DestinyBoard/review/data
+python DeckWorkshop/prepare_runtime.py --expansion DeckWorkshop/Expansions/windbot-prerelease --output Artifacts/DestinyBoard/review/data
 python WindBot/Tools/bot_tool.py build
 python WindBot/Tools/bot_tool.py check --suite runtime --database Artifacts/DestinyBoard/review/data/locales/en-US/cards.cdb --deck WindBot/Decks/AI_DestinyBoard.ydk --registration DestinyBoard --output Artifacts/DestinyBoard/review/runtime-check
 python WindBot/Tools/bot_tool.py check --suite destiny-board --database Artifacts/DestinyBoard/review/data/locales/en-US/cards.cdb --deck WindBot/Decks/AI_DestinyBoard.ydk --output Artifacts/DestinyBoard/review/decision-check
@@ -1452,9 +1455,8 @@ python WindBot/Tools/bot_tool.py check --suite destiny-board --database Artifact
 
 Use `python3` on Linux and follow the [Mono prerequisites](../README.md#build-and-check-on-windows-or-linux). Output directories
 must be new. The bot and duel host must load the same prepared CDB. Load the
-prepared `script.zip` on the host as well. If you have an older custom Bakura
-list, replace both copies of the prerelease Ruler with `90249148`. Leave Dark
-Lord Zorc at `73320394`. Skip the former Bakura expansion when preparing data.
+prepared `script.zip` on the host as well. Use only the current expansion. The
+older expansion supplied a prerelease Ruler that has since been released.
 
 For an explicitly configured compatible duel server, replace host/port/version
 with its actual settings:
@@ -1471,7 +1473,15 @@ a bounded deadline; each decision is reconsidered after actual moves and chains.
 <details>
 <summary>Destiny Board opening routes, recoveries and Extra Deck choices</summary>
 
-Opening and recovery routes include:
+- Ka can destroy Octhros or Rhino for a follow-up when going first. With an
+  opposing monster available, Zorc or Mastery can find Ka for removal. After
+  using its hand effect, respect the Fiend and Zombie summon restriction.
+- For the [trap loop](https://yugipedia.com/wiki/Card_Tips%3AShadow_Camouflage),
+  banish Spiral Wave to revive Ka. Chain Camouflage in the GY to put Wave back
+  before Ka arrives, then search Wave again. Camouflage can also save a targeted
+  Level 8 Fiend or let a spent attacker attack again.
+- Without Sanctuary, hold Wave when setting it would block a Spirit Message.
+  With Sanctuary and room for the letters, set Wave for interaction.
 
 - Tour Guide recruits Doomdog Octhros, then Cherubini sends Rhino. Octhros finds
   Ruler and Rhino sends another Fiend, establishing the three-Fiend GY threshold.
@@ -1537,6 +1547,11 @@ opening hands and intermediate moves. Its core RNG seed is unknown. Focused
 checks establish specified decisions, native scenarios establish those observed
 routes, and Arena results measure only the recorded matchups. Exact validation
 and source identities are recorded in `destiny-board-provenance.json`.
+
+The 30 December prerelease list passed 96 prompt checks and 22 fixed native
+scenarios with 142 assertions. The previous bot won all 12 new fixture duels
+but missed the required moves in every one. Use the movement and zone checks
+when reviewing this change.
 
 On 2026-12-27 the released Ruler migration passed isolated Debug and Release
 builds, 63 focused checks and 10 native scenarios containing 66 assertions. These

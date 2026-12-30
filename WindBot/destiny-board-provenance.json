@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "deck": "DestinyBoard",
   "registration": "AI_DestinyBoard",
-  "rules": "Unrestricted/custom, Master Rule 2020, released Standard card data",
+  "rules": "Unrestricted/custom, Master Rule 2020, Standard or Standard with the WindBot prerelease expansion",
   "mainCards": 40,
   "extraCards": 15,
   "sources": {
@@ -12,6 +12,19 @@
     "baselineRevision": "7b1c1f253b86b8e9c5ce11276da29e69300a2ad9",
     "standardSnapshot": "DeckWorkshop/data-provenance.json",
     "rulerScript": "DeckWorkshop/Data/standard/scripts/c90249148.lua"
+  },
+  "kaDiabound": {
+    "date": "2026-12-30",
+    "source": "DeckWorkshop/Expansions/windbot-prerelease/provenance.json",
+    "list": "WindBot/Decks/AI_DestinyBoard.ydk",
+    "standardFallback": "WindBot/Decks/AI_DestinyBoard_Standard.ydk",
+    "copies": { "100280001": 2, "100280007": 1, "100280008": 1 },
+    "promptChecks": 96,
+    "nativeScenarios": 22,
+    "nativeAssertions": 142,
+    "receipt": "Artifacts/DestinyBoard/coordinator-1230-v3/result.json",
+    "control": "Artifacts/DestinyBoard/20261230-ka/before-12/result.json",
+    "limits": "Fixed hands and orders, no shuffle or deck check. The predecessor won all 12 added hands but missed all 12 routes."
   },
   "validation": {
     "status": "Completed; observed routes and bounded matchup evidence, not competitive-strength certification",

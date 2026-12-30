@@ -24,6 +24,7 @@ internal static class DestinyBoardChecks
     private const int Unicorn = 38342335, Rage = 21419436, Abomination = 29479265, Goddess = 98127546;
     private const int Darius = 51497409, Machinex = 46593546, Dingirsu = 93854893, Hope = 63767246, LittleKnight = 29301450;
     private const int Pot = 55144522, Charity = 79571449, Ash = 14558127, Baronne = 84815190;
+    private const int Ka = 100280001, Wave = 100280007, Camouflage = 100280008;
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     private static readonly Type ExecutorClass = typeof(Executor).Assembly.GetType("WindBot.Game.AI.Decks.DestinyBoardExecutor");
     private static readonly List<int> MainDeck = new List<int>();
@@ -76,7 +77,7 @@ internal static class DestinyBoardChecks
                 card.Sequence = slot;
                 field.SpellZone[slot] = card;
             }
-            if (controller == 0 && MainDeck.Contains(id))
+            if (controller == 0 && Bot.HasInDeck(card.Id))
             {
                 typeof(ClientField).GetMethod("TrackRemoveFromDeck", Flags).Invoke(Bot, new object[] { id });
                 if (Bot.Deck.Count > 0) Bot.Deck.RemoveAt(Bot.Deck.Count - 1);
@@ -103,25 +104,43 @@ internal static class DestinyBoardChecks
         internal bool Activate(ClientCard card, int offset)
         {
             bool accepted = AI.OnSelectEffectYn(card, Desc(card.Id, offset));
-            if (accepted)
-            {
-                AppendChain(card, Desc(card.Id, offset));
-                AI.OnChaining(card, card.Controller);
-            }
+            if (accepted) Announce(card, offset);
             return accepted;
+        }
+
+        // GameBehavior calls OnChaining before appending the new link. The native
+        // host announces Wave and Camouflage before the cost and target prompts.
+        internal void Announce(ClientCard card, int offset)
+        {
+            Duel.LastChainLocation = card.Location;
+            AI.OnChaining(card, card.Controller);
+            Duel.ChainTargetOnly.Clear();
+            AppendChain(card, Desc(card.Id, offset));
+        }
+
+        internal void Target(ClientCard card)
+        {
+            Duel.ChainTargets.Add(card);
+            Duel.ChainTargetOnly.Add(card);
+            Duel.LastChainTargets.Clear();
+            Duel.LastChainTargets.Add(card);
+            Duel.CurrentChainInfo.Last().Targets.Add(card);
         }
 
         internal void EndChain(bool negated = false)
         {
-            if (Duel.CurrentChainInfo.Count > 0)
+            for (int index = Duel.CurrentChainInfo.Count; index > 0; index--)
             {
-                Duel.SolvingChainIndex = Duel.CurrentChainInfo.Count;
-                if (negated) Duel.NegatedChainIndexList.Add(Duel.SolvingChainIndex);
-                AI.OnChainSolved(Duel.SolvingChainIndex);
+                Duel.SolvingChainIndex = index;
+                if (negated && index == Duel.CurrentChainInfo.Count) Duel.NegatedChainIndexList.Add(index);
+                AI.OnChainSolved(index);
             }
             AI.OnChainEnd();
             Duel.CurrentChain.Clear();
             Duel.CurrentChainInfo.Clear();
+            Duel.ChainTargets.Clear();
+            Duel.ChainTargetOnly.Clear();
+            Duel.LastChainTargets.Clear();
             Duel.NegatedChainIndexList.Clear();
             Duel.SolvingChainIndex = 0;
             Duel.LastChainPlayer = -1;
@@ -149,6 +168,14 @@ internal static class DestinyBoardChecks
             main.SpecialSummonableCards.Add(candidate);
             Duel.MainPhase = main;
             return AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon;
+        }
+
+        internal bool CanSet(ClientCard trap)
+        {
+            var main = new MainPhase { CanEndPhase = true };
+            main.SpellSetableCards.Add(trap);
+            Duel.MainPhase = main;
+            return AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SetSpell;
         }
 
         internal int Queued
@@ -974,6 +1001,469 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void KaDiabound()
+    {
+        foreach (int source in new[] { Zorc, Mastery, Doomdog })
+        {
+            Run(NamedCard.Get(source).Name + " accesses Ka for immediate removal", () =>
+            {
+                var f = new Fixture();
+                f.Add(Board, CardLocation.SpellZone);
+                f.Add(Baronne, CardLocation.MonsterZone, 1);
+                var search = f.Add(source, source == Mastery ? CardLocation.SpellZone : CardLocation.Grave);
+                // Octhros is mandatory and has no script description.
+                f.Chain(search, source == Doomdog ? -1 : Desc(source, 0), true);
+                var ka = Card(Ka, CardLocation.Deck);
+                Is(f.Select(HintMsg.AddToHand, Card(Ruler, CardLocation.Deck), ka), ka,
+                    "Search missed a live removal and Trap search");
+            });
+        }
+        Run("An uncontested Octhros still finds a live Ruler before Ka", () =>
+        {
+            var f = new Fixture();
+            var dog = f.Add(Doomdog, CardLocation.Grave);
+            f.Add(Tour, CardLocation.Grave);
+            f.Add(Rhino, CardLocation.Grave);
+            f.Chain(dog, -1, true);
+            var ruler = Card(Ruler, CardLocation.Deck);
+            Is(f.Select(HintMsg.AddToHand, Card(Ka, CardLocation.Deck), ruler), ruler, "Lost the Ruler opening");
+        });
+        Run("Ka targets a public enemy ahead of our own Octhros in either order", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                var ka = f.Add(Ka, CardLocation.Hand);
+                var dog = f.Add(Doomdog, CardLocation.MonsterZone);
+                var enemy = f.Add(Baronne, CardLocation.MonsterZone, 1);
+                Require(f.Activate(ka, 0), "Ka declined enemy removal");
+                var offers = reverse ? new[] { enemy, dog } : new[] { dog, enemy };
+                Is(f.Select(HintMsg.Destroy, offers), enemy, "Ka spent our own starter");
+                Require(f.Queued == 0, "Ka left an extra destruction selector");
+            }
+        });
+        Run("Ka declines a lone message and can spend the next Octhros offer", () =>
+        {
+            var f = new Fixture();
+            f.Add(Board, CardLocation.SpellZone);
+            f.Add(Sanctuary, CardLocation.SpellZone);
+            var letter = f.Add(LetterI, CardLocation.MonsterZone);
+            MessageMonster(letter);
+            var ka = f.Add(Ka, CardLocation.Hand);
+            Require(!f.AI.OnSelectEffectYn(ka, Desc(Ka, 0)) && f.Queued == 0, "Ka risked a Spirit Message");
+            var dog = f.Add(Doomdog, CardLocation.MonsterZone);
+            Require(f.Activate(ka, 0), "Rejected offer consumed Ka");
+            Is(f.Select(HintMsg.Destroy, letter, dog), dog, "Ka missed Octhros");
+        });
+        Run("Ka frees its own zone using Rhino instead of a protected Fiend", () =>
+        {
+            var f = new Fixture();
+            var ka = f.Add(Ka, CardLocation.Hand);
+            var dog = f.Add(Doomdog, CardLocation.MonsterZone);
+            var rhino = f.Add(Rhino, CardLocation.MonsterZone);
+            var other = f.Add(Ruler, CardLocation.MonsterZone);
+            f.Add(Zorc, CardLocation.MonsterZone);
+            f.Add(Tour, CardLocation.MonsterZone);
+            Require(f.Activate(ka, 0), "Ka ignored the zone freed by Rhino");
+            Is(f.Select(HintMsg.Destroy, dog, other, rhino), rhino, "Rhino protects all other Fiends");
+        });
+        Run("Ka applies its lock even after target loss and resets next turn", () =>
+        {
+            var f = new Fixture();
+            var ka = f.Add(Ka, CardLocation.Hand);
+            var enemy = f.Add(Baronne, CardLocation.MonsterZone, 1);
+            Require(f.Activate(ka, 0), "Ka rejected");
+            Is(f.Select(HintMsg.Destroy, enemy), enemy, "Ka failed to target");
+            f.Target(enemy);
+            f.Duel.Fields[1].MonsterZone[enemy.Sequence] = null;
+            enemy.Location = CardLocation.Removed;
+            f.Duel.Fields[1].Banished.Add(enemy);
+            f.EndChain();
+            f.Add(Ash, CardLocation.Grave, 1);
+            Require(f.Activate(f.Add(83764718, CardLocation.Hand), 0), "Ka wrongly excluded a Zombie revival");
+            f.EndChain();
+            f.Add(Tour, CardLocation.MonsterZone);
+            f.Add(Doomdog, CardLocation.MonsterZone);
+            Require(!f.Summon(Cherubini), "Ka allowed a Fairy after failed destruction");
+            f.Duel.Turn++;
+            f.AI.OnNewTurn();
+            Require(f.Summon(Cherubini), "Ka lock persisted across turns");
+        });
+        Run("Negated Ka spends its summon use without imposing a summon lock", () =>
+        {
+            var f = new Fixture();
+            var ka = f.Add(Ka, CardLocation.Hand);
+            var other = f.Add(Ka, CardLocation.Hand);
+            f.Add(Baronne, CardLocation.MonsterZone, 1);
+            Require(f.Activate(ka, 0), "Ka activation rejected");
+            f.EndChain(true);
+            Require(!f.Activate(other, 0), "Second Ka repeated a negated hand effect");
+            f.Add(Tour, CardLocation.MonsterZone);
+            f.Add(Doomdog, CardLocation.MonsterZone);
+            Require(f.Summon(Cherubini), "Negated Ka incorrectly locked Special Summons");
+        });
+        Run("Ka search follows the resolving link and prioritizes Wave", () =>
+        {
+            var f = new Fixture();
+            var ka = f.Add(Ka, CardLocation.MonsterZone);
+            Require(f.Activate(ka, 1), "Ka search rejected");
+            var enemy = f.Add(Baronne, CardLocation.MonsterZone, 1);
+            f.AppendChain(enemy, Desc(Baronne, 0));
+            f.Duel.SolvingChainIndex = 1;
+            f.Executor.SetCard(ExecutorType.Activate, enemy, Desc(Baronne, 0));
+            var wave = Card(Wave, CardLocation.Deck);
+            Is(f.Select(HintMsg.AddToHand, Card(Camouflage, CardLocation.Deck), wave), wave, "Ka missed Wave");
+            Require(f.Queued == 0, "Ka left an extra search selector");
+        });
+        Run("Ka search is independent of the summon and cannot retry after Ash", () =>
+        {
+            var f = new Fixture();
+            var ka = f.Add(Ka, CardLocation.Hand);
+            var enemy = f.Add(Baronne, CardLocation.MonsterZone, 1);
+            Require(f.Activate(ka, 0), "Ka summon rejected");
+            f.Target(enemy);
+            f.EndChain();
+            f.Bot.Hand.Remove(ka);
+            ka.Location = CardLocation.MonsterZone;
+            f.Bot.MonsterZone[0] = ka;
+            Require(f.Activate(ka, 1), "Hand activation blocked the summon trigger");
+            f.AppendChain(f.Add(Ash, CardLocation.Grave, 1), Desc(Ash, 0));
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.EndChain();
+            var second = f.Add(Ka, CardLocation.MonsterZone);
+            Require(!f.Activate(second, 1) && f.Queued == 0, "Negated search left a retry or stale prompt");
+            f.Duel.Turn++;
+            f.AI.OnNewTurn();
+            Require(f.Activate(second, 1), "Ka search did not reset next turn");
+        });
+        Run("A resolved Droll blocks the Ka search but leaves removal available", () =>
+        {
+            var f = new Fixture();
+            f.Chain(f.Add(94145021, CardLocation.Grave, 1), Desc(94145021, 0), true);
+            f.EndChain();
+            var ka = f.Add(Ka, CardLocation.MonsterZone);
+            f.Add(Baronne, CardLocation.MonsterZone, 1);
+            Require(!f.Activate(ka, 1), "Ka tried adding a Trap under Droll");
+            Require(f.Activate(f.Add(Ka, CardLocation.Hand), 0), "Droll incorrectly prevented removal");
+        });
+        Run("An idle Dark Spirit enables Ka but a live revival stays in hand", () =>
+        {
+            foreach (int id in new[] { Malice, Banishment })
+            {
+                foreach (bool live in new[] { true, false })
+                {
+                    var f = new Fixture();
+                    var ka = f.Add(Ka, CardLocation.Hand);
+                    var spirit = f.Add(id, CardLocation.Hand);
+                    if (live) f.Add(Ruler, CardLocation.Grave);
+                    var main = new MainPhase { CanEndPhase = true };
+                    main.SummonableCards.Add(spirit);
+                    f.Duel.MainPhase = main;
+                    var action = f.AI.OnSelectIdleCmd(main).Action;
+                    if (live)
+                    {
+                        Require(action == MainPhaseAction.MainAction.ToEndPhase, "Spent a live Spirit revival");
+                        continue;
+                    }
+                    Require(action == MainPhaseAction.MainAction.Summon, "Idle Spirit did not open Ka");
+                    f.Bot.Hand.Remove(spirit);
+                    spirit.Location = CardLocation.MonsterZone;
+                    f.Bot.MonsterZone[0] = spirit;
+                    Require(f.Activate(ka, 0), "Ka declined the summoned Spirit");
+                    Is(f.Select(HintMsg.Destroy, spirit), spirit, "Ka lost the Spirit destruction target");
+                }
+            }
+        });
+        Run("Muckraker defers to the only live Ka against a Warwolf", () =>
+        {
+            foreach (bool reversed in new[] { true, false })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 3;
+                var muck = f.Add(Muckraker, CardLocation.MonsterZone, 0, 5);
+                f.Add(Ruler, CardLocation.MonsterZone);
+                f.Add(Rhino, CardLocation.Grave);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                f.Add(LetterN, CardLocation.Hand);
+                var enemy = f.Add(69247929, CardLocation.MonsterZone, 1);
+                var main = new MainPhase { CanEndPhase = true };
+                foreach (var offered in reversed ? new[] { ka, muck } : new[] { muck, ka })
+                {
+                    main.ActivableCards.Add(offered);
+                    main.ActivableDescs.Add(Desc(offered.Id, 0));
+                    main.ActivableIndexes.Add(offered == ka ? 4 : 2);
+                }
+                f.Duel.MainPhase = main;
+                var action = f.AI.OnSelectIdleCmd(main);
+                Require(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 4,
+                    "Muckraker would have discarded Ka instead of removing Warwolf");
+                f.Announce(ka, 0);
+                Is(f.Select(HintMsg.Destroy, f.Bot.MonsterZone[0], enemy), enemy, "Ka did not clear Warwolf");
+            }
+        });
+        Run("Muckraker keeps Wave when its only Level 8 target is leaving the graveyard", () =>
+        {
+            var f = new Fixture();
+            var muck = f.Add(Muckraker, CardLocation.MonsterZone);
+            var ka = f.Add(Ka, CardLocation.Grave);
+            var wave = f.Add(Wave, CardLocation.Hand);
+            var malice = f.Add(Malice, CardLocation.Hand);
+            Require(f.Activate(muck, 0), "Muckraker declined Ka");
+            Is(f.Select(HintMsg.SpSummon, f.Add(Rhino, CardLocation.Grave), ka), ka, "Muckraker lost Ka");
+            f.Target(ka);
+            f.Duel.SolvingChainIndex = 1;
+            Is(f.Select(HintMsg.Discard, wave, malice), malice, "Discard stranded Wave after Ka left the graveyard");
+        });
+        Run("Board keeps its last Sanctuary slot against both Ka and Wave", () =>
+        {
+            var f = new Fixture();
+            foreach (int id in new[] { Board, LetterI, LetterN, LetterA, Sentence, Sanctuary })
+                f.Add(id, CardLocation.SpellZone);
+            foreach (int id in new[] { Ruler, Curse, Zorc, Necrofear }) f.Add(id, CardLocation.MonsterZone);
+            f.Add(Ka, CardLocation.Grave);
+            f.Add(69247929, CardLocation.MonsterZone, 1);
+            Require(!f.Activate(f.Add(Wave, CardLocation.Grave), 1), "Wave crowded out L");
+            Require(!f.Activate(f.Add(Ka, CardLocation.Hand), 0), "Ka crowded out L");
+        });
+    }
+
+    private static void SpiralWave()
+    {
+        Run("Charity prepares Ka and Wave together while keeping the Board opening", () =>
+        {
+            var f = new Fixture();
+            f.Chain(f.Add(Charity, CardLocation.SpellZone), Desc(Charity, 0), true);
+            var ka = f.Add(Ka, CardLocation.Hand);
+            var wave = f.Add(Wave, CardLocation.Hand);
+            var chosen = f.Select(HintMsg.Discard, 2, 2, f.Add(Board, CardLocation.Hand),
+                f.Add(Sanctuary, CardLocation.Hand), ka, f.Add(LetterI, CardLocation.Hand), wave);
+            Require(chosen.Contains(ka) && chosen.Contains(wave), "Charity separated the revival pair");
+        });
+        Run("Wave waits for live Mastery before a recycle and resumes if Mastery is lost", () =>
+        {
+            var f = new Fixture();
+            f.Add(Ka, CardLocation.Grave);
+            var wave = f.Add(Wave, CardLocation.Grave);
+            var mastery = f.Add(Mastery, CardLocation.Hand);
+            f.Add(Camouflage, CardLocation.Hand);
+            f.Add(Sanctuary, CardLocation.SpellZone);
+            Require(!f.Activate(wave, 1), "Wave revived Ka before Camouflage could pay with Wave");
+            f.Bot.Hand.Remove(mastery);
+            Require(f.Activate(wave, 1), "Wave waited for an unavailable Mastery");
+        });
+        Run("Wave shares its use across the field wipe and grave revival even if negated", () =>
+        {
+            var f = new Fixture();
+            var wave = f.Add(Wave, CardLocation.SpellZone);
+            wave.Position = (int)CardPosition.FaceDownDefence;
+            f.Add(Ka, CardLocation.MonsterZone);
+            f.Add(Baronne, CardLocation.MonsterZone, 1);
+            f.Add(Ruler, CardLocation.Grave);
+            Require(f.Activate(wave, 0), "Wave declined the wipe");
+            f.EndChain(true);
+            f.Bot.SpellZone[wave.Sequence] = null;
+            wave.Location = CardLocation.Grave;
+            wave.Position = (int)CardPosition.FaceUpAttack;
+            f.Bot.Graveyard.Add(wave);
+            Require(!f.Activate(wave, 1), "Wave bypassed its shared use");
+            f.Duel.Turn++;
+            f.AI.OnNewTurn();
+            Require(f.Activate(wave, 1), "Wave revival never reset");
+        });
+        Run("Wave revives Ka before the optional discard and opposing destruction", () =>
+        {
+            var f = new Fixture();
+            var wave = f.Add(Wave, CardLocation.Grave);
+            var ka = f.Add(Ka, CardLocation.Grave);
+            var ruler = f.Add(Ruler, CardLocation.Grave);
+            var letter = f.Add(LetterI, CardLocation.Hand);
+            var rhino = f.Add(Rhino, CardLocation.Hand);
+            var weak = f.Add(Ash, CardLocation.MonsterZone, 1);
+            var enemy = f.Add(Baronne, CardLocation.MonsterZone, 1);
+            Require(f.Activate(wave, 1), "Wave declined a live Ka");
+            f.Bot.Graveyard.Remove(wave);
+            wave.Location = CardLocation.Removed;
+            f.Bot.Banished.Add(wave);
+            Is(f.Select(HintMsg.SpSummon, ruler, ka), ka, "Wave missed Ka's live Trap search");
+            f.Target(ka);
+            f.Duel.SolvingChainIndex = 1;
+            f.Bot.Graveyard.Remove(ka);
+            ka.Location = CardLocation.MonsterZone;
+            f.Bot.MonsterZone[0] = ka;
+            Require(f.AI.OnSelectYesNo(Desc(Wave, 2)), "Wave declined profitable removal");
+            Is(f.Select(HintMsg.Discard, letter, rhino), rhino, "Wave spent the next letter");
+            Is(f.Select(HintMsg.Destroy, weak, enemy), enemy, "Wave missed the larger threat");
+            Require(f.Queued == 0, "Wave left a stale selection");
+        });
+        Run("Wave can revive without spending the sole Spirit Message", () =>
+        {
+            var f = new Fixture();
+            var wave = f.Add(Wave, CardLocation.Removed);
+            f.Add(Ka, CardLocation.MonsterZone);
+            f.Add(LetterI, CardLocation.Hand);
+            f.Add(Baronne, CardLocation.MonsterZone, 1);
+            f.Chain(wave, Desc(Wave, 1), true);
+            Require(!f.AI.OnSelectYesNo(Desc(Wave, 2)) && f.Queued == 0, "Wave stranded the Board");
+        });
+        Run("Wave does not revive an improperly summoned original Necrofear", () =>
+        {
+            var f = new Fixture();
+            var wave = f.Add(Wave, CardLocation.Grave);
+            var necro = f.Add(Necrofear, CardLocation.Grave);
+            Require(!f.Activate(wave, 1), "Revival without a legal Fiend");
+            Set(necro, "ProcCompleted", 1);
+            Require(f.Activate(wave, 1), "A properly summoned Necrofear was still excluded");
+        });
+        Run("Wave holds under Necrovalley without leaving a selection", () =>
+        {
+            var f = new Fixture();
+            var wave = f.Add(Wave, CardLocation.Grave);
+            f.Add(Ka, CardLocation.Grave);
+            f.Add(47355498, CardLocation.SpellZone, 1, 5);
+            Require(!f.Activate(wave, 1) && f.Queued == 0, "Wave wasted its banish cost under Necrovalley");
+        });
+        Run("A rank-eight Xyz does not enable Wave's field wipe", () =>
+        {
+            var f = new Fixture();
+            var wave = f.Add(Wave, CardLocation.SpellZone);
+            wave.Position = (int)CardPosition.FaceDownDefence;
+            var xyz = f.Add(Dingirsu, CardLocation.MonsterZone);
+            Set(xyz, "Race", (int)CardRace.Fiend);
+            f.Add(Baronne, CardLocation.MonsterZone, 1);
+            Require(!f.Activate(wave, 0), "Wave substituted a Rank for a Level");
+        });
+        Run("Wave and Camouflage reserve the remaining message zones", () =>
+        {
+            foreach (int id in new[] { Wave, Camouflage })
+            {
+                var f = new Fixture();
+                f.Add(Board, CardLocation.SpellZone);
+                f.Add(LetterI, CardLocation.SpellZone);
+                f.Add(LetterN, CardLocation.SpellZone);
+                f.Add(LetterA, CardLocation.SpellZone);
+                f.Add(Ka, CardLocation.MonsterZone);
+                var trap = f.Add(id, CardLocation.Hand);
+                Require(!f.CanSet(trap), "Trap took L's only zone");
+                f.Add(Sanctuary, CardLocation.SpellZone);
+                Require(f.CanSet(trap), "Trap ignored the open Sanctuary monster zone");
+            }
+        });
+    }
+
+    private static void ShadowCamouflage()
+    {
+        Run("Camouflage saves the exact targeted Fiend and accepts its revival", () =>
+        {
+            var f = new Fixture();
+            var camo = f.Add(Camouflage, CardLocation.SpellZone);
+            var ka = f.Add(Ka, CardLocation.MonsterZone);
+            var targeted = f.Add(Ruler, CardLocation.MonsterZone);
+            f.Chain(f.Add(10045474, CardLocation.SpellZone, 1), -1);
+            f.Target(targeted);
+            Require(f.AI.OnSelectChain(new[] { camo }, new[] { Desc(Camouflage, 0) }, new[] { false }) == 0,
+                "Camouflage did not respond to targeted negation");
+            f.Announce(camo, 0);
+            Is(f.Select(HintMsg.ToGrave, ka, targeted), targeted, "Camouflage dodged with the wrong monster");
+            f.Target(targeted);
+            f.Duel.SolvingChainIndex = 2;
+            f.Bot.MonsterZone[targeted.Sequence] = null;
+            targeted.Location = CardLocation.Grave;
+            f.Bot.Graveyard.Add(targeted);
+            Require(f.AI.OnSelectYesNo(Desc(Camouflage, 3)) && f.Queued == 0, "Target was left in the graveyard");
+        });
+        Run("Camouflage can refresh a disabled Fiend once per face-up copy", () =>
+        {
+            var f = new Fixture();
+            var camo = f.Add(Camouflage, CardLocation.SpellZone);
+            var ruler = f.Add(Ruler, CardLocation.MonsterZone);
+            var zorc = f.Add(Zorc, CardLocation.MonsterZone);
+            Require(!f.Activate(camo, 0), "Camouflage cycled an unused boss");
+            Set(zorc, "Disabled", 1);
+            Require(f.Activate(camo, 0), "Disabled Fiend not refreshed");
+            Is(f.Select(HintMsg.ToGrave, ruler, zorc), zorc, "Camouflage ignored the negated Fiend");
+            f.EndChain(true);
+            Require(!f.Activate(camo, 0), "Camouflage reused the same copy");
+            Require(f.Activate(f.Add(Camouflage, CardLocation.SpellZone), 0), "Camouflage locked an independent copy");
+        });
+        Run("Camouflage refreshes a spent Level 8 during battle", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Duel.Phase = DuelPhase.Battle;
+            var camo = f.Add(Camouflage, CardLocation.SpellZone);
+            var ruler = f.Add(Ruler, CardLocation.MonsterZone);
+            ruler.Attacked = true;
+            Require(f.Activate(camo, 0), "Camouflage missed a second attack");
+            Is(f.Select(HintMsg.ToGrave, ruler), ruler, "Camouflage did not refresh the spent attacker");
+        });
+        Run("Camouflage does not send its only Fiend into Macro Cosmos", () =>
+        {
+            var f = new Fixture();
+            var camo = f.Add(Camouflage, CardLocation.SpellZone);
+            Set(f.Add(Ruler, CardLocation.MonsterZone), "Disabled", 1);
+            f.Add(30241314, CardLocation.SpellZone, 1);
+            Require(!f.Activate(camo, 0) && f.Queued == 0, "Camouflage banished its own monster");
+        });
+        Run("Camouflage replaces destruction without a tribute or target selection", () =>
+        {
+            var f = new Fixture();
+            var camo = f.Add(Camouflage, CardLocation.SpellZone);
+            f.Add(Ka, CardLocation.MonsterZone);
+            f.Chain(f.Add(44095762, CardLocation.SpellZone, 1), -1, true);
+            Require(f.AI.OnSelectEffectYn(camo, 96), "Camouflage declined replacement");
+            Require(f.Queued == 0, "Replacement queued payment from another effect");
+        });
+        Run("Camouflage pays with Wave before the earlier revival resolves", () =>
+        {
+            var f = new Fixture();
+            var wave = f.Add(Wave, CardLocation.Grave);
+            var camo = f.Add(Camouflage, CardLocation.Grave);
+            var ka = f.Add(Ka, CardLocation.Grave);
+            var other = f.Add(Sentence, CardLocation.Removed);
+            f.Chain(wave, Desc(Wave, 1));
+            f.Bot.Graveyard.Remove(wave);
+            wave.Location = CardLocation.Removed;
+            f.Bot.Banished.Add(wave);
+            f.Target(ka);
+            Require(f.Activate(camo, 2), "Camouflage failed to chain to Wave");
+            Is(f.Select(HintMsg.ToDeck, other, wave), wave, "Camouflage did not recycle Wave for Ka");
+            f.Bot.Banished.Remove(wave);
+            wave.Location = CardLocation.Deck;
+            f.EndChain(true);
+            Require(!f.Activate(camo, 2), "Camouflage repeated a negated set");
+            f.Duel.Turn++;
+            f.AI.OnNewTurn();
+            Require(f.Activate(camo, 2), "Camouflage graveyard use did not reset");
+        });
+        Run("Camouflage rejects face-down costs and preserves the last Board slot", () =>
+        {
+            var f = new Fixture();
+            var camo = f.Add(Camouflage, CardLocation.Grave);
+            var wave = f.Add(Wave, CardLocation.Removed);
+            wave.Position = (int)CardPosition.FaceDownDefence;
+            Require(!f.Activate(camo, 2), "Face-down banished card used as a Trap");
+            wave.Position = (int)CardPosition.FaceUpAttack;
+            f.Add(Board, CardLocation.SpellZone);
+            Require(!f.Activate(camo, 2), "Camouflage ignored the four reserved message slots");
+            f.Add(Sanctuary, CardLocation.SpellZone);
+            Require(f.Activate(camo, 2), "Camouflage ignored open monster zones under Sanctuary");
+        });
+        Run("Camouflage reserves a message slot when Wave will fill the last monster zone", () =>
+        {
+            var f = new Fixture();
+            foreach (int id in new[] { Board, LetterI, LetterN, LetterA, Sanctuary }) f.Add(id, CardLocation.SpellZone);
+            foreach (int id in new[] { Ruler, Curse, Zorc, Necrofear }) f.Add(id, CardLocation.MonsterZone);
+            var camo = f.Add(Camouflage, CardLocation.Grave);
+            var wave = f.Add(Wave, CardLocation.Grave);
+            f.Chain(wave, Desc(Wave, 1));
+            f.Bot.Graveyard.Remove(wave);
+            wave.Location = CardLocation.Removed;
+            f.Bot.Banished.Add(wave);
+            f.Target(f.Add(Ka, CardLocation.Grave));
+            Require(!f.Activate(camo, 2), "Camouflage counted the zone reserved for Wave twice");
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -996,6 +1486,9 @@ internal static class DestinyBoardChecks
             if (int.TryParse(line, out id)) (extra ? Extra : MainDeck).Add(id);
         }
         Effects();
+        KaDiabound();
+        SpiralWave();
+        ShadowCamouflage();
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },

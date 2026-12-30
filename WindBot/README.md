@@ -4,6 +4,13 @@
 
 WindBot joins a compatible MDPro4 or YGOPro duel room and plays the deck you select. The deck's C# executor chooses the plays. Look up a playable bot's `Deck=` name in the [Solo roster](BotWrapper/bot.conf).
 
+For [Bakura](Guides/DeckReference.md#bakura--destiny-board) with Ka Diabound, use the
+[prerelease database and scripts](../DeckWorkshop/README.md#prepare-the-windbot-prerelease-cards)
+on a compatible host. The bot chooses its default list from the loaded database.
+If a required prerelease card is missing, it loads the corresponding `_Standard.ydk`
+to keep all 40 Main Deck cards. Explicit `DeckFile` and `DeckCode` selections take
+precedence. Match the host scripts to the bot's database before joining.
+
 ## Build and check on Windows or Linux
 
 Run the following commands from the **workspace root** with Python 3.8 or later. Use `python3` on Linux.

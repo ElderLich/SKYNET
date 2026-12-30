@@ -27,6 +27,8 @@ GUIDE, RHINO, OCTHROS = 10802915, 81035362, 58616392
 RULER, ZORC, NECROFEAR = 90249148, 73320394, 31829185
 BOARD, SANCTUARY, SENTENCE, SHIELD = 94212438, 16625614, 40771118, 8324284
 MASTERY, JUDGMENT = 14386013, 41420027
+KA, WAVE, CAMOUFLAGE, CHARITY = 100280001, 100280007, 100280008, 79571449
+MALICE, PRISON = 87988305, 70342110
 CHERUBINI, MUCKRAKER = 58699500, 71607202
 DARIUS, MACHINEX = 51497409, 46593546
 MESSAGES = (31893528, 67287533, 94772232, 30170981)
@@ -53,6 +55,30 @@ SCENARIOS = (
      "route": "rank-three", "draws": [SHIELD]},
     {"name": "ruler-destroy-control-burn", "hand": [ZORC, RHINO, BOARD, SANCTUARY, SENTENCE],
      "route": "ruler-destroy", "draws": [SHIELD, SHIELD, JUDGMENT], "opponent_card": MIRROR_FORCE},
+    {"name": "ka-octhros-wave", "hand": [KA, OCTHROS, BOARD, SANCTUARY, MESSAGES[0]],
+     "route": "ka-starter", "starter": OCTHROS, "draws": [MESSAGES[1]]},
+    {"name": "ka-rhino-wave", "hand": [KA, RHINO, BOARD, SANCTUARY, MESSAGES[0]],
+     "route": "ka-starter", "starter": RHINO, "draws": [MESSAGES[1]]},
+    {"name": "ka-ash", "hand": [KA, OCTHROS, BOARD, SANCTUARY, MESSAGES[0]],
+     "route": "ka-ash", "interruption": ASH, "draws": [MESSAGES[1]]},
+    {"name": "zorc-ka", "hand": [ZORC, MALICE, BOARD, SANCTUARY, SENTENCE],
+     "route": "ka-search", "starter": ZORC, "second": True, "draws": [MESSAGES[0]]},
+    {"name": "mastery-ka", "hand": [MASTERY, MALICE, BOARD, SANCTUARY, SENTENCE],
+     "route": "ka-search", "starter": MASTERY, "second": True, "draws": [MESSAGES[0]]},
+    {"name": "octhros-ka", "hand": [GUIDE, BOARD, SANCTUARY, SHIELD, MESSAGES[0]],
+     "route": "ka-search", "starter": OCTHROS, "second": True, "draws": [MESSAGES[1]]},
+    {"name": "charity-wave-ka", "hand": [CHARITY, KA, WAVE, BOARD, SANCTUARY],
+     "route": "wave-revive", "draws": list(MESSAGES[:3])},
+    {"name": "wave-pop", "hand": [CHARITY, KA, WAVE, BOARD, SANCTUARY],
+     "route": "wave-pop", "second": True, "draws": [SHIELD, *MESSAGES[:3]]},
+    {"name": "wave-preserve", "hand": [CHARITY, KA, WAVE, BOARD, SANCTUARY],
+     "route": "wave-preserve", "second": True, "draws": list(MESSAGES)},
+    {"name": "camouflage-recycle", "hand": [CHARITY, KA, WAVE, MASTERY, CAMOUFLAGE],
+     "route": "recycle", "draws": [BOARD, MESSAGES[0], SANCTUARY]},
+    {"name": "camouflage-replace", "hand": [KA, WAVE, CAMOUFLAGE, CHARITY, BOARD],
+     "route": "replace", "draws": [SANCTUARY, *MESSAGES[:3]], "opponent_card": MIRROR_FORCE},
+    {"name": "camouflage-prison", "hand": [KA, WAVE, CAMOUFLAGE, CHARITY, BOARD],
+     "route": "dodge", "draws": [SANCTUARY, *MESSAGES[:3]], "opponent_card": PRISON},
 )
 
 
@@ -68,6 +94,7 @@ def inspect_log(path, names, scenario):
     lines = [re.sub(r"^\[[^\]]+\] ", "", line)
              for line in path.read_text(encoding="utf-8", errors="replace").splitlines()]
     checks, moves, activations, snapshots = [], [], [], []
+    cleared = []
     turn = 0
     field = Counter()
 
@@ -81,6 +108,8 @@ def inspect_log(path, names, scenario):
     for index, line in enumerate(lines):
         if line == "(Go to Draw)":
             turn += 1
+        if line == "(1 's " + names[WARWOLF] + " from MonsterZone move to Grave)":
+            cleared.append((index, turn))
         match = re.fullmatch(r"\(0 's (.+) from (\w+) move to (\w+)\)", line)
         if match:
             name, origin, destination = match.groups()
@@ -101,6 +130,18 @@ def inspect_log(path, names, scenario):
     def activated(code, player="0", by_turn=1):
         return any(t <= by_turn and owner == player and name == names[code]
                    for _, t, owner, name, _ in activations)
+
+    own_turn = 2 if scenario.get("second") else 1
+    if own_turn == 2:
+        check("Bakura went second", "DestinyBoard turn=1 player=1 first=False" in lines)
+
+    def first_move(code, origin, destination, by_turn=own_turn, after_index=-1):
+        return next((i for i, t, name, before, after in moves if t <= by_turn and i > after_index
+                     and name == names[code] and before == origin and after == destination), -1)
+
+    def first_effect(code, source, player="0", by_turn=own_turn, after_index=-1):
+        return next((i for i, t, owner, name, location in activations if t <= by_turn and i > after_index
+                     and owner == player and name == names[code] and location == source), -1)
 
     route = scenario["route"]
     if route == "tour-guide":
@@ -128,6 +169,110 @@ def inspect_log(path, names, scenario):
         check("Rhino activated its GY effect", activated(RHINO))
         check("Ruler searched to hand", moved(RULER, "Deck", "Hand"))
         check("Ruler summoned from hand on turn one", moved(RULER, "Hand", "MonsterZone"))
+    elif route == "ka-starter":
+        starter = scenario["starter"]
+        normal = first_move(starter, "Hand", "MonsterZone")
+        pop = first_move(starter, "MonsterZone", "Grave")
+        summon = first_move(KA, "Hand", "MonsterZone")
+        check("Ka destroyed its own starter before entering play",
+              0 <= normal < first_effect(KA, "Hand") < pop < summon)
+        payoff = first_move(RULER, "Deck", "Hand") if starter == OCTHROS else first_move(MALICE, "Deck", "Grave")
+        check("Starter searched Ruler or sent Malice after destruction", 0 <= pop < first_effect(starter, "Grave") < payoff)
+        check("Ka searched and set Spiral Wave on turn one", 0 <= summon < first_effect(KA, "MonsterZone")
+              < first_move(WAVE, "Deck", "Hand") < first_move(WAVE, "Hand", "SpellZone"))
+        wipe = first_effect(WAVE, "SpellZone", by_turn=2)
+        spent = first_move(WAVE, "SpellZone", "Grave", 2)
+        check("Spiral Wave cleared Swords on turn two", 0 <= first_effect(SWORDS, "SpellZone", "1", 2) < wipe < spent
+              and "(1 's " + names[SWORDS] + " from SpellZone move to Grave)"
+              in lines[wipe:spent])
+    elif route == "ka-ash":
+        check("Ash answered Ka and left Octhros's Ruler search intact",
+              0 <= first_move(KA, "Hand", "MonsterZone") < first_effect(OCTHROS, "Grave")
+              < first_effect(KA, "MonsterZone") < first_effect(ASH, "Hand", "1") < first_move(RULER, "Deck", "Hand"))
+        check("No Trap was added after Ash", not any(moved(code, "Deck", "Hand") for code in (WAVE, CAMOUFLAGE)))
+        check("Sanctuary and Board still placed I", moved(MESSAGES[0], "Hand", "MonsterZone", 2))
+    elif route == "ka-search":
+        starter = scenario["starter"]
+        search = first_move(KA, "Deck", "Hand")
+        if starter == OCTHROS:
+            check("Octhros searched Ka after becoming Link Material",
+                  0 <= first_move(OCTHROS, "Deck", "MonsterZone") < first_move(OCTHROS, "MonsterZone", "Grave")
+                  < first_move(CHERUBINI, "Extra", "MonsterZone") < first_effect(OCTHROS, "Grave") < search)
+            check("Muckraker used recovered Malice to revive Ka and kept Wave",
+                  0 <= first_move(WAVE, "Deck", "Hand") < first_move(MALICE, "Grave", "Hand")
+                  < first_effect(MUCKRAKER, "MonsterZone") < first_move(MALICE, "Hand", "Grave")
+                  < first_move(KA, "Grave", "MonsterZone") < first_move(WAVE, "Hand", "SpellZone"))
+        else:
+            check("Starter discarded Malice to access Ka",
+                  0 <= first_effect(starter, "Hand" if starter == ZORC else "SpellZone")
+                  < first_move(MALICE, "Hand", "Grave") < search)
+        effect = first_effect(KA, "Hand")
+        summon = first_move(KA, "Hand", "MonsterZone")
+        check("Ka destroyed the opposing Warwolf before entering play",
+              0 <= search < effect and any(effect < i < summon and t == 2 for i, t in cleared))
+        check("Ka searched and set Spiral Wave on turn two", 0 <= summon < first_effect(KA, "MonsterZone")
+              < first_move(WAVE, "Deck", "Hand") < first_move(WAVE, "Hand", "SpellZone"))
+    elif route in ("wave-revive", "wave-pop", "wave-preserve", "recycle", "replace", "dodge"):
+        charity = first_effect(CHARITY, "SpellZone")
+        banish = first_move(WAVE, "Grave", "Removed")
+        revival = first_move(KA, "Grave", "MonsterZone")
+        check("Charity discarded both Ka and Wave before Wave paid its cost",
+              0 <= charity < first_move(KA, "Hand", "Grave") < banish
+              and charity < first_move(WAVE, "Hand", "Grave") < banish)
+        check("Wave banished itself and revived Ka on the first playable turn",
+              0 <= first_effect(WAVE, "Grave") < banish < revival)
+        if route in ("wave-revive", "wave-pop", "wave-preserve"):
+            trigger = first_effect(KA, "MonsterZone")
+            check("Revived Ka searched the other Trap and set it",
+                  0 <= revival < trigger < first_move(CAMOUFLAGE, "Deck", "Hand")
+                  < first_move(CAMOUFLAGE, "Hand", "SpellZone"))
+            if route == "wave-pop":
+                discard = first_move(SHIELD, "Hand", "Grave")
+                check("Wave discarded Shield after revival and destroyed Warwolf before Ka's trigger",
+                      0 <= revival < discard and any(discard < i < trigger and t == 2 for i, t in cleared))
+            if route == "wave-preserve":
+                check("Wave declined the optional discard and Ka battled Warwolf",
+                      not any(t <= 2 and origin == "Hand" and target == "Grave" and i > revival
+                              for i, t, _, origin, target in moves)
+                      and "(0 's " + names[KA] + " attack  1 's " + names[WARWOLF] + ")" in lines)
+        elif route == "recycle":
+            check("Mastery discarded Camouflage before the Wave activation",
+                  0 <= first_effect(MASTERY, "SpellZone") < first_move(CAMOUFLAGE, "Hand", "Grave")
+                  < first_effect(WAVE, "Grave"))
+            check("Camouflage returned banished Wave as cost and set itself before Ka arrived",
+                  0 <= banish < first_effect(CAMOUFLAGE, "Grave") < first_move(WAVE, "Removed", "Deck")
+                  < first_move(CAMOUFLAGE, "Grave", "SpellZone") < revival)
+            check("Revived Ka searched the recycled Wave and set it",
+                  0 <= revival < first_effect(KA, "MonsterZone") < first_move(WAVE, "Deck", "Hand")
+                  < first_move(WAVE, "Hand", "SpellZone"))
+        elif route == "dodge":
+            prison = first_effect(PRISON, "SpellZone", "1", 3)
+            dodge = first_effect(CAMOUFLAGE, "SpellZone", by_turn=3, after_index=prison)
+            sent = first_move(KA, "MonsterZone", "Grave", 3)
+            check("Camouflage chained to Dimensional Prison targeting Ka",
+                  0 <= prison < dodge and "(MonsterZone 's " + names[KA] + " become target)" in lines[prison:dodge])
+            check("Camouflage sent and revived Ka before Prison could banish it",
+                  0 <= dodge < sent < first_move(KA, "Grave", "MonsterZone", 3, sent)
+                  and not moved(KA, "MonsterZone", "Removed", 3))
+        else:
+            mirror = first_effect(MIRROR_FORCE, "SpellZone", "1", 3)
+            replacement = first_move(CAMOUFLAGE, "SpellZone", "Grave", 3)
+            check("Camouflage was live against Mirror Force", 0 <= first_move(CAMOUFLAGE, "Hand", "SpellZone")
+                  < first_effect(CAMOUFLAGE, "SpellZone", by_turn=3) < mirror)
+            check("Camouflage replaced destruction while Ka stayed on the field",
+                  0 <= revival < mirror < replacement and not any(
+                      i > revival and t <= 3 and name == names[KA] and origin == "MonsterZone"
+                      for i, t, name, origin, _ in moves))
+            reset = first_move(CAMOUFLAGE, "Grave", "SpellZone", 3)
+            check("Camouflage recycled Wave and reset after protecting Ka",
+                  0 <= replacement < first_effect(CAMOUFLAGE, "Grave", by_turn=3)
+                  < first_move(WAVE, "Removed", "Deck", 3) < reset)
+            sent = first_move(KA, "MonsterZone", "Grave", 4)
+            check("Camouflage refreshed Ka to search the recycled Wave next turn",
+                  0 <= reset < first_effect(CAMOUFLAGE, "SpellZone", by_turn=4, after_index=reset)
+                  < sent < first_move(KA, "Grave", "MonsterZone", 4, sent)
+                  < first_effect(KA, "MonsterZone", by_turn=4, after_index=sent)
+                  < first_move(WAVE, "Deck", "Hand", 4))
     elif route in ("board", "sentence"):
         letter_names = {names[code] for code in MESSAGES}
         placed = [(index, t, name, destination) for index, t, name, origin, destination in moves
@@ -216,9 +361,12 @@ def main():
     original_launch = smoke.launch
 
     def launch_fixture(command, cwd, log):
-        # Target wins RPS so its executor's own turn-choice callback applies.
-        if "Name=SkynetQA" in command:
+        # Hand 3 wins the target's first-turn cases. In second-turn cases
+        # Hand 1 loses to the opponent's Hand 2, which explicitly chooses first.
+        if not second and "Name=SkynetQA" in command:
             command = ["Hand=3" if arg == "Hand=1" else arg for arg in command]
+        if second and "Name=OpponentQA" in command:
+            command = [*command, "GoFirst=true"]
         if mono is not None and Path(command[0]) in (args.bot_exe, args.opponent_exe) and Path(command[0]).suffix.lower() == ".exe":
             command = [str(mono), *command]
         return original_launch(command, cwd, log)
@@ -231,7 +379,7 @@ def main():
     scripts = args.data_root / "script.zip"
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as connection:
         names = dict(connection.execute("SELECT id,name FROM texts"))
-    result = {"format": "destiny-board-native-checks-v1", "purpose": "Script-backed route milestones and completion, not strength",
+    result = {"format": "destiny-board-native-checks-v2", "purpose": "Script-backed route milestones and completion, not strength",
               "harnessSha256": digest(Path(__file__).resolve()),
               "fixtureDeckSha256": digest(Path(fixture_deck.__file__)),
               "nativeSmokeSha256": digest(root / "SKYNET/Tools/Skynet/native_smoke.py"),
@@ -239,13 +387,14 @@ def main():
               "serverSha256": digest(args.server), "databaseSha256": digest(database),
               "scriptsSha256": digest(scripts), "deckSha256": digest(args.deck),
               "coreSeed": None, "noShuffle": True, "noDeckCheck": True,
-              "targetRps": 3, "opponentRps": 2, "training": False, "scenarios": []}
+              "opponentRps": 2, "training": False, "scenarios": []}
     result["platform"] = os.name
     result["mono"] = str(mono) if mono is not None else None
     for scenario in SCENARIOS:
         if scenario["name"] not in selected:
             continue
         case = out / scenario["name"]
+        second = scenario.get("second", False)
         inputs = case / "inputs"
         inputs.mkdir(parents=True)
         shutil.copyfile(database, inputs / "cards.cdb")
@@ -272,7 +421,8 @@ def main():
         duel = smoke.run_duel(settings, case, 1, target, opponent)
         log = case / "duel-01/client-0.log"
         trace = inspect_log(log, names, scenario) if log.is_file() else {"passed": False, "checks": [{"name": "client log exists", "passed": False}]}
-        row = {**scenario, "targetDeckSha256": digest(target), "opponentDeckSha256": digest(opponent),
+        row = {**scenario, "targetRps": 1 if second else 3,
+               "targetDeckSha256": digest(target), "opponentDeckSha256": digest(opponent),
                "duel": duel, "trace": trace, "passed": duel["status"] == "passed" and trace["passed"]}
         result["scenarios"].append(row)
         result["passed"] = all(row["passed"] for row in result["scenarios"])
