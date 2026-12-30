@@ -1408,6 +1408,77 @@ internal static class GMXChecks
             "Use the lone Dinosaur with a Deck GMX for VELOX before linking");
     }
 
+    private enum LoWindow { Live, Report, EmptyDolkka, DisabledDolkka, NoPrayers, NoRitual, NotLinked, Negated, OtherCopy }
+
+    private static void KnightAgainstLo(LoWindow window)
+    {
+        var f = new Fixture(2, 1);
+        var dolkka = f.Add(C.Dolkka);
+        if (window != LoWindow.EmptyDolkka) dolkka.RawOverlays.Add(C.Raptor);
+        if (window == LoWindow.DisabledDolkka) f.Disable(dolkka);
+        if (window == LoWindow.Report)
+        {
+            f.Add(C.Report, L.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.Misc, L.Hand);
+        }
+        var knight = f.Add(C.LittleKnight, L.MonsterZone, 5);
+        var princess = f.Add(C.Princess, L.Grave);
+        var imperm = f.Add(C.InfiniteImpermanence, L.SpellZone);
+        imperm.Position = (int)CardPosition.FaceDownDefence;
+        var guardian = f.Enemy(0, window == LoWindow.NoRitual ? 89631139 : SkullGuardian);
+        var lo = f.Enemy(0, 25801745, L.Grave);
+        var other = f.Enemy(0, 25801745, L.Grave);
+        var prayers = window == LoWindow.NoPrayers ? null : f.Enemy(0, 52472775, L.Grave);
+        if (window != LoWindow.NoRitual) f.Link(guardian);
+        if (window != LoWindow.NotLinked) f.Link(lo);
+        if (window == LoWindow.Negated) f.Duel.NegatedChainIndexList.Add(2);
+        var offered = window == LoWindow.OtherCopy ? new[] { other, guardian } : new[] { other, guardian, lo };
+        var expected = window == LoWindow.Live ? lo : guardian;
+        Check(f.Activate(knight) && f.Pick(HintMsg.Remove, offered) == expected,
+            "S:P chooses " + expected.Name + " with Lo window " + window);
+        if (window != LoWindow.Live) return;
+
+        // Case 17. Banish the linked copy so the normal-summoned Lo can
+        // draw Guardian into Dolkka. Prayers can then replace the Ritual.
+        f.Link(knight);
+        f.Target(lo);
+        Check(!f.Activate(princess, 1), "Keep the loaded Dolkka after S:P targets Lo");
+        f.Move(lo, L.Removed);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        var normal = f.Enemy(1, 25801745);
+        f.Link(normal);
+        Check(f.AI.OnSelectChain(new[] { dolkka, imperm }, new[] { f.Desc(dolkka, 0), f.Desc(imperm, 0) },
+            new[] { false, false }) == 1 && f.Pick(HintMsg.Target, guardian, normal) == normal,
+            "Answer the new Lo with Imperm before spending Dolkka");
+        imperm.Position = (int)CardPosition.FaceUpAttack;
+        f.Link(imperm);
+        f.Target(normal);
+        f.Link(guardian, 1);
+        Check(f.Activate(dolkka), "Spend the final Dolkka negate on Guardian's response to Imperm");
+        f.Link(dolkka);
+        dolkka.RawOverlays.Clear();
+        f.Move(guardian, L.Grave);
+        f.Move(imperm, L.Grave);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        f.Link(prayers);
+        f.Move(prayers, L.Removed);
+        Check(f.Activate(knight, 1) && f.Pick(HintMsg.Remove, dolkka, knight) == knight &&
+            f.Pick(HintMsg.Remove, normal) == normal, "S:P temporarily removes itself and the new Lo");
+        f.Resolve(knight, 1);
+        f.Target(knight, normal);
+        f.Move(knight, L.Removed);
+        f.Move(normal, L.Removed);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        var replacement = f.Enemy(0, SkullGuardian);
+        f.End();
+        Check(f.Activate(princess, 1) && f.Pick(HintMsg.Destroy, dolkka) == dolkka &&
+            f.Pick(HintMsg.Destroy, replacement) == replacement,
+            "Spend the now-empty Dolkka to clear the replacement Guardian");
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1450,6 +1521,8 @@ internal static class GMXChecks
         CalledProtectsSelande();
         foreach (LinkWindow window in Enum.GetValues(typeof(LinkWindow)))
             ReportBeforeLink(window);
+        foreach (LoWindow window in Enum.GetValues(typeof(LoWindow)))
+            KnightAgainstLo(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

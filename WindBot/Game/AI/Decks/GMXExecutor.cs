@@ -45,6 +45,9 @@ namespace WindBot.Game.AI.Decks
             public const int Dolkka = 42752141; // Evolzar Dolkka
             public const int Masquerena = 65741786; // I:P Masquerena
             public const int LittleKnight = 29301450; // S:P Little Knight
+
+            // Other card references
+            public const int PrayersOfTheVoicelessVoice = 52472775; // Prayers of the Voiceless Voice
         }
 
         private enum TargetPrompt { None, Squad, Allos, Destroy, Banish, Protect, Opponent, PrincessAlly, PrincessEnemy, Chairman }
@@ -507,6 +510,28 @@ namespace WindBot.Game.AI.Decks
                 (!card.IsShouldNotBeTarget() && !card.IsShouldNotBeMonsterTarget()));
         }
 
+        private ClientCard PendingLoRevival(IList<ClientCard> cards)
+        {
+            // Removing a LIGHT Ritual lets Prayers replace it. With Dolkka
+            // still live and no Report, stop Lo's revival at its source.
+            if (Duel.Player != 1 || Bot.HasInSpellZone(CardId.Report) ||
+                !Enemy.HasInGraveyard(CardId.PrayersOfTheVoicelessVoice) ||
+                !Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Ritual) && c.HasAttribute(CardAttribute.Light)) ||
+                !Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Dolkka) && c.HasXyzMaterial() &&
+                    !DefaultCheckWhetherCardIsNegated(c))) return null;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; ++i)
+            {
+                var link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.Grave ||
+                    !link.IsActivateCode(_CardId.LoThePrayersOfTheVoicelessVoice) ||
+                    Duel.NegatedChainIndexList.Contains(i + 1)) continue;
+                var lo = link.RelatedCard;
+                if (cards.Contains(lo) && lo.Location == CardLocation.Grave && CanTarget(lo) && !PendingRemoval(lo))
+                    return lo;
+            }
+            return null;
+        }
+
         private bool LittleKnightEffect()
         {
             if (!Ready()) return false;
@@ -716,6 +741,11 @@ namespace WindBot.Game.AI.Decks
                     }
                     if (stage == TargetPrompt.Banish || stage == TargetPrompt.Opponent)
                     {
+                        if (stage == TargetPrompt.Banish)
+                        {
+                            var revive = PendingLoRevival(cards);
+                            if (revive != null) return new[] { revive };
+                        }
                         ClientCard target = cards.Where(c => c.Controller == 1 &&
                             (c.IsOnField() || (stage == TargetPrompt.Banish && c.Location == CardLocation.Grave)))
                             .OrderByDescending(c => c.IsOnField()).ThenByDescending(c => c.IsFaceup() && c.IsFloodgate())
