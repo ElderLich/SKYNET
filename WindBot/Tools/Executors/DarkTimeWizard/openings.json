@@ -178,5 +178,34 @@
     ],
     "board": ["The Legendary Insect Queen", "Fisherman of Legend"],
     "spells": ["Last Time Magic"]
+  },
+  {
+    "name": "Panther recruits Knight before setting Last Time Magic",
+    "first": true,
+    "hand": [
+      "Swiftwind Panther Warrior",
+      "Fisherman of Legend",
+      "Last Time Magic",
+      "Harpie's Feather Duster",
+      "Called by the Grave"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Swiftwind Panther Warrior", "MonsterZone"],
+      ["Fisherman of Legend", "Grave"],
+      ["Alligator's Dragon Knight", "MonsterZone"],
+      ["Foolish Graverobber", "Hand"],
+      ["Dark Time Wizard", "Hand"],
+      ["Foolish Graverobber", "Grave"],
+      ["Dark Time Wizard", "SpellZone"],
+      ["Invincible Rocket Warrior", "Hand"],
+      ["Reversal Box", "Grave"],
+      ["Foolish Graverobber", "Removed"],
+      ["Reversal Box", "SpellZone"],
+      ["Invincible Rocket Warrior", "MonsterZone"],
+      ["Last Time Magic", "SpellZone"]
+    ],
+    "board": ["Swiftwind Panther Warrior", "Alligator's Dragon Knight", "Invincible Rocket Warrior"],
+    "spells": ["Reversal Box", "Last Time Magic"]
   }
 ]

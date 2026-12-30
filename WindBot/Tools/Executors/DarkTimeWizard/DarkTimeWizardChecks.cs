@@ -1235,6 +1235,66 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private void PantherBeforeQueen(bool canSummon, bool dragonInHand, bool droll = false)
+    {
+        _duel.Turn = 1;
+        var magic = Place(Magic, CardLocation.Hand);
+        var fisherman = Place(Fisherman, CardLocation.Hand);
+        var panther = Place(Panther, CardLocation.Hand);
+        if (dragonInHand) Place(RedEyes, CardLocation.Hand);
+        if (droll)
+        {
+            Chain(Card(Droll, CardLocation.Grave, 1));
+            End();
+        }
+        var main = _duel.MainPhase;
+        main.ActivableCards.Add(magic);
+        main.ActivableDescs.Add(Magic * 16);
+        main.ActivableIndexes.Add(0);
+        main.SpellSetableCards.Add(magic);
+        if (canSummon)
+        {
+            main.SummonableCards.Add(fisherman);
+            panther.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+            main.SummonableCards.Add(panther);
+        }
+        var action = _ai.OnSelectIdleCmd(main);
+        if (!canSummon || dragonInHand || droll)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+                dragonInHand ? "take a live Exceed before normal summoning Panther"
+                    : droll ? "keep the Queen recovery line under resolved Droll"
+                    : "keep the Queen line when a Panther summon is unavailable");
+            Chain(magic, Magic * 16);
+            _duel.SolvingChainIndex = 1;
+            var targets = Bot.ExtraDeck.Where(c => c.Id == Queen || (dragonInHand && c.Id == Exceed))
+                .OrderByDescending(c => c.Id == Queen).ToArray();
+            Check(Pick(HintMsg.SpSummon, targets).Id == (dragonInHand ? Exceed : Queen),
+                "choose the appropriate offered fusion with Panther in hand");
+            End();
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 1 && !_ai.HaveSelectedCards(),
+            "summon Panther before spending Panther and Fisherman on Queen");
+        Bot.Hand.Remove(panther);
+        panther.Location = CardLocation.MonsterZone;
+        Bot.MonsterZone[0] = panther;
+        Check(_ai.OnSelectChain(new[] { magic, panther }, new[] { Magic * 16, Panther * 16 },
+            new[] { false, false }, 0) == 1, "recruit before fusing away the new Panther");
+        Chain(panther, Panther * 16);
+        Check(Pick(HintMsg.Release, fisherman) == fisherman, "pay Fisherman to recruit Knight");
+        Bot.Hand.Remove(fisherman);
+        fisherman.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(fisherman);
+        Chain(Card(14558127, CardLocation.Grave, 1));
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        _duel.MainPhase = new MainPhase();
+        _duel.MainPhase.SpellSetableCards.Add(magic);
+        Check(_ai.OnSelectIdleCmd(_duel.MainPhase).Action == MainPhaseAction.MainAction.SetSpell
+            && !_ai.HaveSelectedCards(), "after Ash keep the cost paid and set Last for the surviving Panther");
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1289,6 +1349,10 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().InterruptedBattleMagic(false);
         new DarkTimeWizardChecks().InterruptedBattleMagic(true);
         new DarkTimeWizardChecks().OpposingMagic();
+        new DarkTimeWizardChecks().PantherBeforeQueen(true, true);
+        new DarkTimeWizardChecks().PantherBeforeQueen(false, false);
+        new DarkTimeWizardChecks().PantherBeforeQueen(true, false, true);
+        new DarkTimeWizardChecks().PantherBeforeQueen(true, false);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

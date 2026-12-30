@@ -229,8 +229,21 @@ namespace WindBot.Game.AI.Decks
             // With two field materials Queen has a free contact procedure. Keep the
             // Quick-Play for a later Exceed or to save a targeted material.
             bool saveMaterial = Respond() && Bot.GetMonsters().Any(c => SpendForQueen(c) && Duel.ChainTargets.Contains(c));
-            return count >= 2 && (saveSpell || saveMaterial || (main && Duel.CurrentChain.Count == 0
-                && Bot.GetMonsters().Count(SpendForQueen) < 2));
+            if (count < 2) return false;
+            if (saveSpell || saveMaterial) return true;
+            // Wait for the idle menu before spending two cards for Queen. Panther
+            // can instead turn a tribute into Knight's search and leave Last set.
+            return main && Duel.CurrentChain.Count == 0 && CurrentTiming == -1
+                && Bot.GetMonsters().Count(SpendForQueen) < 2 && !CanStartPanther();
+        }
+
+        private bool CanStartPanther()
+        {
+            if (_knightSearch || FreeMainZones() < 2 || !Searchable(CardId.Knight)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Knight)) return false;
+            return Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Panther)
+                && Bot.Hand.Contains(c) && !DefaultCheckWhetherCardIsNegated(c)
+                && Bot.Hand.Any(other => other != c && other.IsMonster()));
         }
 
         private IList<ClientCard> SelectFusion(IList<ClientCard> cards, int min, int max)

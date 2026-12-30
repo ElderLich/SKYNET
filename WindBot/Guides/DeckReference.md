@@ -126,15 +126,18 @@ copies of Graceful & Skull Dice, Foolish Graverobber and Reversal Box instead.
   for Knight and two for The Legendary Insect Queen. Going second,
   [Sleepy Scapegoats](https://yugioh-minor-labo.hatenablog.com/entry/course-time-dark-wizard)
   can recruit Panther directly.
+- With Panther, Fisherman and Last Time Magic, use Panther to recruit Knight
+  first if the Normal Summon and search are available. This can leave both
+  Last and Reversal Box set alongside Knight, Rocket and Panther.
 - Last Time Magic can use Red-Eyes from hand or after Fusion Deployment. During
   the opposing Battle Phase a face-up opposing monster can supply a material for
   Exceed. Revive an eligible partner and check the actual die result before
   counting a GY search. Time Wizard of Tomorrow needs a different Fusion route.
 
-The [opening runner](#run-the-checks) checks seven fixed hands. Its first-player
-cases require the next opposing draw to verify the board. The 201 prompt checks
-also exercise interruption and recovery. Target removal during the Fusion and
-other coin outcomes still need native review.
+The [opening runner](#run-the-checks) checks eight fixed hands. Its first-player
+cases require the next opposing draw to verify the board. If removal takes a
+Fusion material, reconsider Queen using the remaining pair. With no valid pair,
+keep the materials. The opponent's coin result can change which route applies.
 
 ### GMX openings
 
