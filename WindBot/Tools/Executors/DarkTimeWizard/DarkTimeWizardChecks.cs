@@ -3101,7 +3101,7 @@ internal sealed class DarkTimeWizardChecks
             "a lost Imperm target leaves no lasting column restriction");
     }
 
-    private enum KnightRecovery { Negated, Successful, SheepPresent, ThreeSlots, NoDark }
+    private enum KnightRecovery { Negated, Successful, SheepPresent, ThreeSlots, NoDark, PantherTargeted, UnrelatedLink }
 
     private void SleepyAfterKnight(KnightRecovery line)
     {
@@ -3158,7 +3158,9 @@ internal sealed class DarkTimeWizardChecks
         action = _ai.OnSelectIdleCmd(main);
         bool useSleepy = action.Action == MainPhaseAction.MainAction.Activate
             && main.ActivableCards[action.Index].IsCode(Sleepy);
-        Check(useSleepy == (line == KnightRecovery.Negated), "recover with Sleepy only on the disabled Knight line under " + line);
+        bool interruptDark = line == KnightRecovery.PantherTargeted || line == KnightRecovery.UnrelatedLink;
+        Check(useSleepy == (line == KnightRecovery.Negated || interruptDark),
+            "recover with Sleepy only on the disabled Knight line under " + line);
         if (!useSleepy) return;
 
         sleepy = main.ActivableCards[action.Index];
@@ -3190,9 +3192,38 @@ internal sealed class DarkTimeWizardChecks
         Bot.SpellZone[0] = dark;
         Chain(dark, Dark * 16);
         Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1, "preserve the recovered board with Dark's search");
+        if (interruptDark)
+        {
+            // pending24 #31: Imperm targets Panther above Dark. An unrelated link should leave all three Sheep.
+            bool targeted = line == KnightRecovery.PantherTargeted;
+            if (targeted) OpposingTarget(10045474, panther);
+            else Chain(Card(23434538, CardLocation.Grave, 1)); // Maxx "C"
+            int response = _ai.OnSelectChain(new[] { panther }, new[] { Panther * 16 }, new[] { false }, 0);
+            Check(response == (targeted ? 0 : -1), targeted
+                ? "chain Panther before Imperm disables it above Dark"
+                : "keep Panther and all three Sheep through an unrelated response to Dark");
+            if (targeted)
+            {
+                Chain(panther, Panther * 16);
+                var release = Pick(HintMsg.Release, wizard, duplicate, knight,
+                    Bot.MonsterZone[0], Bot.MonsterZone[1], Bot.MonsterZone[3]);
+                Check(release.HasType(CardType.Token), "release one Sheep to open a zone for Panther");
+                Bot.MonsterZone[release.Sequence] = null;
+                Check(_ai.OnSelectOption(new[] { Panther * 16 + 3, Panther * 16 + 2 }) == 1,
+                    "choose Panther's summon above Imperm");
+                _duel.SolvingChainIndex = 3;
+                Check(Pick(HintMsg.SpSummon, duplicate, Card(Knight), Card(Rocket), Card(Fisherman), Card(Jinzo)).Id == Jinzo,
+                    "recruit Jinzo after Knight has spent its search");
+                SpecialSummon(Place(Jinzo, CardLocation.MonsterZone, release.Sequence));
+                _duel.SolvingChainIndex = 2;
+                Set(panther, "Disabled", 1);
+                Check(Bot.GetMonsters().Count(c => c.HasType(CardType.Token)) == 2,
+                    "keep two Sheep for Queen after the interruption");
+            }
+        }
         _duel.SolvingChainIndex = 1;
         Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Panther), Card(Magic)).Id == Magic,
-            "find Last for the opposing Battle Phase after Knight is negated");
+            "find Last for the opposing Battle Phase after Knight is negated under " + line);
         End();
     }
 

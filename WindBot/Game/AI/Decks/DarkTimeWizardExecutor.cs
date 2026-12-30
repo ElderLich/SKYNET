@@ -741,8 +741,10 @@ namespace WindBot.Game.AI.Decks
         private bool PantherRecruit()
         {
             if (!Ready() || Duel.LastChainPlayer == 0) return false;
-            // Three Sheep let Dark find Last. Panther can still release one afterwards.
-            if (PantherSheepBoard() && DisabledKnightNeedsLast()) return false;
+            // Hold the Sheep for Dark unless Panther itself is targeted above it.
+            if (PantherSheepBoard() && DisabledKnightNeedsLast()
+                && !(Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Dark))
+                    && PendingEnemyLinks().Any(c => c.Targets.Contains(Card)))) return false;
             if (FreeMainZones() == 4 && LeadWithPanther()) return false;
             if (FreeMainZones() == 3 && Hand(CardId.Sleepy) && KnightSleepyLine() && !ActiveSpellLock()
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Sleepy)) return false;
@@ -1050,7 +1052,13 @@ namespace WindBot.Game.AI.Decks
                             return Prefer(cards, min, max, CardId.Sleepy);
                         if (QueenAfterRoll())
                             return Prefer(cards, min, max, CardId.Fisherman, CardId.Rocket, CardId.Box);
-                        if (PantherSheepBoard() && !Hand(CardId.LastTimeMagic) && cards.Any(c => c.IsCode(CardId.LastTimeMagic)))
+                        // Panther may already have released one Sheep in response
+                        // to a threat above Dark. Two still suffice for Queen.
+                        bool recruited = Field(CardId.Panther) && Grave(CardId.Sleepy) && SheepCount() == 2
+                            && DisabledKnightNeedsLast()
+                            && Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Panther));
+                        if ((PantherSheepBoard() || recruited) && !Hand(CardId.LastTimeMagic)
+                            && cards.Any(c => c.IsCode(CardId.LastTimeMagic)))
                             return Prefer(cards, min, max, CardId.LastTimeMagic);
                         // After an interrupted Knight, Queen can return the Dark
                         // sent for Rocket and Rocket itself. Keep that normal
