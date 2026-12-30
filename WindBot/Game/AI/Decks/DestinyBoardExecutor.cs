@@ -824,6 +824,26 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Muckraker) return s.HasDiscard && s.Fuel > 0 ? 90 : -100;
             return -100;
         }
+        private bool KeepKaForBattle(ClientCard attacker, ClientCard defender)
+        {
+            // Negated Ka can still clear an attacker that neither Phoenix
+            // nor Muckraker beats. Reconsider those Links after combat.
+            if (attacker.Id != CardId.KaDiabound || attacker.Attacked || !attacker.IsAttack()
+                || !defender.IsFaceup() || !defender.IsAttack() || defender.Id == 0
+                || defender.Attack < 1900 || defender.Attack >= attacker.Attack || defender.IsMonsterInvincible()) return false;
+            int attackerPower = attacker.RealPower, defenderPower = defender.RealPower;
+            try
+            {
+                attacker.RealPower = attacker.GetAttackPower();
+                defender.RealPower = GetBattleTargetPower(defender);
+                return base.OnPreBattleBetween(attacker, defender) && attacker.RealPower > defender.RealPower;
+            }
+            finally
+            {
+                attacker.RealPower = attackerPower;
+                defender.RealPower = defenderPower;
+            }
+        }
         private MaterialPlan FindMaterialPlan(int id, Observation observed, Stopwatch watch)
         {
             ClientCard extra = Bot.ExtraDeck.FirstOrDefault(c => c.Id == id);
@@ -832,6 +852,14 @@ namespace WindBot.Game.AI.Decks
                 && !_noDirectAttack && observed.Enemies == 0 && Enemy.GetSpells().Count(ActiveSwords) == 1
                 && HasHand(CardId.SpiralWave) && PhoenixWaveAvailable();
             var pool = Bot.GetMonsters().Where(c => c.IsFaceup() && !IsLetter(c)).ToList();
+            if ((id == CardId.Phoenix || id == CardId.Muckraker) && observed.Enemies == 1
+                && Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
+                && !Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled())
+                && !(HasHand(CardId.SpiralWave) && LiveWaveDiscard()))
+            {
+                ClientCard defender = Enemy.GetMonsters().First();
+                pool.RemoveAll(c => KeepKaForBattle(c, defender));
+            }
             if (id == CardId.Goddess) pool.AddRange(Enemy.GetMonsters().Where(c => c.IsFaceup() && c.Id != 0));
             // At most 14 public field monsters, 16383 subsets. One deadline starts
             // before enumeration; no persistent worker/queue can outlive the offer.

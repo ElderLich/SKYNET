@@ -3027,6 +3027,132 @@ internal static class DestinyBoardChecks
         });
     }
 
+    // Both effects have been negated, but Ka still has its printed ATK.
+    // The opposing set card remains unknown throughout the material decision.
+    private static Fixture KaBattleOffer(bool canBattle, params int[] links)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Bot.LifePoints = f.Duel.Fields[1].LifePoints = 8000;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Add(Ruler, CardLocation.Grave);
+        f.Add(Mastery, CardLocation.Grave);
+        f.Add(Ruler, CardLocation.Hand);
+        Set(f.Add(Tour, CardLocation.MonsterZone), "Disabled", 1);
+        Set(f.Add(Ka, CardLocation.MonsterZone), "Disabled", 1);
+        f.Add(69248256, CardLocation.MonsterZone, 1); // Swordsoul Grandmaster - Chixiao
+        UnknownBackrow(f);
+        var main = new MainPhase { CanEndPhase = true, CanBattlePhase = canBattle };
+        foreach (int id in links)
+        {
+            var link = f.Bot.ExtraDeck.First(c => c.Id == id);
+            link.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+            main.SpecialSummonableCards.Add(link);
+        }
+        f.Duel.MainPhase = main;
+        return f;
+    }
+
+    private static void KaBeforeLink()
+    {
+        Run("Negated Ka can battle over Chixiao before Phoenix or Muckraker uses it", () =>
+        {
+            foreach (var links in new[] { new[] { Phoenix, Muckraker }, new[] { Muckraker, Phoenix },
+                new[] { Phoenix }, new[] { Muckraker } })
+            {
+                var f = KaBattleOffer(true, links);
+                var tour = f.Bot.MonsterZone[0];
+                var ka = f.Bot.MonsterZone[1];
+                var chixiao = f.Duel.Fields[1].MonsterZone[0];
+                Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.ToBattlePhase
+                    && f.Queued == 0, "Spent the sole 3000 ATK attacker on " + string.Join(",", links));
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+                battle.AttackableCards.Add(tour);
+                battle.AttackableCards.Add(ka);
+                ka.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 1;
+                f.Duel.BattlePhase = battle;
+                var command = f.AI.OnSelectBattleCmd(battle);
+                Require(command.Action == BattlePhaseAction.BattleAction.Attack && command.Index == 1,
+                    "Did not order Ka to attack");
+                Is(f.Select(HintMsg.AttackTarget, chixiao), chixiao, "Missed the visible battle target");
+                // Continue with the public state if the attack cleared Chixiao.
+                f.Move(chixiao, CardLocation.Grave);
+                ka.Attacked = true;
+                f.Duel.Phase = DuelPhase.Main2;
+                f.AI.OnNewPhase();
+                f.Duel.MainPhase.CanBattlePhase = false;
+                Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.SpSummon,
+                    "Held the offered Link after combat");
+            }
+        });
+        Run("A blocked or unprofitable battle does not prevent the offered Link", () =>
+        {
+            foreach (string state in new[] { "no Battle", "Swords", "equal", "larger", "smaller", "defense",
+                "spent", "Ka in defense", "another enemy" })
+            {
+                var f = KaBattleOffer(state != "no Battle", Phoenix, Muckraker);
+                var ka = f.Bot.MonsterZone[1];
+                var enemy = f.Duel.Fields[1].MonsterZone[0];
+                if (state == "Swords") f.Add(Swords, CardLocation.SpellZone, 1);
+                if (state == "equal") Set(enemy, "Attack", 3000);
+                if (state == "larger") Set(enemy, "Attack", 3100);
+                if (state == "smaller") Set(enemy, "Attack", 1800);
+                if (state == "defense") enemy.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "spent") ka.Attacked = true;
+                if (state == "Ka in defense") ka.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "another enemy") f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.SpSummon,
+                    "Withheld a Link under " + state);
+            }
+        });
+        Run("Only an available Wave discard can reopen the early Link through this battle", () =>
+        {
+            foreach (bool lanceaResolved in new[] { false, true })
+            {
+                var f = KaBattleOffer(true, Phoenix, Muckraker);
+                f.Add(Wave, CardLocation.Hand);
+                if (lanceaResolved)
+                {
+                    var lancea = f.Add(34267821, CardLocation.Hand, 1);
+                    f.Announce(lancea, 1);
+                    f.Move(lancea, CardLocation.Grave);
+                    f.EndChain();
+                }
+                var expected = lanceaResolved ? MainPhaseAction.MainAction.ToBattlePhase : MainPhaseAction.MainAction.SpSummon;
+                Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == expected, "Misread the live Wave discard");
+            }
+        });
+        Run("A spare pair can still make Phoenix while Ka keeps the combat advantage", () =>
+        {
+            var f = KaBattleOffer(true, Phoenix);
+            var tour = f.Bot.MonsterZone[0];
+            var ka = f.Bot.MonsterZone[1];
+            var rhino = f.Add(Rhino, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.SpSummon,
+                "Held Phoenix despite expendable Link materials");
+            var selected = f.Select(HintMsg.LinkMaterial, 2, 2, ka, tour, rhino);
+            Require(selected.Contains(tour) && selected.Contains(rhino), "Spent Ka despite a spare pair");
+        });
+    }
+
+    private static void OpenBattleDamage()
+    {
+        Run("Estimating Ka's battle restores both existing battle power values", () =>
+        {
+            var f = KaBattleOffer(true, Phoenix, Muckraker);
+            var ka = f.Bot.MonsterZone[1];
+            var enemy = f.Duel.Fields[1].MonsterZone[0];
+            ka.RealPower = 117;
+            enemy.RealPower = 219;
+            Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                "Stale battle values changed the forecast");
+            Require(ka.RealPower == 117 && enemy.RealPower == 219, "A material forecast changed live battle values");
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -3068,6 +3194,8 @@ internal static class DestinyBoardChecks
             CamouflageFinish();
             CamouflageMessage();
             AttackTrapResponses();
+            KaBeforeLink();
+            OpenBattleDamage();
         }
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
