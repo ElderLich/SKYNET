@@ -260,6 +260,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave)
             {
                 // Banishment is the cost. The script asks for a card only on a total of six or more.
+                if (KnightSleepyLine()) return false;
                 return ActivateDescription != Util.GetStringId(CardId.LastTimeMagic, 0)
                     && main && Duel.CurrentChain.Count == 0 && DefaultCheckWhetherBotCanSearch()
                     && Bot.HasInDeck(CardId.Rocket, CardId.Panther, CardId.Knight, CardId.Fisherman, CardId.Jinzo, CardId.RedEyes);
@@ -452,6 +453,16 @@ namespace WindBot.Game.AI.Decks
                 && Bot.HasInExtra(CardId.Queen) && !Field(CardId.Queen);
         }
 
+        private bool KnightSleepyLine()
+        {
+            // Knight discarded Last. Save that copy for Robber while Panther
+            // and the Sheep can still provide the send and contact materials.
+            return Duel.Player == 0 && _knightSearch && !_rocketUsed && Field(CardId.Knight)
+                && !Field(CardId.Queen) && Bot.HasInExtra(CardId.Queen) && Grave(CardId.LastTimeMagic)
+                && (Hand(CardId.Sleepy) || Grave(CardId.Sleepy))
+                && (_returnDark || (Hand(CardId.Dark) && CanSearchDark() && Bot.HasInDeck(CardId.Panther)));
+        }
+
         private bool UseSleepy()
         {
             if (!Ready() || FreeMainZones() < 1) return false;
@@ -463,8 +474,8 @@ namespace WindBot.Game.AI.Decks
             else if (Duel.Player == 0)
             {
                 if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return false;
-                if ((_knightSearch && !(RocketForKnight() && FreeMainZones() == 3))
-                    || Hand(CardId.Knight) || Field(CardId.Sheep)) return false;
+                bool afterKnight = FreeMainZones() == 3 && (RocketForKnight() || (KnightSleepyLine() && Field(CardId.Panther)));
+                if ((_knightSearch && !afterKnight) || Hand(CardId.Knight) || Field(CardId.Sheep)) return false;
                 if (CurrentTiming != -1 && Hand(CardId.Panther) && FreeMainZones() == 5 && LeadWithPanther()) return false;
             }
             else if (Enemy.GetMonsterCount() == 0 && Duel.Phase != DuelPhase.End) return false;
@@ -640,6 +651,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready() || Duel.LastChainPlayer == 0) return false;
             if (FreeMainZones() == 4 && LeadWithPanther()) return false;
+            if (FreeMainZones() == 3 && Hand(CardId.Sleepy) && KnightSleepyLine() && !ActiveSpellLock()
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Sleepy)) return false;
             if (Duel.Player == 1 && Enemy.GetMonsterCount() == 0 && !Respond()) return false;
             return Live(CardId.Knight) || Live(CardId.Rocket) || Live(CardId.Jinzo) || Live(CardId.Fisherman);
         }
@@ -725,6 +738,9 @@ namespace WindBot.Game.AI.Decks
             }
             if (link != null && link.IsActivateCode(CardId.Panther))
             {
+                int send = options.IndexOf(Util.GetStringId(CardId.Panther, 3));
+                if (send >= 0 && KnightSleepyLine() && Grave(CardId.Sleepy) && SheepCount() >= 2
+                    && Bot.HasInDeck(CardId.Robber)) return send;
                 int summon = options.IndexOf(Util.GetStringId(CardId.Panther, 2));
                 if (summon >= 0) return summon;
             }
@@ -785,8 +801,21 @@ namespace WindBot.Game.AI.Decks
                 && Bot.Hand.Any(c => c.IsCode(CardId.Deployment) && !DefaultCheckWhetherCardIsNegated(c));
         }
 
+        private bool KnightRevealedLast()
+        {
+            return Duel.Player == 0 && !_searched && !_rocketUsed && !EnemyBoard() && Field(CardId.Knight)
+                && Bot.GetMonsterCount() == 1 && Bot.HasInExtra(CardId.Queen)
+                && Bot.Hand.Count(c => c.IsCode(CardId.LastTimeMagic)) == 1
+                && !Hand(CardId.RedEyes) && !Hand(CardId.Deployment) && !ActiveSpellLock()
+                && !Bot.Hand.Any(c => MentionsDark(c) || c.IsCode(CardId.Box, CardId.Robber, CardId.Dice));
+        }
+
         private int[] KnightSearchOrder()
         {
+            if (KnightRevealedLast() && !Hand(CardId.Dark) && !Hand(CardId.Sleepy)
+                && new[] { CardId.Dark, CardId.Sleepy, CardId.Panther, CardId.Robber }
+                    .All(id => Bot.HasInDeck(id) && !DefaultCheckWhetherCardIdIsNegated(id)))
+                return new[] { CardId.Dark, CardId.Sleepy, CardId.Robber, CardId.Box };
             // Once Dark has found Knight, use a real Red-Eyes for Exceed and
             // put Dice in the GY for the next opposing summon.
             if (KnightCanFuseAfterSearch() && !Hand(CardId.LastTimeMagic) && Bot.HasInDeck(CardId.LastTimeMagic))
@@ -889,6 +918,9 @@ namespace WindBot.Game.AI.Decks
                     }
                     if (hint == HintMsg.Discard)
                     {
+                        if (KnightRevealedLast() && Hand(CardId.Dark) && Hand(CardId.Sleepy)
+                            && cards.Any(c => c.IsCode(CardId.LastTimeMagic)))
+                            return Prefer(cards, min, max, CardId.LastTimeMagic);
                         if (KnightCanFuseAfterSearch() && Hand(CardId.LastTimeMagic) && Hand(CardId.Dice))
                             return Prefer(cards, min, max, CardId.Dice);
                         if (KnightTraps() && Hand(CardId.Panther) && Hand(CardId.Robber) && Hand(CardId.Box))
@@ -903,6 +935,9 @@ namespace WindBot.Game.AI.Decks
                     {
                         // The core can skip SELECT_OPTION when only search is legal.
                         _searched = _returnDark = true;
+                        if (KnightSleepyLine() && Hand(CardId.Sleepy) && !Field(CardId.Panther) && !Hand(CardId.Panther)
+                            && cards.Any(c => c.IsCode(CardId.Panther)))
+                            return Prefer(cards, min, max, CardId.Panther);
                         if (RocketForKnight() && FreeMainZones() == 3 && !Hand(CardId.Sleepy)
                             && cards.Any(c => c.IsCode(CardId.Sleepy)))
                             return Prefer(cards, min, max, CardId.Sleepy);
@@ -957,6 +992,8 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.ToGrave) return Prefer(cards, min, max, Recruits());
                     if (hint == HintMsg.Set)
                     {
+                        if (KnightSleepyLine() && cards.Any(c => c.Controller == 0 && c.IsCode(CardId.LastTimeMagic)))
+                            return Prefer(cards, min, max, CardId.LastTimeMagic);
                         var own = _returnDark && !CanSetDark() ? Prefer(cards, min, max, CardId.Box, CardId.Sleepy, CardId.LastTimeMagic)
                             : Prefer(cards, min, max, CardId.Dark, CardId.Box, CardId.Sleepy, CardId.LastTimeMagic);
                         if (own != null) return own;

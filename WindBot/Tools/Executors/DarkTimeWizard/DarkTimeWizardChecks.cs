@@ -2593,6 +2593,167 @@ internal sealed class DarkTimeWizardChecks
             "preserve Rocket and the Dark return while setting all available defenses");
     }
 
+    private enum KnightLine { Normal, NegateQueen, NoQueen, NegatePanther, WithDeployment, DuplicateLast }
+
+    private void KnightWithLast(KnightLine line)
+    {
+        _duel.Turn = 1;
+        var knight = Place(Knight, CardLocation.Hand);
+        var magic = Place(Magic, CardLocation.Hand);
+        var filler = Place(line == KnightLine.WithDeployment ? Deployment
+            : line == KnightLine.DuplicateLast ? Magic : Duster, CardLocation.Hand);
+        Place(line == KnightLine.NegatePanther ? 10045474 : 24224830, CardLocation.Hand);
+        Place(10045474, CardLocation.Hand);
+        if (line == KnightLine.NoQueen)
+        {
+            foreach (var target in Bot.ExtraDeck.Where(c => c.Id == Queen).ToList())
+                Bot.ExtraDeck.Remove(target);
+        }
+        var main = OpeningMenu(knight);
+        main.SummonableCards.Add(knight);
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+            "PASO 2654 keeps the normal summon by revealing Last");
+        Chain(knight, Knight * 16);
+        var reveals = line == KnightLine.DuplicateLast ? new[] { magic, filler } : new[] { magic };
+        Check(Pick(HintMsg.Confirm, reveals).Id == Magic, "show Last as the only legal reveal name");
+        Bot.Hand.Remove(knight);
+        knight.Location = CardLocation.MonsterZone;
+        Bot.MonsterZone[0] = knight;
+        End();
+        Chain(knight, Knight * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        var pair = _ai.OnSelectCard(new[] { Card(Robber), Card(Box), Card(Sleepy), Card(Dark), Card(Dice) },
+            1, 2, HintMsg.AddToHand, false);
+        if (line == KnightLine.NoQueen || line == KnightLine.WithDeployment || line == KnightLine.DuplicateLast)
+        {
+            Check(pair.Count == 2 && pair.Any(c => c.Id == Robber) && pair.Any(c => c.Id == Dark),
+                line == KnightLine.NoQueen ? "without Queen keep Knight's regular Dark and Graverobber pair"
+                    : line == KnightLine.DuplicateLast ? "keep the standard pair when two copies of Last are available"
+                    : "do not discard Last when Deployment can reveal Exceed");
+            End();
+            return;
+        }
+        Check(pair.Count == 2 && pair.Any(c => c.Id == Dark) && pair.Any(c => c.Id == Sleepy),
+            "Knight takes Dark and Sleepy before the Panther send route");
+        var dark = Place(Dark, CardLocation.Hand);
+        var sleepy = Place(Sleepy, CardLocation.Hand);
+        Check(Pick(HintMsg.Discard, Bot.Hand.ToArray()) == magic, "discard Last for the later Graverobber reset");
+        Bot.Hand.Remove(magic);
+        magic.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(magic);
+        End();
+        main = OpeningMenu(magic, sleepy, dark);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2,
+            "hold the Last roll and use Dark before Sleepy");
+        Bot.Hand.Remove(dark);
+        dark.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = dark;
+        Chain(dark, Dark * 16);
+        Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1, "preserve Knight while searching Panther");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Fisherman), Card(Panther)).Id == Panther,
+            "Dark searches Panther with Sleepy ready and Knight on the field");
+        var panther = Place(Panther, CardLocation.Hand);
+        End();
+        Bot.SpellZone[0] = null;
+        dark.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(dark);
+        main = OpeningMenu(magic, sleepy);
+        main.SummonableCards.Add(panther);
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon,
+            "normal summon Panther before filling three zones with Sheep");
+        Bot.Hand.Remove(panther);
+        panther.Location = CardLocation.MonsterZone;
+        panther.Sequence = 1;
+        Bot.MonsterZone[1] = panther;
+        main = OpeningMenu(magic, panther, sleepy);
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2,
+            "use Sleepy before Panther can release Knight or Queen can consume both");
+        Bot.Hand.Remove(sleepy);
+        sleepy.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = sleepy;
+        Chain(sleepy, Sleepy * 16);
+        _duel.SolvingChainIndex = 1;
+        var counts = new[] { 1, 3, 2, 1 };
+        Check(counts[_ai.OnAnnounceNumber(counts)] == 3, "use the three available zones for Sheep");
+        var tribute = Token(2, Sheep);
+        var first = Token(3, Sheep + 1);
+        var second = Token(4, Sheep + 2);
+        End();
+        Bot.SpellZone[0] = null;
+        sleepy.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(sleepy);
+        main = OpeningMenu(magic, panther);
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "use Panther before contact Queen while all three Sheep remain");
+        Chain(panther, Panther * 16);
+        Check(Pick(HintMsg.Release, knight, tribute, first, second) == tribute, "release the first Sheep for the send mode");
+        Bot.MonsterZone[2] = null;
+        Check(_ai.OnSelectOption(new[] { Panther * 16 + 2, Panther * 16 + 3 }) == 1,
+            "switch Panther to its send mode after Knight has already searched");
+        if (line == KnightLine.NegatePanther)
+        {
+            Chain(Card(14558127, CardLocation.Grave, 1));
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+            Check(!_ai.HaveSelectedCards() && !Bot.HasInGraveyard(Robber) && Bot.Graveyard.Contains(magic),
+                "a negated send leaves Last in the GY and no Robber prompt");
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.ToGrave, Card(Box), Card(Sleepy), Card(Robber), Card(Dark)).Id == Robber,
+            "send Graverobber directly from the deck");
+        var robber = Place(Robber, CardLocation.Grave);
+        End();
+        main = OpeningMenu(magic, robber);
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "banish Graverobber before rolling Last or summoning Queen");
+        Chain(robber, Robber * 16 + 1);
+        Bot.Graveyard.Remove(robber);
+        robber.Location = CardLocation.Removed;
+        Bot.Banished.Add(robber);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Set, sleepy, dark, magic) == magic, "secure Last before Queen's recovery can be interrupted");
+        Bot.Graveyard.Remove(magic);
+        magic.Location = CardLocation.SpellZone;
+        magic.Position = (int)CardPosition.FaceDownDefence;
+        Bot.SpellZone[0] = magic;
+        End();
+        main = OpeningMenu();
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon
+            && Pick(HintMsg.FusionMaterial, knight, panther, first, second) == first
+            && Pick(HintMsg.FusionMaterial, knight, panther, second) == second,
+            "use the final two Sheep for Queen while retaining Panther and Knight");
+        _ai.CleanSelectMaterials();
+        _ai.OnSpSummoning();
+        Bot.MonsterZone[3] = Bot.MonsterZone[4] = null;
+        var queen = Place(Queen, CardLocation.MonsterZone, 2);
+        _ai.OnSpSummoned();
+        Chain(queen, Queen * 16);
+        if (line == KnightLine.NegateQueen)
+        {
+            OpposingTarget(10045474, queen);
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+            Check(!_ai.HaveSelectedCards() && Bot.SpellZone[0] == magic && Bot.Graveyard.Contains(sleepy)
+                && Bot.Banished.Contains(robber), "Impermanence on Queen leaves the secured Last in place");
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        var recovered = _ai.OnSelectCard(new[] { dark, sleepy, robber }, 1, 2, HintMsg.AddToHand, false);
+        Check(recovered.Count == 2 && recovered.Contains(sleepy) && recovered.Contains(robber),
+            "recover Sleepy and banished Graverobber without stealing Dark's delayed return");
+        End();
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -2742,6 +2903,12 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().RocketWithLast(RollOutcome.Ash);
         new DarkTimeWizardChecks().RocketWithLast(RollOutcome.High);
         new DarkTimeWizardChecks().RocketWithLast(RollOutcome.High, true);
+        new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
+        new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
+        new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);
+        new DarkTimeWizardChecks().KnightWithLast(KnightLine.Normal);
+        new DarkTimeWizardChecks().KnightWithLast(KnightLine.NegateQueen);
+        new DarkTimeWizardChecks().KnightWithLast(KnightLine.NegatePanther);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

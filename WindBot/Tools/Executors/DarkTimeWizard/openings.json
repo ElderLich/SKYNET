@@ -428,5 +428,39 @@
     ],
     "board": ["The Legendary Insect Queen", "Sacrificial Sheep Token"],
     "spells": ["Last Time Magic", "Sleepy Scapegoats"]
+  },
+  {
+    "name": "PASO 2654 variant resets Last before Queen retrieves Sleepy and Graverobber",
+    "first": true,
+    "hand": [
+      "Alligator's Dragon Knight",
+      "Last Time Magic",
+      "Harpie's Feather Duster",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Alligator's Dragon Knight", "MonsterZone"],
+      ["Dark Time Wizard", "Hand"],
+      ["Sleepy Scapegoats", "Hand"],
+      ["Last Time Magic", "Grave"],
+      ["Dark Time Wizard", "SpellZone"],
+      ["Swiftwind Panther Warrior", "Hand"],
+      ["Dark Time Wizard", "Grave"],
+      ["Swiftwind Panther Warrior", "MonsterZone"],
+      ["Sleepy Scapegoats", "SpellZone"],
+      ["Sleepy Scapegoats", "Grave"],
+      ["Foolish Graverobber", "Grave"],
+      ["Foolish Graverobber", "Removed"],
+      ["Last Time Magic", "SpellZone"],
+      ["The Legendary Insect Queen", "MonsterZone"],
+      ["Sleepy Scapegoats", "Hand"],
+      ["Foolish Graverobber", "Hand"],
+      ["Foolish Graverobber", "SpellZone"],
+      ["Sleepy Scapegoats", "SpellZone"]
+    ],
+    "board": ["Swiftwind Panther Warrior", "Alligator's Dragon Knight", "The Legendary Insect Queen"],
+    "spells": ["Last Time Magic", "Sleepy Scapegoats", "Foolish Graverobber", "Called by the Grave", "Infinite Impermanence"]
   }
 ]
