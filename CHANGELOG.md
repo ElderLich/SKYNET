@@ -8,6 +8,7 @@
 
 ### 30 December 2026
 
+- **WindBot checks** · The [regular scenario suite](WindBot/Guides/DeckReference.md#run-the-checks) now checks GMX material choices, excavation costs and recovery against Standard data.
 - **Bakura** · [Spiral Wave and Shadow Camouflage](WindBot/Guides/DeckReference.md#bakura--destiny-board) can revive Ka Diabound and recycle Wave while keeping space for the Spirit Messages. Standard rooms retain a full 40-card list.
 - **WindBot checks** · [Run the prerelease scenarios](WindBot/Guides/DeckReference.md#run-the-checks) with validated scripts and fixed play order, including Bakura in the regular prompt suite.
 - **Deck Workshop** · [Prepare four prerelease cards](DeckWorkshop/README.md#prepare-the-windbot-prerelease-cards) for Bakura and Dark Time Wizard in a separate duel database and script archive.

@@ -1,4 +1,4 @@
-"""Compile and run the reviewed Standard prompt harnesses alongside a WindBot build."""
+"""Run the reviewed prompt harnesses with each deck's matching card database."""
 import argparse
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +13,7 @@ import prerelease
 
 ROOT = bot_tool.ROOT
 # Each harness takes the English CDB, optionally followed by the YDK and a report path.
-DATABASE_ONLY = {"Angelechy", "BES", "ClownCrew", "Elfnote", "Exosister", "Invoked", "Lunalight", "Mitsurugi",
+DATABASE_ONLY = {"Angelechy", "BES", "ClownCrew", "Elfnote", "Exosister", "GMX", "Invoked", "Lunalight", "Mitsurugi",
                  "Odion", "Ogdoadic", "PhantomKnights", "Pumpking", "Rikka", "SacredBeastFiendsmith", "Vampire",
                  "VanquishSoul", "WhiteForest", "WhiteForestAzamina", "Yummy"}
 WITH_DECK = {"AncientGear", "ChaosRitual", "Chimera", "CubicVajra", "CyberDragonFusion", "DarkMagician", "DoomZ",
