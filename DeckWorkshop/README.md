@@ -63,6 +63,16 @@ python -m unittest discover -s DeckWorkshop -p test_prepare_runtime.py -v
 
 Point WindBot at the exported `locales/en-US/cards.cdb`. Give the host the same database and `script.zip`. The exporter writes `data-receipt.json` and leaves the installed game alone. SQLite backup and ZIP packaging can change file hashes, so compare rows and archive contents when checking an export.
 
+### Prepare the WindBot prerelease cards
+
+For Bakura and Dark Time Wizard, run this from the workspace root with Python 3.9+ and a fresh output directory.
+
+```sh
+python DeckWorkshop/prepare_runtime.py --expansion DeckWorkshop/Expansions/windbot-prerelease --output Artifacts/Batches/prerelease-01/data
+```
+
+Use the exported database for both clients and the server, and the exported script archive for the server. The [four-card expansion](Expansions/windbot-prerelease/provenance.json) contains Ka Diabound, Spiral Wave, Shadow Camouflage and Last Time Magic from the selected MDPro4 `ygopro-super-pre.ypk`. It keeps the released Ruler of Demise and the Standard Lua helpers. The base snapshot and Workshop indexes stay unchanged. Review the temporary IDs and scripts again on release.
+
 ### Verify or refresh the snapshots
 
 Verify the tracked files offline with the bundled receipt.

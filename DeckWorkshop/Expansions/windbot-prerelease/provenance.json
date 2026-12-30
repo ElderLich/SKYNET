@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "name": "WindBot prerelease for DestinyBoard and DarkTimeWizard",
+  "status": "Temporary IDs. Review the released IDs, names and scripts before migrating these decks.",
+  "source": {
+    "path": "D:\\Games\\MDPro4\\Expansions\\ygopro-super-pre.ypk",
+    "sha256": "5476369827ab0b8d8682375824543370b2364e5f47494fe7e748e08c3091cf3f",
+    "bytes": 28074194
+  },
+  "sourceDatabase": {
+    "member": "test-release.cdb",
+    "sha256": "f98aa266351033c78ddd1bf161b144d44c7e83c847efdb1121021babc0760bc3"
+  },
+  "method": "Only the four named cards were copied from datas and texts with their original Lua files. Shared helpers come from Standard.",
+  "cardIds": [
+    100280001,
+    100280007,
+    100280008,
+    101308066
+  ],
+  "cards": {
+    "100280001": "Ka Diabound",
+    "100280007": "Spiral Wave",
+    "100280008": "Shadow Camouflage",
+    "101308066": "Last Time Magic"
+  },
+  "databaseSha256": "54d7014641f8bded54065c4b46c6ce68452951ba4796547e40ad86a8d00c1133",
+  "scripts": {
+    "c100280001.lua": "d523d779ffb90b0a977e5d5d24b5fe1f19e0fd338d8101e9740e598fb09971f5",
+    "c100280007.lua": "349a26b949dc6e77a8126ee8a6c8ac5ef6eede0d5a805a22a53f88dd47d4e11a",
+    "c100280008.lua": "cb1af3eecca607f3e32d6d9dbc4f9eadf36865462ff3cd7174df4e4f47098a80",
+    "c101308066.lua": "785a005bcf482cba7c22837281942b1c8c5a9d900c02626072be791f2a5fc9c7"
+  }
+}

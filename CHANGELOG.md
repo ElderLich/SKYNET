@@ -8,6 +8,7 @@
 
 ### 30 December 2026
 
+- **Deck Workshop** · [Prepare four prerelease cards](DeckWorkshop/README.md#prepare-the-windbot-prerelease-cards) for Bakura and Dark Time Wizard in a separate duel database and script archive.
 - **WindBot** · [Syncing the Solo bots](WindBot/README.md#sync-the-mdpro4-solo-bots) preserves MDPro4's retry prompt when the selected deck fails to load.
 
 ### 29 December 2026
