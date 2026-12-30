@@ -315,9 +315,9 @@ namespace WindBot.Game.AI.Decks
             return !Bot.Graveyard.Any(RevivableFiend)
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone);
         }
-        private bool LastMessageZoneNeeded()
+        private bool LastMessageZoneNeeded(int reserved = 0)
         {
-            return FreeMonsters == 1 && FreeBackrow == 0 && HasBoard && HasBackrow(CardId.Sanctuary) && LetterCount == 3;
+            return FreeMonsters == reserved + 1 && FreeBackrow == 0 && HasBoard && HasBackrow(CardId.Sanctuary) && LetterCount == 3;
         }
         private bool MonsterRoom { get { return FreeMonsters > 0 && !LastMessageZoneNeeded(); } }
         private bool SpiritRoom
@@ -337,6 +337,8 @@ namespace WindBot.Game.AI.Decks
         private bool LiveWaveDiscard()
         {
             return !Used(CardId.SpiralWave, 0) && !DefaultCheckWhetherCardIdIsNegated(CardId.SpiralWave)
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.ImperialIronWall && !c.IsDisabled())
                 && !GraveLocked() && !DefaultCheckWhetherBotWillBeBanished(CardType.Trap, CardLocation.Hand)
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone);
         }
@@ -344,12 +346,26 @@ namespace WindBot.Game.AI.Decks
         {
             return Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.SkillDrain && !c.IsDisabled());
         }
-        private int KaRevivalBonus(ClientCard departing)
+        private int KaRevivalBonus(ClientCard departing, ClientCard other = null)
         {
             // Count only public monsters still in either GY. At the Reborn
             // decision Ruler will leave, at Wave's target prompt Ka will leave.
             if (DefaultCheckWhetherCardIdIsNegated(CardId.KaDiabound) || SkillDrainActive()) return 0;
-            return 100 * Bot.Graveyard.Concat(Enemy.Graveyard).Count(c => c != departing && c.IsMonster());
+            return 100 * Bot.Graveyard.Concat(Enemy.Graveyard).Count(c => c != departing && c != other && c.IsMonster());
+        }
+        private bool CurseAndKaLethal(ClientCard curse)
+        {
+            // Muckraker targets first and discards on resolution. Recheck both
+            // bodies at that later prompt before spending Wave over another cost.
+            if (curse.Id != CardId.Curse || !Bot.Graveyard.Contains(curse) || !RevivableFiend(curse)
+                || FreeMonsters < 2 || LastMessageZoneNeeded(1) || !HasHand(CardId.SpiralWave) || !LiveWaveDiscard()
+                || SkillDrainActive() || DefaultCheckWhetherNumber41IsActive() || DefaultCheckWhetherCardIdIsNegated(CardId.Muckraker)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.KaDiabound)) return false;
+            ClientCard ka = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.KaDiabound && RevivableFiend(c));
+            ClientCard ruler = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Ruler && RevivableFiend(c));
+            if (ka == null || ruler == null) return false;
+            int attack = ka.Data.Attack + KaRevivalBonus(ka, curse);
+            return !HasDirectLethal(ruler.Data.Attack + attack) && HasDirectLethal(curse.Data.Attack + attack);
         }
         private bool PhoenixWaveAvailable()
         {
@@ -904,6 +920,8 @@ namespace WindBot.Game.AI.Decks
                 // before Wave can use it. Keep the wipe live for that body.
                 ChainInfo resolving = Duel.GetCurrentSolvingChainInfo();
                 if (resolving != null && resolving.ActivatePlayer == 0 && resolving.IsActivateCode(CardId.Muckraker)
+                    && resolving.Targets.Any(CurseAndKaLethal)) return -40;
+                if (resolving != null && resolving.ActivatePlayer == 0 && resolving.IsActivateCode(CardId.Muckraker)
                     && resolving.Targets.Any(RevivableFiend)
                     && !Bot.Graveyard.Any(x => RevivableFiend(x) && !resolving.Targets.Contains(x))) return 75;
                 if (!DefaultCheckWhetherBotWillBeBanished(c) && !GraveLocked()
@@ -1049,7 +1067,7 @@ namespace WindBot.Game.AI.Decks
             }
             if (c.Id == CardId.Ruler) return PromptSource() == CardId.Reborn && RulerFinisher(c) ? 300 : 160;
             if (c.Id == CardId.Zorc) return Enemy.GetMonsterCount() > 0 && !Used(CardId.Zorc, 2) ? 180 : 115;
-            if (c.Id == CardId.Curse) return 125;
+            if (c.Id == CardId.Curse) return PromptSource() == CardId.Muckraker && CurseAndKaLethal(c) ? 220 : 125;
             if (c.Id == CardId.Rhino && Bot.GetMonsterCount() > 0) return 85;
             if (c.Id == CardId.Octhros) return 70;
             return c.Attack / 50.0 + (c.HasType(CardType.Link) ? 40 : 0);

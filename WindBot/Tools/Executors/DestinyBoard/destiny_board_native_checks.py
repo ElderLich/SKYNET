@@ -180,6 +180,7 @@ SCENARIOS = (
      "route": "attack-refresh", "draws": list(MESSAGES[:2]), "opponent_policy": "Burn", "opponent_cards": [FIRE] * 3},
     {"name": "ka-denied", "hand": [KA, OCTHROS, CAMOUFLAGE, BOARD, SANCTUARY], "route": "attack-refresh",
      "draws": list(MESSAGES[:2]), "opponent_policy": "Burn", "opponent_cards": [FIRE, FIRE, FIRE, FIRE, SWORDS]},
+    burn_case("two", [FIRE, FIRE, MARSHMALLON], second_ruler=True),
 )
 
 # Some Ka searches begin with a hand shared by both lists, so checking the
@@ -685,19 +686,21 @@ def inspect_log(path, names, scenario):
         check("The duel finished on turn two", turn == 2 and enemy_lp(0) >= 0)
     elif route == "muckraker-wave":
         # The set monster's identity is observed only when it enters the GY.
+        initial = 8000 - scenario["opponent_cards"].count(FIRE) * 500
+        partner = CURSE if initial == 7000 else RULER
         cleared_at = turn_event("(1 's " + names[MARSHMALLON] + " from MonsterZone move to Grave)")
         search = first_move(WAVE, "Deck", "Hand")
         muck = first_effect(MUCKRAKER, "MonsterZone")
         check("Ka removed the set monster before Reborn",
-              0 <= enemy_lp(6500, 1) < first_effect(KA, "Hand") < cleared_at
+              0 <= enemy_lp(initial, 1) < first_effect(KA, "Hand") < cleared_at
               < first_move(KA, "Hand", "MonsterZone") < search < first_effect(REBORN, "SpellZone"))
-        check("Muckraker discarded Wave to revive Ruler after using both Level 8s",
+        check("Muckraker discarded Wave to revive " + names[partner] + " after using both Level 8s",
               0 <= first_move(RULER, "Grave", "MonsterZone") < first_move(RULER, "MonsterZone", "Grave") < muck
               and 0 <= first_move(KA, "MonsterZone", "Grave") < muck < first_move(WAVE, "Hand", "Grave")
-              < first_move(RULER, "Grave", "MonsterZone", after_index=muck) < first_effect(WAVE, "Grave"))
-        check("Wave preferred Ka over the other Ruler and dealt the remaining 6500",
+              < first_move(partner, "Grave", "MonsterZone", after_index=muck) < first_effect(WAVE, "Grave"))
+        check("Wave preferred Ka over the other Ruler for lethal at " + str(initial) + " LP",
               0 <= first_move(WAVE, "Grave", "Removed") < first_move(KA, "Grave", "MonsterZone")
-              < enemy_lp(3100) < enemy_lp(900) < enemy_lp(0) and turn == 2)
+              < enemy_lp(initial - 3400) < enemy_lp(800 if partner == CURSE else 900) < enemy_lp(0) and turn == 2)
     elif route == "rage":
         summon = first_move(RAGE, "Extra", "MonsterZone", 5)
         trigger = first_effect(RAGE, "MonsterZone", by_turn=6)

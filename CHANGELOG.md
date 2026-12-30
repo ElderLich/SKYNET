@@ -8,6 +8,7 @@
 
 ### 30 December 2026
 
+- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · When Ruler falls short, Muckraker can revive Curse Necrofear and discard Spiral Wave to bring Ka back for a winning attack.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Shadow Camouflage can revive Ka Diabound after its first attack so it can attack again in the same Battle Phase.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Unchained Abomination can destroy Ruler of Demise for the last points of damage while leaving its target available.
 - **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Ka and a borrowed monster can make Phoenix to clear Swords of Revealing Light. Discarding Spiral Wave brings Ka back for battle.

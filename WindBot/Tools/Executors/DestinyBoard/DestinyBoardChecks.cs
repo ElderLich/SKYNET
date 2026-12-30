@@ -2523,6 +2523,130 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture MuckrakerOpening(int life)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Duel.Fields[1].LifePoints = life;
+        // Marshmallon is public only after the opposing set card reaches the GY.
+        f.Add(31305911, CardLocation.Grave, 1);
+        var ka = f.Add(Ka, CardLocation.MonsterZone);
+        Require(f.Activate(ka, 1), "Could not spend Ka's search");
+        f.EndChain();
+        f.Move(ka, CardLocation.Grave);
+        f.Add(Wave, CardLocation.Hand);
+        f.Add(Rhino, CardLocation.Hand);
+        foreach (int id in new[] { Curse, Ruler, Ruler, Necrofear }) f.Add(id, CardLocation.Grave);
+        f.Add(Muckraker, CardLocation.MonsterZone, 0, 5);
+        return f;
+    }
+
+    private static void MuckrakerFinish()
+    {
+        Run("Muckraker spends Curse only where Ruler and Ka fall short of lethal", () =>
+        {
+            foreach (int life in new[] { 6600, 6601, 7200, 7201 })
+            foreach (bool reversed in new[] { true, false })
+            {
+                var f = MuckrakerOpening(life);
+                var wave = f.Bot.Hand.First(c => c.Id == Wave);
+                var rhino = f.Bot.Hand.First(c => c.Id == Rhino);
+                var ka = f.Bot.Graveyard.First(c => c.Id == Ka);
+                var curse = f.Bot.Graveyard.First(c => c.Id == Curse);
+                var ruler = f.Bot.Graveyard.First(c => c.Id == Ruler);
+                bool trade = life > 6600 && life <= 7200;
+                var offered = new[] { ka, curse, ruler };
+                if (reversed) Array.Reverse(offered);
+                Require(f.Activate(f.Bot.MonsterZone[5], 0), "Muckraker missed a live revival");
+                var chosen = f.Select(HintMsg.SpSummon, offered);
+                Is(chosen, trade ? curse : ruler, "Wrong first revival at " + life);
+                f.Target(chosen);
+                f.EndChain(resolve: index =>
+                {
+                    var discard = f.Select(HintMsg.Discard, rhino, wave);
+                    Is(discard, trade ? wave : rhino, "Wrong discard at " + life);
+                    f.Move(discard, CardLocation.Grave);
+                    f.Move(chosen, CardLocation.MonsterZone);
+                });
+                if (!trade) continue;
+                Require(f.Activate(wave, 1), "Wave did not continue after Curse");
+                f.Move(wave, CardLocation.Removed);
+                Is(f.Select(HintMsg.SpSummon, ruler, ka), ka, "Wave missed lethal Ka after Curse");
+            }
+        });
+        Run("Muckraker keeps Ruler when Wave, a second zone or direct attacks are unavailable", () =>
+        {
+            foreach (string state in new[] { "no Wave", "Iron Wall", "Lancea", "Necrovalley", "Skill Drain",
+                "Called", "S:P", "Swords", "one zone", "final letter" })
+            {
+                var f = MuckrakerOpening(7000);
+                if (state == "no Wave") f.Move(f.Bot.Hand.First(c => c.Id == Wave), CardLocation.Removed);
+                if (state == "Iron Wall") f.Add(30459350, CardLocation.SpellZone, 1);
+                if (state == "Necrovalley") f.Add(47355498, CardLocation.SpellZone, 1, 5);
+                if (state == "Skill Drain") f.Add(82732705, CardLocation.SpellZone, 1);
+                if (state == "Swords") f.Add(Swords, CardLocation.SpellZone, 1);
+                if (state == "Lancea")
+                {
+                    var lancea = f.Add(34267821, CardLocation.Hand, 1);
+                    f.Announce(lancea, 1); // The hand tribute uses the quick effect, not the GY trigger.
+                    f.Move(lancea, CardLocation.Grave);
+                    f.EndChain();
+                }
+                if (state == "Called")
+                {
+                    var other = f.Add(Ka, CardLocation.Grave);
+                    BanishThreat(f, Called, other);
+                    f.EndChain(resolve: index => f.Move(other, CardLocation.Removed));
+                    f.Move(f.Duel.Fields[1].SpellZone[0], CardLocation.Grave);
+                }
+                if (state == "S:P")
+                {
+                    var sp = f.Add(LittleKnight, CardLocation.MonsterZone);
+                    f.Chain(sp, Desc(LittleKnight, 0));
+                    f.EndChain();
+                    f.Move(sp, CardLocation.Grave);
+                }
+                if (state == "one zone" || state == "final letter")
+                {
+                    foreach (int id in new[] { Tour, Rhino, Doomdog }.Take(state == "one zone" ? 3 : 2))
+                        f.Add(id, CardLocation.MonsterZone).Position = (int)CardPosition.FaceUpDefence;
+                    if (state == "final letter")
+                        foreach (int id in new[] { Board, Sanctuary, LetterI, LetterN, LetterA, Judgment })
+                            f.Add(id, CardLocation.SpellZone);
+                    f.Move(f.Bot.MonsterZone[5], CardLocation.MonsterZone);
+                }
+                // Isolate ranking of offered targets, independent of whether
+                // activation would have been worthwhile under a floodgate.
+                var muck = f.Bot.MonsterZone.First(c => c != null && c.Id == Muckraker);
+                f.Chain(muck, Desc(Muckraker, 0));
+                var ruler = f.Bot.Graveyard.First(c => c.Id == Ruler);
+                var curse = f.Bot.Graveyard.First(c => c.Id == Curse);
+                Is(f.Select(HintMsg.SpSummon, curse, ruler), ruler, "Projected a blocked finish under " + state);
+            }
+        });
+        Run("Crow removing Ka after Muckraker targeted Curse cancels the Wave discard", () =>
+        {
+            var f = MuckrakerOpening(7000);
+            var ka = f.Bot.Graveyard.First(c => c.Id == Ka);
+            var curse = f.Bot.Graveyard.First(c => c.Id == Curse);
+            var ruler = f.Bot.Graveyard.First(c => c.Id == Ruler);
+            Require(f.Activate(f.Bot.MonsterZone[5], 0), "Muckraker declined the finish");
+            Is(f.Select(HintMsg.SpSummon, ruler, curse, ka), curse, "Did not establish the Curse route");
+            f.Target(curse);
+            BanishThreat(f, Crow, ka);
+            f.EndChain(resolve: index =>
+            {
+                if (index == 2) f.Move(ka, CardLocation.Removed);
+                else
+                {
+                    var rhino = f.Bot.Hand.First(c => c.Id == Rhino);
+                    Is(f.Select(HintMsg.Discard, f.Bot.Hand.First(c => c.Id == Wave), rhino), rhino,
+                        "Paid Wave for a missing second revival");
+                }
+            });
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -2560,6 +2684,7 @@ internal static class DestinyBoardChecks
             RulerFinish();
             AttackRestrictions();
             KaRevivalDamage();
+            MuckrakerFinish();
         }
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
