@@ -2423,11 +2423,13 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
-    private enum RocketLine { SpareLast, SpareLastAsh, Solo, SoloAsh, Late, ImpermFirst, NoCalled }
+    private enum RocketLine { SpareLast, SpareLastAsh, Solo, SoloAsh, Late, ImpermFirst, NoCalled, CalledNotOffered, Sauravis }
 
     private void RocketOpening(RollOutcome outcome, RocketLine line = RocketLine.SpareLast)
     {
-        bool late = line == RocketLine.Late;
+        bool late = line == RocketLine.Late || line == RocketLine.Sauravis;
+        bool calledLast = line == RocketLine.ImpermFirst || line == RocketLine.CalledNotOffered;
+        ClientCard sauravis = null;
         bool solo = line != RocketLine.SpareLast && line != RocketLine.SpareLastAsh;
         bool withAsh = line == RocketLine.SoloAsh || line == RocketLine.SpareLastAsh || line == RocketLine.NoCalled;
         _duel.Turn = late ? 3 : 1;
@@ -2442,7 +2444,9 @@ internal sealed class DarkTimeWizardChecks
                 previous.Location = CardLocation.Removed;
                 Bot.Banished.Add(previous);
             }
-            Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+            if (line == RocketLine.Sauravis)
+                sauravis = Place(4810828, CardLocation.MonsterZone, 0, 1);
+            else Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
             Place(BlueEyes, CardLocation.MonsterZone, 1, 1);
         }
         var rocket = Place(Rocket, CardLocation.Hand);
@@ -2450,9 +2454,9 @@ internal sealed class DarkTimeWizardChecks
         Place(Duster, late ? CardLocation.Grave : CardLocation.Hand);
         var filler = late ? null : Place(withAsh ? 14558127 : solo ? 10045474 : 24224830, CardLocation.Hand);
         // After the hand shuffle, both Imperms can occur before Called.
-        if (line == RocketLine.ImpermFirst || line == RocketLine.NoCalled) Place(10045474, CardLocation.Hand);
+        if (calledLast || line == RocketLine.NoCalled) Place(10045474, CardLocation.Hand);
         else if (solo && !late) Place(24224830, CardLocation.Hand);
-        Place(line == RocketLine.ImpermFirst ? 24224830 : 10045474, CardLocation.Hand);
+        Place(calledLast ? 24224830 : 10045474, CardLocation.Hand);
         var main = OpeningMenu(rocket);
         main.SummonableCards.Add(rocket);
         var action = _ai.OnSelectIdleCmd(main);
@@ -2595,6 +2599,15 @@ internal sealed class DarkTimeWizardChecks
             && Pick(HintMsg.FusionMaterial, knight, panther, second, reserve) == second,
             "contact Queen with two Sheep while preserving Panther and Knight");
         _ai.CleanSelectMaterials();
+        if (sauravis != null)
+        {
+            NegateContactWithSauravis(sauravis, main.SpecialSummonableCards.Single());
+            Check(Bot.GetMonsterCount() == 3 && Bot.MonsterZone[0] == knight && Bot.MonsterZone[1] == panther
+                && Bot.MonsterZone[4] == reserve && Bot.SpellZone[0] == sleepy && Bot.Graveyard.Contains(dark)
+                && Bot.Banished.Contains(robber) && Bot.Banished.Contains(spent) && !Bot.HasInHand(Magic) && !Bot.HasInHand(Robber),
+                "preserve Panther, Knight, the remaining Sheep, reset Sleepy and Dark's return without a Queen recovery");
+            return;
+        }
         _ai.OnSpSummoning();
         Bot.MonsterZone[2] = Bot.MonsterZone[3] = null;
         var queen = Place(Queen, CardLocation.MonsterZone, 2);
@@ -2619,6 +2632,13 @@ internal sealed class DarkTimeWizardChecks
         for (int slot = 1; slot < sets; slot++)
         {
             main = OpeningMenu();
+            if (slot == 4 && line == RocketLine.CalledNotOffered)
+            {
+                var called = Bot.Hand.Single(c => c.IsCode(24224830));
+                main.SpellSetableCards.Remove(called);
+                for (int index = 0; index < main.SpellSetableCards.Count; index++)
+                    main.SpellSetableCards[index].ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = index;
+            }
             action = _ai.OnSelectIdleCmd(main);
             Check(action.Action == MainPhaseAction.MainAction.SetSpell, "set the PASO 2668 backrow in slot " + (slot + 1));
             var selected = main.SpellSetableCards[action.Index];
@@ -2628,6 +2648,10 @@ internal sealed class DarkTimeWizardChecks
             if (slot == 4 && line == RocketLine.NoCalled)
                 Check(Bot.HasInSpellZone(10045474) && selected.IsCode(10045474),
                     "set the second Imperm when Called is unavailable");
+            if (slot == 4 && line == RocketLine.CalledNotOffered)
+                Check(Bot.HasInSpellZone(10045474) && Bot.HasInHand(24224830)
+                    && !main.SpellSetableCards.Any(c => c.IsCode(24224830)) && selected.IsCode(10045474),
+                    "set the second Imperm when Called is in hand but omitted from the legal set menu");
             Bot.Hand.Remove(selected);
             selected.Location = CardLocation.SpellZone;
             selected.Position = (int)CardPosition.FaceDownDefence;
@@ -2635,10 +2659,206 @@ internal sealed class DarkTimeWizardChecks
             Bot.SpellZone[slot] = selected;
         }
         Check(Bot.HasInSpellZone(Magic) && Bot.HasInSpellZone(Robber) && Bot.HasInSpellZone(10045474)
-            && (!withAsh || Bot.Hand.Contains(filler)) && (sets == 4 || line == RocketLine.NoCalled || Bot.HasInSpellZone(24224830))
+            && (!withAsh || Bot.Hand.Contains(filler)) && (sets == 4 || line == RocketLine.NoCalled
+                || (line == RocketLine.CalledNotOffered ? Bot.HasInHand(24224830) : Bot.HasInSpellZone(24224830)))
             && ((line != RocketLine.Solo && line != RocketLine.ImpermFirst) || Bot.HasInHand(10045474))
             && (solo ? Bot.Graveyard.Contains(rocket) : Bot.Hand.Contains(rocket)) && Bot.Graveyard.Contains(dark),
             "preserve the Dark return while setting all available defenses");
+    }
+
+    private void NegateContactWithSauravis(ClientCard sauravis, ClientCard queen)
+    {
+        // The two Sheep have already left. The summon attempt has no success callback.
+        Bot.MonsterZone[2] = queen;
+        Bot.MonsterZone[3] = null;
+        Bot.ExtraDeck.Remove(queen);
+        queen.Location = CardLocation.MonsterZone;
+        queen.Sequence = 2;
+        _ai.OnMove(queen, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        _duel.LastSummonedCards.Clear();
+        _duel.SummoningCards.Add(queen);
+        _duel.LastSummonPlayer = 0;
+        _ai.OnSpSummoning();
+        Chain(sauravis, sauravis.Id * 16 + 1);
+        Enemy.MonsterZone[0] = null;
+        sauravis.Location = CardLocation.Hand;
+        Enemy.Hand.Add(sauravis);
+        _ai.OnMove(sauravis, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Hand);
+        _duel.SolvingChainIndex = 1;
+        Bot.MonsterZone[2] = null;
+        queen.Location = CardLocation.Removed;
+        queen.Position = (int)CardPosition.FaceUpAttack;
+        Bot.Banished.Add(queen);
+        _ai.OnMove(queen, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Removed);
+        End();
+        _duel.SummoningCards.Clear();
+        var main = OpeningMenu();
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(!queen.IsSpecialSummoned && !_ai.HaveSelectedCards() && action.Action == MainPhaseAction.MainAction.SetSpell
+            && main.SpellSetableCards[action.Index].IsCode(10045474),
+            "set Imperm on the next menu after Sauravis negates and banishes the attempted Queen");
+        var imperm = main.SpellSetableCards[action.Index];
+        Bot.Hand.Remove(imperm);
+        imperm.Location = CardLocation.SpellZone;
+        imperm.Position = (int)CardPosition.FaceDownDefence;
+        imperm.Sequence = 1;
+        Bot.SpellZone[1] = imperm;
+        Check(_ai.OnSelectIdleCmd(OpeningMenu()).Action == MainPhaseAction.MainAction.ToEndPhase && !_ai.HaveSelectedCards(),
+            "finish the interrupted line when no further contact summon is offered");
+    }
+
+    private void NormalSummon(ClientCard card)
+    {
+        _duel.LastSummonedCards.Clear();
+        _duel.SummoningCards.Add(card);
+        _duel.LastSummonPlayer = card.Controller;
+        _ai.OnSummoning();
+        _duel.LastSummonedCards.Add(card);
+        _duel.SummoningCards.Clear();
+    }
+
+    private void SpecialSummon(ClientCard card)
+    {
+        _duel.LastSummonedCards.Clear();
+        _duel.SummoningCards.Add(card);
+        _duel.LastSummonPlayer = card.Controller;
+        _ai.OnSpSummoning();
+        card.IsSpecialSummoned = true;
+        _duel.LastSummonedCards.Add(card);
+        _ai.OnSpSummoned();
+        _duel.SummoningCards.Clear();
+    }
+
+    private void RevealAfterRoll(ClientCard reveal, ClientCard alternate = null)
+    {
+        var knight = Place(Knight, CardLocation.Hand);
+        var main = OpeningMenu(knight);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(main.SummonableCards.Count == 0 && action.Action == MainPhaseAction.MainAction.Activate
+            && main.ActivableCards[action.Index] == knight, "start Knight without another normal summon");
+        Chain(knight, Knight * 16);
+        var offers = alternate == null ? new[] { reveal } : new[] { alternate, reveal };
+        Check(Pick(HintMsg.Confirm, offers) == reveal, "show the live reveal " + reveal.Name);
+        Bot.Hand.Remove(knight);
+        knight.Location = CardLocation.MonsterZone;
+        knight.Sequence = 4;
+        Bot.MonsterZone[4] = knight;
+        SpecialSummon(knight);
+        End();
+        Check(_ai.OnSelectEffectYn(knight, Knight * 16 + 1), "the searched Knight can use its field trigger");
+    }
+
+    private void FishermanContactRoll(bool normal)
+    {
+        // S_590489609, actions 147-171. The normal summon is followed by two special summons.
+        _duel.Turn = 3;
+        var first = Place(Fisherman, CardLocation.MonsterZone);
+        var second = Place(Fisherman, CardLocation.MonsterZone, 1);
+        if (normal) NormalSummon(second);
+        else SpecialSummon(second);
+        Place(Wizard, CardLocation.Hand);
+        Place(10045474, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        Place(Box, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        var rocket = Place(Rocket, CardLocation.Grave);
+        var robber = Place(Robber, CardLocation.Grave);
+        var main = OpeningMenu();
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon
+            && Pick(HintMsg.FusionMaterial, first, second) == first && Pick(HintMsg.FusionMaterial, second) == second,
+            "contact Queen with both Fishermen");
+        _ai.CleanSelectMaterials();
+        foreach (var fish in new[] { first, second })
+        {
+            Bot.MonsterZone[fish.Sequence] = null;
+            fish.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(fish);
+            _ai.OnMove(fish, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        }
+        var queen = Place(Queen, CardLocation.MonsterZone);
+        SpecialSummon(queen);
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var pair = _ai.OnSelectCard(Bot.Graveyard.ToList(), 1, 2, HintMsg.AddToHand, false);
+        Check(pair.Count == 2 && pair.Contains(rocket) && pair.Contains(robber),
+            "recover Rocket and Graverobber over the two Fishermen");
+        foreach (var card in pair)
+        {
+            Bot.Graveyard.Remove(card);
+            card.Location = CardLocation.Hand;
+            Bot.Hand.Add(card);
+        }
+        End();
+        Check(_ai.OnSelectEffectYn(rocket, Rocket * 16), "start the recovered Rocket");
+        Chain(rocket, Rocket * 16);
+        Check(Pick(HintMsg.ToGrave, Card(Box), Card(Robber), Card(Magic)).Id == Magic, "pay Last after the recovery");
+        var magic = Place(Magic, CardLocation.Grave);
+        Bot.Hand.Remove(rocket);
+        rocket.Location = CardLocation.MonsterZone;
+        rocket.Sequence = 1;
+        Bot.MonsterZone[1] = rocket;
+        SpecialSummon(rocket);
+        End();
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16 + 1), "roll the Last sent for the recovered Rocket");
+        BanishMagic(magic);
+        _duel.SolvingChainIndex = 1;
+        var pick = Pick(HintMsg.AddToHand, Card(Panther), Card(Panther), Card(Rocket), Card(Rocket),
+            Card(Knight), Card(Knight), Card(RedEyes), Card(Jinzo));
+        Check(pick.Id == (normal ? Knight : Panther), normal
+            ? "choose Knight when Fisherman spent the normal summon and Graverobber is still in hand"
+            : "choose Panther when both Fishermen were already available without a normal summon");
+        End();
+        if (normal)
+        {
+            RevealAfterRoll(robber);
+            return;
+        }
+        var panther = Place(Panther, CardLocation.Hand);
+        main = OpeningMenu();
+        main.SummonableCards.Add(panther);
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon,
+            "use the available normal summon for Panther with Rocket on the field");
+    }
+
+    private enum NormalRoll { SpareLast, RecoveredSleepy, Opponent, NewTurn, NoReveal, NoKnight }
+
+    private void RollAfterNormal(NormalRoll line)
+    {
+        int player = line == NormalRoll.Opponent ? 1 : 0;
+        var normal = Place(Wizard, CardLocation.MonsterZone, 4, player);
+        NormalSummon(normal);
+        _duel.Fields[player].MonsterZone[4] = null;
+        normal.Location = CardLocation.Grave;
+        _duel.Fields[player].Graveyard.Add(normal);
+        _ai.OnMove(normal, player, (int)CardLocation.MonsterZone, player, (int)CardLocation.Grave);
+        if (line == NormalRoll.NewTurn)
+        {
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        if (line == NormalRoll.NoReveal || line == NormalRoll.NoKnight)
+            Place(Rocket, CardLocation.MonsterZone);
+        else
+        {
+            Place(Queen, CardLocation.MonsterZone);
+            Token(1, Sheep);
+            Token(2, Sheep + 1);
+        }
+        var spare = Place(line == NormalRoll.NoReveal ? Duster : Magic, CardLocation.Hand);
+        var reveal = line == NormalRoll.RecoveredSleepy ? Place(Sleepy, CardLocation.Hand) : spare;
+        if (line == NormalRoll.NoKnight)
+            while (Bot.HasInDeck(Knight)) Place(Knight, CardLocation.Grave);
+        var magic = Place(Magic, CardLocation.Grave);
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16 + 1), "offer the GY roll after " + line);
+        BanishMagic(magic);
+        _duel.SolvingChainIndex = 1;
+        var offers = new List<ClientCard> { Card(Panther), Card(Rocket), Card(RedEyes) };
+        if (Bot.HasInDeck(Knight)) offers.Add(Card(Knight));
+        bool canExtend = line == NormalRoll.SpareLast || line == NormalRoll.RecoveredSleepy;
+        Check(Pick(HintMsg.AddToHand, offers.ToArray()).Id == (canExtend ? Knight : Panther),
+            "choose Knight only after our spent normal with a live reveal and offered Knight under " + line);
+        End();
+        if (canExtend) RevealAfterRoll(reveal, spare == reveal ? null : spare);
     }
 
     private ClientCard FishermanRemoval(bool negated)
@@ -3111,6 +3331,12 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.Late);
         new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.ImpermFirst);
         new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.NoCalled);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.CalledNotOffered);
+        new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.Sauravis);
+        new DarkTimeWizardChecks().FishermanContactRoll(true);
+        new DarkTimeWizardChecks().FishermanContactRoll(false);
+        foreach (NormalRoll line in Enum.GetValues(typeof(NormalRoll)))
+            new DarkTimeWizardChecks().RollAfterNormal(line);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);

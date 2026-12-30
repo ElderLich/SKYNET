@@ -63,6 +63,7 @@ namespace WindBot.Game.AI.Decks
         private bool _robberSetUsed;
         private bool _deploymentUsed;
         private bool _fishermanUsed;
+        private bool _normalUsed;
         private ClientCard _returningFisherman;
         private ChainInfo _fusionLink;
         private int _fusionId;
@@ -164,9 +165,15 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             _searched = _returnDark = _flipped = _knightSearch = _rocketUsed = _robberSetUsed = _deploymentUsed = false;
-            _fishermanUsed = false;
+            _fishermanUsed = _normalUsed = false;
             _returningFisherman = null;
             _fusionLink = null;
+        }
+
+        public override void OnSummoning()
+        {
+            base.OnSummoning();
+            if (Duel.Player == 0 && Duel.LastSummonPlayer == 0) _normalUsed = true;
         }
 
         public override void OnChaining(int player, ClientCard card)
@@ -880,8 +887,15 @@ namespace WindBot.Game.AI.Decks
                 CardId.Sleepy, CardId.LastTimeMagic, CardId.Dice));
         }
 
-        private int[] DiceSearchOrder()
+        private int[] DiceSearchOrder(IList<ClientCard> cards)
         {
+            // After a normal summon, Knight can still reveal the spare Last
+            // or recovered Sleepy and summon itself. Panther would stay in hand.
+            if (_normalUsed && Duel.Player == 0 && !_knightSearch && !Hand(CardId.Knight)
+                && (QueenWithSpareLast() || Field(CardId.Rocket)) && FreeMainZones() > 0 && CanReveal()
+                && DefaultCheckWhetherBotCanSearch() && !DefaultCheckWhetherCardIdIsNegated(CardId.Knight)
+                && cards.Any(c => c.Controller == 0 && c.IsCode(CardId.Knight)))
+                return new[] { CardId.Knight };
             if (QueenWithSpareLast() && CanRollPanther())
                 return new[] { CardId.Panther, CardId.Knight, CardId.Rocket, CardId.Fisherman };
             if (Field(CardId.Rocket) && !_knightSearch && !Hand(CardId.Panther) && !Field(CardId.Panther))
@@ -905,7 +919,7 @@ namespace WindBot.Game.AI.Decks
                     ChainInfo link = Duel.GetCurrentSolvingChainInfo();
                     if (link == null) break;
                     if (hint == HintMsg.AddToHand && link.ActivateLocation == CardLocation.Grave)
-                        return Prefer(cards, min, max, DiceSearchOrder());
+                        return Prefer(cards, min, max, DiceSearchOrder(cards));
                     if (link.ActivateLocation != CardLocation.Hand && link.ActivateLocation != CardLocation.SpellZone) break;
                     if (hint == HintMsg.SpSummon)
                     {
