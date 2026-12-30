@@ -3450,6 +3450,165 @@ internal static class DestinyBoardChecks
         return f.AI.OnSelectIdleCmd(main);
     }
 
+    private static Fixture WaveSecondMain()
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Duel.Phase = DuelPhase.Main2;
+        f.Bot.LifePoints = f.Duel.Fields[1].LifePoints = 8000;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        return f;
+    }
+
+    private static void WaveBesideBoard()
+    {
+        Run("Board is set first and Wave can clear a public threat before the first letter", () =>
+        {
+            foreach (bool reversed in new[] { false, true })
+            {
+                var f = WaveSecondMain();
+                f.Add(Goddess, CardLocation.MonsterZone, 0, 5);
+                f.Add(Ruler, CardLocation.MonsterZone);
+                f.Add(Ka, CardLocation.Grave);
+                f.Add(Doomdog, CardLocation.Hand);
+                var board = f.Add(Board, CardLocation.Hand);
+                var wave = f.Add(Wave, CardLocation.Hand);
+                var dragon = f.Add(80870883, CardLocation.MonsterZone, 1); // Red-Eyes Black Fullmetal Dragon
+                Set(dragon, "Attack", 3800);
+                Set(dragon, "Disabled", 1);
+                var regained = f.Add(34090915, CardLocation.SpellZone, 1);
+                var equip = f.Add(89812483, CardLocation.SpellZone, 1);
+                var menu = reversed ? new[] { wave, board } : new[] { board, wave };
+                var first = SetMenu(f, false, menu);
+                Require(first.Action == MainPhaseAction.MainAction.SetSpell && menu[first.Index] == board,
+                    "Wave displaced the Board set");
+                f.Move(board, CardLocation.SpellZone);
+                Require(f.CanSet(wave), "Wave missed a live wipe after Board was set");
+                f.Move(wave, CardLocation.SpellZone);
+
+                f.Duel.Player = 1;
+                f.Duel.Turn++;
+                f.Duel.Phase = DuelPhase.Draw;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                Require(f.AI.OnSelectChain(new[] { wave, board }, new[] { Desc(Wave, 0), -1 }, new bool[2]) == 1,
+                    "Wave displaced Board on the first chain");
+                board.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(board, -1);
+                Require(f.AI.OnSelectChain(new[] { wave }, new[] { Desc(Wave, 0) }, new bool[1]) == 0,
+                    "Field Wave missed its activation above Board");
+                wave.Position = (int)CardPosition.FaceUpAttack;
+                f.Announce(wave, 0);
+                f.EndChain(resolve: link =>
+                {
+                    if (link != 2) return;
+                    foreach (var target in new[] { dragon, regained, equip }) f.Move(target, CardLocation.Grave);
+                });
+                f.Move(wave, CardLocation.Grave);
+                f.Duel.Phase = DuelPhase.End;
+                f.AI.OnNewPhase();
+                Require(f.AI.OnSelectChain(new[] { board }, new[] { -1 }, new bool[1]) == 0,
+                    "Board missed the natural placement after Wave");
+                f.Chain(board, -1);
+                f.EndChain(resolve: link =>
+                {
+                    var letter = Card(LetterI, CardLocation.Deck);
+                    Is(f.Select(Desc(Board, 1), letter), letter, "Board lost the natural I offer");
+                    var placed = f.Add(LetterI, CardLocation.SpellZone);
+                    f.AI.OnMove(placed, 0, (int)CardLocation.Deck, 0, (int)CardLocation.SpellZone);
+                });
+                Require(f.Bot.SpellZone.Take(5).Count(c => c == null) == 3 && f.Queued == 0,
+                    "Wave failed to leave room for N, A and L");
+            }
+        });
+        Run("Wave needs a lasting Level 8 and at least two visible cards including a monster", () =>
+        {
+            foreach (string state in new[] { "pair", "low Fiend", "set Fiend", "temporary", "no enemy", "one monster",
+                "one plus set", "two spells", "two monsters" })
+            {
+                var f = WaveSecondMain();
+                f.Add(Board, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+                if (state == "temporary")
+                {
+                    var ruler = f.Add(Ruler, CardLocation.Grave);
+                    var borrowed = f.Add(Ka, CardLocation.MonsterZone, 1);
+                    f.Chain(ruler, Desc(Ruler, 1));
+                    f.EndChain(resolve: link =>
+                    {
+                        f.Move(ruler, CardLocation.Hand);
+                        f.Duel.RemoveCard(CardLocation.MonsterZone, borrowed, 1, borrowed.Sequence);
+                        f.Duel.AddCard(CardLocation.MonsterZone, borrowed, 0, 0, borrowed.Position, borrowed.RawId);
+                        f.AI.OnMove(borrowed, 1, (int)CardLocation.MonsterZone, 0, (int)CardLocation.MonsterZone);
+                    });
+                }
+                else
+                {
+                    var body = f.Add(state == "low Fiend" ? Tour : Ka, CardLocation.MonsterZone);
+                    if (state == "set Fiend") body.Position = (int)CardPosition.FaceDownDefence;
+                }
+                if (state != "no enemy")
+                {
+                    if (state == "two spells") f.Add(Swords, CardLocation.SpellZone, 1);
+                    else f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                    if (state == "one plus set") UnknownBackrow(f);
+                    else if (state == "two monsters") f.Add(Bounder, CardLocation.MonsterZone, 1);
+                    else if (state != "one monster") f.Add(34090915, CardLocation.SpellZone, 1);
+                }
+                bool live = state == "pair" || state == "two monsters";
+                Require(f.CanSet(f.Add(Wave, CardLocation.Hand)) == live && f.Queued == 0,
+                    "Incorrect opening Wave for " + state);
+            }
+        });
+        Run("Only opening Wave may borrow a reserved slot after combat or under active Swords", () =>
+        {
+            foreach (string state in new[] { "Main1", "Swords", "disabled Swords", "occupied", "one letter", "last letter",
+                "Sanctuary", "Decree", "disabled Decree", "Jinzo", "disabled Jinzo" })
+            {
+                var f = WaveSecondMain();
+                f.Duel.Turn = 4;
+                f.Add(Board, CardLocation.SpellZone);
+                f.Add(Ka, CardLocation.MonsterZone);
+                f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                f.Add(Bounder, CardLocation.MonsterZone, 1);
+                if (state == "Main1" || state.Contains("Swords"))
+                {
+                    f.Duel.Phase = DuelPhase.Main1;
+                    f.AI.OnNewPhase();
+                    if (state.Contains("Swords"))
+                        Set(f.Add(Swords, CardLocation.SpellZone, 1), "Disabled", state == "Swords" ? 0 : 1);
+                }
+                if (state == "occupied") f.Add(Sentence, CardLocation.SpellZone);
+                if (state == "one letter") f.Add(LetterI, CardLocation.SpellZone);
+                if (state == "last letter")
+                    foreach (int id in new[] { LetterI, LetterN, LetterA }) f.Add(id, CardLocation.SpellZone);
+                if (state == "Sanctuary") f.Add(Sanctuary, CardLocation.SpellZone);
+                if (state.Contains("Decree")) Set(f.Add(51452091, CardLocation.SpellZone, 1), "Disabled", state == "Decree" ? 0 : 1);
+                if (state.Contains("Jinzo")) Set(f.Add(77585513, CardLocation.MonsterZone, 1), "Disabled", state == "Jinzo" ? 0 : 1);
+                bool live = state == "Swords" || state == "Sanctuary" || state == "disabled Decree" || state == "disabled Jinzo";
+                Require(f.CanSet(f.Add(Wave, CardLocation.Hand)) == live, "Wave reservation ignored " + state);
+                Require(f.CanSet(f.Add(Camouflage, CardLocation.Hand)) == (state == "Sanctuary") && f.Queued == 0,
+                    "Camouflage borrowed a Wave slot or lost ordinary space under " + state);
+            }
+        });
+        Run("Camouflage cannot recycle Wave into the slot reserved for the next Board message", () =>
+        {
+            var f = WaveSecondMain();
+            f.Duel.Turn = 4;
+            f.Add(Board, CardLocation.SpellZone);
+            f.Add(LetterI, CardLocation.SpellZone);
+            f.Add(Ruler, CardLocation.MonsterZone);
+            f.Add(Baronne, CardLocation.MonsterZone, 1);
+            f.Add(34090915, CardLocation.SpellZone, 1);
+            var wave = f.Add(Wave, CardLocation.Removed);
+            var camo = f.Add(Camouflage, CardLocation.Grave);
+            Require(!f.Activate(camo, 2) && f.Queued == 0, "Camouflage occupied a reserved slot with Board and I");
+            f.Add(Sanctuary, CardLocation.SpellZone);
+            Require(f.Activate(camo, 2), "Open Sanctuary space did not restore Camouflage");
+            Is(f.Select(HintMsg.ToDeck, wave), wave, "Camouflage missed the actual banished Wave");
+        });
+    }
+
     private static void BoardAfterBattle()
     {
         Run("Board stays in hand before combat and is still set after the field is cleared", () =>
@@ -3596,6 +3755,7 @@ internal static class DestinyBoardChecks
         {
             KaDiabound();
             SpiralWave();
+            WaveBesideBoard();
             ShadowCamouflage();
             WaveResolution();
             BanishmentResponses();

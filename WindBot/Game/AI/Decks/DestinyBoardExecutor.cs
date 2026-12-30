@@ -513,6 +513,20 @@ namespace WindBot.Game.AI.Decks
             int messages = Math.Max(0, 4 - LetterCount - space);
             return FreeBackrow > messages + (board ? 0 : 1);
         }
+        private bool CanSetOpeningWave()
+        {
+            // With Board alone, Wave can clear a surviving field next turn
+            // and vacate its slot before the first natural message.
+            if (Duel.Player != 0 || !(Duel.Phase == DuelPhase.Main2
+                || Duel.Phase == DuelPhase.Main1 && Enemy.GetSpells().Any(ActiveSwords))
+                || FreeBackrow != 4 || LetterCount != 0 || !Bot.GetSpells().Any(c => c.Id == CardId.Board)
+                || DefaultCheckWhetherCardIsNegated(Card)
+                || Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.RoyalDecreel && !c.IsDisabled())
+                || Bot.GetMonsters().Concat(Enemy.GetMonsters()).Any(c => c.IsFaceup() && c.Id == (int)Enums.Floodgate.Jinzo && !c.IsDisabled())
+                || !Bot.GetMonsters().Any(c => c.IsFaceup() && LevelEightFiend(c) && !_temporaryControl.Contains(c))) return false;
+            int monsters = Enemy.GetFaceupMonsters().Count;
+            return monsters > 1 || monsters == 1 && Enemy.GetSpells().Any(c => c.IsFaceup());
+        }
         private bool WaveTarget(ClientCard c)
         {
             if (!c.IsFaceup()) return false;
@@ -711,7 +725,8 @@ namespace WindBot.Game.AI.Decks
             if (Card.Id == CardId.Sentence)
                 return FreeBackrow > 1 || FreeBackrow == 1 && LetterCount == 3 && CanAccelerate()
                     && !DefaultTrapWillBeNegated(Card) && !DefaultCheckWhetherBotWillBeBanished(CardType.Trap, CardLocation.SpellZone);
-            if (Card.Id == CardId.SpiralWave || Card.Id == CardId.ShadowCamouflage) return CanSetSupport();
+            if (Card.Id == CardId.SpiralWave) return CanSetSupport() || CanSetOpeningWave();
+            if (Card.Id == CardId.ShadowCamouflage) return CanSetSupport();
             if (Card.Id != CardId.Judgment && Card.Id != CardId.Shield) return false;
             if (HasHand(CardId.Board) || Bot.GetSpells().Any(c => c.Id == CardId.Board)) return CanSetSupport();
             return FreeBackrow > (HasBackrow(CardId.Sanctuary) ? 1 : Math.Max(1, 4 - LetterCount));
