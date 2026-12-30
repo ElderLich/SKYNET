@@ -8,20 +8,10 @@
 
 ### 30 December 2026
 
-- **[Deck reference](WindBot/Guides/DeckReference.md#run-the-checks)** · Added links to the tested YGOCombo openings, the conditions for their fallback plays and instructions for repeating the Standard Bakura checks.
-- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Bakura keeps Ka for a winning second attack when drawing either Dark Spirit would otherwise lead to a Link Summon.
-- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · When Ruler falls short, Muckraker can revive Curse Necrofear and discard Spiral Wave to bring Ka back for a winning attack.
-- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Shadow Camouflage can revive Ka Diabound after its first attack so it can attack again in the same Battle Phase.
-- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Unchained Abomination can destroy Ruler of Demise for the last points of damage while leaving its target available.
-- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Ka and a borrowed monster can make Phoenix to clear Swords of Revealing Light. Discarding Spiral Wave brings Ka back for battle.
-- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Bakura can finish with Sentence in the last open slot and hold a summon that would block the final letter.
-- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · The Standard fallback uses Foolish Burial to set up Ruler through Rhino.
-- **[Bakura](WindBot/Guides/DeckReference.md#bakura--destiny-board)** · Ka Diabound can trigger a revived Ruler to take the last defender and deal damage before battle.
-- **Bakura** · [Dark Spirit of Malice](WindBot/Guides/DeckReference.md#bakura--destiny-board) can rescue Ka from D.D. Crow or Called by the Grave before Shadow Camouflage recycles Spiral Wave.
+- **[Deck reference](WindBot/Guides/DeckReference.md#run-the-checks)** · Added links to the tested YGOCombo openings and explained when to use their fallback plays.
 - **WindBot checks** · The [regular scenario suite](WindBot/Guides/DeckReference.md#run-the-checks) now checks GMX material choices, excavation costs and recovery against Standard data.
-- **Bakura** · [Spiral Wave and Shadow Camouflage](WindBot/Guides/DeckReference.md#bakura--destiny-board) can revive Ka Diabound and recycle Wave while keeping space for the Spirit Messages. Standard rooms retain a full 40-card list.
-- **WindBot checks** · [Run the prerelease scenarios](WindBot/Guides/DeckReference.md#run-the-checks) with validated scripts and fixed play order, including Bakura in the regular prompt suite.
-- **Deck Workshop** · [Prepare four prerelease cards](DeckWorkshop/README.md#prepare-the-windbot-prerelease-cards) for Bakura and Dark Time Wizard in a separate duel database and script archive.
+- **WindBot checks** · [Run the prerelease scenarios](WindBot/Guides/DeckReference.md#run-the-checks) with validated scripts and fixed play order.
+- **Deck Workshop** · [Prepare four prerelease cards](DeckWorkshop/README.md#prepare-the-windbot-prerelease-cards) in a separate duel database and script archive.
 - **WindBot** · [Syncing the Solo bots](WindBot/README.md#sync-the-mdpro4-solo-bots) preserves MDPro4's retry prompt when the selected deck fails to load.
 
 ### 29 December 2026
@@ -100,7 +90,6 @@ Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuil
 - **[PR #10](https://github.com/ElderLich/SKYNET/pull/10)** · Give Toon recovery lines and battle finishes after a missed FTK.
 - **[PR #9](https://github.com/ElderLich/SKYNET/pull/9)** · Use Witchcrafter protection and graveyard resources in 2026 lines.
 - **[PR #8](https://github.com/ElderLich/SKYNET/pull/8)** · Plan Mikanko continuations around Cyber Slash.
-- **Bakura** · [Destiny Board](WindBot/Guides/DeckReference.md#bakura--destiny-board) now plays the released Ruler of Demise (`90249148`) directly from Standard data.
 - **Workshop** · Explore 15,250 Standard cards and 4,264 Rush cards with [refreshed scripts and relationships](DeckWorkshop/README.md#included-data-and-provenance).
 - **Solo** · Choose Chaos, HERO Beat, Monarch and Cyberse by name. [Older launch commands](WindBot/AGENTS.md#executor-names-across-imports) still work.
 
@@ -175,7 +164,7 @@ Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuil
 | 26 Nov | **Solo** gained eleven coordinated menus, translated Rush decks, a safe sync path for game assets and a dedicated Rush section. Dark Magician the Dragon Knight took its current name. Raise Moon stayed available for explicit testing. [Solo sync](WindBot/README.md#sync-the-mdpro4-solo-bots) |
 | 26 Nov | **Arena** gained duel traces and a Shaddoll challenge. Rush decisions now use public battle information. Pull requests gained build summaries, packages and issue forms. [Duel traces](WindBot/Guides/ExecutorAuthoring.md#duel-traces) |
 | 15–26 Nov | **Community decks** brought Witchcraft 2026, Sky Striker 2026, Blue-Eyes improvements and Shaddoll 2025. [Deck notes and checks](WindBot/Guides/DeckReference.md) |
-| 2–3 Nov | **Deck Workshop** made Standard and Rush card text and Lua available offline. A Standard deck can become a C# starter. Bakura brought Destiny Board to Solo. [Open the example](README.md#first-visit-open-the-example-deck) |
+| 2–3 Nov | **Deck Workshop** made Standard and Rush card text and Lua available offline. A Standard deck can become a C# starter. [Open the example](README.md#first-visit-open-the-example-deck) |
 | 2 Nov | **WindBot** returned alongside SKYNET and Arena as a separate client. The Crimson King set the planner pattern. Dark Magician, Raise Moon, Metalmorph and Odion joined the collection, followed by Voiceless route and recovery work. [Workspace split](https://github.com/ElderLich/SKYNET/commit/e8f1121d) · [First imports](https://github.com/ElderLich/SKYNET/commit/4e4e7748) |
 
 ### October · First experiments
