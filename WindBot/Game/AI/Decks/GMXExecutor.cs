@@ -47,7 +47,7 @@ namespace WindBot.Game.AI.Decks
             public const int LittleKnight = 29301450; // S:P Little Knight
         }
 
-        private enum TargetPrompt { None, Squad, Allos, Destroy, Banish, Protect, Opponent, PrincessAlly, PrincessEnemy }
+        private enum TargetPrompt { None, Squad, Allos, Destroy, Banish, Protect, Opponent, PrincessAlly, PrincessEnemy, Chairman }
         private TargetPrompt pendingTarget;
         private ClientCard pendingMasquerena;
         private bool normalSpent;
@@ -68,6 +68,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
             // VELOX may excavate a second Link Material for I:P.
             AddExecutor(ExecutorType.Activate, CardId.Velox, VeloxEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Report, ReportBeforeLink);
             AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
             AddExecutor(ExecutorType.GoToBattlePhase, PreserveAttackers);
             AddExecutor(ExecutorType.Activate, CardId.Selande, SelandeEffect);
@@ -88,8 +89,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Raptor);
             AddExecutor(ExecutorType.Activate, CardId.Raptor, () => Ready() && (AI.SelectingEffectYn
                 || ActivateDescription == Util.GetStringId(CardId.Raptor, 0)));
-            AddExecutor(ExecutorType.Activate, CardId.Chairman, () => Card.Location == CardLocation.Hand
-                ? !appliedActivated && !HaveBackrow(CardId.Applied) && CanExcavate() && DefaultCheckWhetherBotCanSearch() : Ready());
+            AddExecutor(ExecutorType.Activate, CardId.Chairman, ChairmanEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Sheep, MakeSheep);
             // Oviraptor has already used the Normal Summon. Recover Daneen for
             // Sheep before using Applied, leaving Partner for Princess.
@@ -290,6 +290,26 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool ChairmanEffect()
+        {
+            if (Card.Location == CardLocation.Hand)
+                return !appliedActivated && !HaveBackrow(CardId.Applied) && CanExcavate() && DefaultCheckWhetherBotCanSearch();
+            if (!Ready() || Card.Location != CardLocation.MonsterZone || Bot.Graveyard.Count(CanRecycle) < 2)
+                return false;
+            pendingTarget = TargetPrompt.Chairman;
+            return true;
+        }
+
+        private bool CanRecycle(ClientCard card)
+        {
+            // VELOX can trigger both Chairman and Evolved. Returning the
+            // pending Grave copy to the Extra Deck stops its own revival.
+            return card.Controller == 0 && card.Location == CardLocation.Grave &&
+                (card.HasSetcode(0x1dd) || IsDinosaur(card)) &&
+                !Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 &&
+                    link.ActivateLocation == CardLocation.Grave && link.RelatedCard == card);
+        }
+
         private bool SquadEffect()
         {
             if (!Ready()) return false;
@@ -324,6 +344,16 @@ namespace WindBot.Game.AI.Decks
             if (!Field(CardId.Wolf) && !HaveBackrow(CardId.Report) && !Field(CardId.Selande))
                 return Prefer(cards, min, max, CardId.Selande, CardId.Evolved, CardId.Daneen, CardId.Raptor, CardId.Misc);
             return Prefer(cards, min, max, CardId.Evolved, CardId.Selande, CardId.Daneen, CardId.Raptor, CardId.Misc);
+        }
+
+        private bool ReportBeforeLink()
+        {
+            // I:P would spend the only Dinosaur. Fuse Evolved into VELOX
+            // first so its excavation can bring Evolved back for the Link.
+            return Duel.Player == 1 && Duel.LastChainPlayer != 0 && Card.Location == CardLocation.SpellZone &&
+                Field(CardId.Masquerena) && Field(CardId.Evolved) && Bot.GetMonsterCount() == 2 &&
+                !Bot.Hand.Any(IsDinosaur) && !Bot.GetFaceupMonsters().Any(c => Util.IsChainTarget(c)) &&
+                Bot.HasInExtra(CardId.Velox) && Bot.LifePoints > 2000 && ReportEffect();
         }
 
         private bool ReportEffect()
@@ -620,6 +650,17 @@ namespace WindBot.Game.AI.Decks
             }
 
             // These are activation targets. The chain may still show the previous link.
+            if (pendingTarget == TargetPrompt.Chairman)
+            {
+                pendingTarget = TargetPrompt.None;
+                if (Duel.SolvingChainIndex == 0 && hint == HintMsg.ToDeck && min == 2 && max == 2)
+                {
+                    var pair = cards.Where(CanRecycle).Distinct()
+                        .OrderBy(c => c.IsCode(CardId.Report, CardId.Misc))
+                        .ThenBy(c => c.IsExtraCard() || !c.IsMonster()).Take(2).ToList();
+                    if (pair.Count == 2) return pair;
+                }
+            }
             if (pendingTarget != TargetPrompt.None && Duel.SolvingChainIndex == 0 && min <= 1 && max == 1)
             {
                 var stage = pendingTarget;
@@ -919,8 +960,12 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Daneen && hint == HintMsg.AddToHand)
             {
+                // Partner can recruit Daneen after a stopped Applied without
+                // using the Normal Summon. Selande then recruits Squad,
+                // leaving both Selande and Partner available for I:P.
                 if (!normalSpent && !Field(CardId.Selande) && !Field(CardId.Raptor) && !Hand(CardId.Selande)
-                    && Bot.Banished.Any(c => c.IsCode(CardId.Misc)))
+                    && (Bot.Banished.Any(c => c.IsCode(CardId.Misc)) || Field(CardId.Partner) &&
+                        !Hand(CardId.Raptor) && Bot.HasInDeck(CardId.Squad) && !DefaultCheckWhetherCardIdIsNegated(CardId.Selande)))
                     return Prefer(cards, min, max, CardId.Selande, CardId.Squad, CardId.Partner);
                 if (Field(CardId.Raptor) && !Field(CardId.Selande) && !Hand(CardId.Partner) && !partnerActivated)
                     return Prefer(cards, min, max, CardId.Partner, CardId.Squad, CardId.Chairman);

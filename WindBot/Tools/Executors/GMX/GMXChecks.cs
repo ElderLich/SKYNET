@@ -177,13 +177,16 @@ internal static class GMXChecks
         }
 
         // Mirror the MSG_BECOME_TARGET packet that follows an activation.
-        internal void Target(ClientCard card)
+        internal void Target(params ClientCard[] cards)
         {
             Duel.LastChainTargets.Clear();
-            Duel.LastChainTargets.Add(card);
-            Duel.ChainTargets.Add(card);
-            Duel.ChainTargetOnly.Add(card);
-            Duel.CurrentChainInfo.Last().Targets.Add(card);
+            foreach (var card in cards)
+            {
+                Duel.LastChainTargets.Add(card);
+                Duel.ChainTargets.Add(card);
+                Duel.ChainTargetOnly.Add(card);
+                Duel.CurrentChainInfo.Last().Targets.Add(card);
+            }
         }
 
         internal void Resolve(ClientCard card, int offset = 0)
@@ -1195,6 +1198,216 @@ internal static class GMXChecks
         Check(PrincessRevival(f) == C.Partner, "At 2000 LP Report cannot support the planned VELOX interruption");
     }
 
+    private static void ChairmanRecovery()
+    {
+        // Case 12. VELOX excavates Chairman. The two Evolved triggers use
+        // the same description, but only the Graveyard copy will return.
+        var f = new Fixture(4, 1);
+        var field = f.Add(C.Evolved);
+        var pending = f.Add(C.Evolved, L.Grave);
+        var report = f.Add(C.Report, L.Grave);
+        var misc = f.Add(C.Misc, L.Grave);
+        var squad = f.Add(C.Squad, L.Grave);
+        var daneen = f.Add(C.Daneen, L.Grave);
+        var velox = f.Add(C.Velox, L.MonsterZone, 1);
+        f.Resolve(velox, 1);
+        var chairman = f.Add(C.Chairman, L.MonsterZone, 2);
+        f.End();
+        f.Link(field, 1);
+        f.Link(pending, 1);
+        Check(f.Activate(chairman, 1), "Chairman can return two spent bodies without breaking Evolved's revival");
+        var pair = f.AI.OnSelectCard(new[] { report, pending, misc, daneen, squad }, 2, 2, HintMsg.ToDeck, false);
+        Check(pair.Contains(daneen) && pair.Contains(squad), "Chairman preserves pending Evolved, Report and Misc");
+        f.Link(chairman, 1);
+        f.Target(daneen, squad);
+        f.Duel.SolvingChainIndex = 3;
+        f.Move(daneen, L.Deck);
+        f.Move(squad, L.Deck);
+        var small = f.Enemy(0, C.Daneen);
+        var large = f.Enemy(1);
+        Check(f.AI.OnSelectYesNo(f.Desc(chairman, 2)) && f.Pick(HintMsg.Destroy, small, large) == large,
+            "Chairman's optional destruction selects the larger face-up attacker");
+        f.AI.OnChainSolved(3);
+        f.Duel.SolvingChainIndex = 2;
+        f.Move(pending, L.MonsterZone, 3);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        Check(!f.AI.HaveSelectedCards() &&
+            f.AI.Executor.OnSelectCard(new[] { report, misc }, 2, 2, HintMsg.ToDeck, false) == null,
+            "No Chairman selection carries over after resolution");
+    }
+
+    private static void ChairmanGuards()
+    {
+        var f = new Fixture(2, 1);
+        var chairman = f.Add(C.Chairman);
+        var pending = f.Add(C.Evolved, L.Grave);
+        var spare = f.Add(C.Evolved, L.Grave);
+        var report = f.Add(C.Report, L.Grave);
+        var misc = f.Add(C.Misc, L.Grave);
+        var squad = f.Add(C.Squad, L.Grave);
+        f.Link(pending, 1);
+        Check(f.Activate(chairman, 1), "A second Evolved copy is available for Chairman");
+        var pair = f.AI.OnSelectCard(new[] { pending, report, misc, spare, squad }, 2, 2, HintMsg.ToDeck, false);
+        Check(pair.Contains(spare) && pair.Contains(squad), "Only the Evolved instance on the chain is reserved");
+
+        f = new Fixture(2, 1);
+        chairman = f.Add(C.Chairman);
+        pending = f.Add(C.Evolved, L.Grave);
+        report = f.Add(C.Report, L.Grave);
+        f.Add(C.AshBlossomJoyousSpring, L.Grave);
+        f.Enemy(0, C.Squad, L.Grave);
+        f.Link(pending, 1);
+        Check(!f.Activate(chairman, 1), "Decline Chairman with one safe target, unrelated Ash and an opponent's Squad");
+        misc = f.Add(C.Misc, L.Grave);
+        Check(f.Activate(chairman, 1), "Report and Misc can still pay for Chairman if no spent pair is available");
+        pair = f.AI.OnSelectCard(new[] { pending, misc, report }, 2, 2, HintMsg.ToDeck, false);
+        Check(pair.Contains(misc) && pair.Contains(report), "Keep the pending revival even with exactly two alternatives");
+
+        f = new Fixture();
+        chairman = f.Add(C.Chairman, L.Hand);
+        Check(f.Activate(chairman), "Chairman's hand search needs no Graveyard targets");
+        f.Add(C.Applied, L.Hand);
+        Check(!f.Activate(chairman), "Do not search a duplicate Applied with Chairman");
+    }
+
+    private static Fixture StoppedApplied()
+    {
+        var f = new Fixture();
+        var applied = f.Add(C.Applied, L.SpellZone);
+        f.Ash(applied);
+        f.Move(applied, L.Grave);
+        var partner = f.Add(C.Partner, L.Hand);
+        var daneen = f.Add(C.Daneen, L.Hand);
+        f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 1);
+        f.End();
+        f.Resolve(partner, 1);
+        f.Move(daneen, L.MonsterZone, 2);
+        f.End();
+        return f;
+    }
+
+    private static void PartnerAfterAsh()
+    {
+        var f = StoppedApplied();
+        var partner = f.Bot.MonsterZone[1];
+        var daneen = f.Bot.MonsterZone[2];
+        f.Resolve(daneen);
+        f.Search(C.Selande, C.Squad, C.Chairman, C.Selande);
+        var selande = f.Add(C.Selande, L.Hand);
+        f.Normal(selande);
+        f.Resolve(selande);
+        var recruit = f.Card(C.Squad);
+        Check(f.Pick(HintMsg.SpSummon, f.Card(C.Daneen), recruit) == recruit,
+            "The remaining Normal Summon recruits Squad beside Partner and Daneen");
+        var squad = f.Add(C.Squad, L.MonsterZone, 3);
+        f.End();
+        f.ChangeRace(squad);
+        f.Resolve(daneen, 1);
+        Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Velox), f.Extra(C.Evolved)) == f.Extra(C.Evolved),
+            "Seek Report via Evolved after Ash stopped Applied");
+        f.Move(squad, L.Grave);
+        f.Move(daneen, L.Grave);
+        var evolved = f.Add(C.Evolved, L.MonsterZone, 2);
+        f.End();
+        f.Resolve(evolved);
+        f.Search(C.Report, C.Applied, C.Report);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpecialSummonableCards.Add(f.Extra(C.Masquerena));
+        Check(f.AI.OnSelectIdleCmd(menu).Action == Cmd.SpSummon, "Use Partner and Selande for I:P after the stopped Applied");
+        var pair = f.AI.OnSelectCard(new[] { evolved, partner, selande }, 2, 2, HintMsg.LinkMaterial, false);
+        Check(pair.Contains(partner) && pair.Contains(selande), "Keep Evolved for Report");
+
+        f = StoppedApplied();
+        f.Normal(f.Add(C.Chairman, L.Hand));
+        f.Resolve(f.Bot.MonsterZone[2]);
+        f.Search(C.Squad, C.Selande, C.Squad);
+        f = StoppedApplied();
+        f.Add(C.Raptor, L.Hand);
+        f.Resolve(f.Bot.MonsterZone[2]);
+        f.Search(C.Squad, C.Selande, C.Squad);
+        f = StoppedApplied();
+        for (int i = 0; i < 3; i++) f.Add(C.Squad, L.Grave);
+        f.Resolve(f.Bot.MonsterZone[2]);
+        f.Search(C.Chairman, C.Selande, C.Chairman, C.Partner);
+    }
+
+    private static void CalledProtectsSelande()
+    {
+        var f = new Fixture();
+        var selande = f.Add(C.Selande, L.Hand);
+        var called = f.Add(C.CalledByTheGrave, L.Hand);
+        f.Add(C.Dig, L.Hand);
+        f.Normal(selande);
+        f.Link(selande);
+        var ash = f.Enemy(0, C.AshBlossomJoyousSpring, L.Hand);
+        f.Link(ash);
+        f.Move(ash, L.Grave);
+        Check(f.AI.OnSelectChain(new[] { called }, new[] { f.Desc(called, 0) }, new[] { false }) == 0 &&
+            f.Pick(HintMsg.Remove, ash) == ash, "Called by protects the Normal Summoned Selande from Ash");
+        f.Move(called, L.SpellZone);
+        f.Resolve(called);
+        f.Target(ash);
+        f.Move(ash, L.Removed);
+        f.Duel.NegatedChainIndexList.Add(2);
+        f.AI.OnChainSolved(3);
+        f.Duel.SolvingChainIndex = 2;
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        var recruit = f.Card(C.Daneen);
+        Check(f.Pick(HintMsg.SpSummon, f.Card(C.Squad), recruit) == recruit, "Resolve Selande beneath Called by");
+        f.End();
+        f.Move(called, L.Grave);
+        f.Resolve(f.Add(C.Daneen, L.MonsterZone, 1));
+        f.Search(C.Squad, C.Selande, C.Squad, C.Partner);
+    }
+
+    private enum LinkWindow { Clear, TargetEvolved, TargetIp, SpareDinosaur, LowLife, OnlyIp, OwnLink }
+
+    private static void ReportBeforeLink(LinkWindow window)
+    {
+        var f = new Fixture(2, 1);
+        var evolved = f.Add(C.Evolved);
+        var ip = f.Add(C.Masquerena, L.MonsterZone, 5);
+        var report = f.Add(C.Report, L.SpellZone);
+        report.Position = (int)CardPosition.FaceDownDefence;
+        var guardian = f.Enemy(0, SkullGuardian);
+        if (window == LinkWindow.LowLife) f.Bot.LifePoints = 2000;
+        if (window == LinkWindow.SpareDinosaur) f.Add(C.Misc, L.Hand);
+        if (window == LinkWindow.TargetEvolved || window == LinkWindow.TargetIp)
+        {
+            f.Link(f.Enemy(0, C.InfiniteImpermanence, L.SpellZone));
+            f.Target(window == LinkWindow.TargetEvolved ? evolved : ip);
+        }
+        else
+        {
+            f.Link(guardian);
+            if (window == LinkWindow.OwnLink)
+            {
+                var ash = f.Add(C.AshBlossomJoyousSpring, L.Hand);
+                f.Link(ash);
+                f.Move(ash, L.Grave);
+                Check(!f.Activate(ip), "Do not chain I:P to our own Ash");
+            }
+        }
+        if (window == LinkWindow.OnlyIp)
+        {
+            Check(f.Activate(ip), "Use I:P if the set Report was not offered");
+            return;
+        }
+        int selected = f.AI.OnSelectChain(new[] { ip, report }, new[] { f.Desc(ip, 0), f.Desc(report, 0) },
+            new[] { false, false });
+        bool useReport = window == LinkWindow.Clear || window == LinkWindow.OwnLink;
+        Check(selected == (useReport ? 1 : 0), "Report and I:P with a lone Evolved, window " + window);
+        if (window != LinkWindow.Clear) return;
+        report.Position = (int)CardPosition.FaceUpAttack;
+        f.Resolve(report);
+        Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Allos), f.Extra(C.Velox)) == f.Extra(C.Velox),
+            "Use the lone Dinosaur with a Deck GMX for VELOX before linking");
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1231,6 +1444,12 @@ internal static class GMXChecks
         foreach (VeloxState state in Enum.GetValues(typeof(VeloxState)))
             PrincessWithVelox(state);
         PrincessReport();
+        ChairmanRecovery();
+        ChairmanGuards();
+        PartnerAfterAsh();
+        CalledProtectsSelande();
+        foreach (LinkWindow window in Enum.GetValues(typeof(LinkWindow)))
+            ReportBeforeLink(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
