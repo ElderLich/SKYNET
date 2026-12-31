@@ -1238,13 +1238,15 @@ internal static class RaiseMoonChecks
             "different target", "reset", "no battle", "no ZEUS", "thin", "spent", "unprotected",
             "back row", "thin opposing Set", "two Sets", "face up", "Set Field", "Beasts first",
             "Chalice first", "five materials", "extra body", "late thin", "late safe", "late back row",
-            "late extra body", "late defense", "late End" })
+            "late extra body", "late defense", "late End", "spell Denko", "spell Rod", "spell extra Set",
+            "spell wrong target", "spell no disable", "spell negated", "spell higher link", "spell absent Beasts",
+            "targeting Trap" })
         {
             Start();
             duel.Turn = 10;
             bot.LifePoints = state == "Bets exact" ? 2900 : state == "Carol exact" ? 3600 : state == "short" ? 3601 : 1200;
-            var boss = EnemyFieldCard(beasts, CardLocation.MonsterZone, 2);
-            var small = EnemyFieldCard(state == "Rod" ? rod : denko, CardLocation.MonsterZone, 1);
+            var boss = EnemyFieldCard(state == "spell absent Beasts" ? 23995346 : beasts, CardLocation.MonsterZone, 2);
+            var small = EnemyFieldCard(state.EndsWith("Rod") ? rod : denko, CardLocation.MonsterZone, 1);
             var carol = Monster(Carol, 0);
             if (state == "Bets exact")
                 carol.Position = (int)CardPosition.FaceUpDefence;
@@ -1256,16 +1258,40 @@ internal static class RaiseMoonChecks
 
             // Only a public disable of this boost justifies the alternate
             // line. An unoffered boost or a different Beasts target does not.
-            var target = state == "different target" ? carol : iris;
-            if (target == iris)
+            bool fromSet = state.StartsWith("spell ") || state == "targeting Trap";
+            var target = state == "different target" || state == "spell wrong target" ? carol : iris;
+            if (state == "spell wrong target" || state == "spell negated")
+                Disable(iris);
+            if (state == "spell extra Set")
+                EnemyFieldCard(0, CardLocation.SpellZone, 1);
+            if (target == iris || fromSet)
                 Link(iris, 1);
-            Link(boss, 0);
+            var answer = fromSet ? EnemyFieldCard(state == "targeting Trap" ? 10045474 : 25789292,
+                CardLocation.SpellZone, 0) : boss;
+            Link(answer, fromSet ? (int?)null : 0);
             duel.CurrentChainInfo.Last().Targets.Add(target);
             duel.ChainTargets.Add(target);
-            Disable(target);
-            if (target == iris)
+            if (state == "spell higher link")
+            {
+                Link(Card(5318639, CardLocation.SpellZone, 1), null);
+                duel.CurrentChainInfo.Last().Targets.Add(answer);
+            }
+            // A negated chain index by itself is insufficient. In the live
+            // Chalice trace Irisfil is disabled and has gained 400 ATK.
+            if (state != "spell no disable" && state != "spell negated")
+                Disable(target);
+            if (fromSet && target == iris && answer.IsSpell() && state != "spell no disable" && state != "spell negated")
+                typeof(ClientCard).GetProperty("Attack").SetValue(iris, 1200, null);
+            if (target == iris || fromSet)
                 duel.NegatedChainIndexList.Add(1);
-            Finish();
+            Finish(state == "spell negated");
+            if (fromSet)
+            {
+                enemy.SpellZone[0] = null;
+                answer.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(answer);
+                ai.OnMove(answer, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+            }
             if (state == "reset")
             {
                 NextTurn();
@@ -1298,7 +1324,8 @@ internal static class RaiseMoonChecks
             main.CanBattlePhase = state != "no battle";
             main.SpecialSummonableCards.Add(Extra(Armor));
             bool late = state.StartsWith("late ");
-            bool go = late || three || state == "Denko" || state == "Rod" || state.EndsWith("exact");
+            bool go = late || three || state == "Denko" || state == "Rod" || state.EndsWith("exact") ||
+                state == "spell Denko" || state == "spell Rod";
             var action = ai.OnSelectIdleCmd(main);
             Check("Preserve the battle for ZEUS " + state, go ?
                 action.Action == MainPhaseAction.MainAction.ToBattlePhase && !ai.HaveSelectedCards() :
