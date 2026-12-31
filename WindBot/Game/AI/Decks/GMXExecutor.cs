@@ -170,6 +170,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, MakeLittleKnight);
             AddExecutor(ExecutorType.Summon, CardId.Misc, NormalMiscForDolkka);
             FinishRoutes();
+            AddExecutor(ExecutorType.MonsterSet, CardId.Chairman, SetSpareChairman);
         }
 
         private bool CalledOnPublicCost()
@@ -224,6 +225,18 @@ namespace WindBot.Game.AI.Decks
                 monster.EquipCards.Any(equip => equip.IsCode(CardId.MaxMetalmorph) &&
                     equip.Location == CardLocation.SpellZone && equip.IsFaceup() && !equip.IsDisabled() &&
                     equip.EquipTarget == monster);
+        }
+
+        private bool SetSpareChairman()
+        {
+            // With Applied spent and Partner back in hand, the fallen Chairman
+            // can still be revived. Set the spare to block without exposing burn.
+            return IdleMain() && Duel.Phase == DuelPhase.Main1 && !normalSpent &&
+                appliedActivated && partnerActivated && !fullmetalSpent && Bot.GetMonsterCount() == 0 &&
+                Card.Location == CardLocation.Hand && Hand(CardId.Partner) && !Bot.Hand.Any(IsDinosaur) &&
+                Grave(CardId.Applied) && Grave(CardId.Chairman) &&
+                Bot.GetSpells().Any(c => c.IsCode(CardId.Report) && c.IsFacedown()) &&
+                Enemy.GetFaceupMonsters().Any(c => ShieldedFullmetal(c) && !DefaultCheckWhetherCardIsNegated(c));
         }
 
         private bool ChairmanBeforeSelande()

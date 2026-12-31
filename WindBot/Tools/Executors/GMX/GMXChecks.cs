@@ -5248,6 +5248,116 @@ internal static class GMXChecks
             menu.AttackableCards[action.Index] == evolved, "Use the offered Evolved attack index, window " + window);
     }
 
+    private enum ChairmanSetWindow
+    {
+        Live, Reverse, OneReport, NoReport, NoOffer, NoEquip, Disabled, Spent, LostPartner,
+        BanishedChairman, BanishedApplied, Raptor, Reset
+    }
+
+    private static void SetAfterDruiswurm(ChairmanSetWindow window)
+    {
+        // #489. Ash stops Applied. Seal returns Partner, but Partner
+        // still summons the first Chairman, which Druiswurm then sends.
+        var f = new Fixture(2);
+        var seal = f.Enemy(6, C.HeavenlySpheres);
+        var maxx = f.Enemy(0, 23434538, L.Hand);
+        f.Resolve(maxx);
+        f.Move(maxx, L.Grave);
+        f.End();
+        var report = f.Add(C.Report, L.Hand);
+        var partner = f.Add(C.Partner, L.Hand);
+        var applied = f.Add(C.Applied, L.SpellZone);
+        var fallen = f.Add(C.Chairman, L.Hand);
+        var spare = f.Add(C.Chairman, L.Hand);
+        var sixth = f.Add(window == ChairmanSetWindow.OneReport ? C.EffectVeiler :
+            window == ChairmanSetWindow.Raptor ? C.Raptor : C.Report, L.Hand);
+        f.Ash(applied);
+        f.Move(applied, L.Grave);
+        f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 2);
+        partner.IsSpecialSummoned = true;
+        f.End();
+        f.Link(partner, 1);
+        f.Resolve(seal);
+        f.Move(seal, L.Grave);
+        f.Move(partner, L.Hand);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        f.Move(fallen, L.MonsterZone, 2);
+        fallen.IsSpecialSummoned = true;
+        fallen.Position = (int)CardPosition.FaceUpDefence;
+        f.End();
+        var dragon = f.Enemy(2, C.Fullmetal);
+        if (window != ChairmanSetWindow.NoEquip)
+        {
+            f.Enemy(3, C.MaxMetalmorph, L.SpellZone).SetEquipTarget(dragon);
+            f.Observe(dragon, disabled: window == ChairmanSetWindow.Disabled, attack: 3800);
+        }
+        var bystial = f.Enemy(0, C.BystialDruiswurm, L.Grave);
+        f.Resolve(bystial);
+        f.Duel.CurrentChainInfo[0] = new ChainInfo(bystial, 1, 0);
+        f.Target(fallen);
+        f.Move(fallen, L.Grave);
+        f.End();
+
+        var reports = new[] { report, sixth }.Where(c => c.IsCode(C.Report)).ToList();
+        if (window == ChairmanSetWindow.Reverse) reports.Reverse();
+        int slot = 0;
+        while (reports.Count > 0)
+        {
+            if (window == ChairmanSetWindow.Live || window == ChairmanSetWindow.Reverse)
+            {
+                var early = FullmetalMenu(f, true, spare);
+                early.SummonableCards.Add(spare);
+                early.MonsterSetableCards.Add(spare);
+                foreach (var card in reports)
+                {
+                    card.ActionIndex[(int)Cmd.SetSpell] = early.SpellSetableCards.Count;
+                    early.SpellSetableCards.Add(card);
+                }
+                var set = f.AI.OnSelectIdleCmd(early);
+                Check(set.Action == Cmd.SetSpell && early.SpellSetableCards[set.Index] == reports[0] &&
+                    !f.AI.HaveSelectedCards(), "Set Report before spare Chairman, window " + window);
+            }
+            f.Move(reports[0], window == ChairmanSetWindow.NoReport ? L.Removed : L.SpellZone, slot++);
+            reports[0].Position = (int)CardPosition.FaceDownDefence;
+            reports.RemoveAt(0);
+        }
+        if (window == ChairmanSetWindow.LostPartner) f.Move(partner, L.Grave);
+        if (window == ChairmanSetWindow.BanishedChairman) f.Move(fallen, L.Removed);
+        if (window == ChairmanSetWindow.BanishedApplied) f.Move(applied, L.Removed);
+        if (window == ChairmanSetWindow.Spent)
+        {
+            f.Link(spare);
+            f.Resolve(dragon, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+        if (window == ChairmanSetWindow.Reset)
+        {
+            f.Turn(3, 1);
+            f.Turn(4, 0);
+        }
+        var menu = FullmetalMenu(f, true, window == ChairmanSetWindow.Spent ? null : spare,
+            window == ChairmanSetWindow.Reset ? partner : null);
+        foreach (var card in new[] { sixth, spare }.Where(c => c.Location == L.Hand))
+        {
+            card.ActionIndex[(int)Cmd.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(card);
+            if (window == ChairmanSetWindow.NoOffer) continue;
+            card.ActionIndex[(int)Cmd.SetMonster] = menu.MonsterSetableCards.Count;
+            menu.MonsterSetableCards.Add(card);
+        }
+        var action = f.AI.OnSelectIdleCmd(menu);
+        bool defend = window == ChairmanSetWindow.Live || window == ChairmanSetWindow.Reverse ||
+            window == ChairmanSetWindow.OneReport;
+        bool correct = defend ? action.Action == Cmd.SetMonster && menu.MonsterSetableCards[action.Index] == spare :
+            window == ChairmanSetWindow.Raptor ? action.Action == Cmd.Summon && menu.SummonableCards[action.Index] == sixth :
+            window == ChairmanSetWindow.Reset ? action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == spare :
+            action.Action == Cmd.ToEndPhase;
+        Check(correct && !f.AI.HaveSelectedCards(), "Set the offered spare after Druiswurm, window " + window);
+    }
+
     private enum FullmetalWindow
     {
         Live, Reverse, NoSeal, NoChairman, NoEquip, NoStarter, NoSpell, NoPartner, NoOvi,
@@ -6067,6 +6177,8 @@ internal static class GMXChecks
             SquadUnderMaxxC(window);
         foreach (EvolvedAttack window in Enum.GetValues(typeof(EvolvedAttack)))
             AttackAfterChairman(window);
+        foreach (ChairmanSetWindow window in Enum.GetValues(typeof(ChairmanSetWindow)))
+            SetAfterDruiswurm(window);
         foreach (FullmetalWindow window in Enum.GetValues(typeof(FullmetalWindow)))
             FourDinosaurs(window);
         foreach (ChengyingWindow window in Enum.GetValues(typeof(ChengyingWindow)))
