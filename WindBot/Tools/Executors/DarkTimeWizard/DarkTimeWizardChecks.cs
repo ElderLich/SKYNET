@@ -6691,6 +6691,184 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private enum RocketReserve
+    {
+        Miss, Reversed, KnightHit, DisabledQueen, EnemyBody, NoFish, NoLast, NotSettable,
+        DisabledSet, NoExceed, OtherMonster, NoEnd
+    }
+
+    private MainPhase ReserveMenu(ClientCard rocket, params ClientCard[] activations)
+    {
+        var main = RocketMenu(activations, rocket);
+        main.CanBattlePhase = false;
+        return main;
+    }
+
+    private void RecoveredRocket(RocketReserve line)
+    {
+        // spare2. Ash stopped the first Last. The other copy fused Rocket and Fisherman.
+        _duel.Turn = 1;
+        var rocket = Place(Rocket, CardLocation.Hand);
+        var fish = Place(Fisherman, CardLocation.Hand, 1);
+        var duster = Place(Duster, CardLocation.Hand, 2);
+        var trap = Place(10045474, CardLocation.Hand, 3);
+        var spare = Place(Magic, CardLocation.Hand, 4);
+        Chain(rocket, Rocket * 16);
+        var last = Place(Magic, CardLocation.Grave);
+        Move958(rocket, CardLocation.MonsterZone);
+        SpecialSummon(rocket);
+        End();
+        BanishMagic(last);
+        Chain(Card(14558127, CardLocation.Grave, 1));
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        Move958(spare, CardLocation.SpellZone);
+        spare.Position = (int)CardPosition.FaceUpAttack;
+        Chain(spare, Magic * 16);
+        Move958(fish, CardLocation.Grave);
+        Move958(rocket, CardLocation.Grave);
+        var queen = Bot.ExtraDeck.First(c => c.IsCode(Queen));
+        Move958(queen, CardLocation.MonsterZone, 2);
+        SpecialSummon(queen);
+        End();
+        Move958(spare, CardLocation.Grave);
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var offers = new[] { last, rocket, fish, spare };
+        if (line == RocketReserve.Reversed) Array.Reverse(offers);
+        var pair = _ai.OnSelectCard(offers, 1, 2, HintMsg.AddToHand, false);
+        Check(pair.Count == 2 && pair.Contains(last) && pair.Contains(rocket),
+            "spare2 #22 recover Rocket and banished Last, leaving the second roll live");
+        foreach (var card in pair) Move958(card, CardLocation.Hand);
+        End();
+        Move958(line == RocketReserve.Reversed ? duster : trap, CardLocation.Hand);
+        var main = ReserveMenu(rocket, spare);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == spare,
+            "spare2 #24 roll the second Last before setting the recovered copy");
+        BanishMagic(spare);
+        if (line == RocketReserve.KnightHit)
+        {
+            _duel.SolvingChainIndex = 1;
+            Check(Pick(HintMsg.AddToHand, Card(Panther), Card(Fisherman), Card(Rocket), Card(Knight)).IsCode(Knight),
+                "spare2b #26 a hit can still find Knight");
+            End();
+            RevealAfterRoll(rocket, last);
+            var knight = Bot.MonsterZone[4];
+            Chain(knight, Knight * 16 + 1);
+            var robber = Place(Robber, CardLocation.Grave, Bot.Graveyard.Count);
+            var dark = Place(Dark, CardLocation.Hand, Bot.Hand.Count);
+            End();
+            Move958(dark, CardLocation.SpellZone);
+            dark.Position = (int)CardPosition.FaceUpAttack;
+            Chain(dark, Dark * 16);
+            _duel.SolvingChainIndex = 1;
+            Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Fisherman), Card(Knight)).IsCode(Fisherman),
+                "spare2b #42 search Fisherman after Knight");
+            var other = Place(Fisherman, CardLocation.Hand, Bot.Hand.Count);
+            End();
+            Move958(dark, CardLocation.Grave);
+            main = RocketMenu(new[] { robber }, other, rocket);
+            main.CanBattlePhase = false;
+            action = _ai.OnSelectIdleCmd(main);
+            Check(action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index] == rocket
+                && !_ai.HaveSelectedCards(), "spare2b #44 still normal Rocket beside Knight and Queen");
+            return;
+        }
+        End();
+        if (line == RocketReserve.DisabledQueen) Set(queen, "Disabled", 1);
+        if (line == RocketReserve.EnemyBody) Place(71197066, CardLocation.MonsterZone, 0, 1);
+        if (line == RocketReserve.NoFish) Move958(fish, CardLocation.Removed);
+        if (line == RocketReserve.NoLast) Move958(last, CardLocation.Removed);
+        if (line == RocketReserve.DisabledSet)
+        {
+            Move958(last, CardLocation.SpellZone, 1);
+            Set(last, "Disabled", 1);
+        }
+        if (line == RocketReserve.NoExceed)
+            foreach (var card in Bot.ExtraDeck.Where(c => c.IsCode(Exceed)).ToList()) Bot.ExtraDeck.Remove(card);
+        if (line == RocketReserve.OtherMonster) Place(14558127, CardLocation.Hand, Bot.Hand.Count);
+        main = ReserveMenu(rocket);
+        if (line == RocketReserve.NotSettable) main.SpellSetableCards.Remove(last);
+        if (line == RocketReserve.NoEnd) main.CanEndPhase = false;
+        if (line == RocketReserve.OtherMonster)
+        {
+            var ash = Bot.Hand.Last();
+            ash.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+            ash.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = 1;
+            main.SummonableCards.Add(ash);
+            main.MonsterSetableCards.Add(ash);
+        }
+        action = _ai.OnSelectIdleCmd(main);
+        if (line != RocketReserve.Miss && line != RocketReserve.Reversed)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index] == rocket
+                && !_ai.HaveSelectedCards(), "keep the ordinary Rocket normal under " + line);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == last
+            && !_ai.HaveSelectedCards(), "spare2 #27 set Last before exposing the recovered Rocket under " + line);
+        Move958(last, CardLocation.SpellZone, 1);
+        main = ReserveMenu(rocket);
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == trap,
+            "keep Rocket in hand while setting Impermanence");
+        Move958(trap, CardLocation.SpellZone, 3);
+        Check(_ai.OnSelectIdleCmd(ReserveMenu(rocket)).Action == MainPhaseAction.MainAction.ToEndPhase
+            && Bot.Hand.Contains(rocket) && !_ai.HaveSelectedCards(), "decline both the summon and set after both defenses");
+        RescueWithHandRocket(rocket, queen, last, trap, line == RocketReserve.Miss);
+    }
+
+    private void RescueWithHandRocket(ClientCard rocket, ClientCard queen, ClientCard last, ClientCard trap, bool negate)
+    {
+        const int guardian = 10774240, littleKnight = 29301450;
+        _duel.Turn++;
+        _duel.Player = 1;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Move958(trap, CardLocation.Grave);
+        var boss = Place(guardian, CardLocation.MonsterZone, 2, 1);
+        Set(boss, "Attack", 4100);
+        Place(25801745, CardLocation.MonsterZone, 1, 1);
+        Place(98477480, CardLocation.SpellZone, 2, 1);
+        var link = Place(littleKnight, CardLocation.MonsterZone, 6, 1);
+        link.LastLocation = CardLocation.Extra;
+        link.IsSpecialSummoned = true;
+        Chain(link, littleKnight * 16);
+        _duel.CurrentChainInfo.Last().Targets.Add(queen);
+        _duel.ChainTargets.Add(queen);
+        _duel.LastChainTargets.Add(queen);
+        _duel.ChainTargetOnly.Add(queen);
+        Check(_ai.OnSelectChain(new[] { last }, new[] { Magic * 16 }, new bool[1], 0) == 0
+            && !_ai.HaveSelectedCards(), "spare2 #58 answer S:P targeting Queen with Rocket still in hand");
+        last.Position = (int)CardPosition.FaceUpAttack;
+        Chain(last, Magic * 16);
+        if (!negate)
+        {
+            _duel.SolvingChainIndex = 2;
+            Check(Pick(HintMsg.SpSummon, Bot.ExtraDeck.First(c => c.IsCode(Queen))).IsCode(Queen)
+                && Pick(HintMsg.FusionMaterial, rocket, queen) == queen && Pick(HintMsg.FusionMaterial, rocket) == rocket
+                && !_ai.HaveSelectedCards(), "fuse the targeted Queen and hand Rocket if Guardian passes");
+            return;
+        }
+        Chain(boss, guardian * 16 + 1);
+        _duel.NegatedChainIndexList.Add(2);
+        Move958(last, CardLocation.Grave);
+        Move958(queen, CardLocation.Removed);
+        End();
+        _duel.Turn++;
+        _duel.Player = 0;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        BanishMagic(last);
+        End();
+        var main = RocketMenu(new[] { rocket }, rocket);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == rocket
+            && Bot.Hand.Contains(rocket) && !_ai.HaveSelectedCards(),
+            "after Guardian stops Last, Rocket can restart next turn even on another miss");
+    }
+
     private void NegateContactWithSauravis(ClientCard sauravis, ClientCard queen)
     {
         // The two Sheep have already left. The summon attempt has no success callback.
@@ -8972,6 +9150,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.Sauravis);
         foreach (RocketMiss line in Enum.GetValues(typeof(RocketMiss)))
             new DarkTimeWizardChecks().FishermanAfterMiss(line);
+        foreach (RocketReserve line in Enum.GetValues(typeof(RocketReserve)))
+            new DarkTimeWizardChecks().RecoveredRocket(line);
         new DarkTimeWizardChecks().FishermanContactRoll(true);
         new DarkTimeWizardChecks().FishermanContactRoll(false);
         foreach (NormalRoll line in Enum.GetValues(typeof(NormalRoll)))

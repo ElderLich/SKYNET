@@ -149,7 +149,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Panther, () => Bot.Hand.Any(c => c != Card && c.IsMonster())
                 || Bot.GetMonsterCount() != 0);
             AddExecutor(ExecutorType.SpSummon, CardId.Queen, ContactQueen);
-            AddExecutor(ExecutorType.Summon, CardId.Rocket, () => !Field(CardId.Rocket));
+            AddExecutor(ExecutorType.Summon, CardId.Rocket, () => !Field(CardId.Rocket) && !KeepRocketInHand());
             AddExecutor(ExecutorType.Summon, CardId.Fisherman, () => (!Field(CardId.Panther) && !Field(CardId.Rocket)
                 && !Field(CardId.Knight) && !ForcedFishermanAttack()) || (Field(CardId.Rocket) && !_queenSummoned
                     && CanRecoverBattleLast() && Bot.HasInExtra(CardId.Queen)
@@ -1090,6 +1090,27 @@ namespace WindBot.Game.AI.Decks
                 && visible.Any(wall => wall.IsCode(CardId.FirewallDragon) && !DefaultCheckWhetherCardIsNegated(wall)
                     && visible.Any(c => c != wall && (wall.GetLinkedZones() & (1 << c.Sequence)) != 0
                         && (c.GetLinkedZones() & (1 << wall.Sequence)) != 0));
+        }
+
+        private bool KeepRocketInHand()
+        {
+            // After Queen recovers Rocket, Last can still fuse it from hand.
+            // If that play is stopped, Rocket can start again next turn.
+            var main = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1 || main.CanBattlePhase
+                || !main.CanEndPhase || Duel.CurrentChain.Count != 0 || !_rocketUsed || !_lastGraveUsed
+                || !_queenSummoned || _normalUsed || _knightSearch || EnemyBoard() || Bot.GetMonsterCount() != 1
+                || !Bot.HasInMonstersZone(CardId.Queen, notDisabled: true, faceUp: true) || !Grave(CardId.Fisherman)
+                || Card.Location != CardLocation.Hand || !Bot.Hand.Contains(Card) || Bot.Hand.Any(c => c != Card && c.IsMonster())
+                || main.ActivableCards.Count != 0 || main.SpecialSummonableCards.Count != 0
+                || !Bot.Banished.Any(c => c.IsFaceup() && c.IsCode(CardId.LastTimeMagic))
+                || !Bot.HasInExtra(CardId.Exceed) || ActiveSpellLock()
+                || DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic)) return false;
+
+            // Match DefaultSpellSet's four-slot limit until the spell is set.
+            return Bot.SpellZone.Any(c => c != null && c.IsFacedown() && !c.IsDisabled() && c.IsCode(CardId.LastTimeMagic))
+                || (Bot.GetSpellCountWithoutField() < 4 && main.SpellSetableCards.Any(c => c.Location == CardLocation.Hand
+                    && Bot.Hand.Contains(c) && c.IsCode(CardId.LastTimeMagic)));
         }
 
         private bool NormalRocketBeforeWizard()
