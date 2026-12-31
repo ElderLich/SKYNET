@@ -54,6 +54,7 @@ namespace WindBot.Game.AI.Decks
             public const int Sheep = 3129528; // Sacrificial Sheep Token
             public const int LovelyLabrynth = 2347656; // Lovely Labrynth of the Silver Castle
             public const int NightmarePain = 65261141; // Nightmare Pain
+            public const int Linkuriboh = 41999284; // Linkuriboh
             public const int PhantomOfYubel = 80453041; // Phantom of Yubel
             public const int Yubel = 78371393; // Yubel
             public const int SpiritOfYubel = 90829280; // Spirit of Yubel
@@ -576,11 +577,60 @@ namespace WindBot.Game.AI.Decks
                 && attackers.Any(c => c.IsCode(CardId.Exceed) && c.Attack + NamedCard.Get(CardId.Queen).Attack < Enemy.LifePoints);
         }
 
+        private bool BattleAgainstLinkuriboh()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
+                && !enemyResolvedEffectIdList.Contains(CardId.ThreateningRoar)
+                && !enemyResolvedEffectIdList.Contains(CardId.Waboku)
+                && Enemy.GetMonsterCount() == 1 && Enemy.GetSpellCount() == 0
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Linkuriboh) && c.IsAttack() && !c.IsDisabled());
+        }
+
+        private ClientCard ReviveKnightBeforeRocket(IList<ClientCard> cards)
+        {
+            // After Dark missed, Rocket can still summon itself and weaken
+            // Linkuriboh. Revive the spent Knight for Panther's tribute.
+            if (!_searched || !_flipped || !_knightHandUsed || !_knightSearch || !_robberSetUsed
+                || _rocketUsed || _normalUsed || _pantherReleased || _queenSummoned || cards.Count != 3
+                || Duel.CurrentChainInfo.Count != 1 || Duel.SolvingChainIndex != 1 || Duel.IsCurrentSolvingChainNegated()
+                || Bot.GetMonsterCount() != 1 || FreeMainZones() < 3 || !BattleAgainstLinkuriboh()
+                || !Enemy.GetFaceupMonsters().Any(c => c.Attack > 0 && c.Attack <= 1500)
+                || !Bot.HasInDeck(CardId.Dice) || !Bot.HasInDeck(CardId.Jinzo)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Deck)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Rocket)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Panther)) return null;
+
+            ChainInfo revive = Duel.GetCurrentSolvingChainInfo();
+            if (revive == null || revive.ActivatePlayer != 0 || !revive.IsActivateCode(CardId.Exceed)
+                || revive.ActivateLocation != CardLocation.MonsterZone || !Bot.GetMonsters().Any(c =>
+                    c == revive.RelatedCard && c.IsCode(CardId.Exceed) && ReadyAtPrintedAttack(c))) return null;
+
+            var hand = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand && Bot.Hand.Contains(c));
+            if (!hand.Any(c => c.IsCode(CardId.Rocket)) || !hand.Any(c => c.IsCode(CardId.Panther))) return null;
+            return cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave
+                && c.IsCode(CardId.Knight) && Bot.Graveyard.Contains(c));
+        }
+
+        private bool FinishThroughLinkuriboh(IList<ClientCard> choices)
+        {
+            // Exceed leads into the weakened Linkuriboh and ignores its
+            // activated effect. Keep four attacks if contact would fall short.
+            if (!_pantherReleased || !_rocketUsed || !_normalUsed || Duel.CurrentChain.Count != 0
+                || !BattleAgainstLinkuriboh() || !Enemy.GetFaceupMonsters().Any(c => c.Attack == 0)) return false;
+            var attackers = Bot.GetMonsters();
+            if (attackers.Count != 4 || !attackers.All(ReadyAtPrintedAttack)
+                || !attackers.Any(c => c.IsCode(CardId.Exceed)) || !attackers.Any(c => c.IsCode(CardId.Panther))
+                || !attackers.Any(c => c.IsCode(CardId.Jinzo)) || !attackers.Any(c => c.IsCode(CardId.Rocket))) return false;
+            int total = attackers.Sum(c => c.Attack);
+            int afterContact = total - choices.Take(2).Sum(c => c.Attack) + NamedCard.Get(CardId.Queen).Attack;
+            return total >= Enemy.LifePoints && afterContact < Enemy.LifePoints;
+        }
+
         private bool ContactQueen()
         {
             var choices = Bot.GetMonsters().Where(SpendForQueen).OrderBy(MaterialCost).ToList();
             if (choices.Count < 2 || PantherCanFinishBeforeContact(choices)
-                || RocketCanFinishBeforeContact(choices)) return false;
+                || RocketCanFinishBeforeContact(choices) || FinishThroughLinkuriboh(choices)) return false;
             if (Field(CardId.Panther) && Field(CardId.Knight) && Field(CardId.Rocket)
                 && choices.Count(c => c.HasType(CardType.Token)) < 2) return false;
             AI.SelectMaterials(choices, HintMsg.FusionMaterial);
@@ -1784,6 +1834,12 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.SpSummon)
                     {
                         var choice = Prefer(cards, min, max, Recruits().Concat(new[] { CardId.RedEyes, CardId.Tomorrow, CardId.Wizard }).ToArray());
+                        if (min == 1 && max == 1 && !cancelable && choice != null && choice.Count == 1
+                            && choice[0].IsCode(CardId.Rocket) && choice[0].Location == CardLocation.Hand)
+                        {
+                            var spent = ReviveKnightBeforeRocket(cards);
+                            if (spent != null) return new[] { spent };
+                        }
                         // An offered graveyard copy gives the same removal while
                         // leaving Fisherman's hand response available.
                         if (choice != null && choice.Count == 1 && choice[0].Location == CardLocation.Hand

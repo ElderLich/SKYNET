@@ -4891,6 +4891,498 @@ internal sealed class DarkTimeWizardChecks
         Check(Pick(HintMsg.SpSummon, offers) == offers[0], label + " #49 keep the first offered Fisherman");
     }
 
+    private enum Revive958
+    {
+        Native, Reversed, Swapped, Upper, Zero, Over, Unknown, Defence, Disabled, Other, ExtraMonster,
+        Backrow, NoBattle, MainTwo, Roar, Waboku, SpentRocket, SpentNormal, SpentPanther,
+        SpentQueen, NoReset, NoToss, NoKnightHand, FreshSearch, NoJinzo, NoDice, Redirect,
+        ExtraBody, Weakened, BossDown, BossDisabled, HigherChain, NoKnight, NoRocket,
+        NoPanther, FishFirst, JinzoFirst, Hit, PriorRocket
+    }
+
+    private static void CheckQueen958()
+    {
+        foreach (Revive958 line in Enum.GetValues(typeof(Revive958)))
+            new DarkTimeWizardChecks().ReviveKnight958(line);
+        foreach (Finish958 line in Enum.GetValues(typeof(Finish958)))
+            new DarkTimeWizardChecks().Contact958(line);
+        new DarkTimeWizardChecks().SheepQueen978();
+    }
+
+    private void Move958(ClientCard card, CardLocation destination, int slot = 0)
+    {
+        var old = card.Location;
+        card.LastLocation = old;
+        int player = card.Controller;
+        _duel.RemoveCard(old, card, player, card.Sequence);
+        var position = destination == CardLocation.SpellZone ? CardPosition.FaceDownDefence : CardPosition.FaceUpAttack;
+        _duel.AddCard(destination, card, player, slot, (int)position, card.RawId);
+        _ai.OnMove(card, player, (int)old, player, (int)destination);
+    }
+
+    private void ReviveKnight958(Revive958 line)
+    {
+        // S_378862958. Record the spent activations through the normal chain callbacks.
+        bool native = line == Revive958.Native;
+        if (line == Revive958.Roar || line == Revive958.Waboku)
+        {
+            Chain(Card(line == Revive958.Roar ? 36361633 : 12607053, CardLocation.SpellZone, 1));
+            End();
+        }
+        var raviel = Place(96345184, CardLocation.MonsterZone, 1, 1);
+        raviel.Position = (int)CardPosition.FaceUpDefence;
+        var link = Place(line == Revive958.Unknown ? 0 : line == Revive958.Other || line == Revive958.Defence ? Wizard : 41999284,
+            CardLocation.MonsterZone, line == Revive958.Unknown || line == Revive958.Other || line == Revive958.Defence ? 3 : 6, 1);
+        var left = Place(line == Revive958.Hit ? Panther : Rocket, CardLocation.Hand);
+        Place(10045474, CardLocation.Hand, 1);
+        var right = Place(line == Revive958.Hit ? Rocket : Panther, CardLocation.Hand, 2);
+        var rocket = line == Revive958.Hit ? right : left;
+        var panther = line == Revive958.Hit ? left : right;
+        Place(10045474, CardLocation.Grave);
+        Place(Duster, CardLocation.Grave, 1);
+        var first = Place(Dark, CardLocation.SpellZone, 2);
+        Chain(first, Dark * 16);
+        _duel.SolvingChainIndex = 1;
+        var added = Pick(HintMsg.AddToHand, Card(Panther), Card(Fisherman), Card(Rocket), Card(Knight), Card(Jinzo));
+        if (native) Check(added.Id == Knight, "S_378862958 #35 search Knight with Rocket available");
+        End();
+        Move958(first, CardLocation.Grave);
+        var knight = Place(Knight, CardLocation.Hand, 3);
+        if (line != Revive958.NoKnightHand)
+        {
+            Chain(knight, Knight * 16);
+            if (native) Check(Pick(HintMsg.Confirm, rocket, panther) == rocket, "S_378862958 #38 reveal Rocket");
+            End();
+        }
+        Move958(knight, CardLocation.MonsterZone, 2);
+        SpecialSummon(knight);
+        if (line != Revive958.FreshSearch)
+        {
+            Chain(knight, Knight * 16 + 1);
+            End();
+        }
+        var robber = Place(Robber, CardLocation.Grave, 3);
+        var second = Place(Dark, CardLocation.SpellZone, 2);
+        if (line != Revive958.NoToss)
+        {
+            Chain(second, Dark * 16);
+            End();
+        }
+        Move958(knight, CardLocation.Grave);
+        Move958(second, CardLocation.Grave);
+        if (line != Revive958.NoReset)
+        {
+            Chain(robber, Robber * 16 + 1);
+            Move958(robber, CardLocation.Removed);
+            _duel.SolvingChainIndex = 1;
+            Move958(second, CardLocation.SpellZone, 2);
+            End();
+        }
+        else Move958(robber, CardLocation.Removed);
+
+        if (line == Revive958.Redirect)
+        {
+            Chain(Card(91800273, CardLocation.Grave, 1));
+            End();
+        }
+        var menu = RocketMenu(new[] { rocket }, rocket, panther);
+        foreach (var card in Bot.ExtraDeck.Where(c => c.Id == Exceed))
+        {
+            card.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        if (native)
+        {
+            var action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.SpSummon
+                && menu.SpecialSummonableCards[action.Index].Id == Exceed,
+                "S_378862958 #57 take Exceed before hand Rocket or either normal");
+            Check(_ai.OnSelectCard(new[] { raviel, link }, 1, 1, HintMsg.Release, true).Single() == raviel,
+                "S_378862958 #58 release Raviel and leave Linkuriboh");
+            _ai.CleanSelectMaterials();
+        }
+        Move958(raviel, CardLocation.Grave);
+        if (line == Revive958.Hit)
+        {
+            // q958Bk #64 after a hit, both defenders gone and Knight used for Exceed.
+            Move958(link, CardLocation.Grave);
+            Enemy.LifePoints = 5850;
+        }
+        // Independent selection controls change one resource or public condition at a time.
+        if (line == Revive958.SpentRocket)
+        {
+            Chain(rocket, Rocket * 16);
+            End(true);
+        }
+        if (line == Revive958.SpentNormal)
+        {
+            var normal = Place(Wizard, CardLocation.MonsterZone, 1);
+            NormalSummon(normal);
+            Move958(normal, CardLocation.Removed);
+        }
+        if (line == Revive958.SpentPanther || line == Revive958.SpentQueen)
+        {
+            var spent = Place(line == Revive958.SpentQueen ? Queen : Panther, CardLocation.MonsterZone, 1);
+            if (line == Revive958.SpentQueen) spent.LastLocation = CardLocation.Extra;
+            SpecialSummon(spent);
+            if (line == Revive958.SpentPanther)
+            {
+                Chain(spent, Panther * 16);
+                End();
+            }
+            Move958(spent, CardLocation.Removed);
+        }
+        if (line == Revive958.NoJinzo) Bot.Banished.Add(Place(Jinzo, CardLocation.Removed, 1));
+        if (line == Revive958.NoDice)
+            for (int i = 1; i <= 2; ++i) Bot.Banished.Add(Place(Dice, CardLocation.Removed, i));
+        if (line == Revive958.Zero) Set(link, "Attack", 0);
+        if (line == Revive958.Upper) Set(link, "Attack", 1500);
+        if (line == Revive958.Over) Set(link, "Attack", 1501);
+        if (line == Revive958.Disabled) Set(link, "Disabled", 1);
+        if (line == Revive958.Defence) link.Position = (int)CardPosition.FaceUpDefence;
+        if (line == Revive958.ExtraMonster) Place(0, CardLocation.MonsterZone, 0, 1);
+        if (line == Revive958.Backrow) Place(0, CardLocation.SpellZone, 3, 1);
+        if (line == Revive958.ExtraBody) Place(RedEyes, CardLocation.MonsterZone, 0);
+        if (line == Revive958.NoBattle) menu.CanBattlePhase = false;
+        if (line == Revive958.MainTwo)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        var boss = Place(Exceed, CardLocation.MonsterZone, 2);
+        boss.LastLocation = CardLocation.Extra;
+        SpecialSummon(boss);
+        if (line == Revive958.Weakened) Set(boss, "Attack", 3300);
+        if (line == Revive958.BossDown) boss.Position = (int)CardPosition.FaceUpDefence;
+        if (line == Revive958.BossDisabled) Set(boss, "Disabled", 1);
+        if (native) Check(_ai.OnSelectEffectYn(boss, Exceed * 16), "S_378862958 use the Exceed revival");
+        Chain(boss, Exceed * 16);
+        if (line == Revive958.HigherChain) Chain(Card(12607053, CardLocation.SpellZone, 1));
+        _duel.SolvingChainIndex = 1;
+        if (line == Revive958.PriorRocket)
+        {
+            // Resume the old branch independently of the changed Exceed selection.
+            Move958(rocket, CardLocation.MonsterZone, 1);
+            SpecialSummon(rocket);
+            End();
+            PriorRocket958(rocket, panther, boss, knight, first, robber);
+            return;
+        }
+        var offers = new List<ClientCard> { left, right, knight };
+        var expected = rocket;
+        if (native || line == Revive958.Reversed || line == Revive958.Swapped || line == Revive958.Upper || line == Revive958.FreshSearch)
+            expected = knight;
+        if (line == Revive958.Swapped)
+        {
+            var impermanence = Bot.Hand[1];
+            Bot.Hand.Clear();
+            Bot.Hand.Add(panther);
+            Bot.Hand.Add(rocket);
+            Bot.Hand.Add(impermanence);
+            impermanence.Sequence = 2;
+            panther.Sequence = 0;
+            rocket.Sequence = 1;
+            offers = new List<ClientCard> { panther, rocket, knight };
+        }
+        if (line == Revive958.Reversed) offers.Reverse();
+        if (line == Revive958.NoKnight) offers.Remove(knight);
+        if (line == Revive958.NoPanther) offers.Remove(panther);
+        if (line == Revive958.NoRocket)
+        {
+            offers.Remove(rocket);
+            expected = knight;
+        }
+        if (line == Revive958.FishFirst || line == Revive958.JinzoFirst)
+            offers.Add(expected = Place(line == Revive958.FishFirst ? Fisherman : Jinzo, CardLocation.Hand, 3));
+        Check(Pick(HintMsg.SpSummon, offers.ToArray()) == expected && !_ai.HaveSelectedCards(),
+            "S_378862958 #64 " + line + " exact offered " + expected.Name);
+        if (native) AfterKnight958(rocket, panther, boss, knight, link);
+    }
+
+    private void OfferQueens958(MainPhase menu)
+    {
+        foreach (var queen in Bot.ExtraDeck.Where(c => c.Id == Queen))
+        {
+            queen.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(queen);
+        }
+    }
+
+    private void PriorRocket958(ClientCard rocket, ClientCard panther, ClientCard boss,
+        ClientCard knight, ClientCard dark, ClientCard robber)
+    {
+        var menu = RocketMenu(new ClientCard[0], panther);
+        OfferQueens958(menu);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Summon,
+            "S_378862958 old #68 normal Panther before Queen");
+        Move958(panther, CardLocation.MonsterZone, 3);
+        NormalSummon(panther);
+        Check(_ai.OnSelectChain(new[] { panther }, new[] { Panther * 16 }, new bool[1], 64) == 0,
+            "S_378862958 old #71 use Panther");
+        Chain(panther, Panther * 16);
+        Check(Pick(HintMsg.Release, rocket, boss) == rocket, "S_378862958 old #72 save Exceed");
+        Move958(rocket, CardLocation.Grave);
+        _duel.SolvingChainIndex = 1;
+        var recruits = new[] { Card(Fisherman), Card(Fisherman), Card(Rocket), Card(Rocket),
+            Card(Knight), Card(Knight), Card(Jinzo) };
+        Check(Pick(HintMsg.SpSummon, recruits) == recruits[6], "S_378862958 old #75 take Jinzo");
+        var jinzo = Place(Jinzo, CardLocation.MonsterZone, 1);
+        SpecialSummon(jinzo);
+        End();
+        menu = RocketMenu(new ClientCard[0]);
+        OfferQueens958(menu);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SpSummon
+            && _ai.OnSelectCard(new[] { jinzo, boss, panther }, 1, 1, HintMsg.FusionMaterial, true).Single() == jinzo
+            && _ai.OnSelectCard(new[] { boss, panther }, 1, 1, HintMsg.FusionMaterial, true).Single() == panther,
+            "S_378862958 old #79-81 preserve Exceed when Queen takes Jinzo and Panther");
+        _ai.CleanSelectMaterials();
+        Move958(jinzo, CardLocation.Grave);
+        Move958(panther, CardLocation.Grave);
+        var queen = Place(Queen, CardLocation.MonsterZone, 1);
+        queen.LastLocation = CardLocation.Extra;
+        SpecialSummon(queen);
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var picks = _ai.OnSelectCard(new[] { panther, jinzo, rocket, knight, dark, robber },
+            1, 2, HintMsg.AddToHand, false);
+        Check(picks.Count == 2 && picks.Contains(robber) && picks.Contains(rocket),
+            "S_378862958 old #87 recover Graverobber and the still usable Rocket");
+        Move958(robber, CardLocation.Hand);
+        Move958(rocket, CardLocation.Hand);
+        End();
+        menu = RocketMenu(new[] { rocket });
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "S_378862958 old #89 still summon the recovered Rocket");
+        Chain(rocket, Rocket * 16);
+        PayDice958("S_378862958 old #90");
+    }
+
+    private void PayDice958(string label)
+    {
+        var costs = new[] { Card(Robber), Card(Box), Card(Box), Card(Magic), Card(Magic), Card(Magic),
+            Card(Dice), Card(Dice), Card(Dark), Card(Sleepy), Card(Sleepy), Card(Sleepy) };
+        Check(Pick(HintMsg.ToGrave, costs) == costs[6], label + " send Dice");
+    }
+
+    private void AfterKnight958(ClientCard rocket, ClientCard panther, ClientCard boss, ClientCard knight, ClientCard link)
+    {
+        // q958kb #52-71, also test the #958 hand with a single Impermanence left.
+        Move958(knight, CardLocation.MonsterZone, 1);
+        SpecialSummon(knight);
+        End();
+        var menu = RocketMenu(new[] { rocket }, rocket, panther);
+        OfferQueens958(menu);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == rocket,
+            "q958kb #56 activate the saved Rocket before Queen or the normal");
+        Chain(rocket, Rocket * 16);
+        PayDice958("q958kb #57");
+        Place(Dice, CardLocation.Grave, 3);
+        _duel.SolvingChainIndex = 1;
+        Move958(rocket, CardLocation.MonsterZone, 3);
+        SpecialSummon(rocket);
+        Check(_ai.OnSelectYesNo(Rocket * 16 + 3) && Pick(HintMsg.Faceup, link) == link,
+            "q958kb #62 reduce Linkuriboh");
+        Set(link, "Attack", 0);
+        End();
+        menu = RocketMenu(new ClientCard[0], panther);
+        OfferQueens958(menu);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index] == panther,
+            "q958kb #64 normal Panther before Queen");
+        Move958(panther, CardLocation.MonsterZone, 0);
+        NormalSummon(panther);
+        Check(_ai.OnSelectChain(new[] { panther }, new[] { Panther * 16 }, new bool[1], 64) == 0,
+            "q958kb #67 use Panther");
+        Chain(panther, Panther * 16);
+        Check(Pick(HintMsg.Release, knight, boss, rocket) == knight, "q958kb #68 release the spent Knight");
+        Move958(knight, CardLocation.Grave);
+        _duel.SolvingChainIndex = 1;
+        var recruits = new[] { Card(Fisherman), Card(Fisherman), Card(Rocket), Card(Rocket),
+            Card(Knight), Card(Knight), Card(Jinzo) };
+        Check(Pick(HintMsg.SpSummon, recruits) == recruits[6], "q958kb #71 take Jinzo");
+        var jinzo = Place(Jinzo, CardLocation.MonsterZone, 1);
+        SpecialSummon(jinzo);
+        End();
+        menu = RocketMenu(new ClientCard[0]);
+        OfferQueens958(menu);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && menu.SpellSetableCards[action.Index].IsCode(10045474),
+            "S_378862958 after Knight set Impermanence without trading Panther and Jinzo");
+        Move958(menu.SpellSetableCards[action.Index], CardLocation.SpellZone, 1);
+        menu = RocketMenu(new ClientCard[0]);
+        OfferQueens958(menu);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+            "S_378862958 keep four attackers through the renewed Queen offers");
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = _duel.BattlePhase = new BattlePhase();
+        foreach (var attacker in new[] { panther, jinzo, boss, rocket })
+        {
+            attacker.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(attacker);
+        }
+        var attack = _ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == boss
+            && _ai.OnSelectCard(new[] { link }, 1, 1, HintMsg.AttackTarget, true).Single() == link, "S_378862958 attack Linkuriboh first with Exceed");
+    }
+
+    private enum Finish958
+    {
+        Native, Exact, Low, AlreadyEnough, Over, Reordered, Still300, Other, Covered, ExtraDefender,
+        Backrow, MainTwo, NoBattle, Roar, Waboku, Spent, Disabled, Defending, Boosted, Equipped,
+        NoJinzo, ExtraBody, NoNormal, NoRocketUse, NoPantherUse
+    }
+
+    private void Contact958(Finish958 line)
+    {
+        // Enter the material decision independently of the revival choice. P + J in slots 0 and 1
+        // normally leave 3400 + 1500 + 2600. P + R instead leave 3400 + 2400 + 2600.
+        bool keep = line == Finish958.Native || line == Finish958.Exact || line == Finish958.Low;
+        Enemy.LifePoints = line == Finish958.Exact ? 9300 : line == Finish958.Over ? 9301
+            : line == Finish958.AlreadyEnough ? 7500 : line == Finish958.Low ? 7501 : 8000;
+        var link = Place(line == Finish958.Covered ? 0 : line == Finish958.Other ? Wizard : 41999284,
+            CardLocation.MonsterZone, line == Finish958.Covered || line == Finish958.Other ? 3 : 6, 1);
+        if (line != Finish958.Still300) Set(link, "Attack", 0);
+        if (line == Finish958.ExtraDefender) Place(0, CardLocation.MonsterZone, 0, 1);
+        if (line == Finish958.Backrow) Place(0, CardLocation.SpellZone, 0, 1);
+        if (line == Finish958.Roar || line == Finish958.Waboku)
+        {
+            Chain(Card(line == Finish958.Roar ? 36361633 : 12607053, CardLocation.SpellZone, 1));
+            End();
+        }
+        var boss = Place(Exceed, CardLocation.MonsterZone, 2);
+        boss.LastLocation = CardLocation.Extra;
+        SpecialSummon(boss);
+        var rocket = Place(Rocket, CardLocation.Hand);
+        if (line != Finish958.NoRocketUse)
+        {
+            Chain(rocket, Rocket * 16);
+            Place(Dice, CardLocation.Grave);
+            End();
+        }
+        Move958(rocket, CardLocation.MonsterZone, line == Finish958.Reordered ? 1 : 3);
+        SpecialSummon(rocket);
+        var panther = Place(Panther, CardLocation.MonsterZone, 0);
+        if (line != Finish958.NoNormal) NormalSummon(panther);
+        else SpecialSummon(panther);
+        if (line != Finish958.NoPantherUse)
+        {
+            Chain(panther, Panther * 16);
+            End();
+        }
+        var recruit = Place(line == Finish958.NoJinzo ? Fisherman : Jinzo,
+            CardLocation.MonsterZone, line == Finish958.Reordered ? 3 : 1);
+        SpecialSummon(recruit);
+        if (line == Finish958.ExtraBody) Place(Wizard, CardLocation.MonsterZone, 4);
+        if (line == Finish958.Spent) rocket.Attacked = true;
+        if (line == Finish958.Disabled) Set(boss, "Disabled", 1);
+        if (line == Finish958.Defending) recruit.Position = (int)CardPosition.FaceUpDefence;
+        if (line == Finish958.Boosted) Set(panther, "Attack", 2100);
+        if (line == Finish958.Equipped)
+        {
+            Bot.SpellZone[1] = Card(61127349, CardLocation.SpellZone);
+            Bot.SpellZone[1].SetEquipTarget(rocket);
+        }
+        if (line == Finish958.MainTwo)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        var menu = RocketMenu(new ClientCard[0]);
+        menu.CanBattlePhase = line != Finish958.NoBattle && line != Finish958.MainTwo;
+        OfferQueens958(menu);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(keep ? action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards()
+            : action.Action == MainPhaseAction.MainAction.SpSummon && menu.SpecialSummonableCards[action.Index].IsCode(Queen),
+            "S_378862958 contact guard " + line);
+        if (line == Finish958.AlreadyEnough || line == Finish958.Over || line == Finish958.Reordered)
+        {
+            var second = line == Finish958.Reordered ? rocket : recruit;
+            var fourth = line == Finish958.Reordered ? recruit : rocket;
+            Check(_ai.OnSelectCard(new[] { panther, second, boss, fourth }, 1, 1, HintMsg.FusionMaterial, true).Single() == panther
+                && _ai.OnSelectCard(new[] { second, boss, fourth }, 1, 1, HintMsg.FusionMaterial, true).Single() == second,
+                "S_378862958 retain actual Queen materials " + line);
+            _ai.CleanSelectMaterials();
+        }
+    }
+
+    private void SheepQueen978()
+    {
+        // S_378862978 #20-50. Unknown covered spell, three Sheep, spent Dark search.
+        Place(0, CardLocation.SpellZone, 4, 1);
+        Place(14558127, CardLocation.Grave);
+        var sleepy = Place(Sleepy, CardLocation.Grave, 1);
+        var dark = Place(Dark, CardLocation.SpellZone, 2);
+        var box = Place(Box, CardLocation.Hand);
+        var panther = Place(Panther, CardLocation.Hand, 1);
+        var wizard = Place(Wizard, CardLocation.Hand, 2);
+        var a = Token(1, Sheep + 1);
+        var b = Token(2, Sheep);
+        var c = Token(3, Sheep + 2);
+        RocketMenu(new ClientCard[0]);
+        Chain(dark, Dark * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Knight), Card(Rocket), Card(Panther)).Id == Knight,
+            "S_378862978 #20 add Knight after three Sheep");
+        End();
+        Move958(dark, CardLocation.Grave);
+        var knight = Place(Knight, CardLocation.Hand, 3);
+        Chain(knight, Knight * 16);
+        Check(Pick(HintMsg.Confirm, box, panther) == panther, "S_378862978 #23 reveal Panther");
+        Move958(knight, CardLocation.MonsterZone);
+        SpecialSummon(knight);
+        End();
+        Chain(knight, Knight * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        var adds = new[] { Card(Robber), Card(Robber), Card(Box), Card(Magic), Card(Magic), Card(Magic),
+            Card(Dice), Card(Dice), Card(Dark), Card(Dark), Card(Sleepy), Card(Sleepy) };
+        Check(Pick(HintMsg.AddToHand, adds) == adds[0]
+            && _ai.OnSelectCard(adds.Skip(2).ToArray(), 0, 1, HintMsg.AddToHand, true).Single() == adds[2],
+            "S_378862978 #29-30 take Graverobber and Box");
+        Place(Robber, CardLocation.Hand, 3);
+        Place(Box, CardLocation.Hand, 4);
+        Check(Pick(HintMsg.Discard, Bot.Hand.ToArray()) == panther,
+            "S_378862978 #31 discard Panther for Queen recovery");
+        Move958(panther, CardLocation.Grave);
+        End();
+        var menu = RocketMenu(new ClientCard[0], wizard);
+        OfferQueens958(menu);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SpSummon
+            && _ai.OnSelectCard(new[] { knight, a, b, c }, 1, 1, HintMsg.FusionMaterial, true).Single() == a
+            && _ai.OnSelectCard(new[] { knight, b, c }, 1, 1, HintMsg.FusionMaterial, true).Single() == b,
+            "S_378862978 #33-35 contact with the first two Sheep");
+        _ai.CleanSelectMaterials();
+        Bot.MonsterZone[1] = Bot.MonsterZone[2] = null;
+        var queen = Place(Queen, CardLocation.MonsterZone, 2);
+        queen.LastLocation = CardLocation.Extra;
+        SpecialSummon(queen);
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var recovered = _ai.OnSelectCard(new[] { panther, dark, sleepy }, 1, 2, HintMsg.AddToHand, false);
+        Check(recovered.Count == 2 && recovered.Contains(panther) && recovered.Contains(sleepy),
+            "S_378862978 #41 recover Sleepy and Panther while reserving Dark");
+        Move958(panther, CardLocation.Hand);
+        Move958(sleepy, CardLocation.Hand);
+        End();
+        menu = RocketMenu(new[] { sleepy }, wizard, panther);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index] == panther,
+            "S_378862978 #43 normal Panther with the spare Sheep");
+        Move958(panther, CardLocation.MonsterZone, 1);
+        NormalSummon(panther);
+        Check(_ai.OnSelectChain(new[] { sleepy, panther }, new[] { Sleepy * 16, Panther * 16 }, new bool[2], 64) == 1,
+            "S_378862978 #46 Panther before Sleepy");
+        Chain(panther, Panther * 16);
+        Check(Pick(HintMsg.Release, wizard, knight, queen, c) == c,
+            "S_378862978 #47 release the final Sheep and preserve Knight and Queen");
+        Bot.MonsterZone[3] = null;
+        _duel.SolvingChainIndex = 1;
+        var recruits = new[] { Card(Fisherman), Card(Fisherman), Card(Rocket), Card(Rocket),
+            Card(Rocket), Card(Knight), Card(Knight), Card(Jinzo) };
+        Check(Pick(HintMsg.SpSummon, recruits) == recruits[7], "S_378862978 #50 retain Jinzo after spent Knight");
+    }
+
     private void ExceedAfterEscape(int partner, bool pressure = false, int otherGrave = 0)
     {
         var knight = Place(Knight, CardLocation.MonsterZone);
@@ -8036,6 +8528,7 @@ internal sealed class DarkTimeWizardChecks
         CheckStopDice();
         CheckHeldTrap();
         CheckPantherPay();
+        CheckQueen958();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
