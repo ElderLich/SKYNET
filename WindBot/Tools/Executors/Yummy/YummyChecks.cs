@@ -2751,13 +2751,16 @@ internal static class YummyChecks
         }
     }
 
-    private static void LollipoBeforeBelle()
+    private static void LollipoRevivalResponses()
     {
         const int Belle = 73642296, Called = 24224830, Lollipo = 4215180, Necrovalley = 47355498;
+        const int Crow = 24508238, IronWall = 30459350, Lancea = 34267821;
         foreach (string state in new[] { "Belle", "reversed", "interrupted", "reset", "spent", "Called",
             "different Way", "other activation", "unknown Belle", "unknown return", "redirected",
-            "unconfirmed Link", "Necrovalley", "later reply" })
+            "unconfirmed Link", "Necrovalley", "later reply", "Crow Cupsy", "Crow Snatchy", "Crow Surprise",
+            "Crow spare starter", "Crow proper Way", "Crow sent Way", "Crow Iron Wall", "Crow Lancea" })
         {
+            bool crow = state.StartsWith("Crow ", StringComparison.Ordinal);
             Start();
             duel.Turn = 2;
             bot.LifePoints = 7900;
@@ -2792,24 +2795,43 @@ internal static class YummyChecks
             var enemy = duel.Fields[1];
             if (state == "Necrovalley")
                 enemy.SpellZone[5] = Card(Necrovalley, CardLocation.SpellZone, 1);
+            var surprise = Card(Surprise, CardLocation.Grave);
+            if (crow)
+                duel.AddCard(CardLocation.Grave, surprise, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, Surprise);
+            if (state == "Crow spare starter")
+                bot.Graveyard.Add(Card(Cooky, CardLocation.Grave));
+            if (state == "Crow proper Way" || state == "Crow sent Way")
+                ObserveMaterial(SpentSynchro(CupsyWay), 0, state == "Crow proper Way");
+            if (state == "Crow Iron Wall")
+                enemy.SpellZone[0] = Card(IronWall, CardLocation.SpellZone, 1);
+            if (state == "Crow Lancea")
+            {
+                var lancea = Card(Lancea, CardLocation.MonsterZone, 1);
+                Chain(lancea, 1);
+                duel.AddCard(CardLocation.Grave, lancea, 1, 0, (int)CardPosition.FaceUpAttack, Lancea);
+                Finish();
+            }
             if (state == "other activation")
                 Chain(Card(Surprise, CardLocation.SpellZone), 0);
             else
                 Chain(state == "different Way" ? Card(LollipoWay, CardLocation.MonsterZone) : way, 0);
 
             // Sequence 50 masks the hand link. Only the public activation
-            // and discard identify Belle, before our +1 response is offered.
-            var belle = Card(Belle, CardLocation.Hand, 1);
-            ChainWithDescription(belle, state == "unknown Belle" ? -1 : Belle * 16);
+            // and discard identify the response before the +1 offer.
+            int id = crow ? Crow : Belle;
+            var reply = Card(id, CardLocation.Hand, 1);
+            ChainWithDescription(reply, state == "unknown Belle" ? -1 : id * 16);
             var zone = state == "redirected" ? CardLocation.Removed : CardLocation.Grave;
-            duel.AddCard(zone, belle, 1, 0, (int)CardPosition.FaceUpAttack, Belle);
-            ai.OnMove(belle, 1, (int)CardLocation.Hand, 1, (int)zone);
+            duel.AddCard(zone, reply, 1, 0, (int)CardPosition.FaceUpAttack, id);
+            ai.OnMove(reply, 1, (int)CardLocation.Hand, 1, (int)zone);
+            if (crow)
+                RecordTargets(new[] { state == "Crow Surprise" ? surprise : state == "Crow Snatchy" ? snatchy : cupsy });
             if (state == "redirected")
                 enemy.Graveyard.Add(Card(Belle, CardLocation.Grave, 1));
             if (state == "later reply")
                 Chain(enemy.SpellZone[0] = Card(67115133, CardLocation.SpellZone, 1), 0);
             int desc = LollipoWay * 16 + 1;
-            if (state == "spent" || state == "different Way")
+            if (state == "spent" || state == "different Way" || state == "Crow Iron Wall" || state == "Crow Lancea")
             {
                 // Predicate guards for stale context, not legal host offers.
                 var handler = ai.Executor.Executors.Single(e => e.CardId == LollipoWay && e.Type == ExecutorType.Activate);
@@ -2821,12 +2843,24 @@ internal static class YummyChecks
             {
                 var called = bot.Hand.Single(c => c.Id == Called);
                 Check(ai.OnSelectChain(new[] { way, called }, new[] { desc, 0 }, new bool[2], 0) == 1
-                    && Select(HintMsg.Remove, 1, 1, belle).Single() == belle, "keep Called priority against Belle");
+                    && Select(HintMsg.Remove, 1, 1, reply).Single() == reply, "keep Called priority against Belle");
                 continue;
             }
-            bool save = state == "Belle" || state == "reversed" || state == "interrupted" || state == "reset";
+            bool save = state == "Belle" || state == "reversed" || state == "interrupted" || state == "reset"
+                || state == "Crow Cupsy" || state == "Crow Snatchy" || state == "Crow sent Way";
             int index = ai.OnSelectChain(new[] { way }, new[] { state == "unknown return" ? -1 : desc }, new bool[1], 0);
-            Check(index == (save ? 0 : -1) && !ai.HaveSelectedCards(), "Lollipo Way returns before Belle in " + state);
+            Check(index == (save ? 0 : -1) && !ai.HaveSelectedCards(), "protect the pending Lollipo Way revival in " + state);
+            if (state == "Crow Surprise")
+            {
+                duel.SolvingChainIndex = 2;
+                duel.RemoveCard(CardLocation.Grave, surprise, 0, surprise.Sequence);
+                duel.AddCard(CardLocation.Removed, surprise, 0, 0, (int)CardPosition.FaceUpAttack, Surprise);
+                ai.OnMove(surprise, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+                ai.OnChainSolved(2);
+                duel.SolvingChainIndex = 1;
+                Check(Select(HintMsg.SpSummon, 2, 2, snatchy, cupsy).Count == 2, "Crow on Surprise leaves both revivals");
+                Finish();
+            }
             if (!save)
                 continue;
             Chain(way, 1);
@@ -2844,7 +2878,8 @@ internal static class YummyChecks
                 ai.OnChainSolved(4);
             }
             duel.SolvingChainIndex = 3;
-            var offers = state == "reversed" ? new[] { snatchy, cupsy } : bot.Graveyard.ToArray();
+            var offers = state == "reversed" || state == "Crow Snatchy" ? new[] { snatchy, cupsy }
+                : bot.Graveyard.Where(c => c == cupsy || c == snatchy).ToArray();
             var picks = Select(HintMsg.SpSummon, 1, 2, offers);
             Check(picks.Count == offers.Length && picks.Contains(cupsy) && bot.ExtraDeck.Contains(way),
                 "revive only the survivors after paying the return in " + state);
@@ -2856,13 +2891,14 @@ internal static class YummyChecks
             }
             ai.OnChainSolved(3);
             duel.SolvingChainIndex = 2;
-            duel.NegatedChainIndexList.Add(1);
+            if (!crow)
+                duel.NegatedChainIndexList.Add(1);
             ai.OnChainSolved(2);
-            // The core can skip CHAIN_SOLVED for the negated first activation.
-            Finish(true, omitSolved: true);
+            // Only Belle negates the activation. Crow loses its target.
+            Finish(!crow, omitSolved: !crow);
             if (state == "interrupted")
                 continue;
-            Check(Special(LollipoWay) == 0, "avoid remaking the spent Way after Belle in " + state);
+            Check(Special(LollipoWay) == 0, "avoid remaking the spent Way in " + state);
             duel.Turn += 2;
             ai.OnNewTurn();
             ai.OnNewPhase();
@@ -3932,7 +3968,7 @@ internal static class YummyChecks
             OpponentTurnSearch();
             QuickSynchroWindow();
             SnatchyAboveSurprise();
-            LollipoBeforeBelle();
+            LollipoRevivalResponses();
             CupsyAtResolution();
             CupsyDrawUnderSearchLock();
             SimultaneousRemoval();
