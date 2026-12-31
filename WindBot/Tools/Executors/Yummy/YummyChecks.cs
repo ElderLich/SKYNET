@@ -3743,6 +3743,66 @@ internal static class YummyChecks
         }
     }
 
+    // S#966522228, #184. The transport cancels the optional field-first
+    // prompt #183 before this mandatory single-target banish selection.
+    private static void PainBeforeBattle()
+    {
+        const int Pain = 65261141, Spirit = 90829280, Yubel = 78371393, Yama = 24269961;
+        foreach (string state in new[] { "public", "reversed", "Spirit alone", "no Yubel", "Pain in grave",
+            "Pain omitted", "hidden", "disabled", "Main2", "opponent" })
+        {
+            Start(Marcher);
+            duel.Turn = state == "opponent" ? 4 : 3;
+            duel.Player = state == "opponent" ? 1 : 0;
+            duel.Phase = state == "Main2" ? DuelPhase.Main2 : DuelPhase.Main1;
+            bot.LifePoints = 3200;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            if (duel.Player == 0)
+                Idle(duel.Phase == DuelPhase.Main1);
+            bot.MonsterZone[0].Position = (int)CardPosition.FaceUpDefence;
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == LittleKnight));
+            var knight = Card(LittleKnight, CardLocation.MonsterZone);
+            duel.AddCard(CardLocation.MonsterZone, knight, 0, 5, (int)CardPosition.FaceUpAttack, LittleKnight);
+            duel.LastSummonedCards.Add(knight);
+            var enemy = duel.Fields[1];
+            var yama = Card(Yama, CardLocation.MonsterZone, 1);
+            duel.AddCard(CardLocation.MonsterZone, yama, 1, 5, (int)CardPosition.FaceUpAttack, Yama);
+            ObservedStats(yama, 1000, 0);
+            if (state != "no Yubel")
+                enemy.MonsterZone[0] = Card(Spirit, CardLocation.MonsterZone, 1);
+            if (state != "no Yubel" && state != "Spirit alone")
+                duel.AddCard(CardLocation.MonsterZone, Yubel, 1, 1, (int)CardPosition.FaceUpAttack);
+            var pain = Card(state == "hidden" ? 0 : Pain, CardLocation.SpellZone, 1);
+            if (state == "hidden")
+                pain.Position = (int)CardPosition.FaceDownDefence;
+            if (state == "disabled")
+            {
+                using (var stream = new MemoryStream())
+                {
+                    var writer = new BinaryWriter(stream);
+                    writer.Write((int)Query.Status);
+                    writer.Write(1);
+                    stream.Position = 0;
+                    pain.Update(new BinaryReader(stream), duel);
+                }
+            }
+            if (state == "Pain in grave")
+                duel.AddCard(CardLocation.Grave, pain, 1, 0, (int)CardPosition.FaceUpAttack, Pain);
+            else
+                enemy.SpellZone[0] = pain;
+            var offers = enemy.GetFaceupMonsters().Concat(new[] { knight, bot.MonsterZone[0] }).ToList();
+            if (state != "Pain omitted")
+                offers.Add(pain);
+            if (state == "reversed")
+                offers.Reverse();
+            Chain(knight, 0);
+            bool removePain = state == "public" || state == "reversed" || state == "Spirit alone";
+            Check(Select(HintMsg.Remove, 1, 1, offers.ToArray()).Single() == (removePain ? pain : yama)
+                && !ai.HaveSelectedCards(), "S:P chooses the live pre-battle target in " + state);
+        }
+    }
+
     private static void LollipoRevivalResponses()
     {
         const int Belle = 73642296, Called = 24224830, Lollipo = 4215180, Necrovalley = 47355498;
@@ -4966,6 +5026,7 @@ internal static class YummyChecks
             WayAgainstGhostOgre();
             MaterialAgainstGhostOgre();
             LollipoWayForBattle();
+            PainBeforeBattle();
             SnatchyAfterSurprise();
             AssistAtBattleStart();
             SurpriseAtBattleStart();

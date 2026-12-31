@@ -59,6 +59,7 @@ namespace WindBot.Game.AI.Decks
             public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
             public const int Kristya = 59509952; // Archlord Kristya
             public const int VanityFiend = 47084486; // Vanity's Fiend
+            public const int NightmarePain = 65261141; // Nightmare Pain
             public const int Necrovalley = 47355498; // Necrovalley
             public const int Merrli = 74078255; // Tearlaments Merrli
             public const int Havnis = 37961969; // Tearlaments Havnis
@@ -3075,6 +3076,19 @@ namespace WindBot.Game.AI.Decks
                         return Prefer(cards, min, max, CardId.Masquerena, CardId.Cooky, CardId.Marshmao, CardId.Cupsy, CardId.Lollipo, CardId.Snatchy, CardId.Elf);
                     break;
                 case CardId.LittleKnight:
+                    // The Link Summon effect stops direct attacks. Remove the
+                    // continuous spell before it forces attacks into Yubel.
+                    if (hint == HintMsg.Remove && min == 1 && max == 1 && Duel.Player == 0
+                        && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase
+                        && RouteLink()?.ActivateDescription == Util.GetStringId(CardId.LittleKnight, 0)
+                        && Enemy.GetFaceupMonsters().Any(c => c.HasSetcode(0x1a5)))
+                    {
+                        ClientCard pain = cards.FirstOrDefault(c => c.Controller == 1 && c.Location == CardLocation.SpellZone
+                            && c.IsFaceup() && c.Id == CardId.NightmarePain && Enemy.SpellZone.Contains(c)
+                            && !DefaultCheckWhetherCardIsNegated(c));
+                        if (pain != null)
+                            return new[] { pain };
+                    }
                     return Threat(cards.Where(c => c.IsOnField()).ToList(), min, max)
                         ?? Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.LittleKnight, CardId.Cupsy, CardId.Marshmao);
             }
