@@ -3925,6 +3925,173 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private enum TaxFinish
+    {
+        Native, Empty, Exact, ThreeRemaining, NegatedRoar, NegatedWaboku, PriorRoar, PriorWaboku, NegatedDroll,
+        NoTax, NegatedTax, PriorTax, TwoRemaining, DrollLock, Roar, Waboku, Short, Defender, CoveredMonster,
+        SetBackrow, Swords, NegatedFish, NoReturn, FishDisabled, FishSpent, ExceedSpent,
+        FishDefence, ExceedDefence, ChangedFish, ChangedExceed, Main2, NoBattle
+    }
+
+    private static void CheckTaxFinish()
+    {
+        foreach (TaxFinish line in Enum.GetValues(typeof(TaxFinish)))
+            new DarkTimeWizardChecks().ExceedUnderTax(line);
+    }
+
+    private void ExceedUnderTax(TaxFinish line)
+    {
+        const int maxx = 23434538, roar = 36361633, waboku = 12607053;
+        _duel.MainPhase.CanBattlePhase = true;
+        bool stale = line == TaxFinish.PriorRoar || line == TaxFinish.PriorWaboku || line == TaxFinish.PriorTax;
+        if (stale)
+        {
+            if (line == TaxFinish.PriorTax) Chain(Card(maxx, CardLocation.Hand, 1));
+            else Chain(Card(line == TaxFinish.PriorRoar ? roar : waboku, CardLocation.SpellZone, 1));
+            End();
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        if (line != TaxFinish.NoTax && line != TaxFinish.PriorTax)
+        {
+            Chain(Card(maxx, CardLocation.Hand, 1));
+            End(line == TaxFinish.NegatedTax);
+        }
+        if (line == TaxFinish.Roar || line == TaxFinish.NegatedRoar
+            || line == TaxFinish.Waboku || line == TaxFinish.NegatedWaboku)
+        {
+            bool isRoar = line == TaxFinish.Roar || line == TaxFinish.NegatedRoar;
+            Chain(Card(isRoar ? roar : waboku, CardLocation.SpellZone, 1));
+            End(line == TaxFinish.NegatedRoar || line == TaxFinish.NegatedWaboku);
+        }
+
+        // tax52 #68. The hand effects and the normal summon have already been spent.
+        var rocket = Place(Rocket, CardLocation.Hand);
+        var magic = Place(Magic, CardLocation.Hand, 1);
+        var spare = Place(Knight, CardLocation.Hand, 2);
+        Chain(spare, Knight * 16);
+        End(true);
+        Chain(rocket, Rocket * 16);
+        End(true);
+        Place(Robber, CardLocation.Grave);
+        var panther = Place(Panther, CardLocation.MonsterZone);
+        NormalSummon(panther);
+        Bot.MonsterZone[0] = null;
+        panther.Location = CardLocation.Removed;
+        Bot.Banished.Add(panther);
+        Place(Wizard, CardLocation.Grave, 1);
+        var knight = Place(Knight, CardLocation.MonsterZone, 2);
+        SpecialSummon(knight);
+        Chain(knight, Knight * 16 + 1);
+        var fish = Place(Fisherman, CardLocation.Hand, 3);
+        Chain(fish, Fisherman * 16);
+        Bot.Hand.Remove(fish);
+        fish.Location = CardLocation.MonsterZone;
+        fish.Sequence = 1;
+        Bot.MonsterZone[1] = fish;
+        SpecialSummon(fish);
+        End();
+
+        // Supply the observed aftermath of Dark destroying the target above Fisherman.
+        var target = Place(21848500, CardLocation.MonsterZone, 0, 1);
+        if (line != TaxFinish.NoReturn)
+        {
+            Chain(fish, Fisherman * 16 + 1);
+            _duel.CurrentChainInfo.Last().Targets.Add(target);
+            _duel.ChainTargets.Add(target);
+        }
+        if (line == TaxFinish.NegatedFish) _duel.NegatedChainIndexList.Add(1);
+        var dark = Place(Dark, CardLocation.SpellZone, 2);
+        Chain(dark, Dark * 16);
+        if (line == TaxFinish.DrollLock || line == TaxFinish.NegatedDroll)
+            Chain(Card(Droll, CardLocation.Grave, 1), Droll * 16);
+        Enemy.MonsterZone[0] = null;
+        target.Location = CardLocation.Grave;
+        Enemy.Graveyard.Add(target);
+        End(line == TaxFinish.NegatedDroll);
+        dark.Position = (int)CardPosition.FaceDown; // Robber reset after the observed destruction.
+        if (line != TaxFinish.Empty)
+            Place(68337209, CardLocation.SpellZone, 5, 1).Position = (int)CardPosition.FaceUp;
+        Enemy.LifePoints = line == TaxFinish.Exact ? 5250 : line == TaxFinish.Short ? 5251 : 4950;
+
+        if (line == TaxFinish.TwoRemaining || line == TaxFinish.ThreeRemaining)
+        {
+            int remaining = line == TaxFinish.TwoRemaining ? 2 : 3;
+            while (Enemy.Deck.Count > remaining) Enemy.Deck.RemoveAt(Enemy.Deck.Count - 1);
+        }
+        bool canBattle = line != TaxFinish.Main2 && line != TaxFinish.NoBattle;
+        if (line == TaxFinish.Main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        var main = OpeningMenu(magic);
+        main.CanBattlePhase = canBattle;
+        if (line == TaxFinish.Native)
+        {
+            foreach (var card in Bot.ExtraDeck.Where(c => c.IsCode(Queen, Exceed)).OrderBy(c => c.IsCode(Exceed)))
+            {
+                card.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+                main.SpecialSummonableCards.Add(card);
+            }
+            var summon = _ai.OnSelectIdleCmd(main);
+            Check(summon.Action == MainPhaseAction.MainAction.SpSummon
+                && main.SpecialSummonableCards[summon.Index].IsCode(Exceed)
+                && Pick(HintMsg.Release, fish, knight) == knight,
+                "tax52 #68-69 release spent Knight for Exceed and keep returning Fisherman");
+        }
+        Bot.MonsterZone[2] = null;
+        knight.Location = CardLocation.Grave;
+        knight.Sequence = Bot.Graveyard.Count;
+        Bot.Graveyard.Add(knight);
+        _ai.CleanSelectMaterials(); // GameBehavior.OnSpSummoning ends the release prompt.
+        var boss = Place(Exceed, CardLocation.MonsterZone, 2);
+        SpecialSummon(boss);
+        if (line == TaxFinish.Defender) Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        if (line == TaxFinish.CoveredMonster) Place(0, CardLocation.MonsterZone, 0, 1);
+        if (line == TaxFinish.SetBackrow) Place(0, CardLocation.SpellZone, 0, 1);
+        if (line == TaxFinish.Swords) Place(72302403, CardLocation.SpellZone, 0, 1);
+        if (line == TaxFinish.FishDisabled) Set(fish, "Disabled", 1);
+        if (line == TaxFinish.FishSpent) fish.Attacked = true;
+        if (line == TaxFinish.ExceedSpent) boss.Attacked = true;
+        if (line == TaxFinish.FishDefence) fish.Position = (int)CardPosition.FaceUpDefence;
+        if (line == TaxFinish.ExceedDefence) boss.Position = (int)CardPosition.FaceUpDefence;
+        if (line == TaxFinish.ChangedFish) Set(fish, "Attack", 1950);
+        if (line == TaxFinish.ChangedExceed) Set(boss, "Attack", 3500);
+
+        bool finish = line == TaxFinish.Native || line == TaxFinish.Empty || line == TaxFinish.Exact
+            || line == TaxFinish.NegatedRoar || line == TaxFinish.NegatedWaboku || line == TaxFinish.NegatedDroll
+            || line == TaxFinish.ThreeRemaining
+            || line == TaxFinish.PriorRoar || line == TaxFinish.PriorWaboku;
+        Check(_ai.OnSelectEffectYn(boss, Exceed * 16) == !finish && !_ai.HaveSelectedCards(),
+            "tax52 #72-73 check the optional Exceed summon under " + line);
+
+        // Independently offer the idle menu after passing Exceed, even in the controls.
+        main = OpeningMenu(magic);
+        main.CanBattlePhase = canBattle;
+        var action = _ai.OnSelectIdleCmd(main);
+        if (!finish)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == magic,
+                "allow the offered Last fusion when the taxed finish is unconfirmed under " + line);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == magic
+            && !_ai.HaveSelectedCards(), "set Last without fusing away the hand under " + line);
+        Bot.Hand.Remove(magic);
+        spare.Sequence = 1;
+        magic.Location = CardLocation.SpellZone;
+        magic.Position = (int)CardPosition.FaceDown;
+        magic.Sequence = 1;
+        Bot.SpellZone[1] = magic;
+        main = OpeningMenu();
+        main.CanBattlePhase = true;
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards()
+            && Bot.Hand.Contains(rocket) && Bot.Hand.Contains(spare) && Bot.MonsterZone[1] == fish && Bot.MonsterZone[2] == boss,
+            "take the offered Battle Phase with 5250 and both hand monsters under " + line);
+    }
+
     private void ExceedAfterEscape(int partner, bool pressure = false, int otherGrave = 0)
     {
         var knight = Place(Knight, CardLocation.MonsterZone);
@@ -7064,6 +7231,7 @@ internal sealed class DarkTimeWizardChecks
         foreach (RobberFallback line in Enum.GetValues(typeof(RobberFallback)))
             new DarkTimeWizardChecks().RobberAfterLast(line);
         CheckFishermanRevival();
+        CheckTaxFinish();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

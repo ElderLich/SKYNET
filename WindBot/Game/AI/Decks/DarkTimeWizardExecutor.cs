@@ -61,6 +61,9 @@ namespace WindBot.Game.AI.Decks
             public const int WallsOfTheImperialTomb = 26984177; // Walls of the Imperial Tomb
             public const int Apollousa = 4280258; // Apollousa, Bow of the Goddess
             public const int DominusImpulse = 40366667; // Dominus Impulse
+            public const int MalissInUnderground = 68337209; // Maliss in Underground
+            public const int ThreateningRoar = 36361633; // Threatening Roar
+            public const int Waboku = 12607053; // Waboku
             public const int FirewallDragon = 5043010; // Firewall Dragon
             public const int HeartsCrypter = 21848500; // Maliss ＜Q＞ Hearts Crypter
         }
@@ -410,7 +413,8 @@ namespace WindBot.Game.AI.Decks
             // Wait for the idle menu before spending two cards for Queen. Panther
             // can instead turn a tribute into Knight's search and leave Last set.
             return main && Duel.CurrentChain.Count == 0 && CurrentTiming == -1
-                && Bot.GetMonsters().Count(SpendForQueen) < 2 && !CanStartPanther() && !SaveLastForContact();
+                && Bot.GetMonsters().Count(SpendForQueen) < 2 && !CanStartPanther() && !SaveLastForContact()
+                && !CanFinishUnderMaxxC();
         }
 
         private bool QueenBeforePanther()
@@ -774,6 +778,9 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.SpellZone
+                && link.IsActivateCode(CardId.ThreateningRoar, CardId.Waboku) && !Duel.IsCurrentSolvingChainNegated())
+                enemyResolvedEffectIdList.Add(link.ActivateId);
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Dice)
                 && (link.ActivateLocation == CardLocation.Hand || link.ActivateLocation == CardLocation.SpellZone)
                 && !Duel.IsCurrentSolvingChainNegated())
@@ -1187,8 +1194,29 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanFinishUnderMaxxC()
+        {
+            // Fisherman returns at End. If both attacks already finish, avoid
+            // giving the opponent extra draws for a revival and a Fusion.
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase
+                || Duel.CurrentChain.Count != 0 || _returningFisherman == null
+                || !enemyResolvedEffectIdList.Contains(_CardId.MaxxC) || !DefaultCheckWhetherEnemyCanDraw()
+                || enemyResolvedEffectIdList.Contains(CardId.ThreateningRoar) || enemyResolvedEffectIdList.Contains(CardId.Waboku)
+                || Enemy.Deck.Count <= 2 || Enemy.GetMonsterCount() != 0) return false;
+
+            // Underground restricts direct attacks only while its controller has a Maliss Link.
+            if (Enemy.SpellZone.Any(c => c != null && (!c.IsFaceup() || !c.IsCode(CardId.MalissInUnderground)))) return false;
+            var attackers = Bot.GetMonsters();
+            return attackers.Count == 2 && attackers.Contains(_returningFisherman)
+                && attackers.Any(c => c.IsCode(CardId.Exceed))
+                && attackers.All(c => c.IsFaceup() && c.IsAttack() && !c.Attacked && !c.IsDisabled()
+                    && c.EquipCards.Count == 0 && c.Data != null && c.Attack == c.Data.Attack)
+                && attackers.Sum(c => c.Attack) >= Enemy.LifePoints;
+        }
+
         private bool ReviveWithExceed()
         {
+            if (CanFinishUnderMaxxC()) return false;
             // Keeping Ash in hand is worth more than a zero-ATK body.
             return Ready() && FreeMainZones() > 0 && Bot.Hand.Concat(Bot.Graveyard).Any(c =>
                 c.IsMonster() && c.Level <= 8 && !c.IsCode(CardId.Exceed, CardId.Queen)
