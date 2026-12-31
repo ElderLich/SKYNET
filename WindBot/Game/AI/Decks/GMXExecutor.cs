@@ -106,6 +106,11 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Selande);
             AddExecutor(ExecutorType.Summon, CardId.Daneen, () => Ready() && CanPrepareComprex(false));
             AddExecutor(ExecutorType.Activate, CardId.Daneen, FuseBeforeSquad);
+            AddExecutor(ExecutorType.Activate, CardId.Daneen, () => Card.Location == CardLocation.MonsterZone &&
+                ActivateDescription == Util.GetStringId(CardId.Daneen, 1) && IdleMain() && Hand(CardId.Squad) &&
+                Ready() && CanSearchForSweep());
+            AddExecutor(ExecutorType.Activate, CardId.Report, () => Card.Location == CardLocation.Hand &&
+                IdleMain() && CanUseSweepSpell() && !DefaultSpellWillBeNegated(Card) && CanFuseForSweep());
             AddExecutor(ExecutorType.Activate, CardId.Squad, SquadEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, KnightUnderDroll);
             AddExecutor(ExecutorType.Summon, CardId.Raptor, () => RecruitedBeforeNormal() && Hand(CardId.Partner));
@@ -709,6 +714,45 @@ namespace WindBot.Game.AI.Decks
                     link.ActivateLocation == CardLocation.Grave && link.RelatedCard == card);
         }
 
+        // A spare Daneen and two field Dinosaurs can supply Evolved,
+        // then COMPREX. Save Squad for the excavation after both Fusions.
+        private bool CanSweepWithReport()
+        {
+            return Duel.Turn == 2 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                normalSpent && miscBanishUsed && !squadConversionUsed && !partnerActivated && !appliedActivated &&
+                !HaveBackrow(CardId.Applied) && Hand(CardId.Daneen) && Enemy.GetMonsterCount() >= 2 &&
+                Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack >= Bot.LifePoints) &&
+                Bot.HasInDeck(CardId.Daneen, CardId.Raptor, CardId.Misc) && Bot.HasInDeck(CardId.Squad) &&
+                Bot.HasInExtra(CardId.Comprex) && !DefaultCheckWhetherCardIdIsNegated(CardId.Comprex) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Squad) && !DefaultCheckWhetherCardIdIsNegated(CardId.Evolved);
+        }
+
+        private bool CanUseSweepSpell()
+        {
+            return !reportActivated && !DefaultSpellMustSetFirst() && !DefaultCheckAllAvailableSpellColumnNegated() &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Report) &&
+                !Bot.HasInSpellZone(_CardId.ImperialOrder, true, true) &&
+                !Enemy.HasInSpellZone(_CardId.ImperialOrder, true, true) &&
+                !Enemy.GetFaceupMonsters().Any(CanAbsorbSpell);
+        }
+
+        private bool CanSearchForSweep()
+        {
+            return !daneenFusionUsed && !HaveBackrow(CardId.Report) &&
+                Bot.GetMonsterCount() == 2 && Field(CardId.Raptor) && Field(CardId.Daneen) &&
+                Bot.Hand.Count == (Hand(CardId.Squad) ? 2 : 1) && Bot.HasInExtra(CardId.Evolved) &&
+                Bot.GetCardCountInDeck(new[] { CardId.Squad }) >= (Hand(CardId.Squad) ? 1 : 2) &&
+                Searchable(CardId.Report) && Bot.GetFaceupMonsters().All(IsDinosaur) &&
+                CanUseSweepSpell() && CanSweepWithReport();
+        }
+
+        private bool CanFuseForSweep()
+        {
+            return daneenFusionUsed && Bot.GetMonsterCount() == 1 &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Evolved) && IsDinosaur(c)) &&
+                Hand(CardId.Squad) && Bot.Hand.Count == (Hand(CardId.Report) ? 3 : 2) && CanSweepWithReport();
+        }
+
         private bool CanRecoverWithSquad()
         {
             // Daneen lost its search, but can still fuse. With a second
@@ -923,6 +967,12 @@ namespace WindBot.Game.AI.Decks
                 !DefaultCheckWhetherCardIsNegated(c) && CanClearWithComprex(c));
         }
 
+        private bool CanAbsorbSpell(ClientCard monster)
+        {
+            return monster.Location == CardLocation.MonsterZone && monster.IsCode(CardId.HopeHarbinger) &&
+                !DefaultCheckWhetherCardIsNegated(monster) && !spentSpellNegates.Contains(monster);
+        }
+
         private ClientCard SpellNegateBeforeClear(IList<ClientCard> choices)
         {
             // Selande has returned to the Deck. Protect the excavation that
@@ -932,8 +982,7 @@ namespace WindBot.Game.AI.Decks
                 !Bot.Hand.Concat(Bot.GetSpells()).Any(c => c.IsCode(CardId.Applied) &&
                     (c.Location == CardLocation.Hand || c.IsFacedown()) && !DefaultSpellWillBeNegated(c) &&
                     CanAttemptApplied(c))) return null;
-            return choices.FirstOrDefault(c => c.Location == CardLocation.MonsterZone && c.IsCode(CardId.HopeHarbinger) &&
-                !DefaultCheckWhetherCardIsNegated(c) && !spentSpellNegates.Contains(c));
+            return choices.FirstOrDefault(CanAbsorbSpell);
         }
 
         private bool VeloxTarget(ClientCard c)
@@ -1552,6 +1601,7 @@ namespace WindBot.Game.AI.Decks
             // The Applied excavation happens before its Fusion hits the field.
             // COMPREX needs a later excavation to clear a board.
             bool sweep = source != CardId.Applied && CanPrepareComprex(source == CardId.Report);
+            if (source == CardId.Report && CanFuseForSweep()) sweep = true;
             if (source == CardId.Daneen && squadForComprex != null &&
                 CanLeaveSquad(Duel.GetCurrentSolvingChainInfo().RelatedCard, squadForComprex)) sweep = true;
             int primary = CardId.Allos;
@@ -1768,6 +1818,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Daneen && hint == HintMsg.AddToHand)
             {
+                if (!Hand(CardId.Squad) && CanSearchForSweep())
+                    return Prefer(cards, min, max, CardId.Squad, CardId.Partner);
                 if (partnerActivated && Field(CardId.Partner) && CanRecoverThroughChairman())
                     return Prefer(cards, min, max, CardId.Chairman, CardId.Squad, CardId.Partner);
                 if (RecruitedBeforeNormal())
@@ -1786,6 +1838,8 @@ namespace WindBot.Game.AI.Decks
             }
             if ((source == CardId.Evolved || source == CardId.Selande) && hint == HintMsg.AddToHand)
             {
+                if (source == CardId.Evolved && !HaveBackrow(CardId.Report) && CanUseSweepSpell() && CanFuseForSweep())
+                    return Prefer(cards, min, max, CardId.Report, CardId.Applied, CardId.Partner);
                 if (!appliedActivated && !HaveBackrow(CardId.Applied) && CanExcavate())
                 {
                     // Partner revives the Normal Summoned Daneen for its unused
