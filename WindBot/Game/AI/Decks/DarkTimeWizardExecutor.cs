@@ -53,6 +53,8 @@ namespace WindBot.Game.AI.Decks
             // Other card references
             public const int Sheep = 3129528; // Sacrificial Sheep Token
             public const int LovelyLabrynth = 2347656; // Lovely Labrynth of the Silver Castle
+            public const int NightmarePain = 65261141; // Nightmare Pain
+            public const int PhantomOfYubel = 80453041; // Phantom of Yubel
         }
 
         // Dark Time Wizard registers each mode separately when its option is selected.
@@ -125,7 +127,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Queen, ContactQueen);
             AddExecutor(ExecutorType.Summon, CardId.Rocket, () => !Field(CardId.Rocket));
             AddExecutor(ExecutorType.Summon, CardId.Fisherman, () => (!Field(CardId.Panther) && !Field(CardId.Rocket)
-                && !Field(CardId.Knight)) || (Field(CardId.Rocket) && !_queenSummoned
+                && !Field(CardId.Knight) && !ForcedFishermanAttack()) || (Field(CardId.Rocket) && !_queenSummoned
                     && CanRecoverBattleLast() && Bot.HasInExtra(CardId.Queen)
                     && !DefaultCheckWhetherCardIdIsNegated(CardId.Queen)));
             AddExecutor(ExecutorType.Summon, CardId.Knight, () => Field(CardId.Wizard) && !_knightSearch);
@@ -742,6 +744,20 @@ namespace WindBot.Game.AI.Decks
                 ChainInfo next = Duel.CurrentChainInfo[chainIndex - 2];
                 if (next.ActivatePlayer == 0 && next.IsActivateCode(CardId.Sleepy)) SelectSheepCount(chainIndex - 2);
             }
+        }
+
+        private bool ForcedFishermanAttack()
+        {
+            // With no partner or other play, summoning Fisherman forces a
+            // losing attack. Pain reflects the damage and Phantom survives.
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
+                && Bot.GetMonsterCount() == 0 && Enemy.GetMonsterCount() == 1
+                && Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.NightmarePain))
+                && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && !c.IsDisabled()
+                    && c.IsCode(CardId.PhantomOfYubel) && c.Attack < Card.Attack)
+                && !Bot.Hand.Any(c => c != Card && c.IsMonster())
+                && !Duel.MainPhase.SpecialSummonableCards.Any()
+                && Duel.MainPhase.ActivableCards.All(c => c.IsCode(CardId.Dice));
         }
 
         private bool NormalRocketBeforeWizard()

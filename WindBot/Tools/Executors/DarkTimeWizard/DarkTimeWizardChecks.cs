@@ -4801,6 +4801,74 @@ internal sealed class DarkTimeWizardChecks
         _duel.ChainTargets.Add(pick);
     }
 
+    private enum FishermanOpening
+    {
+        Reflected, Defence, MissingPain, Ordinary, DisabledPain, CoveredPain, UnknownSet,
+        NoBattle, Main2, OwnMonster, HandPartner, Duster
+    }
+
+    private void FishermanUnderPain(FishermanOpening line)
+    {
+        // Turn two, apain42 #9. The host still offers End until Fisherman is summoned.
+        var fisherman = Place(Fisherman, CardLocation.Hand);
+        Place(Dice, CardLocation.Hand, 1);
+        Place(Dice, CardLocation.Hand, 2);
+        Place(24224830, CardLocation.Hand, 3);
+        Place(Box, CardLocation.Hand, 4);
+        Place(line == FishermanOpening.HandPartner ? RedEyes :
+            line == FishermanOpening.Duster ? Duster : Box, CardLocation.Hand, 5);
+        var foe = Place(line == FishermanOpening.Ordinary ? Rocket : 80453041, CardLocation.MonsterZone, 2, 1);
+        if (line == FishermanOpening.Defence) foe.Position = (int)CardPosition.FaceUpDefence;
+        if (line != FishermanOpening.MissingPain)
+        {
+            var pain = Place(line == FishermanOpening.UnknownSet ? 0 : 65261141, CardLocation.SpellZone, 2, 1);
+            pain.Position = (int)(line == FishermanOpening.CoveredPain || line == FishermanOpening.UnknownSet
+                ? CardPosition.FaceDown : CardPosition.FaceUp);
+            if (line == FishermanOpening.DisabledPain) Set(pain, "Disabled", 1);
+        }
+        if (line == FishermanOpening.OwnMonster)
+            Place(RedEyes, CardLocation.MonsterZone).Position = (int)CardPosition.FaceUpDefence;
+        if (line == FishermanOpening.Main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+
+        var main = RocketMenu(Bot.Hand.Where(c => c.IsCode(Dice, Duster)), fisherman);
+        main.CanBattlePhase = line != FishermanOpening.NoBattle && line != FishermanOpening.Main2;
+        if (line == FishermanOpening.Duster) main.ActivableDescs[2] = 0;
+        var action = _ai.OnSelectIdleCmd(main);
+        if (line == FishermanOpening.Duster)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index].IsCode(Duster),
+                "remove Nightmare Pain with the offered Duster first");
+            return;
+        }
+        if (line != FishermanOpening.Reflected)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index] == fisherman,
+                "preserve Fisherman's normal summon under " + line);
+            return;
+        }
+
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index].IsCode(Box),
+            "set Box before exposing a lone Fisherman to Nightmare Pain and attack-position Phantom");
+        int slot = 0;
+        while (action.Action == MainPhaseAction.MainAction.SetSpell && slot < 5)
+        {
+            var set = main.SpellSetableCards[action.Index];
+            Bot.Hand.Remove(set);
+            set.Location = CardLocation.SpellZone;
+            set.Position = (int)CardPosition.FaceDown;
+            set.Sequence = slot;
+            Bot.SpellZone[slot++] = set;
+            main = RocketMenu(Bot.Hand.Where(c => c.IsCode(Dice)), fisherman);
+            action = _ai.OnSelectIdleCmd(main);
+        }
+        Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && Bot.Hand.Contains(fisherman),
+            "keep Fisherman through the remaining sets and end before the forced attack");
+    }
+
     private void BattleFishermanTarget(bool knight, bool reverse)
     {
         // double37 #124 and double36 #106. Exceed and Rocket are active.
@@ -5432,6 +5500,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().GraveDiceControl(Exceed);
         new DarkTimeWizardChecks().GraveDiceControl(0);
         new DarkTimeWizardChecks().HandDiceBoost();
+        foreach (FishermanOpening line in Enum.GetValues(typeof(FishermanOpening)))
+            new DarkTimeWizardChecks().FishermanUnderPain(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
