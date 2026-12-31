@@ -2468,6 +2468,23 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        private bool DrawBeforeHypernova()
+        {
+            // A sweep before the idle window takes both materials.
+            // A draw at CL2 may miss its summon, but stays in hand.
+            if (!_stockMoon || !CanAttack || !OpponentLink || !CanDraw || !Effect(2) ||
+                Card.Controller != 0 || !Card.IsFaceup() || Bot.Hand.Count != 0 ||
+                _knownTop != 0 || Duel.CurrentChainInfo.Count != 1)
+                return false;
+            var pair = LevelSevens();
+            if (pair.Count != 2 || !pair.Contains(Card) || !pair.Any(c => c.IsCode(CardId.Carol)))
+                return false;
+            ChainInfo sweep = Duel.CurrentChainInfo[0];
+            return sweep.ActivatePlayer == 1 && sweep.ActivateLocation == CardLocation.MonsterZone &&
+                sweep.IsActivateCode(CardId.Hypernova) && sweep.ActivateDescription == Util.GetStringId(CardId.Hypernova, 0) &&
+                Enemy.GetFaceupMonsters().Any(c => c == sweep.RelatedCard && !c.IsDisabled());
+        }
+
         private bool CieloEffect()
         {
             if (!Ready())
@@ -2477,7 +2494,7 @@ namespace WindBot.Game.AI.Decks
                 if (Effect(2) && !IdleWindow() && Card.Controller == 0 && Card.IsFaceup() &&
                     Bot.GetFaceupMonsters().Contains(Card) && ProtectCieloPair())
                     return false;
-                return DrawWindow();
+                return DrawBeforeHypernova() || DrawWindow();
             }
             if (Card.Location != CardLocation.Hand || StopHandSummons())
                 return false;

@@ -4706,6 +4706,48 @@ internal static class RaiseMoonChecks
         Check("The conservative branch commits only the available pair", pair.Contains(one) && pair.Contains(two));
     }
 
+    private static void CieloBeforeSweep()
+    {
+        const int nova = 30698243;
+        foreach (string state in new[] { "live", "other", "negated", "disabled", "hand", "no pair",
+            "different effect", "Droll", "another chain", "last card", "enemy turn", "second main", "third body" })
+        {
+            Start();
+            duel.Turn = 2;
+            if (state == "enemy turn")
+                duel.Player = 1;
+            if (state == "second main")
+                duel.Phase = DuelPhase.Main2;
+            if (state == "Droll")
+            {
+                Link(Card(Droll, CardLocation.Hand, 1), 0);
+                Finish();
+            }
+            if (state == "last card")
+                while (bot.Deck.Count > 1)
+                    bot.Deck.RemoveAt(bot.Deck.Count - 1);
+            if (state == "hand")
+                bot.Hand.Add(Card(Sharna, CardLocation.Hand));
+            var boss = Monster(state == "other" ? 29053656 : nova, 0, 1);
+            var cielo = Monster(Cielo, 1);
+            if (state != "no pair")
+                Monster(Carol, 0);
+            if (state == "third body")
+                Monster(Sharna, 2);
+            if (state == "negated")
+                Disable(boss);
+            if (state == "disabled")
+                Disable(cielo);
+            if (state == "another chain")
+                Link(Card(Sharna, CardLocation.Hand), 2);
+            Link(boss, state == "different effect" ? 1 : 0);
+            Check("Cielo answers the early sweep " + state,
+                ai.OnSelectChain(new[] { cielo }, new[] { Desc(Cielo, 2) }, new[] { false }, 0) ==
+                    (state == "live" ? 0 : -1));
+            Check("Cielo queues no payment " + state, !ai.HaveSelectedCards());
+        }
+    }
+
     private static void JackpotBeforeCieloDraw()
     {
         const int quetz = 29053656, zone = 50056656, nova = 30698243, rda = 70902743;
@@ -6382,6 +6424,7 @@ internal static class RaiseMoonChecks
         CompetingSwordDraws();
         PlannerIsolation();
         JackpotBeforeCieloDraw();
+        CieloBeforeSweep();
         JackpotBattleForZeus();
         SqueezeAfterDeployment();
         DelayedChoices();
