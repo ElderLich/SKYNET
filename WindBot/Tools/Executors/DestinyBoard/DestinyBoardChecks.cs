@@ -7620,6 +7620,229 @@ internal static class DestinyBoardChecks
         });
     }
 
+    // Main list only. The masked Set occupies S4 throughout the searches.
+    private static Fixture NecrofearPairField(bool afterKa)
+    {
+        var f = CharityField();
+        f.Bot.LifePoints = 8000;
+        f.Duel.Fields[1].SpellZone[4] = new ClientCard(0, CardLocation.SpellZone, 4,
+            (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        f.Add(90249149, CardLocation.MonsterZone, 0, 0); // Ruler overframe
+        f.Add(Board, CardLocation.Hand);
+        f.Add(LetterL, CardLocation.Hand);
+        f.Add(Wave, CardLocation.Removed);
+        foreach (int id in new[] { Charity, Charity, Charity, Pot, Pot, Mastery, Mastery, Reborn, Camouflage, Ruler, Ka })
+            f.Add(id, CardLocation.Grave);
+        f.Add(Malice, afterKa ? CardLocation.Hand : CardLocation.Grave);
+        f.Add(Doomdog, afterKa ? CardLocation.Grave : CardLocation.Hand);
+        if (afterKa)
+        {
+            f.Add(Ka, CardLocation.MonsterZone, 0, 2);
+            f.Add(Shield, CardLocation.Grave);
+            f.Add(Zorc, CardLocation.Grave);
+        }
+        else f.Add(Ka, CardLocation.Hand);
+        return f;
+    }
+
+    private static void NecrofearPair()
+    {
+        Run("Resolving Zorc retains Dog and Ka and takes original Necrofear for the open attack", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = NecrofearPairField(false);
+                var zorc = f.Add(Zorc, CardLocation.Hand);
+                var shield = f.Add(Shield, CardLocation.Hand);
+                Require(f.Activate(zorc, 0), "Zorc declined the live hand search");
+                var costs = f.Bot.Hand.Where(c => c != zorc).ToArray();
+                if (reverse) Array.Reverse(costs);
+                Is(f.Select(HintMsg.Discard, costs), shield, "Spent a required starter or Board piece");
+                f.Move(zorc, CardLocation.Grave);
+                f.Move(shield, CardLocation.Grave);
+                f.EndChain(resolve: link =>
+                {
+                    var original = Card(Necrofear, CardLocation.Deck);
+                    var options = new[] { Card(Zorc, CardLocation.Deck), original, Card(Curse, CardLocation.Deck) };
+                    if (reverse) Array.Reverse(options);
+                    Is(f.Select(HintMsg.AddToHand, options), original, "Searched a second Zorc instead of original Necrofear");
+                });
+                Require(f.Queued == 0, "Zorc left a selector");
+            }
+        });
+        Run("Zorc keeps its ordinary search outside a payable battle finish", () =>
+        {
+            foreach (string state in new[] { "no battle", "MP2", "one defender", "Swords", "Spoofing", "board progress",
+                "Iron Wall", "Necrovalley", "Lancea", "missing Dog", "missing Ka", "Tour", "Rhino", "Ruler in hand",
+                "two stable Fiends", "no Curse", "no original", "already enough", "not enough" })
+            {
+                var f = NecrofearPairField(false);
+                if (state == "no battle" || state == "MP2") f.Duel.MainPhase.CanBattlePhase = false;
+                if (state == "MP2") f.Duel.Phase = DuelPhase.Main2;
+                if (state == "one defender") f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                if (state == "Spoofing") f.Add(53936268, CardLocation.SpellZone, 1);
+                if (state == "Swords") f.Add(Swords, CardLocation.SpellZone, 1);
+                if (state == "board progress")
+                {
+                    f.Add(Board, CardLocation.SpellZone);
+                    f.Add(LetterI, CardLocation.SpellZone);
+                }
+                if (state == "Iron Wall") f.Add(30459350, CardLocation.SpellZone);
+                if (state == "Necrovalley") f.Add(47355498, CardLocation.SpellZone, 0, 5);
+                if (state == "Lancea")
+                {
+                    var lancea = f.Add(34267821, CardLocation.Hand, 1);
+                    f.Announce(lancea, 1);
+                    f.Move(lancea, CardLocation.Grave);
+                    f.EndChain();
+                }
+                if (state == "missing Dog") f.Move(f.Bot.Hand.Single(c => c.Id == Doomdog), CardLocation.Removed);
+                if (state == "missing Ka") f.Move(f.Bot.Hand.Single(c => c.Id == Ka), CardLocation.Removed);
+                if (state == "Rhino") f.Add(Rhino, CardLocation.Hand);
+                if (state == "Tour") f.Add(Tour, CardLocation.Hand);
+                if (state == "Ruler in hand")
+                {
+                    f.Move(f.Bot.Graveyard.Single(c => c.Id == Ruler), CardLocation.Hand);
+                    f.Add(Rhino, CardLocation.Grave);
+                }
+                if (state == "two stable Fiends") f.Move(f.Bot.Graveyard.Single(c => c.Id == Ka), CardLocation.Removed);
+                if (state == "already enough") f.Duel.Fields[1].LifePoints = 7400;
+                if (state == "not enough") f.Duel.Fields[1].LifePoints = 10300;
+                var zorc = f.Add(Zorc, CardLocation.Hand);
+                f.Announce(zorc, 0);
+                f.Move(zorc, CardLocation.Grave);
+                f.Add(Shield, CardLocation.Grave);
+                var spare = Card(Zorc, CardLocation.Deck);
+                var options = new List<ClientCard> { spare };
+                if (state == "no original") f.Add(Necrofear, CardLocation.Removed);
+                else options.Add(Card(Necrofear, CardLocation.Deck));
+                if (state == "no Curse") f.Add(Curse, CardLocation.Removed);
+                else options.Add(Card(Curse, CardLocation.Deck));
+                f.EndChain(resolve: link => Is(f.Select(HintMsg.AddToHand, options.ToArray()), spare,
+                    "Overrode Zorc with " + state));
+                Require(f.Queued == 0, "Left a selector with " + state);
+            }
+        });
+        Run("Mandatory Octhros rechecks the attack and the held original before taking Curse", () =>
+        {
+            foreach (string state in new[] { "open", "reverse", "new blocker", "lost Ka", "lost original", "lost battle", "revived Ka" })
+            {
+                var f = NecrofearPairField(true);
+                var original = f.Add(Necrofear, CardLocation.Hand);
+                if (state == "new blocker") f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                if (state == "revived Ka")
+                {
+                    f.Duel.Fields[1].LifePoints = 10400;
+                    f.Bot.MonsterZone[2].LastLocation = CardLocation.Grave;
+                    Set(f.Bot.MonsterZone[2], "Attack", 3400);
+                }
+                if (state == "lost Ka") f.Move(f.Bot.MonsterZone[2], CardLocation.Removed);
+                if (state == "lost original") f.Move(original, CardLocation.Removed);
+                if (state == "lost battle") f.Duel.MainPhase.CanBattlePhase = false;
+                var dog = f.Bot.Graveyard.Single(c => c.Id == Doomdog);
+                f.Duel.LastChainLocation = CardLocation.Grave;
+                f.AI.OnChaining(dog, 0);
+                f.AppendChain(dog, 0);
+                var spare = Card(Zorc, CardLocation.Deck);
+                var curse = Card(Curse, CardLocation.Deck);
+                var options = state == "reverse" ? new[] { curse, spare } : new[] { spare, curse };
+                f.EndChain(resolve: link => Is(f.Select(HintMsg.AddToHand, options),
+                    state == "open" || state == "reverse" ? curse : spare, "Wrong Octhros search with " + state));
+                Require(f.Queued == 0, "Octhros left a selector");
+            }
+        });
+        Run("Defer Phoenix and Muckraker only for an offered hand summon with live Curse", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            foreach (string state in new[] { "open", "prior Zorc", "Lancea", "no Curse", "no battle" })
+            {
+                var f = NecrofearPairField(true);
+                var original = f.Add(state == "prior Zorc" ? Zorc : Necrofear, CardLocation.Hand);
+                f.Add(Curse, state == "no Curse" ? CardLocation.Removed : CardLocation.Hand);
+                if (state == "Lancea")
+                {
+                    var lancea = f.Add(34267821, CardLocation.Hand, 1);
+                    f.Announce(lancea, 1);
+                    f.Move(lancea, CardLocation.Grave);
+                    f.EndChain();
+                }
+                var phoenix = f.Bot.ExtraDeck.Single(c => c.Id == Phoenix);
+                var summons = f.Bot.ExtraDeck.Where(c => c.Id == Muckraker).ToList();
+                summons.Add(phoenix);
+                if (state != "prior Zorc" && state != "Lancea") summons.Add(original);
+                var action = MuckrakerMenu(f, reverse, summons.ToArray(), null, state != "no battle");
+                Require(action.Action == MainPhaseAction.MainAction.SpSummon, "Missed a legal summon with " + state);
+                Is(f.Duel.MainPhase.SpecialSummonableCards[action.Index], state == "open" ? original : phoenix,
+                    "Wrong summon priority with " + state);
+                Require(f.Queued == 0, "Summon left a selector");
+            }
+        });
+    }
+
+    private static void NecrofearPairLock()
+    {
+        Run("A resolved Waboku or Threatening Roar stops the attack plan only this turn", () =>
+        {
+            foreach (int id in new[] { 12607053, 36361633 })
+            foreach (string state in new[] { "resolved", "negated", "expired" })
+            {
+                var f = NecrofearPairField(false);
+                var trap = f.Add(id, CardLocation.SpellZone, 1, 3);
+                f.Duel.LastChainLocation = CardLocation.SpellZone;
+                f.AI.OnChaining(trap, 1);
+                f.AppendChain(trap, 0);
+                f.EndChain(state == "negated");
+                f.Move(trap, CardLocation.Grave);
+                if (state == "expired")
+                {
+                    f.Duel.Turn = 3;
+                    f.Duel.Player = 1;
+                    f.AI.OnNewTurn();
+                    f.Duel.Turn = 4;
+                    f.Duel.Player = 0;
+                    f.AI.OnNewTurn();
+                    f.AI.OnNewPhase();
+                    f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+                }
+                var zorc = f.Add(Zorc, CardLocation.Hand);
+                f.Announce(zorc, 0);
+                f.Move(zorc, CardLocation.Grave);
+                f.Add(Shield, CardLocation.Grave);
+                var spare = Card(Zorc, CardLocation.Deck);
+                var original = Card(Necrofear, CardLocation.Deck);
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.AddToHand, spare, original, Card(Curse, CardLocation.Deck)),
+                        state == "resolved" ? spare : original, "Wrong Zorc search with " + state + " trap " + id);
+                });
+                Require(f.Queued == 0, "Held a selector after the trap");
+            }
+        });
+        Run("Lancea chained to mandatory Doomdog changes only the live Curse follow-up", () =>
+        {
+            foreach (bool negated in new[] { false, true })
+            {
+                var f = NecrofearPairField(true);
+                f.Add(Necrofear, CardLocation.Hand);
+                var dog = f.Bot.Graveyard.Single(c => c.Id == Doomdog);
+                f.Duel.LastChainLocation = CardLocation.Grave;
+                f.AI.OnChaining(dog, 0);
+                f.AppendChain(dog, 0);
+                var lancea = f.Add(34267821, CardLocation.Hand, 1);
+                f.Announce(lancea, 1);
+                f.Move(lancea, CardLocation.Grave);
+                var spare = Card(Zorc, CardLocation.Deck);
+                var curse = Card(Curse, CardLocation.Deck);
+                f.EndChain(negated, link =>
+                {
+                    if (link == 1) Is(f.Select(HintMsg.AddToHand, spare, curse), negated ? curse : spare,
+                        "Ignored the current resolution of Lancea");
+                });
+                Require(f.Queued == 0, "Lancea left a selector");
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -7691,6 +7914,11 @@ internal static class DestinyBoardChecks
         ShieldForCombinedPressure();
         ShieldWithOneGuide(standard);
         ShieldGuidePublicLimits();
+        if (!standard)
+        {
+            NecrofearPair();
+            NecrofearPairLock();
+        }
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },

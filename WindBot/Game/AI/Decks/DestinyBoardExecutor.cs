@@ -82,6 +82,8 @@ namespace WindBot.Game.AI.Decks
             public const int Hexstia = 1508649; // Altergeist Hexstia
             public const int GravityBind = 85742772; // Gravity Bind
             public const int MaskOfTheAccursed = 56948373; // Mask of the Accursed
+            public const int Waboku = 12607053; // Waboku
+            public const int ThreateningRoar = 36361633; // Threatening Roar
             public const int MessengerOfPeace = 44656491; // Messenger of Peace
             public const int TheDarkDoor = 30606547; // The Dark Door
             public const int GhostrickMansion = 99795159; // Ghostrick Mansion
@@ -107,6 +109,7 @@ namespace WindBot.Game.AI.Decks
         private bool _kaLock;
         private bool _noDirectAttack;
         private bool _normalUsed;
+        private bool _battleFinishBlocked;
         private bool _intentionalRulerDestruction;
         private ClientCard _zorcSelected;
         private ChainInfo _waveRevival;
@@ -1289,9 +1292,70 @@ namespace WindBot.Game.AI.Decks
             if (observed.Board && observed.Letters >= 2) score -= 20;
             return score > 0 && (best == null || score > best.Score) ? new MaterialPlan(id, chosen, score) : best;
         }
+        // With Ruler in attack position, Octhros can supply Curse after
+        // Ka destroys it. Count the two Necrofears only if both are needed.
+        // Recompute on the search and summon offers after each interruption.
+        private bool NecrofearPairLethal(bool beforeKa)
+        {
+            if (_battleFinishBlocked || Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1
+                || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || LetterCount != 0 || HasBoard
+                || FreeMonsters < (beforeKa ? 3 : 2) || Bot.GetMonsterCount() != (beforeKa ? 1 : 2)
+                || !HasMonster(CardId.Ruler) || HasHand(CardId.Ruler)
+                || Bot.GetMonsters().Any(c => !c.IsFaceup() || !c.IsAttack() || c.Attacked)
+                || Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled())
+                || Used(CardId.Curse, 0) || DefaultCheckWhetherCardIdIsNegated(CardId.Curse)
+                || GraveLocked() || SkillDrainActive() || DefaultCheckWhetherNumber41IsActive()
+                || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                || resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Bot.Banished.Count(c => c.IsFaceup() && IsFiend(c)) >= 3
+                || HasHand(CardId.SpiralWave) && LiveWaveDiscard()) return false;
+            // Do not count a Spirit that could recover after Zorc's cost.
+            if (Bot.Graveyard.Count(c => IsFiend(c) && (!beforeKa
+                || c.Id != CardId.Malice && c.Id != CardId.Banishment)) < 3) return false;
+            NamedCard original = NamedCard.Get(CardId.Necrofear), curse = NamedCard.Get(CardId.Curse);
+            if (original == null || curse == null) return false;
+            int extra = original.Attack;
+            if (beforeKa)
+            {
+                ClientCard ka = Bot.Hand.FirstOrDefault(c => c.Id == CardId.KaDiabound);
+                if (ka == null || ka.Data == null || DefaultCheckWhetherCardIsNegated(ka)
+                    || _normalUsed || !HasHand(CardId.Octhros) || HasHand(CardId.TourGuide) || HasHand(CardId.Rhino)
+                    || HasHand(CardId.Necrofear) || HasHand(CardId.Curse)
+                    || Used(CardId.KaDiabound, 0) || Used(CardId.Octhros, 0)
+                    || DefaultCheckWhetherCardIdIsNegated(CardId.Octhros)
+                    || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)) return false;
+                extra += ka.Data.Attack;
+            }
+            else
+            {
+                // A revived Ka can lose ATK when Necrofear banishes its cost.
+                ClientCard ka = Bot.GetMonsters().FirstOrDefault(c => c.Id == CardId.KaDiabound);
+                if (ka == null || ka.Data == null || ka.LastLocation == CardLocation.Grave
+                    || ka.Attack != ka.Data.Attack || !HasHand(CardId.Necrofear)) return false;
+            }
+            return !HasDirectLethal(extra) && HasDirectLethal(extra + curse.Attack);
+        }
+        private ClientCard NecrofearPairSearch(IList<ClientCard> cards, int source)
+        {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(source)
+                || Duel.IsCurrentSolvingChainNegated() || !DefaultCheckWhetherBotCanSearch()
+                || cards.Any(c => c.Controller != 0 || c.Location != CardLocation.Deck)) return null;
+            if (source == CardId.Zorc && link.ActivateLocation == CardLocation.Hand
+                && link.ActivateDescription == Util.GetStringId(CardId.Zorc, 0)
+                && cards.Any(c => c.Id == CardId.Curse) && NecrofearPairLethal(true))
+                return cards.FirstOrDefault(c => c.Id == CardId.Necrofear);
+            if (source == CardId.Octhros && link.ActivateLocation == CardLocation.Grave
+                && !HasHand(CardId.Curse) && NecrofearPairLethal(false))
+                return cards.FirstOrDefault(c => c.Id == CardId.Curse);
+            return null;
+        }
         private bool ExtraSummon()
         {
             if (Card.Location != CardLocation.Extra || HasDirectLethal() || CamouflageLethal()) return false;
+            if ((Card.Id == CardId.Phoenix || Card.Id == CardId.Muckraker) && HasHand(CardId.Curse)
+                && Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == CardId.Necrofear && c.Location == CardLocation.Hand)
+                && NecrofearPairLethal(false)) return false;
             if (_failedExtraSummons.Contains(Card.Id)) return false;
             if (Card.Id == CardId.Machinex && Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1
                 && Bot.GetMonsters().Any(c => c.Id == CardId.Darius && !c.Attacked && Enemy.GetMonsters().Any(d => CanUseDariusBattle(c, d)))) return false;
@@ -1831,6 +1895,11 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, cards.OrderByDescending(MillScore), min, max, cancelable, false);
             if (source == CardId.Cherubini)
                 return Pick(cards, cards.OrderBy(c => c.Controller == 0 && c.Id == CardId.Cherubini ? 0 : 1), min, max, cancelable, false);
+            if ((source == CardId.Zorc || source == CardId.Octhros) && hint == HintMsg.AddToHand && min == 1 && max == 1)
+            {
+                ClientCard pick = NecrofearPairSearch(cards, source);
+                if (pick != null) return new List<ClientCard> { pick };
+            }
             if (source == CardId.Octhros || source == CardId.Sentence || source == CardId.Dharc && hint == HintMsg.AddToHand)
                 return Pick(cards, cards.OrderByDescending(SearchScore), min, max, cancelable, source == CardId.Sentence);
             if (source == CardId.Zorc)
@@ -1998,6 +2067,9 @@ namespace WindBot.Game.AI.Decks
         {
             ChainInfo chain = chainIndex > 0 && chainIndex <= Duel.CurrentChainInfo.Count ? Duel.CurrentChainInfo[chainIndex - 1] : null;
             if (chain == _waveRevival) _waveRevival = null;
+            if (chain != null && chain.ActivatePlayer == 1 && !Duel.NegatedChainIndexList.Contains(chainIndex)
+                && chain.IsActivateCode(CardId.Waboku, CardId.ThreateningRoar))
+                _battleFinishBlocked = true;
             if (chain != null && chain.ActivatePlayer == 0 && !Duel.NegatedChainIndexList.Contains(chainIndex))
             {
                 if (chain.ActivateId == CardId.Muckraker) _fiendLock = true;
@@ -2089,6 +2161,7 @@ namespace WindBot.Game.AI.Decks
             _temporaryControl.Clear();
             _materials.Clear();
             _normalUsed = false;
+            _battleFinishBlocked = false;
             _fiendLock = false;
             _kaLock = false;
             _noDirectAttack = false;
