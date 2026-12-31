@@ -95,6 +95,9 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _cookyDefender;
         private int _cookyDefense;
         private bool _setByCooky;
+        private readonly Dictionary<ClientCard, int> _pairDefense = new Dictionary<ClientCard, int>();
+        private readonly HashSet<ClientCard> _pairFlips = new HashSet<ClientCard>();
+        private bool _pairSolved;
 
         public YummyExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -147,6 +150,7 @@ namespace WindBot.Game.AI.Decks
                 && Bot.GetFaceupMonsters().Where(c => c != _noDirectAttack && c.IsAttack())
                     .Sum(c => c.GetAttackPower()) >= Enemy.LifePoints);
             AddExecutor(ExecutorType.GoToBattlePhase, () => Duel.Phase == DuelPhase.Main1 && KeepSnatchyAfterFour());
+            AddExecutor(ExecutorType.GoToBattlePhase, BattleAfterTwoFlips);
             AddExecutor(ExecutorType.GoToBattlePhase, () => OwnMain() && Duel.Phase == DuelPhase.Main1
                 && Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == CardId.LittleKnight)
                 && CookyBattlePair(Bot.GetFaceupMonsters()));
@@ -213,6 +217,9 @@ namespace WindBot.Game.AI.Decks
             bool negated = Duel.IsCurrentSolvingChainNegated();
             if (negated)
                 Retire(true);
+            if (link.IsActivateCode(CardId.CookyWay))
+                _pairSolved = !negated && _pairFlips.Count == 2 && link.Targets.Count == 2
+                    && link.Targets.All(_pairFlips.Contains);
             if (negated && link.IsActivateCode(CardId.CookyWay))
                 _cookyDefender = null;
             if (link.IsActivateCode(CardId.LittleKnight) && link.ActivateDescription == Util.GetStringId(CardId.LittleKnight, 0) && !negated)
@@ -279,6 +286,7 @@ namespace WindBot.Game.AI.Decks
             _mignonRecycleUsed = _enemyMignonRevivalUsed = false;
             _surpriseOption = 0;
             _noDirectAttack = _battleCooky = _cookyDefender = null;
+            ResetCookyPair();
             _usedTriggers.Clear();
             _returnedWays.Clear();
             _enemyReturnedWays.Clear();
@@ -289,6 +297,8 @@ namespace WindBot.Game.AI.Decks
             int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (card != null)
+                _pairDefense.Remove(card);
             if (card == _cookyDefender)
                 _cookyDefender = null;
             if (card == _battleCooky && (currentControler != 0 || previousLocation != currentLocation
@@ -1777,6 +1787,19 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChaining(int player, ClientCard card)
         {
+            ResetCookyPair();
+            // The public observations precede targeting and both position changes.
+            // Retain only DEF bounds for defenders without a battle or Flip effect.
+            if (player == 0 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
+                && card != null && card.Id == CardId.CookyWay && Enemy.GetFieldCount() == 2)
+            {
+                foreach (ClientCard target in Enemy.GetFaceupMonsters())
+                {
+                    if (target.Data != null && !target.IsMonsterDangerous() && !target.IsMonsterInvincible()
+                        && (target.IsCode(CardId.MoYe, CardId.Longyuan) || target.Data.HasType(CardType.Normal)))
+                        _pairDefense.Add(target, Math.Max(target.Defense, target.Data.Defense));
+                }
+            }
             if (player == 1)
                 Retire(true);
             // Read DEF only while the lone monster is public. Keep this line
@@ -1798,6 +1821,18 @@ namespace WindBot.Game.AI.Decks
         public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
         {
             base.OnPosChange(card, previousPosition, currentPosition);
+            if (card != null && _pairDefense.ContainsKey(card))
+            {
+                ChainInfo flip = Duel.GetCurrentSolvingChainInfo();
+                if (!_pairSolved && (previousPosition & (int)CardPosition.FaceUp) != 0
+                    && currentPosition == (int)CardPosition.FaceDownDefence && flip != null && flip.ActivatePlayer == 0
+                    && flip.IsActivateCode(CardId.CookyWay) && flip.ActivateLocation == CardLocation.MonsterZone
+                    && flip.ActivateDescription == Util.GetStringId(CardId.CookyWay, 0)
+                    && !Duel.IsCurrentSolvingChainNegated() && flip.Targets.Contains(card))
+                    _pairFlips.Add(card);
+                else
+                    _pairDefense.Remove(card);
+            }
             if (card == null || card != _cookyDefender)
                 return;
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
@@ -1812,10 +1847,47 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewPhase()
         {
+            if (Duel.Phase != DuelPhase.BattleStart && Duel.Phase != DuelPhase.BattleStep && Duel.Phase != DuelPhase.Battle)
+                ResetCookyPair();
             Retire(false);
             _battleCooky = null;
             _linkAfterResolution = false;
             base.OnNewPhase();
+        }
+
+        private void ResetCookyPair()
+        {
+            _pairDefense.Clear();
+            _pairFlips.Clear();
+            _pairSolved = false;
+        }
+
+        private bool BattleAfterTwoFlips()
+        {
+            MainPhase main = Duel.MainPhase;
+            if (!_pairSolved || _pairDefense.Count != 2 || !OwnMain() || Duel.Phase != DuelPhase.Main1
+                || main == null || !main.CanBattlePhase || Duel.SolvingChainIndex != 0
+                || !main.SpecialSummonableCards.Any(c => c.Id == CardId.Marcher))
+                return false;
+            return CanClearCookyPair(Bot.GetFaceupMonsters(), Enemy.GetMonsters());
+        }
+
+        // Re-evaluate the offered attackers after the first defender leaves.
+        // Match weaker attacks to lower public DEF to keep the direct finisher.
+        private bool CanClearCookyPair(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            if (!_pairSolved || _directLocked || Duel.Player != 0 || Bot.GetMonsterCount() != 3
+                || !Bot.HasInSpellZone(CardId.Mignon, true, true) || _pairDefense.Count == 0
+                || defenders.Count != _pairDefense.Count || Enemy.GetFieldCount() != defenders.Count
+                || attackers.Count != defenders.Count + 1
+                || !defenders.All(c => _pairDefense.ContainsKey(c) && Enemy.MonsterZone.Contains(c) && c.IsFacedown())
+                || !attackers.All(c => c.IsAttack() && !c.Attacked && c != _noDirectAttack
+                    && c.IsCode(CardId.CookyWay, CardId.Cooky, CardId.Marshmao)))
+                return false;
+            var power = attackers.Select(c => c.GetAttackPower()).OrderBy(x => x).ToList();
+            var defense = _pairDefense.Values.OrderBy(x => x).ToList();
+            return power.Last() >= Enemy.LifePoints && power.First() > defense.First()
+                && power[defense.Count - 1] > defense.Last();
         }
 
         private bool KeepSnatchyAfterFour()
@@ -1858,6 +1930,9 @@ namespace WindBot.Game.AI.Decks
 
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
+            if (CanClearCookyPair(attackers, defenders))
+                return AI.Attack(attackers.OrderBy(c => c.GetAttackPower()).First(),
+                    defenders.OrderBy(c => _pairDefense[c]).First());
             // Clear the known defender with the weaker attacker before S:P
             // consumes both monsters and prevents the remaining direct attack.
             if (defenders.Count == 1 && defenders[0] == _cookyDefender && CookyBattlePair(attackers))

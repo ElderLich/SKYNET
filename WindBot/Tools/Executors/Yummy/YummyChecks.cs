@@ -4670,6 +4670,167 @@ internal static class YummyChecks
         }
     }
 
+    private static void BattleAfterTwoFlips()
+    {
+        int up = (int)CardPosition.FaceUpAttack, down = (int)CardPosition.FaceDownDefence;
+        foreach (string state in new[] { "public", "reverse", "margin", "one LP", "low LP", "only one", "unresolved",
+            "negated", "other effect", "moved", "unknown", "backrow", "new turn", "no battle", "no Marcher", "weaker",
+            "defense", "no Mignon", "live DEF", "printed DEF", "no lethal", "interrupted", "restricted", "not offered",
+            "no targets", "wrong card", "Main2", "lost boost", "opponent response", "new defender", "no fallback" })
+        {
+            Start(CookyWay);
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.LifePoints = state == "one LP" ? 1 : state == "low LP" ? 1699 : state == "margin" ? 1700 : 1900;
+            var enemy = duel.Fields[1];
+            enemy.LifePoints = state == "no lethal" ? 3101 : 3100;
+            var way = bot.MonsterZone[0];
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == CookyWay));
+            if (state != "no Mignon")
+            {
+                bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+                bot.SpellZone[5].Sequence = 5;
+            }
+            var a = enemy.MonsterZone[0] = Card(state == "wrong card" ? 45883110 : 20001443, CardLocation.MonsterZone, 1);
+            var b = enemy.MonsterZone[1] = Card(93490856, CardLocation.MonsterZone, 1);
+            b.Sequence = 1;
+            ObservedStats(a, 1700, state == "live DEF" ? 2500 : 1800);
+            ObservedStats(b, 1200, state == "printed DEF" ? 1000 : 2300);
+            if (state == "unknown")
+            {
+                a.SetId(0);
+                a.Position = down;
+            }
+            Chain(way, state == "other effect" ? 1 : 0);
+            if (state != "no targets")
+            {
+                duel.CurrentChainInfo.Last().Targets.Add(a);
+                duel.CurrentChainInfo.Last().Targets.Add(b);
+            }
+            duel.SolvingChainIndex = 1;
+            foreach (var target in state == "reverse" ? new[] { b, a } : new[] { a, b })
+            {
+                target.Position = down;
+                if (state != "unknown" && (state != "only one" || target == a))
+                    ai.OnPosChange(target, up, down);
+                target.SetId(0);
+                ObservedStats(target, 0, 0);
+            }
+            Finish(state == "negated", state == "unresolved");
+            if (state == "moved")
+            {
+                ai.OnMove(a, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Hand);
+                enemy.MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0, down) { Controller = 1 };
+            }
+            if (state == "backrow")
+                enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, down) { Controller = 1 };
+            if (state == "new turn")
+            {
+                duel.Turn += 2;
+                ai.OnNewTurn();
+            }
+            if (state == "Main2")
+            {
+                duel.Phase = DuelPhase.Main2;
+                ai.OnNewPhase();
+            }
+            if (state == "interrupted")
+            {
+                Chain(Card(14087893, CardLocation.SpellZone, 1), 0);
+                Finish();
+            }
+            if (state == "restricted")
+            {
+                Chain(Card(Surprise, CardLocation.SpellZone), 0);
+                duel.SolvingChainIndex = 1;
+            }
+            var cooky = bot.MonsterZone[3] = Card(Cooky, CardLocation.MonsterZone);
+            var mao = bot.MonsterZone[4] = Card(Marshmao, CardLocation.MonsterZone);
+            cooky.Sequence = 3;
+            mao.Sequence = 4;
+            if (state == "restricted")
+            {
+                ai.OnMove(mao, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+                Finish();
+            }
+            ObservedStats(way, 3100, 0);
+            ObservedStats(cooky, state == "printed DEF" ? 2300 : 2500, 0);
+            ObservedStats(mao, state == "weaker" ? 1800 : 2300, 600);
+            if (state == "defense")
+                mao.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "no fallback")
+                ((System.Threading.CancellationTokenSource)PlannerField("_lifetime")).Cancel();
+            var main = Idle(state != "no battle" && state != "Main2");
+            foreach (int id in new[] { LittleKnight, Masquerena, Elf, Snatchy, Marcher, Sorrowcat, Herald })
+            {
+                if (id == Marcher && state == "no Marcher")
+                    continue;
+                var card = bot.ExtraDeck.First(c => c.Id == id);
+                card.ActionIndex[1] = main.SpecialSummonableCards.Count;
+                main.SpecialSummonableCards.Add(card);
+            }
+            bool expect = state == "public" || state == "reverse" || state == "margin" || state == "not offered"
+                || state == "lost boost" || state == "opponent response" || state == "new defender" || state == "no fallback" || state == "one LP" || state == "low LP";
+            var action = ai.OnSelectIdleCmd(main);
+            if (!expect)
+            {
+                Check(action.Action != MainPhaseAction.MainAction.ToBattlePhase, "leave Marcher available in " + state);
+                continue;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && PlannerCounter("_searchCount") == 0
+                && !ai.HaveSelectedCards(), "take offered battle before Marcher after two flips in " + state);
+            duel.Phase = DuelPhase.BattleStart;
+            ai.OnNewPhase();
+            var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+            foreach (var attacker in state == "reverse" ? new[] { mao, cooky, way } : new[] { way, cooky, mao })
+            {
+                if (state == "not offered" && attacker == mao)
+                    continue;
+                attacker.ActionIndex[1] = battle.AttackableCards.Count;
+                battle.AttackableCards.Add(attacker);
+            }
+            if (state == "opponent response")
+            {
+                Chain(Card(14087893, CardLocation.SpellZone, 1), 0);
+                Finish();
+            }
+            if (state == "lost boost")
+                ObservedStats(mao, 1800, 600);
+            if (state == "new defender")
+                enemy.MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0, down) { Controller = 1 };
+            var first = ai.OnSelectBattleCmd(battle);
+            if (state == "not offered" || state == "lost boost" || state == "opponent response" || state == "new defender")
+            {
+                Check(first.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[first.Index] == way,
+                    "defer to normal legal attacks on divergence in " + state);
+                continue;
+            }
+            Check(first.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[first.Index] == mao
+                && Select(HintMsg.AttackTarget, 1, 1, b, a).Single() == a, "match 2300 against the lower public DEF in " + state);
+            mao.Attacked = true;
+            battle.AttackableCards.Remove(mao);
+            a.Position = (int)CardPosition.FaceUpDefence;
+            ai.OnPosChange(a, down, a.Position);
+            enemy.MonsterZone[0] = null;
+            ai.OnMove(a, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+            foreach (var card in battle.AttackableCards)
+                card.ActionIndex[1] = battle.AttackableCards.IndexOf(card);
+            var second = ai.OnSelectBattleCmd(battle);
+            Check(second.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[second.Index] == cooky
+                && Select(HintMsg.AttackTarget, 1, 1, b).Single() == b, "clear 2300 DEF with Cooky in " + state);
+            cooky.Attacked = true;
+            battle.AttackableCards.Remove(cooky);
+            enemy.MonsterZone[1] = null;
+            ai.OnMove(b, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+            way.ActionIndex[1] = 0;
+            way.CanDirectAttack = true;
+            var direct = ai.OnSelectBattleCmd(battle);
+            Check(direct.Action == BattlePhaseAction.BattleAction.Attack && direct.Index == 0 && ai.OnSelectBattleDirectAttack(),
+                "keep 3100 available for the direct attack in " + state);
+        }
+    }
+
     private static void BattleBeforeLittleKnight()
     {
         const int Aluber = 62962630, Kitt = 45484331, Quem = 45883110, LusterDragon = 11091375;
@@ -5530,6 +5691,7 @@ internal static class YummyChecks
             SimultaneousRemoval();
             BounceAfterCookyWay();
             CookyWayBattleRecovery();
+            BattleAfterTwoFlips();
             BattleBeforeLittleKnight();
             SpareMignonDiscard();
             KeepFourthSummon();
