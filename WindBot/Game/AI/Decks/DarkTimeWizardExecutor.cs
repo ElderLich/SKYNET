@@ -183,18 +183,26 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
-            if (cardId == CardId.Fisherman && Duel.Player == 1 && InBattle()
+            if (cardId == CardId.Fisherman && Duel.Player == 1
                 && !AI.HaveSelectedPosition() && positions.Contains(CardPosition.FaceUpDefence))
             {
-                // Barrier keeps Fisherman from targeting the stronger LIGHT Ritual.
-                // Even a disabled Ritual can still attack.
                 var link = Duel.GetCurrentSolvingChainInfo();
-                if (link != null && link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
-                    && link.IsActivateCode(CardId.Exceed) && !Duel.IsCurrentSolvingChainNegated()
-                    && Bot.GetFaceupMonsters().Any(c => c == link.RelatedCard && c.IsCode(CardId.Exceed) && !c.IsDisabled())
-                    && Enemy.GetFaceupMonsters().Any(ritual => ritual.IsAttack() && !ritual.Attacked
-                        && ritual.Attack > NamedCard.Get(CardId.Fisherman).Attack && BarrierProtects(ritual)))
-                    return CardPosition.FaceUpDefence;
+                if (link != null && link.ActivatePlayer == 0 && !Duel.IsCurrentSolvingChainNegated())
+                {
+                    bool revive = InBattle() && link.ActivateLocation == CardLocation.MonsterZone
+                        && link.IsActivateCode(CardId.Exceed) && Bot.GetFaceupMonsters().Any(c =>
+                            c == link.RelatedCard && c.IsCode(CardId.Exceed) && !c.IsDisabled());
+                    bool fromHand = Duel.Phase == DuelPhase.Draw && link.ActivateLocation == CardLocation.Hand
+                        && link.IsActivateCode(CardId.Fisherman)
+                        && link.ActivateDescription == Util.GetStringId(CardId.Fisherman, 0);
+
+                    // Barrier keeps Fisherman from targeting the stronger LIGHT Ritual.
+                    // Even a disabled Ritual can still attack.
+                    if ((revive || fromHand) && Enemy.GetFaceupMonsters().Any(ritual => ritual.IsAttack()
+                        && !ritual.Attacked && ritual.Attack > NamedCard.Get(CardId.Fisherman).Attack
+                        && (revive || ritual.IsCode((int)Enums.Floodgate.SkullGuardianProtectorOfTheVoicelessVoice))
+                        && BarrierProtects(ritual))) return CardPosition.FaceUpDefence;
+                }
             }
             return base.OnSelectPosition(cardId, positions);
         }

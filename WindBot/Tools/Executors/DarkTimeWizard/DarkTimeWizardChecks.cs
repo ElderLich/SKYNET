@@ -4268,6 +4268,92 @@ internal sealed class DarkTimeWizardChecks
             "no position preference survives the Exceed chain");
     }
 
+    private enum HandFishermanPosition
+    {
+        Draw, Reversed, DisabledGuardian, QueuedAttack, AttackOnly, LoOnly, Main1, OwnDraw,
+        NoLo, DisabledBarrier, Defence, AlreadyAttacked, EqualAttack, Negated, OtherRitual,
+        UnknownDescription, OtherMonster, OtherSource
+    }
+
+    private void FishermanFromHand(HandFishermanPosition line)
+    {
+        const int guardian = 10774240;
+        var attack = CardPosition.FaceUpAttack;
+        var defence = CardPosition.FaceUpDefence;
+        _duel.Player = line == HandFishermanPosition.OwnDraw ? 0 : 1;
+        _duel.Turn = _duel.Player == 0 ? 4 : 3;
+        _duel.Phase = line == HandFishermanPosition.Main1 || line == HandFishermanPosition.LoOnly
+            ? DuelPhase.Main1 : DuelPhase.Draw;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Rocket, CardLocation.MonsterZone, 2);
+        var fish = Place(Fisherman, CardLocation.Hand);
+        var barrier = Place(98477480, CardLocation.SpellZone, 2, 1);
+        var lo = Place(25801745, CardLocation.MonsterZone, 1, 1);
+        lo.Position = (int)defence;
+        if (line == HandFishermanPosition.LoOnly)
+        {
+            // t12 #82. No Ritual has arrived yet. Lo and Prayers are below Fisherman.
+            Chain(lo);
+            var prayers = Place(52472775, CardLocation.Grave, 0, 1);
+            Chain(prayers);
+            Move958(prayers, CardLocation.Removed);
+        }
+        else
+        {
+            var boss = Place(line == HandFishermanPosition.OtherRitual ? 4810828 : guardian, CardLocation.MonsterZone, 3, 1);
+            if (boss.IsCode(guardian)) Set(boss, "Attack", 4100);
+            if (line == HandFishermanPosition.Draw || line == HandFishermanPosition.Reversed)
+            {
+                // t11 #72-74. Guardian stopped Box. Fisherman's delayed trigger starts a fresh chain.
+                var box = Place(Box, CardLocation.SpellZone, 1);
+                var dark = Place(Dark, CardLocation.SpellZone, 2);
+                Chain(box);
+                Chain(boss, guardian * 16 + 1);
+                Chain(dark, Dark * 16);
+                _duel.NegatedChainIndexList.Add(1);
+                End();
+                Move958(box, CardLocation.Grave);
+                Move958(dark, CardLocation.Grave);
+            }
+            if (line == HandFishermanPosition.DisabledGuardian)
+            {
+                Set(boss, "Disabled", 1);
+                Set(boss, "Attack", 2050);
+            }
+            if (line == HandFishermanPosition.NoLo) Move958(lo, CardLocation.Grave);
+            if (line == HandFishermanPosition.DisabledBarrier) Set(barrier, "Disabled", 1);
+            if (line == HandFishermanPosition.Defence) boss.Position = (int)defence;
+            if (line == HandFishermanPosition.AlreadyAttacked) boss.Attacked = true;
+            if (line == HandFishermanPosition.EqualAttack) Set(boss, "Attack", NamedCard.Get(Fisherman).Attack);
+        }
+
+        if (line == HandFishermanPosition.OtherSource)
+            Chain(Place(Robber, CardLocation.SpellZone), Robber * 16);
+        else
+        {
+            if (line == HandFishermanPosition.Draw || line == HandFishermanPosition.Reversed || line == HandFishermanPosition.LoOnly)
+                Check(_ai.OnSelectChain(new[] { fish }, new[] { Fisherman * 16 }, new bool[1], 0) == 0
+                    && !_ai.HaveSelectedCards() && !_ai.HaveSelectedPosition(), "accept Fisherman without queuing a position under " + line);
+            Chain(fish, line == HandFishermanPosition.UnknownDescription ? -1 : Fisherman * 16);
+        }
+        _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        if (line == HandFishermanPosition.Negated) _duel.NegatedChainIndexList.Add(_duel.SolvingChainIndex);
+        if (line == HandFishermanPosition.QueuedAttack) _ai.SelectPosition(attack);
+        var positions = line == HandFishermanPosition.AttackOnly ? new[] { attack }
+            : line == HandFishermanPosition.Reversed || line == HandFishermanPosition.QueuedAttack
+                ? new[] { defence, attack } : new[] { attack, defence };
+        int id = line == HandFishermanPosition.OtherMonster ? Rocket : Fisherman;
+        bool protect = line == HandFishermanPosition.Draw || line == HandFishermanPosition.Reversed
+            || line == HandFishermanPosition.DisabledGuardian;
+        Check(_ai.OnSelectPosition(id, positions) == (protect ? defence : attack) && !_ai.HaveSelectedPosition(),
+            "t11 #74 defend hand Fisherman only against the protected attacking Guardian under " + line);
+        if (!protect) return;
+        End();
+        Check(_ai.OnSelectPosition(Fisherman, new[] { attack, defence }) == attack && !_ai.HaveSelectedPosition(),
+            "no position preference survives the hand summon chain");
+    }
+
     private enum FishermanRevival
     {
         Stock, HandFirst, GraveFirst, HandOnly, GraveOnly, Valley, CrowTakesFish, CrowTakesDragon,
@@ -9345,6 +9431,8 @@ internal sealed class DarkTimeWizardChecks
         CheckFishermanRevival();
         foreach (FishermanPosition line in Enum.GetValues(typeof(FishermanPosition)))
             new DarkTimeWizardChecks().ReviveBehindBarrier(line);
+        foreach (HandFishermanPosition line in Enum.GetValues(typeof(HandFishermanPosition)))
+            new DarkTimeWizardChecks().FishermanFromHand(line);
         CheckTaxFinish();
         CheckRocketFinish();
         CheckQueenFinish();
