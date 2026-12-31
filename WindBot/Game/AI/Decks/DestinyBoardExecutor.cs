@@ -316,6 +316,40 @@ namespace WindBot.Game.AI.Decks
                 && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
                 && !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.ImperialIronWall && !c.IsDisabled());
         }
+        private bool KeepMasteryPaymentForBattle()
+        {
+            if (Card.Location != CardLocation.Hand || Bot.Hand.Count != 2 || !HasBoard || Duel.Player != 0
+                || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase || Enemy.GetFieldCount() != 0
+                || Used(CardId.Ruler, 0) || DefaultCheckWhetherCardIdIsNegated(CardId.Ruler)) return false;
+            ClientCard payment = Bot.Hand.FirstOrDefault(c => c != Card);
+            if (payment == null || payment.Data == null) return false;
+            // After Octhros searches, recheck the real boost and hand offer.
+            if (payment.Id == CardId.Ruler)
+                return MonsterRoom && Duel.MainPhase.ActivableCards.Contains(payment) && HasDirectLethal(payment.Data.Attack);
+
+            // Guide and Octhros make Cherubini. Its Rhino cost supplies the
+            // third Fiend for Ruler and the ATK boost for the last attack.
+            if (payment.Id != CardId.TourGuide || _normalUsed || !Duel.MainPhase.SummonableCards.Contains(payment)
+                || LetterCount >= 3 || FreeMonsters < 2 || LastMessageZoneNeeded(1) || HasMonster(CardId.Ruler)
+                || !Bot.DeckTrackingActive || !Bot.HasInDeck(CardId.Octhros) || !Bot.HasInDeck(CardId.Rhino)
+                || !Bot.HasInDeck(CardId.Ruler) || !DefaultCheckWhetherBotCanSearch() || SkillDrainActive()
+                || DefaultCheckWhetherNumber41IsActive() || DefaultCheckWhetherCardIsNegated(payment)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                || Bot.GetMonsters().Any(c => KaTargetScore(c) > 0)
+                || new[] { CardId.Octhros, CardId.Cherubini, CardId.Rhino }.Any(id => Used(id, 0)
+                    || DefaultCheckWhetherCardIdIsNegated(id))) return false;
+            ClientCard link = Bot.ExtraDeck.FirstOrDefault(c => c.Id == CardId.Cherubini);
+            if (link == null || link.Data == null || !SummonAllowed(link) || _failedExtraSummons.Contains(link.Id)
+                || !HasExtraDestination(link.Id, new ClientCard[0])) return false;
+            NamedCard ruler = NamedCard.Get(CardId.Ruler), rhino = NamedCard.Get(CardId.Rhino);
+            if (ruler == null || rhino == null || HasDirectLethal(ruler.Attack)) return false;
+            // A live Curse can outrank Ruler for Octhros or finish directly
+            // through Mastery without committing the Normal Summon.
+            if (Bot.Banished.Count(IsFiend) >= 3 && (Bot.HasInDeck(CardId.Curse)
+                || Bot.Graveyard.Any(c => c.Id == CardId.Curse && c.Data != null && HasDirectLethal(c.Data.Attack)))) return false;
+            return HasDirectLethal(link.Data.Attack + rhino.Attack + ruler.Attack);
+        }
         private bool MasteryEffect()
         {
             if (Card.Location == CardLocation.Grave)
@@ -323,7 +357,7 @@ namespace WindBot.Game.AI.Decks
                     && (Bot.Graveyard.Concat(Bot.Hand).Any(c => IsBoardPiece(c)
                         && (c.Id != CardId.Board || HasBoard || Bot.Hand.Count(x => x.Id == CardId.Board) > 1))
                         || CanRecycleStrandedBoard()) && Accept(1);
-            if (Used(CardId.Mastery, 0) || Bot.Hand.Count < 2) return false;
+            if (Used(CardId.Mastery, 0) || Bot.Hand.Count < 2 || KeepMasteryPaymentForBattle()) return false;
             if (!DefaultCheckWhetherBotCanSearch() && !Bot.Graveyard.Any(c => c.Id == CardId.Board || IsFiend(c) && Level(c) == 8)) return false;
             return Accept(0);
         }

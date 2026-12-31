@@ -5146,6 +5146,210 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture GuideFinish(int life = 5800, bool curseInGrave = false)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 4;
+        f.Duel.Fields[1].LifePoints = life;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        foreach (int id in new[] { Board, LetterI, LetterL }) f.Add(id, CardLocation.SpellZone);
+        f.Add(Unicorn, CardLocation.MonsterZone, 0, 5);
+        foreach (int id in new[] { Zorc, Mastery, Ruler, Necrofear, Judgment, Sentence })
+            f.Add(id, CardLocation.Grave);
+        foreach (int id in new[] { Banishment, Malice, curseInGrave ? Rhino : Curse })
+            f.Add(id, CardLocation.Removed);
+        f.Add(curseInGrave ? Curse : Zorc, CardLocation.Grave);
+        f.Add(Mastery, CardLocation.Hand);
+        f.Add(Tour, CardLocation.Hand);
+        return f;
+    }
+
+    private static MainPhaseAction GuideCommand(Fixture f, bool battle, bool summon, params ClientCard[] cards)
+    {
+        var main = new MainPhase { CanEndPhase = true, CanBattlePhase = battle };
+        if (summon) main.SummonableCards.Add(f.Bot.Hand.Single(c => c.Id == Tour));
+        foreach (var card in cards)
+        {
+            if (card.Location == CardLocation.Extra)
+            {
+                card.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+                main.SpecialSummonableCards.Add(card);
+                continue;
+            }
+            main.ActivableCards.Add(card);
+            main.ActivableDescs.Add(Desc(card.Id, 0));
+            main.ActivableIndexes.Add(main.ActivableIndexes.Count);
+        }
+        f.Duel.MainPhase = main;
+        return f.AI.OnSelectIdleCmd(main);
+    }
+
+    private static void GuideLethal()
+    {
+        Run("Tour Guide preserves a direct finish through Octhros, the Rhino boost and the Ruler offer", () =>
+        {
+            foreach (string state in new[] { "ordinary", "reverse", "boost negated" })
+            {
+                var f = GuideFinish();
+                var mastery = f.Bot.Hand.Single(c => c.Id == Mastery);
+                var tour = f.Bot.Hand.Single(c => c.Id == Tour);
+                var unicorn = f.Bot.MonsterZone[5];
+                Require(GuideCommand(f, true, true, mastery).Action == MainPhaseAction.MainAction.Summon,
+                    "Mastery consumed the only Guide");
+                f.Move(tour, CardLocation.MonsterZone);
+                Require(f.Activate(tour, 0), "Guide declined Octhros");
+                var dog = Card(Doomdog, CardLocation.Deck);
+                var rhino = Card(Rhino, CardLocation.Deck);
+                var spare = Card(Tour, CardLocation.Deck);
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.SpSummon, rhino, spare, dog), dog, "Guide missed the Ruler search");
+                    f.Move(dog, CardLocation.MonsterZone);
+                    Set(dog, "Disabled", 1);
+                });
+                var cherubini = f.Bot.ExtraDeck.First(c => c.Id == Cherubini);
+                var muck = f.Bot.ExtraDeck.First(c => c.Id == Muckraker);
+                var choice = GuideCommand(f, true, false, muck, cherubini);
+                Require(choice.Action == MainPhaseAction.MainAction.SpSummon && choice.Index == 1,
+                    "Lost the boost to another Link");
+                f.Select(HintMsg.LinkMaterial, 2, 2, dog, tour);
+                f.Move(dog, CardLocation.Grave);
+                f.Move(tour, CardLocation.Grave);
+                Set(dog, "Disabled", 0);
+                Require((unicorn.GetLinkedZones() & (1 << 1)) != 0, "Unicorn did not point to the freed main zone");
+                f.Duel.RemoveCard(CardLocation.Extra, cherubini, 0, f.Bot.ExtraDeck.IndexOf(cherubini));
+                f.Duel.AddCard(CardLocation.MonsterZone, cherubini, 0, 1, cherubini.Position, cherubini.RawId);
+                f.AI.OnMove(cherubini, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+                f.AI.OnSpSummoning();
+                f.AI.OnSpSummoned();
+                f.Announce(dog, 0);
+                var ruler = Card(Ruler, CardLocation.Deck);
+                f.EndChain(resolve: link =>
+                {
+                    var offered = MainDeck.Contains(Ka) ? new[] { Card(Ka, CardLocation.Deck), ruler } : new[] { ruler };
+                    Is(f.Select(HintMsg.AddToHand, offered), ruler, "Octhros missed the live Ruler");
+                    f.Move(ruler, CardLocation.Hand);
+                });
+                var options = new[] { mastery, ruler, cherubini };
+                if (state == "reverse") Array.Reverse(options);
+                choice = GuideCommand(f, true, false, options);
+                Require(choice.Action == MainPhaseAction.MainAction.Activate && options[choice.Index] == cherubini,
+                    "Spent the searched Ruler before the boost");
+                Is(f.Select(HintMsg.ToGrave, spare, rhino), rhino, "Cherubini missed the 1400 ATK boost");
+                f.Move(rhino, CardLocation.Grave);
+                Is(f.Select(HintMsg.Faceup, cherubini), cherubini, "Cherubini missed its boost target");
+                f.Announce(cherubini, 0);
+                f.Target(cherubini);
+                bool negated = state == "boost negated";
+                f.EndChain(negated);
+                if (!negated) Set(cherubini, "Attack", cherubini.Attack + rhino.Data.Attack);
+                Require(f.Activate(rhino, 0), "Rhino did not trigger");
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.ToGrave, spare, Card(Tour, CardLocation.Deck)), spare, "Unexpected Rhino mill");
+                    f.Move(spare, CardLocation.Grave);
+                });
+                options = state == "reverse" ? new[] { ruler, mastery } : new[] { mastery, ruler };
+                choice = GuideCommand(f, true, false, options);
+                Require(choice.Action == MainPhaseAction.MainAction.Activate && options[choice.Index] == (negated ? mastery : ruler),
+                    "Misread the remaining direct damage after " + state);
+                if (negated) continue;
+                f.Announce(ruler, 0);
+                f.EndChain(resolve: link => f.Move(ruler, CardLocation.MonsterZone));
+                Require(unicorn.Attack + cherubini.Attack + ruler.Attack == 6300 && f.Bot.Hand.Contains(mastery)
+                    && GuideCommand(f, true, false, muck).Action == MainPhaseAction.MainAction.ToBattlePhase && f.Queued == 0,
+                    "Spent a required attacker or missed the battle offer");
+            }
+        });
+        Run("Mastery keeps the immediate Ruler or Curse finish and avoids projecting excess damage", () =>
+        {
+            foreach (bool curse in new[] { false, true })
+            foreach (int life in new[] { 4400, 4401, 5000, 5001, 6300, 6301 })
+            {
+                var f = GuideFinish(life, curse);
+                var mastery = f.Bot.Hand.Single(c => c.Id == Mastery);
+                bool guide = life > (curse ? 5000 : 4400) && life <= 6300;
+                var choice = GuideCommand(f, true, true, mastery);
+                Require(choice.Action == (guide ? MainPhaseAction.MainAction.Summon : MainPhaseAction.MainAction.Activate),
+                    "Misread the damage threshold with Curse=" + curse + " and LP=" + life);
+            }
+        });
+        Run("With both Rulers in the graveyard Mastery pays Guide and recovers the live Curse", () =>
+        {
+            var f = GuideFinish(5800, true);
+            f.Add(Ruler, CardLocation.Grave);
+            var mastery = f.Bot.Hand.Single(c => c.Id == Mastery);
+            var guide = f.Bot.Hand.Single(c => c.Id == Tour);
+            var curse = f.Bot.Graveyard.Single(c => c.Id == Curse);
+            Require(GuideCommand(f, true, true, mastery).Action == MainPhaseAction.MainAction.Activate,
+                "Projected an impossible Ruler search from the Deck");
+            f.Move(mastery, CardLocation.SpellZone);
+            mastery.Position = (int)CardPosition.FaceUpAttack;
+            f.Announce(mastery, 0);
+            Is(f.Select(HintMsg.Discard, guide), guide, "Mastery missed the sole payment");
+            f.Move(guide, CardLocation.Grave);
+            f.EndChain(resolve: link =>
+            {
+                var targets = f.Bot.Graveyard.Where(c => c.Id == Ruler || c.Id == Curse || c.Id == Zorc).ToArray();
+                Is(f.Select(HintMsg.AddToHand, targets), curse, "Missed the available recovery");
+                f.Move(curse, CardLocation.Hand);
+            });
+            f.Move(mastery, CardLocation.Grave);
+            Is(ChooseActivation(f, curse), curse, "Did not use the recovered Curse");
+        });
+        Run("Guide needs the real offer, open attack, linked zone, available effects and deck targets", () =>
+        {
+            foreach (string state in new[] { "no summon", "no battle", "backrow", "defender", "S:P", "Droll",
+                "Fiend lock", "blocked zone", "third letter", "no Octhros", "no Rhino", "no Cherubini",
+                "spent Rhino", "spent Ruler", "other payment", "competing Curse" })
+            {
+                var f = GuideFinish();
+                if (state == "backrow") UnknownBackrow(f);
+                if (state == "defender") f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                if (state == "third letter") f.Add(LetterN, CardLocation.SpellZone);
+                if (state == "no Octhros") f.Add(Doomdog, CardLocation.Grave);
+                if (state == "blocked zone")
+                    f.Add(Rhino, CardLocation.MonsterZone, 0, 1).Position = (int)CardPosition.FaceDownDefence;
+                if (state == "no Rhino")
+                    foreach (int id in MainDeck.Where(id => id == Rhino)) f.Add(id, CardLocation.Grave);
+                if (state == "no Cherubini")
+                    foreach (var card in f.Bot.ExtraDeck.Where(c => c.Id == Cherubini).ToArray()) f.Move(card, CardLocation.Grave);
+                if (state == "competing Curse")
+                {
+                    f.Move(f.Bot.Banished.Single(c => c.Id == Curse), CardLocation.Deck);
+                    f.Add(Rhino, CardLocation.Removed);
+                }
+                if (state == "Droll")
+                {
+                    f.Chain(f.Add(94145021, CardLocation.Grave, 1), Desc(94145021, 0));
+                    f.EndChain();
+                }
+                if (state == "S:P" || state == "Fiend lock")
+                {
+                    var link = f.Add(state == "S:P" ? LittleKnight : Muckraker, CardLocation.MonsterZone, 0, 1);
+                    f.Chain(link, Desc(link.Id, 0));
+                    f.EndChain();
+                    f.Move(link, CardLocation.Grave);
+                }
+                if (state == "spent Rhino" || state == "spent Ruler")
+                {
+                    var prior = state == "spent Rhino" ? f.Add(Rhino, CardLocation.Grave)
+                        : f.Bot.Graveyard.First(c => c.Id == Ruler);
+                    if (prior.Id == Ruler) f.Move(prior, CardLocation.Hand);
+                    Require(f.Activate(prior, 0), "Could not spend the previous activation");
+                    f.EndChain(true);
+                    if (prior.Id == Ruler) f.Move(prior, CardLocation.Grave);
+                }
+                var mastery = f.Bot.Hand.Single(c => c.Id == Mastery);
+                if (state == "other payment") f.Add(Rhino, CardLocation.Hand);
+                var action = GuideCommand(f, state != "no battle", state != "no summon", mastery);
+                Require(action.Action == MainPhaseAction.MainAction.Activate && f.Queued == 0,
+                    "Guide displaced Mastery with " + state);
+            }
+        });
+    }
+
     private static void BoardAfterBattle()
     {
         Run("Board stays in hand before combat and is still set after the field is cleared", () =>
@@ -5288,6 +5492,7 @@ internal static class DestinyBoardChecks
         MessageCapacity();
         UnicornPayment();
         StrandedBoard();
+        GuideLethal();
         BoardAfterBattle();
         AbominationBurn();
         if (!standard)
