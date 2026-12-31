@@ -253,28 +253,37 @@ internal static class SpringansChecks
 
     private static void TallyAfterVeiler(string scenario)
     {
-        bool last = scenario == "last" || scenario == "last with spare";
-        bool used = scenario == "spent" || scenario == "reset";
-        int partner = scenario == "Brothers" ? Id.Brothers : Id.Captain;
-        var hand = new[] { Id.Golgonda, Id.Tally, Id.Fraktall, Id.Booty, partner }.ToList();
-        if (last || used) hand.Add(last ? Id.Tally : Id.Golgonda);
+        bool watch = scenario.StartsWith("Watch");
+        bool last = scenario == "last" || scenario == "last with spare" || scenario == "Watch last";
+        bool used = scenario == "spent" || scenario == "reset" || scenario == "Watch spent" || scenario == "Watch reset";
+        int starter = watch ? Id.Watch : Id.Golgonda;
+        int partner = scenario == "Brothers" || watch ? Id.Brothers : Id.Captain;
+        var hand = new[] { starter, Id.Tally, Id.Fraktall, Id.Booty, partner }.ToList();
+        if (last || used) hand.Add(last ? Id.Tally : starter);
         Start(2, hand.ToArray());
         duel.AddCard(CardLocation.Grave, Id.InfiniteImpermanence, 0, 0, (int)CardPosition.FaceUpAttack);
         if (last) LeaveHand(Id.Tally, CardLocation.Grave);
         if (used)
         {
-            ClientCard first = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
-            ResolveSetup(first, 0);
-            duel.RemoveCard(CardLocation.SpellZone, first, 0, 5);
+            int slot = watch ? 0 : 5;
+            ClientCard first = LeaveHand(starter, CardLocation.SpellZone, slot);
+            BeginLink(first, watch ? 0 : Id.Golgonda * 16);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            duel.RemoveCard(CardLocation.SpellZone, first, 0, slot);
             duel.AddCard(CardLocation.Grave, first, 0, bot.Graveyard.Count, first.Position, first.Id);
-            if (scenario == "reset")
+            if (scenario == "reset" || scenario == "Watch reset")
             {
                 duel.Turn = 4;
                 ai.OnNewTurn();
                 ai.OnNewPhase();
             }
         }
-        if (scenario == "no field" || scenario == "last") LeaveHand(Id.Booty, CardLocation.Grave);
+        if (scenario == "Watch empty") bot.SetInitialDeck(new[] { NamedCard.Get(Id.SpringKitt), NamedCard.Get(Id.Tally) });
+        if (scenario == "Watch last") LeaveHand(partner, CardLocation.Grave);
+        if (scenario == "no field" || scenario == "last" || watch && scenario != "Watch with Booty")
+            LeaveHand(Id.Booty, CardLocation.Grave);
         if (scenario == "no field") LeaveHand(Id.Golgonda, CardLocation.Grave);
         if (scenario == "last") LeaveHand(partner, CardLocation.Grave);
         if (scenario == "no host" || scenario == "no Champion")
@@ -306,10 +315,16 @@ internal static class SpringansChecks
         duel.SolvingChainIndex = 1;
         ai.OnChainSolved(1);
         FinishChain();
-        bool hold = scenario == "Brothers" || scenario == "Captain" || scenario == "reset" || scenario == "last with spare";
+        bool hold = scenario == "Brothers" || scenario == "Captain" || scenario == "reset" || scenario == "last with spare"
+            || scenario == "Watch" || scenario == "Watch reset" || scenario == "Watch with Booty" || scenario == "Watch Ash";
         Check(offer(32768) == (hold ? -1 : 0) && !ai.HaveSelectedCards(),
             (hold ? "Save the Tally revival after Veiler" : "Take the immediate Tally search") + ", " + scenario);
         if (!hold || last) return;
+        if (watch)
+        {
+            WatchAfterVeiler(scenario, offer);
+            return;
+        }
         MainPhase menu = Menu();
         if (scenario == "Captain") OfferHandEffect(menu, Id.Golgonda);
         OfferHandEffect(menu, Id.Tally, Id.Tally * 16);
@@ -338,6 +353,35 @@ internal static class SpringansChecks
         ai.OnChainSolved(1);
         FinishChain();
         Check(offer(2129920) == 0 && !ai.HaveSelectedCards(), "Use Tally when Champion has materials, " + scenario);
+    }
+
+    private static void WatchAfterVeiler(string scenario, Func<int, int> offer)
+    {
+        MainPhase search = Menu();
+        if (scenario == "Watch with Booty") OfferHandEffect(search, Id.Booty);
+        OfferHandEffect(search, Id.Tally, Id.Tally * 16);
+        OfferHandEffect(search, Id.Watch);
+        MainPhaseAction moveToWatch = ai.OnSelectIdleCmd(search);
+        Check(moveToWatch.Action == Action.Activate && search.ActivableCards[moveToWatch.Index].Id == Id.Watch,
+            "Use Watch for the field after passing Tally, " + scenario);
+        ClientCard spell = LeaveHand(Id.Watch, CardLocation.SpellZone);
+        if (scenario == "Watch Ash")
+        {
+            NegateWithAsh(spell, 0);
+            duel.RemoveCard(CardLocation.SpellZone, spell, 0, 0);
+            duel.AddCard(CardLocation.Grave, spell, 0, bot.Graveyard.Count, spell.Position, spell.Id);
+            Check(offer(32768) == 0 && !ai.HaveSelectedCards(), "Search immediately with Tally after Ash stops Watch");
+            return;
+        }
+        BeginLink(spell);
+        duel.SolvingChainIndex = 1;
+        ClientCard found = DeckCard(Id.Golgonda);
+        Check(ai.OnSelectCard(new[] { found }, 1, 1, HintMsg.AddToHand, false).Single() == found,
+            "Search the offered Golgonda, " + scenario);
+        duel.AddCard(CardLocation.Hand, found, 0, bot.Hand.Count, found.Position, found.Id);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(offer(32768) == -1 && !ai.HaveSelectedCards(), "Keep Tally through Watch resolution, " + scenario);
     }
 
     private static void GolgondaDiscard(bool spare)
@@ -3574,7 +3618,8 @@ internal static class SpringansChecks
             "revival", "second body", "Ash", "interrupted", "reset" })
             ImpermanenceAfterMaiden(scenario);
         foreach (string scenario in new[] { "Captain", "Brothers", "no field", "spent", "no host", "no Champion",
-            "grave lock", "last", "last with spare", "reset" })
+            "grave lock", "last", "last with spare", "reset", "Watch", "Watch with Booty", "Watch empty",
+            "Watch last", "Watch spent", "Watch reset", "Watch Ash" })
             TallyAfterVeiler(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;

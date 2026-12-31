@@ -1972,9 +1972,12 @@ namespace WindBot.Game.AI.Decks
                 || !Bot.HasInExtra(CardId.Champion) || !Bot.HasInDeck(CardId.SpringKitt)) return false;
             ClientCard fraktall = Body(CardId.Fraktall);
             if (fraktall == null || !fraktall.IsDisabled()) return false;
-            if (!Bot.HasInDeck(CardId.Tally) && !Bot.Hand.Any(c => c != Card && SpringCost.Contains(c.Id))) return false;
-            return Bot.Hand.Any(c => c.IsCode(CardId.Golgonda) && OpensGolgonda(c)
-                && !DefaultCheckWhetherCardIsNegated(c) && !DefaultSpellWillBeNegated(c));
+            // Watch can find the field. Exclude the starter itself when
+            // checking for a spare discard alongside the last Tally.
+            bool replacement = Bot.HasInDeck(CardId.Tally);
+            return Bot.Hand.Any(c => (c.IsCode(CardId.Golgonda) || c.IsCode(CardId.Watch) && !spent.Contains(CardId.Watch))
+                && OpensGolgonda(c) && !DefaultSpellWillBeNegated(c)
+                && (replacement || Bot.Hand.Any(cost => cost != c && cost != Card && SpringCost.Contains(cost.Id))));
         }
 
         private bool TallyEffect()
