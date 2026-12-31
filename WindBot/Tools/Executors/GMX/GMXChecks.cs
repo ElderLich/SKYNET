@@ -5161,6 +5161,69 @@ internal static class GMXChecks
             menu.AttackableCards[action.Index] == evolved, "Use the offered Evolved attack index, window " + window);
     }
 
+    private enum ChairmanSearch
+    {
+        Live, Reverse, AlreadyHeld, AlreadySent, NoSpare, NotOffered, NoReport, NoFusion,
+        WrongChain, WrongEffect, Main2, Nonlethal, SkillDrain, Valley, NotConverted, NoSelande, MatchBoost
+    }
+
+    private static void ChairmanInsteadOfThirdPartner(ChairmanSearch window)
+    {
+        var f = new Fixture(2);
+        f.Bot.LifePoints = window == ChairmanSearch.MatchBoost ? 3100 : 7200;
+        var threat = f.Enemy(6, 64211118);
+        f.Observe(threat, attack: window == ChairmanSearch.Nonlethal ? 7199 : window == ChairmanSearch.MatchBoost ? 3400 : 8000);
+        f.Enemy(2, 21848500);
+        var selande = f.Add(C.Selande, L.Hand);
+        f.Normal(selande, 2);
+        f.Move(selande, L.Removed);
+        var applied = f.Add(C.Applied, L.SpellZone);
+        f.Resolve(applied);
+        f.Add(window == ChairmanSearch.NoSelande ? C.Squad : C.Selande, L.Grave);
+        var paid = f.Add(C.Misc, L.Grave);
+        f.Add(C.Allos, L.MonsterZone, 2);
+        f.End();
+        f.Move(applied, L.Grave);
+        var squad = f.Add(C.Squad, L.MonsterZone, 1);
+        f.Resolve(squad, 1);
+        f.Target(squad);
+        f.Add(C.Misc, L.Grave);
+        if (window != ChairmanSearch.NotConverted) f.ChangeRace(squad);
+        f.End();
+        f.Resolve(paid, 1);
+        f.Move(paid, L.Removed);
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 3);
+        f.End();
+        f.Add(C.Partner, L.Hand);
+        f.Add(window == ChairmanSearch.NoSpare ? C.Selande : C.Partner, L.Hand);
+        if (window == ChairmanSearch.AlreadyHeld) f.Add(C.Chairman, L.Hand);
+        if (window == ChairmanSearch.AlreadySent) f.Add(C.Chairman, L.Grave);
+        if (window == ChairmanSearch.NoReport) for (int i = 0; i < 3; i++) f.Add(C.Report, L.Grave);
+        if (window == ChairmanSearch.NoFusion)
+            foreach (var copy in f.Bot.ExtraDeck.Where(c => c.IsCode(C.Evolved)).ToList()) f.Move(copy, L.Removed);
+        if (window == ChairmanSearch.Main2) f.Duel.Phase = DuelPhase.Main2;
+        if (window == ChairmanSearch.SkillDrain) f.Enemy(1, 82732705, L.SpellZone);
+        if (window == ChairmanSearch.Valley) f.Enemy(5, 47355498, L.SpellZone);
+        if (window == ChairmanSearch.WrongChain) f.Link(daneen);
+        else f.Resolve(daneen, window == ChairmanSearch.WrongEffect ? 1 : 0);
+        var search = f.Card(C.Chairman);
+        var partner = f.Card(C.Partner);
+        var options = new[] { f.Card(C.Selande), search, f.Card(C.Squad), partner }
+            .Where(c => (c != search || window != ChairmanSearch.NotOffered) &&
+                (window != ChairmanSearch.NoSpare || !c.IsCode(C.Selande))).ToArray();
+        if (window == ChairmanSearch.Reverse) Array.Reverse(options);
+        if (window == ChairmanSearch.WrongChain)
+        {
+            Check(f.AI.Executor.OnSelectCard(options, 1, 1, HintMsg.AddToHand, false) == null,
+                "No Chairman search while forming the chain");
+            return;
+        }
+        bool seek = window == ChairmanSearch.Live || window == ChairmanSearch.Reverse;
+        Check(f.Pick(HintMsg.AddToHand, options) == (seek ? search : partner),
+            "Only fetch Chairman in place of a third Partner for live removal, window " + window);
+        f.End();
+    }
+
     private enum ChairmanRevival
     {
         Live, Reordered, Exact, ThreatLeaves, HandOnly, OneTarget, Spent, Called, SkillDrain, NoAttacker,
@@ -5511,6 +5574,8 @@ internal static class GMXChecks
             SquadUnderMaxxC(window);
         foreach (EvolvedAttack window in Enum.GetValues(typeof(EvolvedAttack)))
             AttackAfterChairman(window);
+        foreach (ChairmanSearch window in Enum.GetValues(typeof(ChairmanSearch)))
+            ChairmanInsteadOfThirdPartner(window);
         foreach (ChairmanRevival window in Enum.GetValues(typeof(ChairmanRevival)))
             ChairmanAfterPartner(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");

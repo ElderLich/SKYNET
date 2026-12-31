@@ -728,23 +728,48 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanSetUpChairman(int source, int effect)
+        {
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(source) ||
+                link.ActivateLocation != CardLocation.MonsterZone || Duel.IsCurrentSolvingChainNegated() ||
+                link.ActivateDescription != Util.GetStringId(source, effect) ||
+                !Bot.GetFaceupMonsters().Contains(link.RelatedCard) || DefaultCheckWhetherCardIsNegated(link.RelatedCard) ||
+                Duel.Player != 0 || Duel.Turn != 2 || Duel.Phase != DuelPhase.Main1 ||
+                !normalSpent || !miscBanishUsed || !appliedActivated || !squadConversionUsed ||
+                chairmanRecycleUsed || reportActivated || Bot.GetMonsterCount() != 3 ||
+                !Bot.HasInMonstersZone(CardId.Allos, faceUp: true) || DefaultCheckWhetherNumber41IsActive() ||
+                Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)) return false;
+            // Daneen can still add 400 to ALLOS during the Fusion line.
+            // Re-evaluate the actual attack when Partner resolves.
+            int best = Bot.GetFaceupMonsters().Max(c => c.Attack +
+                (source == CardId.Daneen && c.IsCode(CardId.Allos) ? 400 : 0));
+            return Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack >= Bot.LifePoints &&
+                c.Attack > best && !PendingRemoval(c));
+        }
+
+        private bool SeekChairman()
+        {
+            // Daneen can supply Chairman instead of a third Partner.
+            if (partnerActivated || daneenFusionUsed ||
+                Hand(CardId.Chairman) || Grave(CardId.Chairman) || !Grave(CardId.Selande) ||
+                Bot.Hand.Count(c => c.IsCode(CardId.Partner)) < 2 || !Bot.HasInExtra(CardId.Evolved) ||
+                !Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Squad) && IsDinosaur(c)) ||
+                !Searchable(CardId.Report) ||
+                Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Partner) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Chairman) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Evolved)) return false;
+            return CanSetUpChairman(CardId.Daneen, 0);
+        }
+
         private bool CanReviveChairman(ClientCard chairman)
         {
             // Daneen has spent both effects. Partner can instead bring back
             // Chairman to remove a lethal attacker before the Battle Phase.
-            var link = Duel.GetCurrentSolvingChainInfo();
-            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Partner) ||
-                link.ActivateLocation != CardLocation.MonsterZone || Duel.IsCurrentSolvingChainNegated() ||
-                link.ActivateDescription != Util.GetStringId(CardId.Partner, 1) ||
-                !Bot.GetFaceupMonsters().Contains(link.RelatedCard) || DefaultCheckWhetherCardIsNegated(link.RelatedCard) ||
-                Duel.Player != 0 || Duel.Turn != 2 || Duel.Phase != DuelPhase.Main1 ||
-                !normalSpent || !miscBanishUsed || !appliedActivated || !squadConversionUsed ||
-                !daneenSearchUsed || !daneenFusionUsed || !partnerActivated || chairmanRecycleUsed ||
-                reportActivated || !Hand(CardId.Report) || Bot.GetMonsterCount() != 3 ||
-                !Bot.HasInMonstersZone(CardId.Evolved, faceUp: true) || !Bot.HasInMonstersZone(CardId.Allos, faceUp: true) ||
-                DefaultCheckWhetherCardIsNegated(chairman) || DefaultCheckWhetherNumber41IsActive() ||
-                Enemy.HasInSpellZone(_CardId.SkillDrain, true, true))
-                return false;
+            if (!daneenSearchUsed || !daneenFusionUsed || !partnerActivated || !Hand(CardId.Report) ||
+                !Bot.HasInMonstersZone(CardId.Evolved, faceUp: true) || DefaultCheckWhetherCardIsNegated(chairman) ||
+                !CanSetUpChairman(CardId.Partner, 1)) return false;
             // Applied may have sent Selande instead. Use the offered hand
             // option only with a spare Partner and no Chairman in the Graveyard.
             if (chairman.Location == CardLocation.Hand)
@@ -754,10 +779,7 @@ namespace WindBot.Game.AI.Decks
                     Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)) return false;
             }
             else if (!Bot.Graveyard.Contains(chairman)) return false;
-            if (Bot.Graveyard.Count(c => c != chairman && CanRecycle(c)) < 2) return false;
-            int best = Bot.GetFaceupMonsters().Max(c => c.Attack);
-            return Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack >= Bot.LifePoints &&
-                c.Attack > best && !PendingRemoval(c));
+            return Bot.Graveyard.Count(c => c != chairman && CanRecycle(c)) >= 2;
         }
 
         private bool CanRecycle(ClientCard card)
@@ -1935,6 +1957,12 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, CardId.Squad, CardId.Partner);
                 if (partnerActivated && Field(CardId.Partner) && CanRecoverThroughChairman())
                     return Prefer(cards, min, max, CardId.Chairman, CardId.Squad, CardId.Partner);
+                if (min == 1 && max == 1 && SeekChairman())
+                {
+                    var chairman = cards.FirstOrDefault(c => c.Controller == 0 &&
+                        c.Location == CardLocation.Deck && c.IsCode(CardId.Chairman));
+                    if (chairman != null) return new[] { chairman };
+                }
                 if (RecruitedBeforeNormal())
                     return Prefer(cards, min, max, CardId.Partner, CardId.Selande, CardId.Squad);
                 // Both Partner and ALLOS can recruit Daneen without using
