@@ -52,6 +52,7 @@ namespace WindBot.Game.AI.Decks
             public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
             public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
             public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
+            public const int BystialDruiswurm = 6637331; // Bystial Druiswurm
             public const int Fullmetal = 80870883; // Red-Eyes Black Fullmetal Dragon
             public const int MaxMetalmorph = 89812483; // Max Metalmorph
             public const int HeavenlySpheres = 24361622; // Hieratic Seal of the Heavenly Spheres
@@ -263,11 +264,13 @@ namespace WindBot.Game.AI.Decks
                 attackers.Sum(c => c.Attack) + 2 * fourDinoComprex.Attack - dragons.Sum(c => c.Attack) >= Enemy.LifePoints;
         }
 
-        private bool BothDragonsProtected()
+        private bool BothDragonsProtected(bool allowDruiswurm = false)
         {
             return Duel.Turn == 2 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && fullmetalSpent &&
                 !directAttackBlocked && Enemy.GetFaceupMonsters().Count(ShieldedFullmetal) == 2 &&
-                Enemy.GetMonsterCount() == 2;
+                (Enemy.GetMonsterCount() == 2 || allowDruiswurm && Enemy.GetMonsterCount() == 3 &&
+                    Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.BystialDruiswurm) &&
+                        c.IsSpecialSummoned && c.LastLocation == CardLocation.Hand && c.IsAttack() && c.Attack < 4100));
         }
 
         private bool CanExtendComprex()
@@ -1247,8 +1250,10 @@ namespace WindBot.Game.AI.Decks
         private bool CanClearWithComprex(ClientCard boss)
         {
             // The two active Max Metalmorph equips shield both dragons.
-            // Keep Partner and let Applied supply the third attacker.
-            if (partnerActivated && Field(CardId.Partner) && BothDragonsProtected()) return false;
+            // With a fourth Dinosaur, COMPREX can also battle the incoming
+            // Druiswurm. Keep Partner and let Applied supply another attacker.
+            if (partnerActivated && Field(CardId.Partner) &&
+                BothDragonsProtected(allowDruiswurm: boss == fourDinoComprex)) return false;
             // Every other monster is destroyed, even our own unused negates.
             return Enemy.GetMonsterCount() > 0 && Enemy.GetMonsterCount() > Bot.GetMonsterCount() - 1 &&
                 !Bot.GetFaceupMonsters().Any(c => c != boss && !c.IsDisabled() && (c.IsCode(CardId.Dolkka) && c.HasXyzMaterial()
@@ -2138,7 +2143,8 @@ namespace WindBot.Game.AI.Decks
                 selectedMaterials.All(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone && IsDinosaur(c)) &&
                 selectedMaterials.Any(c => c.IsCode(CardId.Raptor, CardId.Misc)) &&
                 selectedMaterials.Any(c => c.IsCode(CardId.Squad)) &&
-                selectedMaterials.Any(c => c.IsCode(CardId.Daneen)) && BothDragonsProtected())
+                selectedMaterials.Any(c => c.IsCode(CardId.Daneen)) &&
+                BothDragonsProtected(allowDruiswurm: true))
             {
                 var fourth = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
                     c.IsCode(CardId.Raptor) && IsDinosaur(c) && !selectedMaterials.Contains(c));

@@ -5252,7 +5252,9 @@ internal static class GMXChecks
     {
         Live, Reverse, NoSeal, NoChairman, NoEquip, NoStarter, NoSpell, NoPartner, NoOvi,
         NoBattle, Fresh, Reset, NoMill, NoConversion, NoGraveOffer, Misc, Wall, NoFourth,
-        OtherMonster, DisabledEquip, Defense, Removed, Weaker, OnlyMisc, NoDeckAccess
+        OtherMonster, DisabledEquip, Defense, Removed, Weaker, OnlyMisc, NoDeckAccess,
+        Druiswurm, DruiswurmReverse, DefendingBystial, StrongerBystial, WrongBystial,
+        MissingEquip, MissingSpare, BossReturned, BossReset, WrongOrigin
     }
 
     private static MainPhase FullmetalMenu(Fixture f, bool battle, params ClientCard[] cards)
@@ -5345,6 +5347,19 @@ internal static class GMXChecks
         mill.Position = (int)CardPosition.FaceUpDefence;
         f.End();
         var misc = window == FullmetalWindow.Misc ? null : f.Add(C.Misc, L.Hand);
+        bool incoming = window >= FullmetalWindow.Druiswurm;
+        if (incoming)
+        {
+            var banished = f.Enemy(0, 33854624, L.Grave);
+            var bystial = f.Enemy(0, window == FullmetalWindow.WrongBystial ? 33854624 : 6637331,
+                window == FullmetalWindow.WrongOrigin ? L.Grave : L.Hand);
+            f.Move(banished, L.Removed);
+            f.Move(bystial, L.MonsterZone);
+            bystial.IsSpecialSummoned = true;
+            if (window == FullmetalWindow.DefendingBystial) bystial.Position = (int)CardPosition.FaceUpDefence;
+            if (window == FullmetalWindow.StrongerBystial) f.Observe(bystial, attack: 4100);
+            if (window == FullmetalWindow.MissingEquip) two.SetEquipTarget(null);
+        }
         var boss = f.Extra(C.Comprex);
         f.Resolve(daneen, 1);
         Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Allos), boss, f.Extra(C.Evolved)) == boss,
@@ -5362,16 +5377,27 @@ internal static class GMXChecks
         if (window == FullmetalWindow.Weaker) f.Observe(second, attack: 4100);
         if (window == FullmetalWindow.OnlyMisc || window == FullmetalWindow.NoFourth) materials.Remove(hand);
         if (window == FullmetalWindow.OnlyMisc) materials.RemoveAll(c => c != misc);
-        if (misc != null && window != FullmetalWindow.Reverse)
+        if (window == FullmetalWindow.MissingSpare) materials.Remove(hand);
+        if (misc != null && window != FullmetalWindow.Reverse && window != FullmetalWindow.DruiswurmReverse)
         {
             materials.Remove(misc);
             materials.Insert(0, misc);
         }
         var selected = f.AI.OnSelectCard(materials, 0, 1, HintMsg.FusionMaterial, true);
         bool fourth = window == FullmetalWindow.Live || window == FullmetalWindow.Reverse ||
-            window == FullmetalWindow.Wall || window == FullmetalWindow.Misc;
+            window == FullmetalWindow.Wall || window == FullmetalWindow.Misc ||
+            window == FullmetalWindow.Druiswurm || window == FullmetalWindow.DruiswurmReverse ||
+            window == FullmetalWindow.BossReturned || window == FullmetalWindow.BossReset;
         Check(fourth ? selected.Count == 1 && selected[0] == hand : selected.Count == 0,
             "Spend only a fourth offered Oviraptor, window " + window);
+        if (incoming && !fourth && window == FullmetalWindow.MissingSpare)
+        {
+            foreach (var card in new[] { mill, squad, daneen }) f.Move(card, L.Grave);
+            f.Move(boss, L.MonsterZone, 2);
+            f.End();
+            Check(f.AI.OnSelectEffectYn(boss, f.Desc(boss, 1)),
+                "Without a fourth material the usual COMPREX clear still applies");
+        }
         if (!fourth) return;
         materials.Remove(hand);
         Check(f.AI.OnSelectCard(materials, 0, 1, HintMsg.FusionMaterial, true).Count == 0, "Never spend the fifth");
@@ -5380,6 +5406,18 @@ internal static class GMXChecks
         boss.IsSpecialSummoned = true;
         f.End();
         f.Observe(boss, attack: 4100);
+        if (window == FullmetalWindow.BossReturned || window == FullmetalWindow.BossReset)
+        {
+            if (window == FullmetalWindow.BossReturned)
+            {
+                f.Move(boss, L.Grave);
+                f.Move(boss, L.MonsterZone, 2);
+            }
+            else f.Turn(4, 0);
+            Check(f.AI.OnSelectEffectYn(boss, f.Desc(boss, 1)),
+                "Retire the fourth material after a move or a turn change, window " + window);
+            return;
+        }
         f.Move(applied, L.SpellZone, 1);
         f.Resolve(applied);
         Check(f.AI.OnSelectYesNo(f.Desc(applied, 1)), "Accept Applied instead of wiping Partner");
