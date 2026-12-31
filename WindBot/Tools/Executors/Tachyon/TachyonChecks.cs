@@ -1279,6 +1279,49 @@ internal static class TachyonChecks
         EndLink();
     }
 
+    private static void InterruptedPrimal(bool droll, bool banish, int spare = 0)
+    {
+        Start(1, Primal, Spiral, spare == 0 ? Ash : spare);
+        var primal = bot.Hand[0];
+        var spiral = bot.Hand[1];
+        ResolveDroll(!droll);
+        Move(spiral, CardLocation.Grave);
+        var boss = bot.ExtraDeck.First(c => c.Id == Tachyon);
+        boss.RawOverlays.AddRange(new[] { Dragluxion, Satellite });
+        Summoned(boss, 0);
+        var ariel = Make(97518132, CardLocation.Grave, 1);
+        duel.Fields[1].Graveyard.Add(ariel);
+        Link(ariel, ariel.Id * 16 + 1, true);
+        Target(spiral);
+        if (banish) Move(spiral, CardLocation.Removed);
+        EndLink(!banish);
+        bool hold = droll && banish && spare == 0;
+        var menu = Menu();
+        Activate(menu, primal, Primal * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == (hold ? Action.ToEndPhase : Action.Activate)
+            && !ai.HaveSelectedCards(), hold ? "Hold lone Primal under Droll after Ariel banishes Spiral"
+            : "Use Primal with search or a live extension, Droll " + droll + ", banish " + banish + ", spare " + spare);
+        if (!hold) return;
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        Check(!ai.OnSelectEffectYn(primal, Primal * 16), "Keep Primal through the last Droll window");
+        duel.Player = 1;
+        duel.Turn++;
+        duel.Phase = DuelPhase.Draw;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Check(ai.OnSelectChain(new[] { primal }, new[] { Primal * 16 }, new[] { false }) == 0,
+            "Offer Primal beside 107 after Droll expires");
+        Link(primal, Primal * 16, true);
+        Check(ai.OnSelectOption(new[] { Primal * 16 + 4, Primal * 16 + 3 }) == 1, "Summon on our side after Droll");
+        Summoned(primal, 1);
+        EndLink();
+        Link(primal, Primal * 16 + 1, true);
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Destruction, Seventh, Counter) == Counter
+            && !ai.HaveSelectedCards(), "Recover Transmigration while 107 is live");
+        EndLink();
+    }
+
     private static void AlbaZoaSend(bool seventh)
     {
         const int alba = 51522296;
@@ -2730,6 +2773,11 @@ internal static class TachyonChecks
         RevivedTachyon(true, false, false);
         RevivedTachyon(false, false, true);
         CloudPromptControls();
+        InterruptedPrimal(false, true);
+        InterruptedPrimal(true, false);
+        InterruptedPrimal(true, true, Spiral);
+        InterruptedPrimal(true, true, Cloud);
+        InterruptedPrimal(true, true);
         AlbaZoaSend(true);
         AlbaZoaSend(false);
         LastSeventhReveal(true, false, false);

@@ -1357,6 +1357,15 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (_primalSearchUsed)
                 return Field(CardId.Tachyon) && CanGivePrimal();
+            // With Spiral banished and no partner for a second Rank 8,
+            // wait out Droll so Primal can find a counter beside 107.
+            if (Duel.Turn == 1 && resolvedEffectIdList.Contains(_CardId.LockBird)
+                && Bot.GetMonsterCount() == 1 && Bot.HasInMonstersZone(CardId.Tachyon, faceUp: true)
+                && Bot.HasInBanished(CardId.Spiral) && !Hand(CardId.Spiral) && !Grave(CardId.Spiral)
+                && !Hand(CardId.Lubellion) && !Grave(CardId.Lubellion)
+                && (_normalSpent || !Hand(CardId.Cloud) || !CanRecruitPrimal())
+                && Bot.Hand.Count(c => c.IsCode(CardId.Primal)) == 1 && Bot.HasInDeck(CardId.Transmigration))
+                return false;
             return TachyonReady() || Field(CardId.Harbinger) || Field(CardId.Draglubion)
                 || Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Xyz) && c.HasRace(CardRace.Dragon))
                 || Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Dragluxion) && c.IsDisabled());
