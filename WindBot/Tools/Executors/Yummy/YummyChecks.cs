@@ -3661,6 +3661,88 @@ internal static class YummyChecks
         }
     }
 
+    private static void SnatchyAfterSurprise()
+    {
+        foreach (bool planned in new[] { true, false })
+        foreach (string state in new[] { "6200", "6201", "7900", "8300", "8301", "Mignon revival",
+            "turn reset", "no offer", "no battle" })
+        {
+            Start();
+            duel.Turn = 5;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            int life;
+            duel.Fields[1].LifePoints = int.TryParse(state, out life) ? life : 7900;
+            foreach (int zone in new[] { 2, 3, 5 })
+            {
+                int id = zone == 2 ? LollipoWay : zone == 3 ? Snatchy : Elf;
+                var card = bot.MonsterZone[zone] = Card(id, CardLocation.MonsterZone);
+                card.Sequence = zone;
+                card.IsSpecialSummoned = true;
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == id));
+                if (id != Elf)
+                    ObservedStats(card, id == Snatchy ? 2100 : 2700, card.Defense);
+            }
+            var mignon = bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+            mignon.Sequence = 5;
+            var spell = bot.SpellZone[0] = Card(Surprise, CardLocation.SpellZone);
+            var beast = Card(Marshmao, CardLocation.MonsterZone);
+            duel.AddCard(CardLocation.Grave, beast, 0, 0, (int)CardPosition.FaceUpAttack, Marshmao);
+            Chain(spell, 0);
+            duel.SolvingChainIndex = 1;
+            duel.RemoveCard(CardLocation.Grave, beast, 0, beast.Sequence);
+            duel.AddCard(CardLocation.MonsterZone, beast, 0, 1, (int)CardPosition.FaceUpAttack, Marshmao);
+            ai.OnMove(beast, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+            beast.IsSpecialSummoned = true;
+            Finish();
+            bot.SpellZone[0] = null;
+            duel.AddCard(CardLocation.Grave, spell, 0, 0, (int)CardPosition.FaceUpAttack, Surprise);
+            if (state == "Mignon revival")
+            {
+                bot.MonsterZone[1] = null;
+                duel.AddCard(CardLocation.Grave, beast, 0, 1, (int)CardPosition.FaceUpAttack, Marshmao);
+                ai.OnMove(beast, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+                Chain(mignon, 1);
+                duel.SolvingChainIndex = 1;
+                duel.RemoveCard(CardLocation.Grave, beast, 0, beast.Sequence);
+                duel.AddCard(CardLocation.MonsterZone, beast, 0, 1, (int)CardPosition.FaceUpAttack, Marshmao);
+                ai.OnMove(beast, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+                Finish();
+            }
+            if (state == "turn reset")
+            {
+                duel.Turn = 7;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+            ObservedStats(beast, 2300, beast.Defense);
+            if (!planned)
+                ((System.Threading.CancellationTokenSource)PlannerField("_lifetime")).Cancel();
+            var main = Idle(state != "no battle");
+            if (state != "no offer")
+            {
+                foreach (var link in bot.ExtraDeck.Where(c => c.Id == Snatchy))
+                {
+                    link.ActionIndex[1] = main.SpecialSummonableCards.Count;
+                    main.SpecialSummonableCards.Add(link);
+                }
+            }
+            var action = ai.OnSelectIdleCmd(main);
+            bool relink = state == "6201" || state == "7900" || state == "8300";
+            string path = state + (planned ? " planned" : " fallback");
+            if (!relink)
+            {
+                Check(action.Action != MainPhaseAction.MainAction.SpSummon && !ai.HaveSelectedCards(),
+                    "keep the offered direct attackers in " + path);
+                continue;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.SpSummon
+                && main.SpecialSummonableCards[action.Index].Id == Snatchy
+                && (PlannerField("_pending") != null) == planned, "replace only Surprise's restricted attacker in " + path);
+            Check(Select(HintMsg.LinkMaterial, 1, 1, bot.MonsterZone[2], beast).Single() == beast, "keep Lollipo Way for battle in " + path);
+        }
+    }
+
     private static void LollipoRevivalResponses()
     {
         const int Belle = 73642296, Called = 24224830, Lollipo = 4215180, Necrovalley = 47355498;
@@ -4884,6 +4966,7 @@ internal static class YummyChecks
             WayAgainstGhostOgre();
             MaterialAgainstGhostOgre();
             LollipoWayForBattle();
+            SnatchyAfterSurprise();
             AssistAtBattleStart();
             SurpriseAtBattleStart();
             LollipoRevivalResponses();

@@ -812,6 +812,16 @@ namespace WindBot.Game.AI.Decks
             bool recover = revive && s.Grave.Contains(CardId.Marshmao) && !s.Used.Contains(CardId.Marshmao);
             bool damage = s.Battle && s.Mignon && s.Room > 0;
             bool lollipo = !s.Used.Contains(CardId.LollipoWay) && s.Extra.Contains(CardId.LollipoWay);
+            // The monster summoned by Surprise cannot attack directly. A
+            // fresh Snatchy made with it can, even beside another Link-1.
+            if (s.Battle && !s.DirectLocked && s.EnemyCards == 0 && !s.NoSpecial && !s.Pressure
+                && s.Mignon && s.Extra.Contains(CardId.Snatchy))
+            {
+                Unit restricted = ones.FirstOrDefault(c => !c.Direct && c.Beast && Starters.Contains(c.Id));
+                if (restricted.Id != 0 && SnatchyFinishes(s.EnemyLife, DirectPower(s), s.Printed[CardId.Snatchy].Attack,
+                    s.Field.Count(c => c.Beast && c.FaceUp)))
+                    yield return SummonExtra(CardId.Snatchy, restricted);
+            }
             Unit token = ones.FirstOrDefault(c => c.Id == CardId.Token);
             if (!s.NoSpecial && s.Room == 5 && s.Extra.Contains(CardId.Kagari) && s.Search
                 && !s.Hand.Contains(CardId.Drones) && s.Hand.Contains(CardId.Engage) && s.Deck.Contains(CardId.Drones))
@@ -1388,12 +1398,23 @@ namespace WindBot.Game.AI.Decks
             }
             if (s.Battle && !s.DirectLocked && s.EnemyMonsters == 0)
             {
-                int boost = s.Mignon ? 500 * (s.EnemyBeasts + s.Field.Count(c => c.Beast && c.FaceUp)) : 0;
-                int damage = s.Field.Where(c => c.CanAttack && c.Direct && c.FaceUp).Sum(c => c.Attack
-                    + (YummyMonster(c.Id) ? boost - c.AppliedBoost : 0));
+                int damage = DirectPower(s);
                 score += damage >= s.EnemyLife ? 2000 : damage / 100;
             }
             return score;
+        }
+
+        private static int DirectPower(Position s)
+        {
+            int boost = s.Mignon ? 500 * (s.EnemyBeasts + s.Field.Count(c => c.Beast && c.FaceUp)) : 0;
+            return s.Field.Where(c => c.CanAttack && c.Direct && c.FaceUp).Sum(c => c.Attack
+                + (YummyMonster(c.Id) ? boost - c.AppliedBoost : 0));
+        }
+
+        private static bool SnatchyFinishes(int life, int damage, int attack, int beasts)
+        {
+            // Replacing one LIGHT Beast with another keeps Mignon's boost.
+            return life > damage && life <= damage + attack + 500 * beasts;
         }
 
         // Tie-break comparable end boards by what remains if the first response fails.
@@ -2021,6 +2042,21 @@ namespace WindBot.Game.AI.Decks
 
         private bool MakeSnatchy()
         {
+            ClientCard restricted = _noDirectAttack;
+            if (restricted != null && IsIdleOffer() && Duel.MainPhase.CanBattlePhase && !_directLocked
+                && Enemy.GetFieldCount() == 0 && Bot.HasInSpellZone(CardId.Mignon, true, true)
+                && Bot.MonsterZone.Contains(restricted) && restricted.IsFaceup() && restricted.IsCode(Starters)
+                && IsOne(restricted) && restricted.HasRace(CardRace.Beast) && restricted.HasAttribute(CardAttribute.Light)
+                && !enemyResolvedEffectIdList.Any(id => id == CardId.MaxxC || id == CardId.Fuwalos
+                    || id == _CardId.MulcharmyPurulia || id == _CardId.MulcharmyNyalus)
+                && Util.GetBotAvailZonesFromExtraDeck(restricted, CardType.Link) != 0)
+            {
+                var field = Bot.GetFaceupMonsters();
+                int damage = field.Where(c => c != restricted && c.IsAttack() && !c.Attacked).Sum(c => c.GetAttackPower());
+                int beasts = field.Count(c => c.HasRace(CardRace.Beast) && c.HasAttribute(CardAttribute.Light));
+                if (SnatchyFinishes(Enemy.LifePoints, damage, Card.Data.Attack, beasts))
+                    return Materials(restricted);
+            }
             if (Body(CardId.Snatchy, CardId.Gravity, CardId.Kagari, CardId.Marcher, CardId.Sorrowcat, CardId.LollipoWay) != null)
                 return false;
             if (Field(CardId.CupsyWay))
