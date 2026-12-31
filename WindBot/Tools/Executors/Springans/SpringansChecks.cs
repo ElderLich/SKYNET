@@ -1200,6 +1200,43 @@ internal static class SpringansChecks
         Check(search.Single() == fraktall, "Search Fraktall to extend the empty-grave opener");
     }
 
+    private static void LastSpringKitt(string scenario)
+    {
+        Start(4, Id.SpringKitt, Id.Golgonda, Id.Booty, Id.Fraktall);
+        bot.LifePoints = 7300;
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        LeaveHand(Id.Fraktall, CardLocation.Grave);
+        ClientCard ultimate = Opponent(89604813, 1, scenario == "defense");
+        Opponent(Id.Sifr, 3);
+        if (scenario != "live")
+        {
+            BeginLink(field, Id.Golgonda * 16);
+            LeaveHand(Id.Booty, CardLocation.Grave);
+            BeginLink(ultimate, ultimate.Id * 16 + 1);
+            duel.NegatedChainIndexList.Add(1);
+            FinishChain();
+        }
+        else LeaveHand(Id.Booty, CardLocation.Grave);
+        if (scenario == "reset")
+        {
+            duel.Turn = 6;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.LifePoints = 8000;
+        }
+        MainPhase menu = Menu();
+        Normal(menu, Id.SpringKitt);
+        if (scenario != "missing") menu.MonsterSetableCards.Add(menu.SummonableCards.Single());
+        if (scenario == "live") OfferEffect(menu, field, Id.Golgonda * 16);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (scenario == "live")
+            Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == field,
+                "Preserve the live Golgonda discard before setting Springans Kitt");
+        else
+            Check((move.Action == Action.SetMonster) == (scenario == "blocked") && !ai.HaveSelectedCards(),
+                "Set the last Springans Kitt against visible lethal after a stopped field, " + scenario);
+    }
+
     private static void KittSet()
     {
         Start(1, Id.Nervall, Id.Kitt, Id.Nervall, Id.Watch, Id.Hammer);
@@ -3657,6 +3694,8 @@ internal static class SpringansChecks
         GolgondaDiscard(false);
         KerassOpening();
         KittSet();
+        foreach (string scenario in new[] { "blocked", "defense", "missing", "live", "reset" })
+            LastSpringKitt(scenario);
         TallyGroup(true, 3);
         TallyGroup(false, 4);
         TallyGroup(true, 2);

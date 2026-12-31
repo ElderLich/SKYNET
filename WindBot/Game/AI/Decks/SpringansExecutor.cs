@@ -1315,6 +1315,16 @@ namespace WindBot.Game.AI.Decks
             return Hand(CardId.SpringKitt) && !Committed() ? Planned(fallback) : fallback;
         }
 
+        private bool SetLastSpringKitt()
+        {
+            // With no further play and lethal damage showing, Kitt can block
+            // an attack and can still trigger if sent to the GY in battle.
+            MainPhase menu = Duel.MainPhase;
+            return !normalUsed && Bot.Hand.Count == 1 && Bot.GetMonsterCount() == 0
+                && menu != null && menu.ActivableCards.Count == 0 && menu.SpecialSummonableCards.Count == 0
+                && Enemy.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => c.Attack) >= Bot.LifePoints;
+        }
+
         private bool RecoverySet()
         {
             return Bot.GetMonsterCount() == 0 && !normalUsed && TriFuel() < 2;
@@ -1450,6 +1460,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Hammer, () => !Bot.HasInSpellZone(CardId.Hammer));
             AddExecutor(ExecutorType.MonsterSet, CardId.Kitt, RecoverySet);
             AddExecutor(ExecutorType.MonsterSet, CardId.Nervall, RecoverySet);
+            AddExecutor(ExecutorType.MonsterSet, CardId.SpringKitt, SetLastSpringKitt);
             FinishRoutes();
         }
 
