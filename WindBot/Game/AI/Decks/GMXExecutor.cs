@@ -59,6 +59,7 @@ namespace WindBot.Game.AI.Decks
         private bool daneenFieldUsed;
         private bool daneenSearchUsed;
         private bool daneenFusionUsed;
+        private bool raptorSearchUsed;
         private bool appliedActivated;
         private bool reportActivated;
         private bool partnerActivated;
@@ -660,10 +661,34 @@ namespace WindBot.Game.AI.Decks
                 !Bot.HasInDeck(CardId.Squad) || DefaultCheckWhetherCardIdIsNegated(CardId.Daneen) ||
                 DefaultCheckWhetherCardIdIsNegated(CardId.Selande) || DefaultCheckWhetherCardIdIsNegated(CardId.Squad))
                 return false;
+            return CanBattleWithEvolved();
+        }
+
+        private bool CanBattleWithEvolved()
+        {
             // The revival costs ALLOS its attack even if negated.
             var evolved = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.Evolved));
             return evolved != null && evolved.Data != null &&
                 Enemy.GetMonsters().All(c => c.IsFaceup() && c.GetDefensePower() >= 0 && c.GetDefensePower() < evolved.Data.Attack);
+        }
+
+        private ClientCard RaptorForRecovery(IEnumerable<ClientCard> targets)
+        {
+            // With Selande exhausted, Oviraptor can find Misc to recruit
+            // Daneen. Keep the attack if ALLOS could finish the duel itself.
+            if (Duel.Player != 0 || Duel.Turn < 3 || Duel.Phase != DuelPhase.Main1 || !appliedActivated ||
+                normalSpent || raptorSearchUsed || daneenFieldUsed || partnerActivated || reportActivated ||
+                Bot.GetMonsterCount() != 1 || Enemy.GetMonsterCount() < 2 || Live(CardId.Selande) || Grave(CardId.Evolved) ||
+                Bot.HasInHand(new[] { CardId.Raptor, CardId.Misc, CardId.Dig, CardId.Daneen, CardId.Partner,
+                    CardId.Squad, CardId.Chairman }) || Grave(CardId.Misc) || HaveBackrow(CardId.Report) ||
+                !Searchable(CardId.Misc) || !CanBanishForDaneen() || !Bot.HasInDeck(CardId.Partner) ||
+                !Bot.HasInDeck(CardId.Report) || DefaultCheckWhetherCardIdIsNegated(CardId.Raptor) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Daneen) || DefaultCheckWhetherCardIdIsNegated(CardId.Partner) ||
+                !CanBattleWithEvolved()) return null;
+            var allos = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Allos));
+            if (allos == null || allos.Attack >= Enemy.LifePoints) return null;
+            return targets.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Removed &&
+                c.IsFaceup() && c.IsCode(CardId.Raptor) && Bot.Banished.Contains(c));
         }
 
         private bool AllosEffect()
@@ -672,7 +697,8 @@ namespace WindBot.Game.AI.Decks
             if (ActivateDescription == Util.GetStringId(CardId.Allos, 2) ||
                 (AI.SelectingEffectYn && ActivateDescription != Util.GetStringId(CardId.Allos, 1)))
                 return Bot.BattlingMonster != Card || !Card.IsAttack() || !CanAttackOver(Enemy.BattlingMonster, Card.Attack);
-            if (!Util.IsTurn1OrMain2() && !Grave(CardId.Evolved) && !CanRebuildWithDaneen()) return false;
+            if (!Util.IsTurn1OrMain2() && !Grave(CardId.Evolved) && !CanRebuildWithDaneen() &&
+                RaptorForRecovery(Bot.Banished) == null) return false;
             pendingTarget = TargetPrompt.Allos;
             return true;
         }
@@ -683,6 +709,11 @@ namespace WindBot.Game.AI.Decks
             {
                 var daneen = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(CardId.Daneen));
                 if (daneen != null) return new[] { daneen };
+            }
+            if (min <= 1 && max == 1)
+            {
+                var raptor = RaptorForRecovery(cards);
+                if (raptor != null) return new[] { raptor };
             }
             // Keep both Fusions for Report while the banished Misc completes
             // the Rank 4 pair without needing Wolf.
@@ -1115,7 +1146,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
-            normalSpent = daneenFieldUsed = daneenSearchUsed = daneenFusionUsed = false;
+            normalSpent = daneenFieldUsed = daneenSearchUsed = daneenFusionUsed = raptorSearchUsed = false;
             appliedActivated = reportActivated = partnerActivated = false;
             selandeSearchUsed = veloxUsed = miscBanishUsed = savedNormalWithMisc = recoveredWithDaneen = false;
             directAttackBlocked = false;
@@ -1153,6 +1184,9 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Selande) &&
                 link.ActivateDescription == Util.GetStringId(CardId.Selande, 1)))
                 selandeSearchUsed = true;
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Raptor) &&
+                link.ActivateDescription == Util.GetStringId(CardId.Raptor, 0)))
+                raptorSearchUsed = true;
             // Daneen's search and Fusion Summon have independent limits.
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Daneen) &&
                 link.ActivateDescription == Util.GetStringId(CardId.Daneen, 0)))

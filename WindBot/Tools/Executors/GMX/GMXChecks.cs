@@ -3938,6 +3938,94 @@ internal static class GMXChecks
             "Make I:P with Evolved and Selande, leaving ALLOS and the spare Misc for Report");
     }
 
+    private enum LateRaptor
+    {
+        Live, Reverse, SelandeLeft, Omitted, FaceDown, Spent, NoDaneen, NoMisc,
+        Locked, Droll, Stronger, OneBlocker, Lethal
+    }
+
+    private static void AllosAfterReincarnation(LateRaptor window)
+    {
+        // Case 769, turn four. Reincarnation banished Selande alongside
+        // Oviraptor. Applied sent Squad and the second Daneen.
+        var f = new Fixture(4);
+        f.Bot.LifePoints = 3300;
+        f.Duel.Fields[1].LifePoints = window == LateRaptor.Lethal ? 3400 : 6500;
+        f.Enemy(5, 35371948, L.SpellZone);
+        f.Enemy(0, window == LateRaptor.Stronger ? 89631139 : 61283655);
+        if (window != LateRaptor.OneBlocker) f.Observe(f.Enemy(1, 63845230), attack: 600);
+        f.Add(C.AshBlossomJoyousSpring, L.Hand);
+        f.Add(C.InfiniteImpermanence, L.Grave);
+        var first = f.Add(C.Daneen, L.Grave);
+        var selande = f.Add(C.Selande, L.Grave);
+        if (window != LateRaptor.SelandeLeft) f.Add(C.Selande, L.Grave);
+        foreach (int id in new[] { C.Selande, C.Squad, C.Partner, C.Chairman }) f.Add(id, L.Removed);
+        f.Add(C.Velox, L.Removed).Position = (int)CardPosition.FaceDownDefence;
+        var raptor = f.Add(C.Raptor, L.Removed);
+        if (window == LateRaptor.FaceDown) raptor.Position = (int)CardPosition.FaceDownDefence;
+        if (window == LateRaptor.Spent)
+        {
+            var other = f.Add(C.Raptor);
+            f.Ash(other);
+            f.Move(other, L.Grave);
+        }
+        if (window == LateRaptor.NoDaneen) f.Add(C.Daneen, L.Grave);
+        if (window == LateRaptor.NoMisc)
+            for (int i = 0; i < 3; i++) f.Add(C.Misc, L.Removed);
+        if (window == LateRaptor.Locked) f.Enemy(2, 30459350, L.SpellZone);
+        if (window == LateRaptor.Droll) f.Droll();
+
+        var applied = f.Add(C.Applied, L.SpellZone, 2);
+        f.Resolve(applied);
+        var squad = f.Add(C.Squad, L.Grave);
+        var daneen = f.Add(C.Daneen, L.Grave);
+        var allos = f.Add(C.Allos, L.MonsterZone, 2);
+        f.End();
+        f.Move(applied, L.Grave);
+        f.Resolve(daneen, 2);
+        f.Observe(allos, attack: 3400);
+        f.End();
+        var action = BattleOrEffect(f, allos);
+        if (window != LateRaptor.Live && window != LateRaptor.Reverse &&
+            window != LateRaptor.SelandeLeft && window != LateRaptor.Omitted)
+        {
+            Check(action == Cmd.ToBattlePhase, "Preserve the ALLOS attack, window " + window);
+            return;
+        }
+        var offered = new[] { selande, squad, daneen, first, raptor };
+        if (window == LateRaptor.Reverse) Array.Reverse(offered);
+        if (window == LateRaptor.Omitted) offered = offered.Where(c => c != raptor).ToArray();
+        var target = action == Cmd.Activate ? f.Pick(HintMsg.SpSummon, offered) : null;
+        Check(target != null && (window == LateRaptor.SelandeLeft ? target.IsCode(C.Daneen) :
+            window == LateRaptor.Omitted ? target == selande : target == raptor),
+            "ALLOS selects a legal recovery target, window " + window);
+        if (window != LateRaptor.Live) return;
+
+        f.Resolve(allos, 1);
+        f.Target(raptor);
+        f.Move(raptor, L.MonsterZone, 1);
+        f.End();
+        f.Resolve(raptor);
+        var found = f.Card(C.Misc);
+        Check(f.Bot.Deck.Count == 27 && !f.Bot.HasInDeck(C.Selande) && f.Bot.GetCardCountInDeck(C.Daneen) == 1 &&
+            f.Pick(HintMsg.OperateCard, f.Card(C.Daneen), found) == found && f.AI.OnSelectOption(new[] { 1191, 1190 }) == 1,
+            "Oviraptor adds Misc with one Daneen and no Selande left in the Deck");
+        var misc = f.Add(C.Misc, L.Hand);
+        f.End();
+        bool protect = f.Activate(misc);
+        f.Resolve(misc);
+        f.Move(misc, L.Grave);
+        f.End();
+        Check(protect && f.Activate(misc, 1) && f.AI.OnAnnounceNumber(new[] { 1 }) == 0,
+            "Use the searched Misc to recruit the remaining Daneen");
+        f.Resolve(misc, 1);
+        f.Move(misc, L.Removed);
+        var recruit = f.Add(C.Daneen);
+        f.End();
+        f.Resolve(recruit);
+        f.Search(C.Partner, C.Chairman, C.Squad, C.Partner);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -4053,6 +4141,8 @@ internal static class GMXChecks
             DaneenAfterReincarnation(window);
         foreach (SpareMisc window in Enum.GetValues(typeof(SpareMisc)))
             MiscBeforeNormal(window);
+        foreach (LateRaptor window in Enum.GetValues(typeof(LateRaptor)))
+            AllosAfterReincarnation(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
