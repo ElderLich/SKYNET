@@ -55,6 +55,8 @@ namespace WindBot.Game.AI.Decks
             public const int LovelyLabrynth = 2347656; // Lovely Labrynth of the Silver Castle
             public const int NightmarePain = 65261141; // Nightmare Pain
             public const int PhantomOfYubel = 80453041; // Phantom of Yubel
+            public const int Yubel = 78371393; // Yubel
+            public const int SpiritOfYubel = 90829280; // Spirit of Yubel
         }
 
         // Dark Time Wizard registers each mode separately when its option is selected.
@@ -1146,15 +1148,25 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectYesNo(desc);
         }
 
+        private bool KnightShouldBypassDefenders()
+        {
+            var defenders = Enemy.GetFaceupMonsters();
+            if (defenders.Count != Enemy.GetMonsterCount()) return false;
+            if (defenders.Count == 1) return ActivePhantom(defenders[0]);
+            return defenders.Count == 2 && defenders.All(c => c.Controller == 1 && c.IsAttack()
+                    && c.Attack == 0 && !DefaultCheckWhetherCardIsNegated(c))
+                && defenders.Any(c => c.IsCode(CardId.Yubel)) && defenders.Any(c => c.IsCode(CardId.SpiritOfYubel));
+        }
+
         public override bool OnSelectBattleDirectAttack(ClientCard attacker, bool preselectedAnswer)
         {
-            // The direct option can arrive after choosing a defender. Phantom
-            // survives battle and prevents damage, even against a boosted Knight.
+            // The direct option can arrive after choosing a defender. These
+            // monsters survive battle and prevent damage even against a boosted Knight.
             if (Duel.Player == 0 && InBattle() && attacker != null && attacker.Controller == 0
                 && attacker.Location == CardLocation.MonsterZone && attacker.IsFaceup() && attacker.IsAttack()
                 && attacker.IsCode(CardId.Knight) && attacker.CanDirectAttack && attacker.Attack > 0
                 && !DefaultCheckWhetherCardIsNegated(attacker) && Enemy.GetSpellCount() == 0
-                && Enemy.GetMonsterCount() == 1 && Enemy.GetFaceupMonsters().Any(ActivePhantom)) return true;
+                && KnightShouldBypassDefenders()) return true;
             return base.OnSelectBattleDirectAttack(attacker, preselectedAnswer);
         }
 

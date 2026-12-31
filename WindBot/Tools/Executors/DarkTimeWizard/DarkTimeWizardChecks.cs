@@ -559,6 +559,67 @@ internal sealed class DarkTimeWizardChecks
             "answer the late direct prompt with a pending defender at " + attacker.Attack + " ATK under " + line);
     }
 
+    private enum KnightYubel
+    {
+        Pair, Reversed, Mixed, MixedWizard, DisabledYubel, DisabledSpirit, DisabledKnight,
+        ChangedAttack, Defence, SameSpirit, Unknown, ThirdCovered, Backrow, Pain, NoOffer
+    }
+
+    private void DirectAgainstYubelPair(KnightYubel line)
+    {
+        // S_822144014 #149 and spiritDiagC. Description 31 arrives with a defender pending.
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        Enemy.LifePoints = line == KnightYubel.Pair ? 4800 : 6000;
+        var knight = Place(Knight, CardLocation.MonsterZone);
+        if (line == KnightYubel.Pair)
+        {
+            Place(Queen, CardLocation.MonsterZone, 1);
+            Place(Exceed, CardLocation.MonsterZone, 2);
+            Place(Rocket, CardLocation.MonsterZone, 3);
+            Covered(Box, 1);
+            Covered(Dark, 2);
+            Covered(Robber, 3);
+        }
+
+        bool mixed = line == KnightYubel.Mixed || line == KnightYubel.MixedWizard;
+        bool reversed = line == KnightYubel.Reversed || line == KnightYubel.Mixed;
+        int other = mixed ? Rocket : line == KnightYubel.Unknown ? 0 : line == KnightYubel.SameSpirit ? 90829280 : 78371393;
+        var partner = Place(other, CardLocation.MonsterZone, reversed ? 3 : 1, 1);
+        var spirit = Place(90829280, CardLocation.MonsterZone, reversed ? 1 : 3, 1);
+        if (mixed)
+        {
+            // mixedDiagC also has Time Wizard. Knight can remove Rocket and deal 200.
+            if (line == KnightYubel.MixedWizard) Place(Wizard, CardLocation.MonsterZone, 2, 1);
+            var targets = Enemy.GetMonsters();
+            Check(_ai.Executor.OnSelectAttackTarget(knight, targets.OrderByDescending(c => c.Attack).ToList()) != null
+                && !_ai.OnSelectBattleDirectAttack() && knight.CanDirectAttack
+                && Pick(HintMsg.AttackTarget, targets.ToArray()) == partner,
+                "keep Knight's legal Rocket target beside Spirit under " + line);
+            return;
+        }
+
+        if (line == KnightYubel.DisabledYubel) Set(partner, "Disabled", 1);
+        if (line == KnightYubel.DisabledSpirit) Set(spirit, "Disabled", 1);
+        if (line == KnightYubel.DisabledKnight) Set(knight, "Disabled", 1);
+        if (line == KnightYubel.ChangedAttack) Set(partner, "Attack", 500);
+        if (line == KnightYubel.Defence) partner.Position = (int)CardPosition.FaceUpDefence;
+        if (line == KnightYubel.ThirdCovered) Place(0, CardLocation.MonsterZone, 2, 1);
+        if (line == KnightYubel.Backrow) Place(0, CardLocation.SpellZone, 2, 1);
+        if (line == KnightYubel.Pain) Place(65261141, CardLocation.SpellZone, 2, 1);
+        _ai.Attack(knight, spirit);
+        if (line == KnightYubel.NoOffer)
+        {
+            Check(!knight.CanDirectAttack && !_ai.Executor.OnSelectBattleDirectAttack(knight, false)
+                && Pick(HintMsg.AttackTarget, partner, spirit) == spirit, "keep Spirit without a direct offer");
+            return;
+        }
+
+        bool accept = line == KnightYubel.Pair || line == KnightYubel.Reversed;
+        Check(_ai.OnSelectBattleDirectAttack() == accept && knight.CanDirectAttack,
+            "answer Knight's late direct prompt beside Spirit under " + line);
+    }
+
     private void PreserveDark()
     {
         var knight = Place(Knight, CardLocation.Hand);
@@ -6172,6 +6233,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().DirectAgainstPhantom(line);
         foreach (ExceedFinish line in Enum.GetValues(typeof(ExceedFinish)))
             new DarkTimeWizardChecks().ExceedBeforeQueen(line);
+        foreach (KnightYubel line in Enum.GetValues(typeof(KnightYubel)))
+            new DarkTimeWizardChecks().DirectAgainstYubelPair(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
