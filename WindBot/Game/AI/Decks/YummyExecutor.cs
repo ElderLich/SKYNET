@@ -1087,9 +1087,37 @@ namespace WindBot.Game.AI.Decks
             return 20;
         }
 
+        private static int FourthAttackerDiscard(Position s)
+        {
+            // After Marshmao has summoned itself, another copy cannot extend.
+            // Keep both fresh hand summons if a fourth Beast makes lethal.
+            if (!s.Battle || s.DirectLocked || s.EnemyCards != 0 || s.Pressure || !s.Mignon
+                || s.NoSpecial || s.NoGrave || s.GraveLocked || s.SkillDrain || s.Field.Count != 1
+                || !s.Extended.Contains(CardId.Marshmao) || !s.Grave.Contains(CardId.Marshmao)
+                || !s.Grave.Contains(CardId.Cupsy) || s.Hand.Any(Starters.Contains)
+                || !s.Extra.Contains(CardId.Snatchy) || !s.Extra.Contains(CardId.LollipoWay)
+                || s.Used.Contains(CardId.LollipoWay) || s.Suppressed.Contains(CardId.LollipoWay)
+                || s.Extended.Contains(CardId.Cooky) || s.Extended.Contains(CardId.Lollipo)
+                || !s.Deck.Contains(CardId.Cooky) || !s.Deck.Contains(CardId.Lollipo))
+                return 0;
+
+            // Lollipo Way revives Cupsy and Marshmao. Mignon boosts each
+            // attacker by 500 per LIGHT Beast, including the fourth attacker.
+            int trio = s.Printed[CardId.LollipoWay].Attack + s.Printed[CardId.Cupsy].Attack
+                + s.Printed[CardId.Marshmao].Attack;
+            if (s.EnemyLife <= trio + 3 * 3 * 500
+                || s.EnemyLife > trio + 4 * 4 * 500 + s.Printed[CardId.Lollipo].Attack)
+                return 0;
+            return s.Hand.Where(id => id != CardId.Surprise)
+                .OrderBy(id => DiscardPrice(s, id)).FirstOrDefault();
+        }
+
         private static bool AddSearchPair(Position s, Play action)
         {
+            int spare = FourthAttackerDiscard(s);
             var order = new List<int>();
+            if (spare != 0)
+                order.AddRange(new[] { CardId.Cooky, CardId.Lollipo });
             if (!s.Used.Contains(CardId.Cupsy) && !s.Hand.Contains(CardId.Cupsy) && !s.Hand.Contains(CardId.Surprise))
                 order.Add(CardId.Cupsy);
             if (!s.Hand.Contains(CardId.Marshmao) && !s.Has(CardId.Marshmao))
@@ -1113,7 +1141,7 @@ namespace WindBot.Game.AI.Decks
                 && s.Hand.Distinct().Count() == s.Hand.Count && s.Hand.All(id => id == CardId.Cooky || id == CardId.Surprise
                     || id == CardId.Marshmao || id == CardId.AshBlossomJoyousSpring || id == CardId.InfiniteImpermanence
                     || id == CardId.Nibiru || id == CardId.CalledByTheGrave);
-            action.Cost = preserve ? CardId.Marshmao : s.Hand.OrderBy(id => DiscardPrice(s, id)).First();
+            action.Cost = spare != 0 ? spare : preserve ? CardId.Marshmao : s.Hand.OrderBy(id => DiscardPrice(s, id)).First();
             s.Hand.Remove(action.Cost);
             Send(s, action.Cost, action.Cost == CardId.Mignon ? s.NoHandSpellGrave
                 : s.NoHandGrave || (s.Live(CardId.Herald) && s.Printed[action.Cost].Effect));
