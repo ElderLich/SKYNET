@@ -406,6 +406,7 @@ namespace WindBot.Game.AI.Decks
         private int _drawUses, _summons, _specials, _lastTurn;
         private bool _normalUsed, _modelReady, _wipe, _reservedTop, _irisfilBoost;
         private ClientCard _beastsAfterIrisfil, _spellTargetIrisfil;
+        private ClientCard _hunterAttacker, _hunterGradielle;
         private bool _stockMoon;
         private readonly HashSet<ClientCard> _cityUsed = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _betsDrawn = new HashSet<ClientCard>();
@@ -3099,6 +3100,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready() || !OnField() || !Card.HasXyzMaterial(1) || !Enemy.Graveyard.Any(c => c.IsMonster()))
                 return false;
+            if (OpenChain && Effect(0) && HunterAttachment(Card, Enemy.Graveyard) != null)
+                return true;
             return (OpponentLink && (Duel.GetCurrentChainCard().Location == CardLocation.Grave ||
                 Duel.ChainTargets.Any(c => c.Location == CardLocation.Grave && c.Controller == 1))) ||
                 Threatened() || (OpenChain && Duel.Phase == DuelPhase.End);
@@ -3387,11 +3390,41 @@ namespace WindBot.Game.AI.Decks
                 c.IsFaceup() && c.HasType(CardType.Normal) && c.IsAttack() && c.Attack <= jackpot.Data.Defense);
         }
 
-        private bool ShieldAgainstHunter(IList<ClientCard> extra)
+        private ClientCard HunterAttacker(IEnumerable<ClientCard> extra)
         {
             if (OwnTurn || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || !HandEffectsLocked ||
-                Duel.SolvingChainIndex != 1 || Duel.CurrentChainInfo.Count != 1 || Duel.IsCurrentSolvingChainNegated() ||
-                Bot.GetFieldCount() != 2 || Enemy.GetSpellCount() != 1 || Enemy.GetMonsterCount() != 2 || !ClimbAvailable())
+                Bot.GetSpellCount() != 0 || Enemy.GetSpellCount() != 1 || Enemy.GetMonsterCount() != 2 || !ClimbAvailable())
+                return null;
+            ClientCard bets = extra.FirstOrDefault(c => c.IsCode(CardId.NoMoreBets));
+            var enemies = Enemy.GetFaceupMonsters();
+            if (bets == null || bets.Data == null || !enemies.Any(c => c.IsCode(CardId.GBHunter) &&
+                !DefaultCheckWhetherCardIsNegated(c)))
+                return null;
+            return enemies.FirstOrDefault(c => c.IsAttack() && c.Data != null && !c.HasType(CardType.Effect) &&
+                !c.HasOriginalType(CardType.Effect) && c.Attack > bets.Data.Defense && c.Attack < 5300);
+        }
+
+        private ClientCard MatchingHunterMaterial(ClientCard attacker, IEnumerable<ClientCard> cards)
+        {
+            return cards.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave && c.IsFaceup() &&
+                Enemy.Graveyard.Contains(c) && c.IsMonster() && c.Data != null && (c.Data.Attribute & attacker.Attribute) != 0)
+                .OrderByDescending(c => c.Attack).FirstOrDefault();
+        }
+
+        private ClientCard HunterAttachment(ClientCard source, IEnumerable<ClientCard> cards)
+        {
+            if (_hunterAttacker == null || source != _hunterGradielle || !source.IsFaceup() || !source.IsDefense() ||
+                DefaultCheckWhetherCardIsNegated(source) || Bot.GetFieldCount() != 1 || !Bot.GetMonsters().Contains(source) ||
+                source.OverlayCount != 2 || !source.Overlays.Contains(CardId.Lapi) || !source.Overlays.Contains(CardId.Cielo) ||
+                HunterAttacker(Bot.ExtraDeck) != _hunterAttacker || (source.Attribute & _hunterAttacker.Attribute) != 0)
+                return null;
+            return MatchingHunterMaterial(_hunterAttacker, cards);
+        }
+
+        private bool ShieldAgainstHunter(IList<ClientCard> extra)
+        {
+            if (Duel.SolvingChainIndex != 1 || Duel.CurrentChainInfo.Count != 1 || Duel.IsCurrentSolvingChainNegated() ||
+                Bot.GetFieldCount() != 2)
                 return false;
 
             ChainInfo link = Duel.CurrentChainInfo[0];
@@ -3402,23 +3435,24 @@ namespace WindBot.Game.AI.Decks
                 !pair.Any(c => c.IsCode(CardId.Cielo)) || pair.Any(c => c.Data == null))
                 return false;
 
-            ClientCard bets = extra.FirstOrDefault(c => c.IsCode(CardId.NoMoreBets));
+            ClientCard attacker = HunterAttacker(extra);
             ClientCard gradielle = extra.FirstOrDefault(c => c.IsCode(CardId.Gradielle));
-            if (bets == null || bets.Data == null || gradielle == null || gradielle.Data == null ||
+            if (attacker == null || gradielle == null || gradielle.Data == null ||
                 gradielle.IsDisabled() || DefaultCheckWhetherCardIsNegated(gradielle))
                 return false;
 
-            // Hunter stops JACKPOT. Gradielle can survive without activating
-            // an effect, using the printed attributes of both forced materials.
-            var enemies = Enemy.GetFaceupMonsters();
-            if (!enemies.Any(c => c.IsCode(CardId.GBHunter) && !DefaultCheckWhetherCardIsNegated(c)))
-                return false;
+            // Hunter stops JACKPOT. Keep Gradielle's effect unused if its
+            // printed attribute or either forced material already protects it.
             int attributes = gradielle.Data.Attribute;
             foreach (ClientCard material in pair)
                 attributes |= material.Data.Attribute;
-            return enemies.Any(c => c.IsAttack() && c.Data != null && !c.HasType(CardType.Effect) &&
-                !c.HasOriginalType(CardType.Effect) && c.Attack > bets.Data.Defense && c.Attack < 5300 &&
-                (c.Attribute & attributes) != 0);
+            if ((attacker.Attribute & attributes) != 0)
+                return true;
+            if (MatchingHunterMaterial(attacker, Enemy.Graveyard) == null)
+                return false;
+            _hunterAttacker = attacker;
+            _hunterGradielle = gradielle;
+            return true;
         }
 
         private bool HasJackpotReturnOnBeasts(IList<ClientCard> extra)
@@ -3558,9 +3592,13 @@ namespace WindBot.Game.AI.Decks
                     (hint == HintMsg.Remove ? !ImmuneToReturn(c) : CanReturnByTarget(c)))
                     .OrderByDescending(ThreatValue).FirstOrDefault();
             if (source.IsCode(CardId.Gradielle) && hint == HintMsg.XyzMaterial)
-                return cards.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave)
+            {
+                ClientCard match = HunterAttachment(source, cards);
+                _hunterAttacker = _hunterGradielle = null;
+                return match ?? cards.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave)
                     .OrderByDescending(c => Duel.CurrentChain.Contains(c) || Duel.ChainTargets.Contains(c))
                     .ThenByDescending(c => c.Attack).FirstOrDefault();
+            }
             return null;
         }
 
@@ -3964,6 +4002,7 @@ namespace WindBot.Game.AI.Decks
             _carolSummon = false;
             _lapiJackpot = null;
             _offeredFallen = false;
+            _hunterAttacker = _hunterGradielle = null;
             base.OnNewPhase();
         }
 
@@ -4013,6 +4052,7 @@ namespace WindBot.Game.AI.Decks
             _drawUses = _summons = _specials = 0;
             _normalUsed = _wipe = _irisfilBoost = false;
             _beastsAfterIrisfil = null;
+            _hunterAttacker = _hunterGradielle = null;
             _fallenActivated = false;
             _setThisTurn.Clear();
             _cityUsed.Clear();
@@ -4041,6 +4081,8 @@ namespace WindBot.Game.AI.Decks
             _lapiJackpot = null;
             _offeredLapi = null;
             _offeredFallen = false;
+            if (card != _hunterGradielle)
+                _hunterAttacker = _hunterGradielle = null;
             _decision = null;
             if (player != 0)
             {
@@ -4242,6 +4284,8 @@ namespace WindBot.Game.AI.Decks
                 _beastsUses.Remove(card);
                 if (card == _beastsAfterIrisfil)
                     _beastsAfterIrisfil = null;
+                if (card == _hunterAttacker || card == _hunterGradielle)
+                    _hunterAttacker = _hunterGradielle = null;
             }
             // MSG_DRAW has its own callback. An actual MSG_MOVE from our
             // deck into our hand is a non-draw addition and outlives turns.

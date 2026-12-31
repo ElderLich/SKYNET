@@ -1439,7 +1439,10 @@ internal static class RaiseMoonChecks
     {
         const int drain = 68937720, hunter = 4130270, ultimate = 23995346, oz = 27134689;
         const int skull = 11901678, gaia = 66889139, tyrant = 11443677, squeeze = 47605577;
-        foreach (string state in new[] { "LIGHT", "EARTH", "changed Lapi", "DARK", "WIND", "changed attacker",
+        foreach (string state in new[] { "LIGHT", "EARTH", "changed Lapi", "DARK", "DARK mixed", "DARK subset",
+            "DARK fallback", "DARK no target", "DARK own target", "DARK expired", "DARK new attacker",
+            "DARK new shield", "DARK disabled", "DARK Main2", "DARK extra Set", "DARK already safe",
+            "WIND", "changed attacker",
             "effect", "Beasts", "weak", "too strong", "defense", "no Hunter", "disabled Hunter", "no Drain", "disabled Drain",
             "extra Set", "extra attacker", "own Set", "third material", "other pair", "unoffered",
             "disabled Gradielle", "no Iris", "no Photon", "rank lock", "search", "Main2" })
@@ -1469,7 +1472,9 @@ internal static class RaiseMoonChecks
                     Disable(trap);
             }
             var blocker = EnemyFieldCard(state == "no Hunter" ? 13974207 : hunter, CardLocation.MonsterZone, 1);
-            int id = state == "EARTH" || state == "changed Lapi" ? oz : state == "DARK" ? skull :
+            bool dark = state.StartsWith("DARK");
+            bool attach = dark && state != "DARK no target" && state != "DARK own target";
+            int id = state == "EARTH" || state == "changed Lapi" ? oz : dark ? skull :
                 state == "WIND" ? gaia : state == "effect" ? tyrant : state == "Beasts" ? 7894706 :
                 state == "weak" ? 62397231 : ultimate;
             var boss = EnemyFieldCard(id, CardLocation.MonsterZone, 2);
@@ -1479,13 +1484,20 @@ internal static class RaiseMoonChecks
                 typeof(ClientCard).GetProperty("Attack").SetValue(boss, 5300, null);
             if (state == "changed attacker")
                 ObservedAttribute(boss, CardAttribute.Dark);
-            if (id == ultimate || id == oz || id == skull)
+            // A stronger nonmatching Blue-Eyes may also be public after
+            // Trade-In. Gaia's two Fusion materials do not cover WIND.
+            var grave = id == ultimate ? new[] { BlueEyes, BlueEyes, BlueEyes } :
+                id == oz ? new[] { 42129512, 78613627 } : id == gaia ? new[] { 6368038, 28279543 } :
+                state == "DARK" ? new[] { 70781052, 74677422 } : attach ? new[] { BlueEyes, 70781052, 74677422 } :
+                dark ? new[] { BlueEyes } : id == 7894706 ? new[] { 69890967, 32491822, 6007213 } : new int[0];
+            foreach (int material in grave)
             {
-                var grave = id == ultimate ? new[] { BlueEyes, BlueEyes, BlueEyes } :
-                    id == oz ? new[] { 42129512, 78613627 } : new[] { 70781052, 74677422 };
-                foreach (int material in grave)
-                    enemy.Graveyard.Add(Card(material, CardLocation.Grave, 1));
+                var card = Card(material, CardLocation.Grave, 1);
+                card.Sequence = enemy.Graveyard.Count;
+                enemy.Graveyard.Add(card);
             }
+            if (state == "DARK own target")
+                bot.Graveyard.Add(Card(Carol, CardLocation.Grave));
             if (state == "extra Set")
                 EnemyFieldCard(0, CardLocation.SpellZone, 1);
             if (state == "extra attacker")
@@ -1523,14 +1535,13 @@ internal static class RaiseMoonChecks
             if (reverse)
                 Array.Reverse(offers);
             int expected = state == "no Hunter" || state == "disabled Hunter" ? Jackpot :
-                state == "LIGHT" || state == "EARTH" || state == "changed Lapi" ? Number76 : Bets;
+                state == "LIGHT" || state == "EARTH" || state == "changed Lapi" || attach ? Number76 : Bets;
             var chosen = Pick(HintMsg.SpSummon, offers);
             Check("Lapi under Hunter and Mind Drain " + label, offers.Contains(chosen) && chosen.IsCode(expected));
             if (expected != Number76)
                 continue;
 
-            // The material prompt follows chain end. There is no third
-            // option and no need to activate Gradielle before the battle.
+            // The material prompt follows chain end. Both Level 7s are required.
             Finish();
             var pair = ai.OnSelectCard(reverse ? new[] { partner, lapi } : new[] { lapi, partner },
                 2, 2, HintMsg.XyzMaterial, false);
@@ -1538,11 +1549,61 @@ internal static class RaiseMoonChecks
             Check("Defend with both required materials " + label, pair.Count == 2 && pair.Contains(lapi) &&
                 pair.Contains(partner) && pos == CardPosition.FaceUpDefence);
             bot.ExtraDeck.Remove(chosen);
-            bot.MonsterZone[1] = null;
-            var shield = Monster(Number76, 0);
+            bot.MonsterZone[0] = bot.MonsterZone[1] = null;
+            var shield = state == "DARK new shield" ? Card(Number76, CardLocation.Extra) : chosen;
             shield.Position = (int)pos;
             shield.RawOverlays.AddRange(pair.Select(c => c.Id));
-            Check("Keep the matching Attributes through battle " + label, !Offer(shield));
+            bot.MonsterZone[0] = shield;
+            Move(shield, CardLocation.MonsterZone);
+            ObservedAttribute(shield, CardAttribute.Light | CardAttribute.Earth);
+
+            if (state == "DARK expired")
+                foreach (var card in enemy.Graveyard.Where(c => c.HasAttribute(CardAttribute.Dark)).ToArray())
+                    enemy.Graveyard.Remove(card);
+            if (state == "DARK new attacker")
+                Monster(skull, 2, 1);
+            if (state == "DARK disabled")
+                Disable(shield);
+            if (state == "DARK Main2")
+            {
+                duel.Phase = DuelPhase.Main2;
+                ai.OnNewPhase();
+            }
+            if (state == "DARK extra Set")
+                EnemyFieldCard(0, CardLocation.SpellZone, 1);
+            if (state == "DARK already safe")
+                ObservedAttribute(boss, CardAttribute.Light);
+
+            int reply = ai.OnSelectChain(new[] { shield }, new[] { Desc(Number76, 0) }, new[] { false }, 32768);
+            bool use = state == "DARK" || state == "DARK mixed" || state == "DARK subset" || state == "DARK fallback";
+            Check("Use Gradielle only for the missing Attribute " + label,
+                use ? reply == 0 : reply == -1 && !ai.HaveSelectedCards());
+            if (attach && !use)
+                continue;
+            if (use)
+            {
+                Link(shield, 0);
+                var targets = enemy.Graveyard.Where(c => state == "DARK subset" ? !c.IsCode(70781052) :
+                    state != "DARK fallback" || c.IsCode(BlueEyes)).ToArray();
+                if (reverse)
+                    Array.Reverse(targets);
+                var selected = Pick(HintMsg.XyzMaterial, targets);
+                Check("Select only among the offered grave targets " + label, targets.Contains(selected) &&
+                    (state == "DARK fallback" ? selected.IsCode(BlueEyes) : selected.IsCode(state == "DARK subset" ? 74677422 : 70781052)) &&
+                    !ai.HaveSelectedCards());
+                duel.CurrentChainInfo[0].Targets.Add(selected);
+                duel.SolvingChainIndex = 1;
+                var costs = shield.RawOverlays.Select(code => Card(code, CardLocation.Overlay)).ToArray();
+                var paid = Pick(HintMsg.RemoveXyz, costs);
+                Check("Detach only at Gradielle resolution " + label,
+                    costs.Length == 2 && costs.Contains(paid) && !ai.HaveSelectedCards());
+                shield.RawOverlays.Remove(paid.Id);
+                shield.RawOverlays.Add(selected.Id);
+                enemy.Graveyard.Remove(selected);
+                Finish();
+                if (state == "DARK fallback")
+                    continue;
+            }
             NextTurn();
             Check("Use the surviving Gradielle next turn " + label,
                 Summon(Iris) && Pick(HintMsg.XyzMaterial, shield) == shield);
