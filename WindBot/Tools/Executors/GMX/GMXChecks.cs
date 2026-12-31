@@ -3727,6 +3727,93 @@ internal static class GMXChecks
         OverlayDolkka(f, raptor, misc);
     }
 
+    private enum SecondAllos
+    {
+        Live, Reverse, Split, HandFirst, Exact, Short, AlreadyEnough, EvolvedEnough, OneOver, First, Later,
+        Main2, NoBattle, Spent, NoSpare, Backrow, Blocker, NoOffer, OtherDinosaur, Defence, MissingPartner, NoConversion, PartnerUsed
+    }
+
+    private static void KeepSquadAttacking(SecondAllos window)
+    {
+        var f = new Fixture(window == SecondAllos.First ? 1 : window == SecondAllos.Later ? 4 : 2);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = window != SecondAllos.NoBattle };
+        if (window == SecondAllos.Main2) f.Duel.Phase = DuelPhase.Main2;
+        if (window == SecondAllos.Backrow) f.Enemy(1, C.InfiniteImpermanence, L.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (window == SecondAllos.Blocker) f.Enemy(2);
+        f.Duel.Fields[1].LifePoints = window == SecondAllos.Exact ? 9400 : window == SecondAllos.Short ? 9401 :
+            window == SecondAllos.AlreadyEnough ? 6800 : window == SecondAllos.EvolvedEnough ? 7700 :
+            window == SecondAllos.OneOver ? 7701 : 8000;
+        var selande = f.Add(C.Selande, L.Hand);
+        f.Normal(selande, 2);
+        f.Ash(selande);
+        var squad = f.Add(C.Squad, L.MonsterZone, 1);
+        if (window != SecondAllos.NoConversion) f.ChangeRace(squad);
+        if (window == SecondAllos.Defence) squad.Position = (int)CardPosition.FaceUpDefence;
+        var first = f.Add(C.Allos, L.MonsterZone, 3);
+        if (window == SecondAllos.Spent)
+        {
+            f.Resolve(first, 1);
+            f.End();
+        }
+        var daneen = f.Add(C.Daneen);
+        var chairman = f.Add(C.Chairman, L.Hand);
+        var partner = f.Add(C.Partner, L.Hand);
+        f.Resolve(daneen);
+        var spare = window == SecondAllos.NoSpare ? null : f.Add(C.Partner, L.Hand);
+        f.End();
+        if (window == SecondAllos.OtherDinosaur) f.Add(C.Raptor, L.Hand);
+        if (window == SecondAllos.PartnerUsed)
+        {
+            f.Resolve(partner);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+        var second = f.Extra(C.Allos);
+        var evolved = f.Extra(C.Evolved);
+        f.Resolve(daneen, 1);
+        var extra = new[] { evolved, second, f.Extra(C.Velox), f.Extra(C.Comprex) }
+            .Where(c => c != second || window != SecondAllos.NoOffer).ToArray();
+        if (window == SecondAllos.Reverse) Array.Reverse(extra);
+        bool finish = window == SecondAllos.Live || window == SecondAllos.Exact || window == SecondAllos.Reverse ||
+            window == SecondAllos.OneOver || window == SecondAllos.Split || window == SecondAllos.HandFirst || window == SecondAllos.MissingPartner;
+        var chosen = f.Pick(HintMsg.SpSummon, extra);
+        Check(chosen == (finish ? second : evolved),
+            "Use a second ALLOS only for sufficient direct damage, window " + window);
+        if (!finish || chosen != second) return;
+        var offers = new[] { squad, daneen, first, chairman, partner, spare, selande };
+        if (window == SecondAllos.Reverse) Array.Reverse(offers);
+        bool handFirst = window == SecondAllos.HandFirst;
+        if (handFirst) offers = new[] { chairman, partner, spare, selande };
+        else if (window == SecondAllos.Split || window == SecondAllos.MissingPartner)
+            offers = new[] { squad, daneen, first };
+        var firstPick = f.Pick(HintMsg.FusionMaterial, offers);
+        Check(handFirst ? firstPick == partner || firstPick == spare : firstPick == daneen,
+            "Keep Squad and ALLOS on the first material menu, window " + window);
+        var remaining = handFirst ? new[] { squad, first, daneen } : window == SecondAllos.MissingPartner ?
+            new[] { squad, chairman, selande } : new[] { squad, chairman, selande, partner, spare };
+        if (window == SecondAllos.Reverse) Array.Reverse(remaining);
+        var secondPick = f.Pick(HintMsg.FusionMaterial, remaining);
+        Check(handFirst ? secondPick == daneen : window == SecondAllos.MissingPartner ? secondPick == chairman :
+            secondPick == partner || secondPick == spare,
+            "Use only the second material menu, window " + window);
+        f.Move(firstPick, L.Grave);
+        f.Move(secondPick, L.Grave);
+        f.Move(second, L.MonsterZone, 0);
+        f.End();
+        Check(!f.AI.HaveSelectedCards() && f.AI.Executor.OnSelectCard(offers, 1, 1, HintMsg.FusionMaterial, false) == null,
+            "Do not retain a material choice after the chain");
+        if (window != SecondAllos.Live) return;
+        var remainingPartner = f.Bot.Hand.First(c => c.IsCode(C.Partner));
+        menu.ActivableIndexes.Add(1);
+        menu.ActivableCards.Add(remainingPartner);
+        menu.ActivableDescs.Add(f.Desc(remainingPartner, 0));
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(chairman);
+        menu.ActivableDescs.Add(f.Desc(chairman, 0));
+        Check(f.AI.OnSelectIdleCmd(menu).Action == Cmd.ToBattlePhase,
+            "Take the winning attack before spending another starter, even without the boost");
+    }
+
     private enum EmptyHandFusion
     {
         Live, Reverse, Equal, Stronger, Defense, Lethal, OneShort, LowLife, NoHit, NoVelox,
@@ -5544,6 +5631,8 @@ internal static class GMXChecks
             PartnerAfterClear(window);
         foreach (AfterMasquerena window in Enum.GetValues(typeof(AfterMasquerena)))
             AllosAfterMasquerena(window);
+        foreach (SecondAllos window in Enum.GetValues(typeof(SecondAllos)))
+            KeepSquadAttacking(window);
         foreach (EmptyHandFusion window in Enum.GetValues(typeof(EmptyHandFusion)))
             DaneenAfterReincarnation(window);
         foreach (SpareMisc window in Enum.GetValues(typeof(SpareMisc)))

@@ -79,6 +79,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard miscForRaptor;
         private ClientCard finishingReport;
         private ChainInfo fusionLink;
+        private bool finishWithSecondAllos;
         private int fusionId;
         private readonly List<ClientCard> selectedMaterials = new List<ClientCard>();
 
@@ -1501,6 +1502,7 @@ namespace WindBot.Game.AI.Decks
             miscForRaptor = null;
             finishingReport = null;
             fusionLink = null;
+            finishWithSecondAllos = false;
             fusionId = 0;
             selectedMaterials.Clear();
         }
@@ -1729,6 +1731,34 @@ namespace WindBot.Game.AI.Decks
                 Enemy.LifePoints > allos.Data.Attack + 400 - blocker.Attack;
         }
 
+        private bool CanFinishWithSecondAllos(IList<ClientCard> offered)
+        {
+            // Daneen plus a spare Partner leaves Squad attacking. Count the
+            // new ALLOS at printed ATK, even if the Graveyard boost fails.
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (Duel.Player != 0 || Duel.Turn != 2 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || partnerActivated || directAttackBlocked ||
+                Enemy.GetMonsterCount() != 0 || Enemy.GetSpellCount() != 0 || Bot.GetMonsterCount() != 4 ||
+                link == null || link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.MonsterZone ||
+                link.ActivateDescription != Util.GetStringId(CardId.Daneen, 1) || Duel.IsCurrentSolvingChainNegated() ||
+                Bot.Hand.Count(c => c.IsCode(CardId.Partner)) < 2 || Bot.Hand.Any(IsDinosaur)) return false;
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked &&
+                c != allosWithoutAttack && c.Attack > 0).ToList();
+            var daneen = link.RelatedCard;
+            var squad = attackers.FirstOrDefault(c => c.IsCode(CardId.Squad) && IsDinosaur(c));
+            var allos = offered.FirstOrDefault(c => c.IsCode(CardId.Allos));
+            var evolved = offered.FirstOrDefault(c => c.IsCode(CardId.Evolved));
+            if (attackers.Count != 4 || !attackers.Contains(daneen) || !IsDinosaur(daneen) ||
+                !attackers.Any(c => c.IsCode(CardId.Allos)) || !attackers.Any(c => c.IsCode(CardId.Selande)) ||
+                squad == null || allos == null || allos.Data == null || evolved == null || evolved.Data == null) return false;
+            int current = attackers.Sum(c => c.Attack);
+            // Evolved can already finish if the two remaining Dinosaurs
+            // gain 400 each. Preserve its Report search in that case.
+            int regular = current - daneen.Attack - squad.Attack + evolved.Data.Attack + 800;
+            return Enemy.LifePoints > Math.Max(current, regular) &&
+                Enemy.LifePoints <= current - daneen.Attack + allos.Data.Attack;
+        }
+
         private IList<ClientCard> SelectFusion(int source, IList<ClientCard> cards)
         {
             var offered = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Extra).ToList();
@@ -1739,6 +1769,7 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Report && CanFuseForSweep()) sweep = true;
             if (source == CardId.Daneen && squadForComprex != null &&
                 CanLeaveSquad(Duel.GetCurrentSolvingChainInfo().RelatedCard, squadForComprex)) sweep = true;
+            finishWithSecondAllos = false;
             int primary = CardId.Allos;
             if (sweep) primary = CardId.Comprex;
             else if (interruption) primary = CardId.Velox;
@@ -1755,7 +1786,11 @@ namespace WindBot.Game.AI.Decks
                 primary = velox && (second || CanRecruitWithMisc() || !offered.Any(c => c.IsCode(CardId.Allos)))
                     ? CardId.Velox : CardId.Allos;
             }
-            else if (source == CardId.Daneen) primary = CardId.Evolved;
+            else if (source == CardId.Daneen)
+            {
+                finishWithSecondAllos = CanFinishWithSecondAllos(offered);
+                primary = finishWithSecondAllos ? CardId.Allos : CardId.Evolved;
+            }
             else if (Field(CardId.Allos) && !Field(CardId.Velox) && Bot.LifePoints > 2000) primary = CardId.Velox;
             var result = Prefer(offered, 1, 1, primary, source == CardId.Daneen ? CardId.Evolved : CardId.Allos,
                 CardId.Allos, CardId.Evolved, CardId.Velox, CardId.Comprex);
@@ -1794,6 +1829,12 @@ namespace WindBot.Game.AI.Decks
                 else if (card.IsCode(CardId.Raptor)) cost = 2;
                 else if (card.IsCode(CardId.Daneen)) cost = 3;
             }
+            else if (finishWithSecondAllos && source == CardId.Daneen && fusionId == CardId.Allos &&
+                card == fusionLink.RelatedCard && field) cost = 0;
+            else if (finishWithSecondAllos && source == CardId.Daneen && fusionId == CardId.Allos &&
+                card.Location == CardLocation.Hand && card.IsCode(CardId.Partner, CardId.Chairman))
+                cost = card.IsCode(CardId.Partner) ? 1 : 2;
+            else if (finishWithSecondAllos && field && card.IsCode(CardId.Squad)) cost = 3;
             else if (source == CardId.Report && fusionId == CardId.Allos && finishingReport != null &&
                 fusionLink.RelatedCard == finishingReport && card.Location == CardLocation.Hand &&
                 card.IsCode(CardId.Misc, CardId.Chairman)) cost = 0;
