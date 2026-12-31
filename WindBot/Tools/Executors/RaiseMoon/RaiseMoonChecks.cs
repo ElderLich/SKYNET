@@ -1231,6 +1231,139 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void ZeusAfterIrisfil()
+    {
+        const int beasts = 7894706, denko = 13974207, rod = 40672993;
+        foreach (string state in new[] { "Denko", "Rod", "Bets exact", "Carol exact", "short",
+            "different target", "reset", "no battle", "no ZEUS", "thin", "spent", "unprotected",
+            "back row", "opposing Set", "extra body", "late thin", "late safe", "late back row",
+            "late extra body", "late defense", "late End" })
+        {
+            Start();
+            duel.Turn = 10;
+            bot.LifePoints = state == "Bets exact" ? 2900 : state == "Carol exact" ? 3600 : state == "short" ? 3601 : 1200;
+            var boss = EnemyFieldCard(beasts, CardLocation.MonsterZone, 2);
+            var small = EnemyFieldCard(state == "Rod" ? rod : denko, CardLocation.MonsterZone, 1);
+            var carol = Monster(Carol, 0);
+            if (state == "Bets exact")
+                carol.Position = (int)CardPosition.FaceUpDefence;
+            var bets = Monster(Bets, state == "unprotected" ? 2 : 5);
+            bets.RawOverlays.Add(Cielo);
+            bets.Attacked = state == "spent";
+            var iris = Monster(Iris, 1);
+            bot.ExtraDeck.Remove(Extra(Iris));
+
+            // Only a public disable of this boost justifies the alternate
+            // line. An unoffered boost or a different Beasts target does not.
+            var target = state == "different target" ? carol : iris;
+            if (target == iris)
+                Link(iris, 1);
+            Link(boss, 0);
+            duel.CurrentChainInfo.Last().Targets.Add(target);
+            duel.ChainTargets.Add(target);
+            Disable(target);
+            if (target == iris)
+                duel.NegatedChainIndexList.Add(1);
+            Finish();
+            if (state == "reset")
+            {
+                NextTurn();
+                NextTurn();
+            }
+            if (state == "no ZEUS")
+                Dump(Zeus);
+            if (state == "back row")
+                SetSpellAt(Card(Fallen, CardLocation.Deck), 0);
+            if (state == "opposing Set")
+                EnemyFieldCard(0, CardLocation.SpellZone, 0);
+            if (state == "extra body")
+                Monster(Lapi, 3);
+
+            var photon = Monster(Photon, 1);
+            bot.ExtraDeck.Remove(Extra(Photon));
+            photon.RawOverlays.AddRange(new[] { Carol, Carol, Number76, Iris }.Skip(
+                state == "thin" ? 2 : state == "Bets exact" ? 1 : 0));
+            var main = Idle();
+            main.CanBattlePhase = state != "no battle";
+            main.SpecialSummonableCards.Add(Extra(Armor));
+            bool late = state.StartsWith("late ");
+            bool go = late || state == "Denko" || state == "Rod" || state.EndsWith("exact");
+            var action = ai.OnSelectIdleCmd(main);
+            Check("Preserve the battle for ZEUS " + state, go ?
+                action.Action == MainPhaseAction.MainAction.ToBattlePhase && !ai.HaveSelectedCards() :
+                action.Action == MainPhaseAction.MainAction.SpSummon && Pick(HintMsg.XyzMaterial, photon) == photon);
+            if (!go)
+                continue;
+
+            duel.Phase = DuelPhase.BattleStep;
+            ai.OnNewPhase();
+            var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+            battle.AttackableCards.Add(photon);
+            bets.ActionIndex[1] = 1;
+            battle.AttackableCards.Add(bets);
+            var lead = ai.OnSelectBattleCmd(battle);
+            Check("Earn ZEUS with Bets " + state, lead.Action == BattlePhaseAction.BattleAction.Attack &&
+                lead.Index == 1 && Pick(HintMsg.AttackTarget, boss, small) == small);
+            bets.Attacked = true;
+            enemy.MonsterZone[small.Sequence] = null;
+            small.Location = CardLocation.Grave;
+            enemy.Graveyard.Add(small);
+            duel.Phase = DuelPhase.Main2;
+            ai.OnNewPhase();
+            main = Idle();
+            main.SpecialSummonableCards.Add(Extra(Zeus));
+            var material = photon;
+            if (state != "Bets exact")
+            {
+                main.SpecialSummonableCards.Add(Extra(Armor));
+                Check("Stack Full Armor in Main Phase 2 " + state,
+                    Summon(Armor) && Pick(HintMsg.XyzMaterial, photon) == photon);
+                ai.CleanSelectMaterials();
+                material = Monster(Armor, 1);
+                material.RawOverlays.AddRange(photon.RawOverlays);
+                material.RawOverlays.Add(Photon);
+                bot.ExtraDeck.Remove(Extra(Armor));
+            }
+            Check("Use the available stack for ZEUS " + state, Summon(Zeus) &&
+                Pick(HintMsg.XyzMaterial, material) == material);
+            ai.CleanSelectMaterials();
+            var zeus = Monster(Zeus, 1);
+            zeus.Position = (int)CardPosition.FaceUpDefence;
+            zeus.RawOverlays.AddRange(material.RawOverlays);
+            zeus.RawOverlays.Add(material.Id);
+            bot.ExtraDeck.Remove(Extra(Zeus));
+            if (state == "late thin")
+                zeus.RawOverlays.RemoveRange(0, 3);
+            if (state == "late safe")
+                bot.LifePoints = 3601;
+            if (state == "late back row")
+                SetSpellAt(Card(Fallen, CardLocation.Deck), 1);
+            if (state == "late extra body")
+                Monster(Lapi, 3);
+            if (state == "late defense")
+                boss.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "late End")
+                duel.Phase = DuelPhase.End;
+            int reply = ai.OnSelectChain(new[] { zeus }, new[] { Desc(Zeus, 1) }, new[] { false }, 0);
+            Check("Recheck the ZEUS wipe before Albion sets Fallen " + state, reply == (late ? -1 : 0));
+            if (late)
+                continue;
+
+            Link(zeus, 1);
+            zeus.RawOverlays.RemoveRange(0, 2);
+            Check("Do not repeat an unanswered wipe " + state, !Offer(zeus, 1));
+            Link(boss, 0);
+            duel.CurrentChainInfo.Last().Targets.Add(zeus);
+            duel.ChainTargets.Add(zeus);
+            Check("Chain a second wipe above the Beasts disable " + state,
+                zeus.HasXyzMaterial(2) && ai.OnSelectChain(new[] { zeus }, new[] { Desc(Zeus, 1) }, new[] { false }, 0) == 0);
+            Link(zeus, 1);
+            zeus.RawOverlays.RemoveRange(0, 2);
+            Check("No third payment " + state, !Offer(zeus, 1));
+            Finish();
+        }
+    }
+
     private static void ZeusRecovery()
     {
         // c90448279 distinguishes the free destruction trigger (2) from the
@@ -5227,6 +5360,7 @@ internal static class RaiseMoonChecks
         CostAndTarget();
         PhotonLine();
         HowlingBeforeArmor();
+        ZeusAfterIrisfil();
         ZeusRecovery();
         FallenLine();
         FallenSetTiming();

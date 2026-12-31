@@ -405,6 +405,7 @@ namespace WindBot.Game.AI.Decks
         private Move _pendingMove;
         private int _drawUses, _summons, _specials, _lastTurn;
         private bool _normalUsed, _modelReady, _wipe, _reservedTop, _irisfilBoost;
+        private ClientCard _irisfilStopper;
         private bool _stockMoon;
         private readonly HashSet<ClientCard> _cityUsed = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _betsDrawn = new HashSet<ClientCard>();
@@ -2985,9 +2986,31 @@ namespace WindBot.Game.AI.Decks
             return CanAttack && !RankSevenOnly && Overlay(Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Irisfil)));
         }
 
+        private ClientCard BattleBets(ClientCard smaller = null)
+        {
+            return Bot.MonsterZone.Skip(5).FirstOrDefault(c => c != null && c.IsFaceup() && c.IsCode(CardId.NoMoreBets) &&
+                !DefaultCheckWhetherCardIsNegated(c) && c.IsAttack() &&
+                (smaller == null || !c.Attacked && c.Attack > smaller.Attack));
+        }
+
+        private bool NeedZeusAfterIrisfil(ClientCard stack, ClientCard bets)
+        {
+            if (!_stockMoon || !OwnTurn || !OpenChain || _irisfilBoost || _irisfilStopper == null || bets == null ||
+                _wipe || DamagePrevented || Bot.GetSpellCount() != 0 || Enemy.GetSpellCount() != 0 ||
+                !Enemy.GetFaceupMonsters().Contains(_irisfilStopper) || !_irisfilStopper.IsAttack() ||
+                DefaultCheckWhetherCardIsNegated(_irisfilStopper))
+                return false;
+
+            // ZEUS leaves protected Bets in play. Risk only a lone Carol
+            // when the next attack over either monster would end the duel.
+            var allies = Bot.GetMonsters().Where(c => c != stack).ToList();
+            return allies.Count <= 2 && allies.All(c => c == bets || c.IsFaceup() && c.IsCode(CardId.Carol)) &&
+                allies.Any(c => c.IsAttack() && _irisfilStopper.Attack - c.Attack >= Bot.LifePoints);
+        }
+
         private bool KeepHowlingForBattle(ClientCard howling)
         {
-            if (!_stockMoon || !_irisfilBoost || !CanAttack || _wipe || DamagePrevented ||
+            if (!_stockMoon || (!_irisfilBoost && _irisfilStopper == null) || !CanAttack || _wipe || DamagePrevented ||
                 !Duel.MainPhase.CanBattlePhase || howling == null || !howling.IsAttack() || howling.Attacked ||
                 Card.Data == null || Enemy.GetMonsterCount() != 2)
                 return false;
@@ -2997,13 +3020,21 @@ namespace WindBot.Game.AI.Decks
             var smaller = attackers.FirstOrDefault(c => c.IsCode(CardId.DenkoSekka, CardId.LightningRodLord));
             if (beasts == null || smaller == null)
                 return false;
+            ClientCard bets = BattleBets(smaller);
+            if (bets == null)
+                return false;
+
+            // When Beasts stopped Irisfil, let Bets battle to unlock ZEUS.
+            // Three materials plus Howling fund two wipes even without Armor.
+            if (!_irisfilBoost)
+                return howling.Attack < beasts.Attack && howling.HasXyzMaterial(3) && !RankSevenOnly &&
+                    Bot.HasInExtra(CardId.Zeus) && !DefaultCheckWhetherCardIdIsNegated(CardId.Zeus) &&
+                    NeedZeusAfterIrisfil(howling, bets);
 
             // Irisfil boosts Rank 8 Xyz monsters during battle. Protected
             // Bets ignores that boost but can already clear the smaller body.
             int armorPower = Card.Data.Attack + Card.Data.Level * 100;
-            return armorPower < beasts.Attack && beasts.Attack < howling.Attack + howling.Rank * 100 &&
-                Bot.MonsterZone.Skip(5).Any(c => c != null && c.IsFaceup() && c.IsCode(CardId.NoMoreBets) &&
-                    !DefaultCheckWhetherCardIsNegated(c) && c.IsAttack() && !c.Attacked && c.Attack > smaller.Attack);
+            return armorPower < beasts.Attack && beasts.Attack < howling.Attack + howling.Rank * 100;
         }
 
         private bool SummonFullArmor()
@@ -3102,6 +3133,9 @@ namespace WindBot.Game.AI.Decks
                 last.ActivateDescription == Util.GetStringId(CardId.Zeus, 1) &&
                 !Duel.NegatedChainIndexList.Contains(index))
                 return false;
+            if (Duel.Phase == DuelPhase.Main2 && Effect(1) && Card.HasXyzMaterial(4) &&
+                Enemy.GetMonsterCount() == 1 && NeedZeusAfterIrisfil(Card, BattleBets()))
+                return true;
             int losses = Bot.GetMonsters().Count(c => c != Card && !(c.IsCode(CardId.NoMoreBets) && ProtectedBets))
                 + Bot.GetSpellCount();
             return Threatened() || (Enemy.GetFieldCount() > losses && (OpponentLink ||
@@ -3933,6 +3967,7 @@ namespace WindBot.Game.AI.Decks
             _lastTurn = Duel.Turn;
             _drawUses = _summons = _specials = 0;
             _normalUsed = _wipe = _irisfilBoost = false;
+            _irisfilStopper = null;
             _fallenActivated = false;
             _setThisTurn.Clear();
             _cityUsed.Clear();
@@ -4078,6 +4113,14 @@ namespace WindBot.Game.AI.Decks
                 _noBattleDamageUntil = Math.Max(Duel.Turn, _noBattleDamageUntil);
             if (link.ActivatePlayer == 1)
             {
+                if (chainIndex == 2 && BeastsDisable(link))
+                {
+                    ChainInfo first = Duel.CurrentChainInfo[0];
+                    if (first.ActivatePlayer == 0 && first.ActivateLocation == CardLocation.MonsterZone &&
+                        first.IsActivateCode(CardId.Irisfil) && first.ActivateDescription == Util.GetStringId(CardId.Irisfil, 1) &&
+                        link.Targets.Contains(first.RelatedCard))
+                        _irisfilStopper = link.RelatedCard;
+                }
                 // Count public Special Summon events, not individual bodies.
                 // Negated links returned above and never grant protection.
                 if (link.IsActivateCode(CardId.KingsResonance) && _specials >= 3)
@@ -4145,6 +4188,8 @@ namespace WindBot.Game.AI.Decks
                 _spentBaronnes.Remove(card);
                 _spentInfinities.Remove(card);
                 _beastsUses.Remove(card);
+                if (card == _irisfilStopper)
+                    _irisfilStopper = null;
             }
             // MSG_DRAW has its own callback. An actual MSG_MOVE from our
             // deck into our hand is a non-draw addition and outlives turns.
