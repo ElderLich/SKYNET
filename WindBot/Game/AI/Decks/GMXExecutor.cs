@@ -103,6 +103,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
             // VELOX may excavate a second Link Material for I:P.
             AddExecutor(ExecutorType.Activate, CardId.Velox, VeloxEffect);
+            AddExecutor(ExecutorType.Repos, CardId.Allos, DefendBeforeReport);
             AddExecutor(ExecutorType.Activate, CardId.Report, ReportBeforeLink);
             AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
             AddExecutor(ExecutorType.Activate, CardId.Chairman, ChairmanBeforeSelande);
@@ -1272,6 +1273,40 @@ namespace WindBot.Game.AI.Decks
                 Bot.Graveyard.Count(other => other != c && CanRecycle(other)) >= 2);
         }
 
+        private bool DefendBeforeReport()
+        {
+            // Fullmetal can burn only from an Attack Position monster.
+            // Turn our only target to defense before offering the excavation.
+            return IdleMain() && Duel.Phase == DuelPhase.Main1 && !fullmetalSpent && !reportActivated &&
+                Card.IsFaceup() && Card.IsAttack() && Bot.GetMonsterCount() == 1 && Bot.LifePoints <= Card.Data.Attack &&
+                Enemy.GetMonsterCount() == 1 && Enemy.GetFaceupMonsters().Any(c => ShieldedFullmetal(c) &&
+                    c.Attack > Card.Attack && !DefaultCheckWhetherCardIsNegated(c)) &&
+                CanBanishCards() && DefaultCheckWhetherBotCanSearch() &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Report) && Duel.MainPhase != null &&
+                Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.Report) && c.Location == CardLocation.Grave);
+        }
+
+        private bool CanRemoveLastFullmetal()
+        {
+            // Report drew the negate with no Attack Position monster.
+            // Partner can revive Selande to strip Max before S:P targets.
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && fullmetalSpent && reportActivated &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Allos) && c.IsDefense()) &&
+                Enemy.GetMonsterCount() == 1 && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Fullmetal)) &&
+                Bot.HasInExtra(CardId.LittleKnight) && CanBanishCards() &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.LittleKnight) &&
+                !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true);
+        }
+
+        private bool PartnerAgainstFullmetal()
+        {
+            return Bot.GetMonsterCount() == 1 && CanRemoveLastFullmetal() && Grave(CardId.Partner) &&
+                Grave(CardId.Selande) && Enemy.GetFaceupMonsters().Any(ShieldedFullmetal) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Partner) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Selande) &&
+                !Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true);
+        }
+
         private bool DefendAfterFullmetal()
         {
             return Duel.Player == 0 && Duel.Phase == DuelPhase.Main2 && fullmetalSpent && allosBattleUsed &&
@@ -1310,6 +1345,12 @@ namespace WindBot.Game.AI.Decks
                         c.IsCode(CardId.Fullmetal) && !DefaultCheckWhetherCardIsNegated(c))) return false;
                 return Bot.BattlingMonster != Card || !Card.IsAttack() || !CanAttackOver(attacker, Card.Attack);
             }
+            if (IdleMain() && ActivateDescription == Util.GetStringId(CardId.Allos, 1) &&
+                PartnerAgainstFullmetal())
+            {
+                pendingTarget = TargetPrompt.Allos;
+                return true;
+            }
             if (reportActivated && Bot.GetMonsterCount() == 2 && DefendAfterFullmetal() &&
                 (!Grave(CardId.Allos) || Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true))) return false;
             if (!Util.IsTurn1OrMain2() && !Grave(CardId.Evolved) && !CanRebuildWithDaneen() &&
@@ -1332,6 +1373,12 @@ namespace WindBot.Game.AI.Decks
             {
                 var chairman = ChairmanForChixiao(cards);
                 if (chairman != null) return new[] { chairman };
+            }
+            if (min == 1 && max == 1 && PartnerAgainstFullmetal())
+            {
+                var partner = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                    c.IsCode(CardId.Partner) && Bot.Graveyard.Contains(c));
+                if (partner != null) return new[] { partner };
             }
             // The new Fusion has not attacked. Revive its spent material,
             // not a smaller monster that would give up lethal battle damage.
@@ -1703,6 +1750,10 @@ namespace WindBot.Game.AI.Decks
 
         private bool MakeLittleKnight()
         {
+            if (Bot.GetMonsterCount() == 2 && CanRemoveLastFullmetal() &&
+                Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Fullmetal) && !ShieldedFullmetal(c) &&
+                    CanTarget(c) && c.EquipCards.Any(e => e.IsCode(CardId.MaxMetalmorph) && e.IsFaceup() &&
+                        e.IsDisabled() && e.EquipTarget == c)) && LinkPair(CardId.Allos, CardId.Partner)) return true;
             if (chairmanRecycleUsed && allosWithoutAttack != null && Bot.GetMonsterCount() == 3 &&
                 Bot.GetFaceupMonsters().Contains(allosWithoutAttack) && CanBanishChengying() &&
                 !Enemy.HasInMonstersZone(CardId.Chixiao, faceUp: true) && LinkPair(CardId.Evolved, CardId.Chairman))
@@ -2399,6 +2450,14 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.Disable)
                 {
                     var choices = cards.Where(CanDisable).ToList();
+                    if (min == 1 && max == 1 && RouteLink().ActivateDescription == Util.GetStringId(CardId.Selande, 2) &&
+                        !Duel.IsCurrentSolvingChainNegated() && Field(CardId.Partner) && CanRemoveLastFullmetal())
+                    {
+                        var maxTrap = choices.FirstOrDefault(c => c.IsCode(CardId.MaxMetalmorph) &&
+                            c.Location == CardLocation.SpellZone && c.EquipTarget != null &&
+                            Enemy.GetFaceupMonsters().Contains(c.EquipTarget) && ShieldedFullmetal(c.EquipTarget));
+                        if (maxTrap != null) return new[] { maxTrap };
+                    }
                     var equip = min == 1 && max == 1 ? MaxForAllos(choices) : null;
                     if (equip != null) return new[] { equip };
                     var blocker = min == 1 && max == 1 ? SpellNegateBeforeClear(choices) : null;
@@ -2502,6 +2561,14 @@ namespace WindBot.Game.AI.Decks
             {
                 if (RouteLink().ActivateLocation == CardLocation.Hand)
                     return Prefer(cards, min, max, CardId.Partner, CardId.Daneen, CardId.Selande, CardId.Raptor);
+                if (min == 1 && max == 1 && RouteLink().ActivateLocation == CardLocation.MonsterZone &&
+                    RouteLink().ActivateDescription == Util.GetStringId(CardId.Partner, 1) &&
+                    !Duel.IsCurrentSolvingChainNegated() && Field(CardId.Partner) && CanRemoveLastFullmetal())
+                {
+                    var researcher = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                        c.IsCode(CardId.Selande) && Bot.Graveyard.Contains(c));
+                    if (researcher != null) return new[] { researcher };
+                }
                 // Blackout removed Partner and ALLOS before the revival.
                 // Keep the hand Dinosaur and revive a second one for COMPREX.
                 if (min == 1 && max == 1 && RouteLink().ActivateLocation == CardLocation.MonsterZone &&

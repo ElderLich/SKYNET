@@ -5352,6 +5352,140 @@ internal static class GMXChecks
             "Clear the opposing monsters after paying for Report, window " + window);
     }
 
+    private enum BurnCover
+    {
+        Live, Reverse, Exact, Above, NoRepos, NoGraveOffer, Droll, NoEquip, Disabled, SecondTarget,
+        NoResponse, NoPartner, NoKnight, NoSelande, MissingPartnerOffer, MissingEquipOffer,
+        SkillDrain, StillShielded, Returned, Reset
+    }
+
+    private static void DefendAfterStardust(BurnCover window)
+    {
+        // #489 after the Stardust trade. Move the only original ATK
+        // burn target out of Attack Position before offering Report.
+        var f = new Fixture(6);
+        bool reverse = window == BurnCover.Reverse;
+        f.Bot.LifePoints = window == BurnCover.Exact ? 3000 : window == BurnCover.Above ? 3001 : 600;
+        var dragon = f.Enemy(1, C.Fullmetal);
+        var max = f.Enemy(4, C.MaxMetalmorph, L.SpellZone);
+        if (window != BurnCover.NoEquip) max.SetEquipTarget(dragon);
+        f.Observe(dragon, disabled: window == BurnCover.Disabled,
+            attack: window == BurnCover.NoEquip ? 3400 : 3800);
+        if (window == BurnCover.Droll) f.Droll();
+        var allos = f.Add(C.Allos, L.MonsterZone, 1);
+        var spent = f.Add(C.Allos, L.Grave);
+        var researcher = window == BurnCover.NoSelande ? null : f.Add(C.Selande, L.Grave);
+        var partner = window == BurnCover.NoPartner ? null : f.Add(C.Partner, L.Grave);
+        var set = f.Add(C.Report, L.SpellZone, 2);
+        set.Position = (int)CardPosition.FaceDownDefence;
+        var report = f.Add(C.Report, L.Grave);
+        if (window == BurnCover.SecondTarget) f.Add(C.Raptor, L.MonsterZone, 3);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        if (window != BurnCover.NoRepos) menu.ReposableCards.Add(allos);
+        var offers = new[] { report, set, allos };
+        if (reverse) Array.Reverse(offers);
+        foreach (var card in offers)
+        {
+            if (window == BurnCover.NoGraveOffer && card == report) continue;
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, card == set ? 0 : 1));
+        }
+        var play = f.AI.OnSelectIdleCmd(menu);
+        bool fallback = window == BurnCover.NoGraveOffer || window == BurnCover.Droll;
+        // Without an excavation the inherited reposition logic already
+        // defends against 3800. It must still decline the unavailable play.
+        bool defend = window != BurnCover.NoRepos && window != BurnCover.NoEquip &&
+            window != BurnCover.Disabled && window != BurnCover.SecondTarget && window != BurnCover.Above;
+        Check((play.Action == Cmd.Repos && menu.ReposableCards[play.Index] == allos) == defend &&
+            !f.AI.HaveSelectedCards(), "Cover the sole lethal burn target before Report, window " + window);
+        if (!defend) return;
+        allos.Position = (int)CardPosition.FaceUpDefence;
+        menu.ReposableCards.Clear();
+        play = f.AI.OnSelectIdleCmd(menu);
+        if (fallback)
+        {
+            Check((play.Action != Cmd.Activate || menu.ActivableCards[play.Index] != report) &&
+                !f.AI.HaveSelectedCards(), "No Graveyard excavation after the fallback, window " + window);
+            return;
+        }
+        Check(play.Action == Cmd.Activate && menu.ActivableCards[play.Index] == report,
+            "Offer the Graveyard effect with ALLOS in defense, window " + window);
+        f.Link(report, 1);
+        f.Move(report, L.Removed);
+        if (window != BurnCover.NoResponse)
+        {
+            f.Resolve(dragon, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+        }
+        f.End();
+        if (window == BurnCover.Reset)
+        {
+            f.Turn(7, 1);
+            f.Turn(8, 0);
+        }
+        if (window == BurnCover.NoKnight) f.Add(C.LittleKnight, L.Removed);
+        if (window == BurnCover.SkillDrain) f.Enemy(3, 82732705, L.SpellZone);
+        bool recover = window != BurnCover.NoResponse && window != BurnCover.NoPartner &&
+            window != BurnCover.NoSelande && window != BurnCover.NoKnight &&
+            window != BurnCover.Reset && window != BurnCover.SkillDrain;
+        bool use = f.Activate(allos, 1);
+        Check(use == recover && !f.AI.HaveSelectedCards(),
+            "Use the defense position revival only with a live route, window " + window);
+        if (!recover) return;
+        if (window == BurnCover.MissingPartnerOffer)
+        {
+            Check(use && f.Pick(HintMsg.SpSummon, spent, researcher) == researcher,
+                "Never return an absent Partner from the Graveyard");
+            return;
+        }
+        var targets = new[] { spent, researcher, partner };
+        if (reverse) Array.Reverse(targets);
+        Check(use && f.Pick(HintMsg.SpSummon, targets) == partner, "Revive Partner ahead of Selande, window " + window);
+        f.Resolve(allos, 1);
+        f.Target(partner);
+        f.Move(partner, L.MonsterZone, 2);
+        partner.IsSpecialSummoned = true;
+        f.End();
+        f.Resolve(partner, 1);
+        var chairman = f.Add(C.Chairman, L.Grave);
+        Check(f.Pick(HintMsg.SpSummon, reverse ? new[] { researcher, chairman } : new[] { chairman, researcher }) == researcher,
+            "Use the offered Selande to strip Max, window " + window);
+        f.Move(researcher, L.MonsterZone, 3);
+        researcher.Position = (int)CardPosition.FaceUpDefence;
+        f.End();
+        f.Resolve(researcher, 2);
+        f.Move(researcher, L.Deck);
+        bool missing = window == BurnCover.MissingEquipOffer;
+        var choices = missing ? new[] { dragon, allos } : new[] { dragon, allos, max };
+        if (reverse) Array.Reverse(choices);
+        Check(f.Pick(HintMsg.Disable, choices) == (missing ? dragon : max),
+            "Disable only the offered equip, window " + window);
+        f.End();
+        bool stripped = !missing && window != BurnCover.StillShielded;
+        if (stripped)
+        {
+            f.Disable(max);
+            f.Observe(dragon, attack: 3400);
+        }
+        if (window == BurnCover.Returned) max.SetEquipTarget(null);
+        bool link = stripped && window != BurnCover.Returned;
+        var selected = ChooseExtra(f, C.Sheep, C.LittleKnight);
+        Check(selected == (link ? C.LittleKnight : 0) && f.AI.HaveSelectedCards() == link,
+            "Recheck Max before spending the Fusion for S:P, window " + window);
+        if (!link) return;
+        var materials = reverse ? new[] { allos, partner } : new[] { partner, allos };
+        var first = selected == C.LittleKnight ? f.Pick(HintMsg.LinkMaterial, materials) : null;
+        var second = first == null ? null : f.Pick(HintMsg.LinkMaterial, first == allos ? partner : allos);
+        Check(first != second && (first == allos || second == allos), "Use ALLOS to unlock the Link trigger");
+        f.AI.CleanSelectMaterials();
+        f.Move(allos, L.Grave);
+        f.Move(partner, L.Grave);
+        var knight = f.Add(C.LittleKnight, L.MonsterZone, 6);
+        Check(f.Activate(knight) && f.Pick(HintMsg.Remove, spent, dragon, chairman) == dragon,
+            "Remove the exposed Fullmetal with S:P, window " + window);
+    }
+
     private enum MetalCover
     {
         Live, Reverse, LastPoint, FirstPoint, TooLow, SafePartner, NoOffer, NoExtra, NoBoost,
@@ -6899,6 +7033,8 @@ internal static class GMXChecks
             SquadUnderMaxxC(window);
         foreach (BlackoutWindow window in Enum.GetValues(typeof(BlackoutWindow)))
             PartnerAfterBlackout(window);
+        foreach (BurnCover window in Enum.GetValues(typeof(BurnCover)))
+            DefendAfterStardust(window);
         foreach (MetalCover window in Enum.GetValues(typeof(MetalCover)))
             CoverAfterFullmetal(window);
         foreach (FullmetalBurn window in Enum.GetValues(typeof(FullmetalBurn)))
