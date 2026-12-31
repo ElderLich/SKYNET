@@ -760,10 +760,20 @@ namespace WindBot.Game.AI.Decks
                 && Observe().TryTomorrow(true);
         }
 
+        private static bool PotentialDestructionTarget(ClientCard card)
+        {
+            // Exceed ignores opposing activated monster and spell effects,
+            // and Rocket survives effect destruction. Both can be targeted.
+            return card != null && card.Controller == 1 && card.Location == CardLocation.MonsterZone
+                && (!card.IsFaceup() || card.IsDisabled() || !card.IsCode(CardId.Exceed, CardId.Rocket));
+        }
+
         private bool UseDice()
         {
             if (!Ready()) return false;
-            if (Card.Location == CardLocation.Grave) return Enemy.GetMonsterCount() > 0;
+            // The delayed trigger can combine several summons. Save the GY
+            // cost only when every opposing monster is already protected.
+            if (Card.Location == CardLocation.Grave) return Enemy.GetMonsters().Any(PotentialDestructionTarget);
             if (Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Dice))) return false;
             if (Duel.Player == 1) return InBattle() && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack > 0);
             return (InBattle() || (Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase))
@@ -1372,11 +1382,7 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Fisherman:
                     if (hint == HintMsg.Destroy)
                     {
-                        // Exceed ignores opposing activated monster effects, and
-                        // Rocket survives effect destruction. Both can be targeted.
-                        var vulnerable = cards.Where(c => c != null && c.Controller == 1
-                            && c.Location == CardLocation.MonsterZone && (!c.IsFaceup() || c.IsDisabled()
-                                || !c.IsCode(CardId.Exceed, CardId.Rocket))).ToList();
+                        var vulnerable = cards.Where(PotentialDestructionTarget).ToList();
                         return Threat(vulnerable, min, max) ?? Threat(cards, min, max);
                     }
                     break;

@@ -1086,6 +1086,86 @@ internal sealed class DarkTimeWizardChecks
         Check(_ai.OnSelectEffectYn(sheep, 96), "honor an offered token replacement for a listed card");
     }
 
+    private void GraveDiceAfterSummon(bool wizard, bool reverse)
+    {
+        // one35 #133-135 and one37 #144-146. Both copies are optional.
+        _duel.Turn = 5;
+        _duel.Player = 1;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var first = Place(Dice, CardLocation.Grave, 1);
+        var second = Place(Dice, CardLocation.Grave, 3);
+        var offers = reverse ? new[] { second, first } : new[] { first, second };
+        var descs = new[] { Dice * 16 + 1, Dice * 16 + 1 };
+        var optional = new[] { false, false };
+        Place(Rocket, CardLocation.MonsterZone, 4, 1);
+        if (!wizard)
+        {
+            SpecialSummon(Place(Rocket, CardLocation.MonsterZone, 2, 1));
+            Check(_ai.OnSelectChain(offers, descs, optional, 8421376) == -1 && !_ai.HaveSelectedCards(),
+                "keep both graveyard Dice against two protected Rockets");
+        }
+        else
+        {
+            Place(Knight, CardLocation.MonsterZone, 0, 1);
+            Place(17242023, CardLocation.MonsterZone, 2, 1);
+        }
+
+        // A later summon must get a fresh decision even after passing on Rocket.
+        NormalSummon(Place(Wizard, CardLocation.MonsterZone, 1, 1));
+        Check(_ai.OnSelectChain(offers, descs, optional, 64) == 0,
+            "take the first offered graveyard Dice against the summoned Wizard");
+        Chain(offers[0], Dice * 16 + 1);
+        Bot.Graveyard.Remove(offers[0]);
+        offers[0].Location = CardLocation.Removed;
+        Bot.Banished.Add(offers[0]);
+        Check(_ai.OnSelectChain(new[] { offers[1] }, new[] { Dice * 16 + 1 }, new[] { false }, 0) == 0,
+            "keep the second Dice live above the first roll");
+    }
+
+    private void GraveDiceOnExceed()
+    {
+        // fknight39 #313. Only Exceed has arrived. Its revival is still pending.
+        _duel.Turn = 5;
+        _duel.Player = 1;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var dice = Place(Dice, CardLocation.Grave, 7);
+        var boss = Place(17242023, CardLocation.MonsterZone, 2, 1);
+        SpecialSummon(boss);
+        Chain(boss, Exceed * 16);
+        _duel.LastSummonPlayer = -1;
+        Check(_ai.OnSelectChain(new[] { dice }, new[] { Dice * 16 + 1 }, new[] { false }, 0) == -1,
+            "do not banish Dice for Exceed before Knight arrives");
+        _duel.SolvingChainIndex = 1;
+        SpecialSummon(Place(Knight, CardLocation.MonsterZone, 1, 1));
+        End();
+        Check(_ai.OnSelectEffectYn(dice, Dice * 16 + 1), "allow the next trigger after the revival resolves");
+    }
+
+    private void GraveDiceControl(int id)
+    {
+        var grave = Place(Dice, CardLocation.Grave);
+        Place(Rocket, CardLocation.MonsterZone, 2, 1);
+        var other = Place(id, CardLocation.MonsterZone, 1, 1);
+        if (id != 0) Set(other, "Disabled", 1);
+        Check(_ai.OnSelectEffectYn(grave, Dice * 16 + 1), id == 0
+            ? "do not infer destruction protection for an unknown monster"
+            : "allow Dice against disabled " + other.Name + " beside an active Rocket");
+    }
+
+    private void HandDiceBoost()
+    {
+        var hand = Place(Dice, CardLocation.Hand);
+        var grave = Place(Dice, CardLocation.Grave);
+        Place(Knight, CardLocation.MonsterZone);
+        var main = OpeningMenu(hand);
+        main.CanBattlePhase = true;
+        Check(!_ai.OnSelectEffectYn(grave, Dice * 16 + 1), "decline a graveyard check without an opposing monster");
+        Place(Rocket, CardLocation.MonsterZone, 2, 1);
+        Check(_ai.OnSelectEffectYn(hand, Dice * 16), "keep the hand Dice boost against destruction protection");
+    }
+
     private void SkullDice()
     {
         _duel.Player = 1;
@@ -5344,6 +5424,14 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().FishermanTargetControl(line);
         foreach (RocketReduction line in Enum.GetValues(typeof(RocketReduction)))
             new DarkTimeWizardChecks().RocketReductionTarget(line);
+        new DarkTimeWizardChecks().GraveDiceAfterSummon(false, false);
+        new DarkTimeWizardChecks().GraveDiceAfterSummon(false, true);
+        new DarkTimeWizardChecks().GraveDiceAfterSummon(true, false);
+        new DarkTimeWizardChecks().GraveDiceOnExceed();
+        new DarkTimeWizardChecks().GraveDiceControl(Rocket);
+        new DarkTimeWizardChecks().GraveDiceControl(Exceed);
+        new DarkTimeWizardChecks().GraveDiceControl(0);
+        new DarkTimeWizardChecks().HandDiceBoost();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
