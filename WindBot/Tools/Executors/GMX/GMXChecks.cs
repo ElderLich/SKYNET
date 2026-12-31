@@ -4509,6 +4509,187 @@ internal static class GMXChecks
             "Accept COMPREX's wipe after the Squad excavation, window " + window);
     }
 
+    private enum ClearFinish
+    {
+        Live, Reverse, SpentRaigeki, Exact, AshMisc, AshRaptor, Omitted, Removed, Interrupted,
+        Three, Five, NoSearch, NoFusion, NoClear, NoReport, NoChairman, NoAllos, NoRaptor,
+        NoMisc, RaptorSpent, Droll, Partner, Blocker, NoBattle, Later, AlreadyEnough, Short
+    }
+
+    private static void MiscAfterClear(ClearFinish window)
+    {
+        // Case 726 and its spent-negate control. Both Daneen effects were
+        // used before Applied triggered COMPREX. The opposing spell remains.
+        var f = new Fixture(window == ClearFinish.Later ? 4 : 2);
+        f.Bot.LifePoints = 7200;
+        f.Duel.Fields[1].LifePoints = window == ClearFinish.Exact ? 8900 :
+            window == ClearFinish.Short ? 8901 : window == ClearFinish.AlreadyEnough ? 5900 : 8000;
+        f.Enemy(2, 16528181, L.SpellZone);
+        var selande = f.Add(C.Selande, L.Hand);
+        f.Normal(selande);
+        f.Add(C.InfiniteImpermanence, L.Grave);
+        var partner = f.Add(C.Partner, window == ClearFinish.Partner ? L.Hand : L.Grave);
+        if (window == ClearFinish.Partner)
+        {
+            f.Resolve(partner);
+            f.End();
+            f.Move(partner, L.Grave);
+        }
+        var paid = f.Add(C.Misc, L.Grave);
+        var spentRaptor = f.Add(C.Raptor, L.Grave);
+        var first = f.Add(C.Daneen, L.MonsterZone, 1);
+        var second = f.Add(C.Daneen, L.Hand);
+        if (window != ClearFinish.NoSearch)
+        {
+            f.Resolve(first);
+            f.End();
+        }
+        if (window != ClearFinish.NoFusion)
+        {
+            f.Resolve(first, 1);
+            f.End();
+        }
+        f.Move(second, L.Grave);
+        f.Move(first, L.Grave);
+        f.Add(C.Squad, L.Grave);
+        var boss = f.Add(C.Comprex, L.MonsterZone, 1);
+        f.Observe(boss, attack: 4100);
+        f.Move(selande, L.Deck);
+        var applied = f.Add(C.Applied, L.SpellZone, 2);
+        f.Resolve(applied);
+        f.End();
+        f.Move(applied, L.Grave);
+        if (window != ClearFinish.NoClear)
+        {
+            f.Resolve(boss, 1);
+            f.Add(C.Squad, L.Grave);
+            f.End();
+        }
+        if (window == ClearFinish.SpentRaigeki) f.Add(C.Raigeki, L.Grave);
+        var report = window == ClearFinish.NoReport ? null : f.Add(C.Report, L.Hand);
+        var spare = window == ClearFinish.SpentRaigeki ? null : f.Add(C.Selande, L.Hand);
+        var chairman = window == ClearFinish.NoChairman ? null : f.Add(C.Chairman, L.Hand);
+        if (window == ClearFinish.Three) f.Move(second, L.Removed);
+        if (window == ClearFinish.Five) f.Add(C.Raptor, L.Grave);
+        if (window == ClearFinish.Blocker) f.Enemy(0);
+        if (window == ClearFinish.Droll) f.Droll();
+        if (window == ClearFinish.NoAllos)
+            for (int i = 0; i < 3; i++) f.Add(C.Allos, L.Removed);
+        if (window == ClearFinish.NoRaptor || window == ClearFinish.NoMisc)
+            for (int i = 0; i < 2; i++) f.Add(window == ClearFinish.NoRaptor ? C.Raptor : C.Misc, L.Removed);
+        if (window == ClearFinish.RaptorSpent)
+        {
+            var old = f.Add(C.Raptor, L.MonsterZone, 2);
+            f.Resolve(old);
+            f.End();
+            f.Move(old, L.Removed);
+        }
+
+        bool reverse = window == ClearFinish.Reverse;
+        bool four = window == ClearFinish.Live || reverse || window == ClearFinish.SpentRaigeki ||
+            window == ClearFinish.Exact || window == ClearFinish.AshMisc || window == ClearFinish.AshRaptor ||
+            window == ClearFinish.Omitted || window == ClearFinish.Removed || window == ClearFinish.Interrupted;
+        var menu = new[] { chairman, paid, report }.Where(c => c != null).ToArray();
+        var levels = window == ClearFinish.Three ? new[] { 1 } : new[] { 1, 4 };
+        if (reverse)
+        {
+            Array.Reverse(menu);
+            Array.Reverse(levels);
+        }
+        var action = FirstActivation(f, window != ClearFinish.NoBattle, menu);
+        Check(action == paid && !f.AI.HaveSelectedCards() && levels[f.AI.OnAnnounceNumber(levels)] == (four ? 4 : 1),
+            "Announce the appropriate Misc level without queuing a cost, window " + window);
+        if (!four) return;
+
+        // HINTMSG_REMOVE asks for the other three before the chain exists.
+        // Keep exercising that path even when a predecessor announced one.
+        var others = new[] { second, first, spentRaptor };
+        var cost = f.AI.OnSelectCard(others, 3, 3, HintMsg.Remove, false);
+        Check(cost.Count == 3 && others.All(c => cost.Contains(c)) && !f.AI.HaveSelectedCards(),
+            "Pay exactly the other three offered Dinosaurs, window " + window);
+        Action banish = () =>
+        {
+            foreach (var card in others) f.Move(card, L.Removed);
+            f.Move(paid, L.Removed);
+        };
+        if (window == ClearFinish.AshMisc)
+        {
+            f.Ash(paid, 1, banish);
+            Check(f.Bot.Banished.Count == 4 && FirstActivation(f, report) == null && !f.AI.HaveSelectedCards(),
+                "After Ash on Misc keep all four banished and do not trade COMPREX for Report");
+            return;
+        }
+        f.Link(paid, 1);
+        banish();
+        Check(f.AI.OnSelectChain(new[] { report }, new[] { f.Desc(report, 0) }, new[] { false }, 0) == -1,
+            "Wait for Misc to resolve before spending Report, window " + window);
+        f.Duel.SolvingChainIndex = 1;
+        var recruit = f.Card(C.Raptor);
+        var alternative = f.Card(C.Misc);
+        var recruits = window == ClearFinish.Omitted ? new[] { alternative } :
+            reverse ? new[] { recruit, alternative } : new[] { alternative, recruit };
+        Check(f.Pick(HintMsg.SpSummon, recruits) == (window == ClearFinish.Omitted ? alternative : recruit),
+            "Recruit only an offered Level 4 with Misc, window " + window);
+        if (window == ClearFinish.Omitted) return;
+
+        var raptor = f.Add(C.Raptor, L.MonsterZone, 2);
+        f.End();
+        Check(f.AI.OnSelectEffectYn(raptor, f.Desc(raptor, 0)), "Use the recruited Oviraptor, window " + window);
+        if (window == ClearFinish.AshRaptor)
+        {
+            f.Ash(raptor);
+            Check(FirstActivation(f, chairman, report) == null && !f.AI.HaveSelectedCards(),
+                "Hold Report when the Oviraptor search was stopped");
+            return;
+        }
+        f.Resolve(raptor);
+        var find = f.Card(C.Misc);
+        int[] options = reverse ? new[] { 1191, 1190 } : new[] { 1190, 1191 };
+        Check(f.Pick(HintMsg.OperateCard, f.Card(C.Daneen), find, f.Card(C.Raptor)) == find &&
+            options[f.AI.OnSelectOption(options)] == 1190, "Add Misc to hand for Report, window " + window);
+        var handMisc = f.Add(C.Misc, L.Hand);
+        f.End();
+        if (window == ClearFinish.Removed) f.Move(raptor, L.Removed);
+        Check(f.AI.OnSelectChain(new[] { report }, new[] { f.Desc(report, 0) }, new[] { false }, 0) == -1,
+            "Decline the free chain and require an idle Report offer, window " + window);
+        var spells = reverse ? new[] { report, handMisc, chairman } : new[] { chairman, handMisc, report };
+        var answer = FirstActivation(f, spells);
+        if (window == ClearFinish.Removed)
+        {
+            Check(answer != report, "Keep Report if Oviraptor disappeared before the battle calculation");
+            return;
+        }
+        Check(answer == report && !f.AI.HaveSelectedCards(), "Take the idle Report for lethal, window " + window);
+        f.Move(report, L.SpellZone, 2);
+        f.Resolve(report);
+        if (window == ClearFinish.Interrupted)
+        {
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+            f.Move(report, L.Grave);
+            Check(f.Bot.Hand.Contains(handMisc) && f.Bot.Hand.Contains(chairman) && !f.AI.HaveSelectedCards(),
+                "A negated Report cannot spend materials or leave a queued selection");
+            return;
+        }
+        var allos = f.Extra(C.Allos);
+        var fusion = f.Pick(HintMsg.SpSummon, f.Extra(C.Velox), allos);
+        Check(fusion == allos, "Choose ALLOS on the clear field, window " + window);
+        var materials = new[] { raptor, boss, handMisc, chairman, spare }.Where(c => c != null).ToArray();
+        if (reverse) Array.Reverse(materials);
+        var a = f.Pick(HintMsg.FusionMaterial, materials);
+        var b = f.Pick(HintMsg.FusionMaterial, materials.Where(c => c != a &&
+            (a == boss || c == boss || (a == raptor || a == handMisc) != (c == raptor || c == handMisc))).ToArray());
+        Check(a == chairman && b == handMisc || b == chairman && a == handMisc,
+            "Use hand Chairman and Misc, preserving both field attackers, window " + window);
+        f.Move(handMisc, L.Grave);
+        f.Move(chairman, L.Grave);
+        f.Move(allos, L.MonsterZone, 3);
+        f.End();
+        f.Move(report, L.Grave);
+        Check(BattleOrEffect(f, allos) == Cmd.ToBattlePhase && boss.Attack + raptor.Attack + allos.Attack == 8900,
+            "Keep ALLOS's attack for the 8900 damage board, window " + window);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -4636,6 +4817,8 @@ internal static class GMXChecks
             SelandeBeforeApplied(window);
         foreach (SquadSweep window in Enum.GetValues(typeof(SquadSweep)))
             PartnerBeforeSquad(window);
+        foreach (ClearFinish window in Enum.GetValues(typeof(ClearFinish)))
+            MiscAfterClear(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

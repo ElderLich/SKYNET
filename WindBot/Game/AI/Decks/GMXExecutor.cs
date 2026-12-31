@@ -75,6 +75,8 @@ namespace WindBot.Game.AI.Decks
         private ClientCard allosWithoutAttack;
         private readonly HashSet<ClientCard> spentSpellNegates = new HashSet<ClientCard>();
         private ClientCard squadForComprex;
+        private ClientCard miscForRaptor;
+        private ClientCard finishingReport;
         private ChainInfo fusionLink;
         private int fusionId;
         private readonly List<ClientCard> selectedMaterials = new List<ClientCard>();
@@ -327,7 +329,12 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanBanishForDaneen()
         {
-            return !miscBanishUsed && Bot.HasInDeck(CardId.Daneen) &&
+            return Bot.HasInDeck(CardId.Daneen) && CanBanishWithMisc();
+        }
+
+        private bool CanBanishWithMisc()
+        {
+            return !miscBanishUsed &&
                 !DefaultCheckWhetherCardIdIsNegated(CardId.Misc) && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea) &&
                 !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) &&
                 !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
@@ -416,6 +423,39 @@ namespace WindBot.Game.AI.Decks
             return (raptor || selande) && MiscEffect();
         }
 
+        private bool CanFinishAfterClear(ClientCard report, int raptorAttack)
+        {
+            // COMPREX has opened direct attacks. Spend Report only if ALLOS
+            // supplies the missing damage alongside both existing attackers.
+            if (Duel.Turn != 2 || !IdleMain() || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || Enemy.GetMonsterCount() != 0 ||
+                partnerActivated || directAttackBlocked || reportActivated || !daneenSearchUsed || !daneenFusionUsed ||
+                usedComprex == null || !Bot.GetFaceupMonsters().Contains(usedComprex) ||
+                !usedComprex.IsAttack() || usedComprex.Attacked || !Hand(CardId.Chairman) ||
+                report.Location != CardLocation.Hand || DefaultSpellMustSetFirst() ||
+                DefaultSpellWillBeNegated(report) || DefaultCheckWhetherSpellActivateWillBeNegated(report)) return false;
+            var allos = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.Allos));
+            int attacks = usedComprex.Attack + raptorAttack;
+            return allos != null && allos.Data != null && Enemy.LifePoints > attacks &&
+                Enemy.LifePoints <= attacks + allos.Data.Attack;
+        }
+
+        private bool RecruitRaptorForBattle()
+        {
+            if (Card.Location != CardLocation.Grave || ActivateDescription != Util.GetStringId(CardId.Misc, 1) ||
+                usedComprex == null || Bot.GetMonsterCount() != 1 || raptorSearchUsed ||
+                !CanBanishWithMisc() || !Bot.HasInDeck(CardId.Raptor) || !Searchable(CardId.Misc) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Raptor)) return false;
+            var raptor = YGOSharp.OCGWrapper.NamedCard.Get(CardId.Raptor);
+            if (raptor == null || Bot.Graveyard.Count(c => c.IsMonster() && IsDinosaur(c)) != raptor.Level ||
+                !Bot.Hand.Any(c => c.IsCode(CardId.Report) && CanFinishAfterClear(c, raptor.Attack))) return false;
+            // The core removes this copy and requires all other Dinosaurs as
+            // cost. Wait for the actual Deck choices before picking Oviraptor.
+            miscForRaptor = Card;
+            AI.SelectNumber(raptor.Level);
+            return true;
+        }
+
         private bool MiscEffect()
         {
             if (!Ready()) return false;
@@ -444,6 +484,7 @@ namespace WindBot.Game.AI.Decks
                 return Duel.Player == 0 && Duel.CurrentChain.Count == 0 && NeedDaneen() && !Grave(CardId.Misc)
                     && (starter || Field(CardId.Selande) || Field(CardId.Raptor) || Field(CardId.Squad) || Hand(CardId.Squad));
             }
+            if (RecruitRaptorForBattle()) return true;
             // Keep Evolved available to revive when VELOX excavates on the next turn.
             if (!NeedDaneen())
                 return false;
@@ -830,6 +871,13 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave) return DefaultCheckWhetherBotCanSearch();
             if (DefaultOnBecomeTarget()) return true;
+            if (miscBanishUsed && raptorSearchUsed && Bot.GetMonsterCount() == 2 && Hand(CardId.Misc) &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Raptor) && c.IsAttack() && !c.Attacked &&
+                    CanFinishAfterClear(Card, c.Attack)))
+            {
+                finishingReport = Card;
+                return true;
+            }
             if (Enemy.GetMonsterCount() == 0) return false;
             if (Duel.Player == 1) return !Field(CardId.Velox) && Bot.LifePoints > 2000;
             // A free-chain offer in Draw or while resolving the opening can
@@ -1266,6 +1314,8 @@ namespace WindBot.Game.AI.Decks
             pendingSheepZones = 0;
             pendingTarget = TargetPrompt.None;
             squadForComprex = null;
+            miscForRaptor = null;
+            finishingReport = null;
             fusionLink = null;
             fusionId = 0;
             selectedMaterials.Clear();
@@ -1559,6 +1609,9 @@ namespace WindBot.Game.AI.Decks
                 else if (card.IsCode(CardId.Raptor)) cost = 2;
                 else if (card.IsCode(CardId.Daneen)) cost = 3;
             }
+            else if (source == CardId.Report && fusionId == CardId.Allos && finishingReport != null &&
+                fusionLink.RelatedCard == finishingReport && card.Location == CardLocation.Hand &&
+                card.IsCode(CardId.Misc, CardId.Chairman)) cost = 0;
             else if (card == squadForComprex && source == CardId.Daneen && fusionId == CardId.Comprex) cost = 30;
             else if (deck) cost = card.IsCode(CardId.Squad) ? 0 : 1;
             else if (card.IsExtraCard()) cost = Util.IsChainTarget(card) ? 3 : 30;
@@ -1770,6 +1823,12 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, normalSpent || Field(CardId.Selande) || Field(CardId.Raptor)
                     ? CardId.Misc : CardId.Raptor, CardId.Misc, CardId.Daneen);
             if (source == CardId.Raptor && hint == HintMsg.OperateCard) return Prefer(cards, min, max, CardId.Misc, CardId.Daneen);
+            if (source == CardId.Misc && hint == HintMsg.SpSummon && min == 1 && max == 1 &&
+                miscForRaptor != null && RouteLink().RelatedCard == miscForRaptor)
+            {
+                var deck = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Deck).ToList();
+                return Prefer(deck, min, max, CardId.Raptor, CardId.Misc, CardId.Daneen);
+            }
             if (source == CardId.Misc) return Prefer(cards, min, max, hint == HintMsg.Remove ? CardId.Misc : CardId.Daneen);
             if (source == CardId.Sheep && hint == HintMsg.SpSummon)
                 return Prefer(cards, min, max, Field(CardId.Partner) && Field(CardId.Evolved) ? CardId.Raptor : CardId.Misc,
