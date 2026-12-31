@@ -1239,6 +1239,7 @@ internal static class RaiseMoonChecks
             "back row", "thin opposing Set", "two Sets", "face up", "Set Field", "Beasts first",
             "Chalice first", "five materials", "extra body", "late thin", "late safe", "late back row",
             "late extra body", "late defense", "late End", "spell Denko", "spell Rod", "spell extra Set",
+            "spell thin Set", "spell two Sets", "spell face up", "spell Set no disable", "spell Set negated",
             "spell wrong target", "spell no disable", "spell negated", "spell higher link", "spell absent Beasts",
             "targeting Trap" })
         {
@@ -1260,14 +1261,24 @@ internal static class RaiseMoonChecks
             // line. An unoffered boost or a different Beasts target does not.
             bool fromSet = state.StartsWith("spell ") || state == "targeting Trap";
             var target = state == "different target" || state == "spell wrong target" ? carol : iris;
-            if (state == "spell wrong target" || state == "spell negated")
+            bool negated = state == "spell negated" || state == "spell Set negated";
+            bool disabled = !negated && state != "spell no disable" && state != "spell Set no disable";
+            if (state == "spell wrong target" || negated)
                 Disable(iris);
-            if (state == "spell extra Set")
-                EnemyFieldCard(0, CardLocation.SpellZone, 1);
+            // Keep the unidentified card in its original slot throughout
+            // the CL2 resolution, battle and subsequent ZEUS prompts.
+            bool spellSet = state == "spell extra Set" || state == "spell thin Set" ||
+                state == "spell two Sets" || state.StartsWith("spell Set ");
+            var unknown = spellSet ? EnemyFieldCard(0, CardLocation.SpellZone, 1) : null;
+            if (state == "spell two Sets")
+                EnemyFieldCard(0, CardLocation.SpellZone, 3);
+            if (state == "spell face up")
+                EnemyFieldCard(68937720, CardLocation.SpellZone, 1);
             if (target == iris || fromSet)
                 Link(iris, 1);
+            int sourceSlot = spellSet ? 2 : 0;
             var answer = fromSet ? EnemyFieldCard(state == "targeting Trap" ? 10045474 : 25789292,
-                CardLocation.SpellZone, 0) : boss;
+                CardLocation.SpellZone, sourceSlot) : boss;
             Link(answer, fromSet ? (int?)null : 0);
             duel.CurrentChainInfo.Last().Targets.Add(target);
             duel.ChainTargets.Add(target);
@@ -1278,16 +1289,16 @@ internal static class RaiseMoonChecks
             }
             // A negated chain index by itself is insufficient. In the live
             // Chalice trace Irisfil is disabled and has gained 400 ATK.
-            if (state != "spell no disable" && state != "spell negated")
+            if (disabled)
                 Disable(target);
-            if (fromSet && target == iris && answer.IsSpell() && state != "spell no disable" && state != "spell negated")
+            if (fromSet && target == iris && answer.IsSpell() && disabled)
                 typeof(ClientCard).GetProperty("Attack").SetValue(iris, 1200, null);
             if (target == iris || fromSet)
                 duel.NegatedChainIndexList.Add(1);
-            Finish(state == "spell negated");
+            Finish(negated);
             if (fromSet)
             {
-                enemy.SpellZone[0] = null;
+                enemy.SpellZone[sourceSlot] = null;
                 answer.Location = CardLocation.Grave;
                 enemy.Graveyard.Add(answer);
                 ai.OnMove(answer, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
@@ -1301,9 +1312,10 @@ internal static class RaiseMoonChecks
                 Dump(Zeus);
             if (state == "back row")
                 SetSpellAt(Card(Fallen, CardLocation.Deck), 0);
-            bool three = state == "Beasts first" || state == "Chalice first" || state == "five materials";
-            var unknown = three || state == "thin opposing Set" || state == "two Sets" ?
-                EnemyFieldCard(0, CardLocation.SpellZone, state == "Chalice first" ? 4 : 0) : null;
+            bool three = state == "Beasts first" || state == "Chalice first" || state == "five materials" ||
+                state == "spell extra Set";
+            if (unknown == null && (three || state == "thin opposing Set" || state == "two Sets"))
+                unknown = EnemyFieldCard(0, CardLocation.SpellZone, state == "Chalice first" ? 4 : 0);
             if (state == "two Sets")
                 EnemyFieldCard(0, CardLocation.SpellZone, 1);
             if (state == "face up")
@@ -1319,7 +1331,8 @@ internal static class RaiseMoonChecks
                 photon.RawOverlays.AddRange(new[] { Carol, Carol, Lapi, Jackpot, Iris });
             else
                 photon.RawOverlays.AddRange(new[] { Carol, Carol, Number76, Iris }.Skip(
-                    state == "thin" ? 2 : state == "Bets exact" || state == "thin opposing Set" ? 1 : 0));
+                    state == "thin" ? 2 : state == "Bets exact" || state == "thin opposing Set" ||
+                    state == "spell thin Set" ? 1 : 0));
             var main = Idle();
             main.CanBattlePhase = state != "no battle";
             main.SpecialSummonableCards.Add(Extra(Armor));

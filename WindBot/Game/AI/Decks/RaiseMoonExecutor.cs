@@ -4211,7 +4211,9 @@ namespace WindBot.Game.AI.Decks
                             _beastsAfterIrisfil = link.RelatedCard;
                         else if (Duel.CurrentChainInfo.Count == 2 && link.ActivateLocation == CardLocation.SpellZone &&
                             (link.ActivateType & (int)CardType.Spell) != 0 && link.HasPosition(CardPosition.FaceUp) &&
-                            Enemy.SpellZone.All(c => c == null || c == link.RelatedCard))
+                            Enemy.SpellZone.Count(c => c != null && c != link.RelatedCard) <= 1 &&
+                            Enemy.SpellZone.All(c => c == null || c == link.RelatedCard ||
+                                c.IsFacedown() && Enemy.SpellZone.Take(5).Contains(c)))
                             _spellTargetIrisfil = first.RelatedCard;
                     }
                 }
