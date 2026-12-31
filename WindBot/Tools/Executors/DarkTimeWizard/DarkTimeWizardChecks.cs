@@ -1717,6 +1717,115 @@ internal sealed class DarkTimeWizardChecks
         Check(_ai.OnSelectEffectYn(sheep, 96), "use an offered Sheep replacement to protect face-up Box from Duster");
     }
 
+    private enum RobberPair
+    {
+        Live, Alone, DeckKnight, TwoFree, GraveFish, NoDice, LastDice, NoSearch, OneFree,
+        Negated, Replaced, EnemyHand, SpentKnight, SpentFish, DrollLock, NoFoe
+    }
+
+    private void RobberAboveFisherman(RobberPair line)
+    {
+        // pair33d #63-68 and alone33 #63-67. Robber resolves before the hand summon.
+        _duel.Player = 1;
+        Place(Rocket, CardLocation.MonsterZone, 1);
+        Place(Queen, CardLocation.MonsterZone, 2);
+        Place(Box, CardLocation.SpellZone, 2);
+        var robber = Place(Robber, CardLocation.SpellZone, 1);
+        var spare = Place(Robber, CardLocation.SpellZone, 3);
+        robber.Position = spare.Position = (int)CardPosition.FaceDownDefence;
+        Place(Wizard, CardLocation.Hand);
+        Place(Dark, CardLocation.Hand, 1);
+        Place(Rocket, CardLocation.Hand, 2);
+        if (line == RobberPair.TwoFree || line == RobberPair.OneFree) Token(4, Sheep);
+        if (line == RobberPair.OneFree) Token(0, Sheep + 1);
+        if (line == RobberPair.SpentKnight)
+        {
+            Chain(Place(Knight, CardLocation.MonsterZone, 3), Knight * 16 + 1);
+            End(true);
+        }
+        if (line == RobberPair.DrollLock)
+        {
+            Chain(Card(Droll, CardLocation.Grave, 1), Droll * 16);
+            End();
+        }
+        var knight = line == RobberPair.DeckKnight ? null : Place(Knight, CardLocation.Grave);
+        if (line == RobberPair.GraveFish) Place(Fisherman, CardLocation.Grave, 1);
+        if (line == RobberPair.NoDice || line == RobberPair.LastDice || line == RobberPair.NoSearch)
+            foreach (int id in new[] { Box, Magic, Dice, Dark, Sleepy })
+            {
+                if (line == RobberPair.NoDice && id != Dice) continue;
+                int keep = id == Dice && line == RobberPair.LastDice ? 1 : 0;
+                while (Bot.GetCardCountInDeck(id) > keep) Place(id, CardLocation.Grave, Bot.Graveyard.Count);
+            }
+        var fish = line == RobberPair.SpentFish ? FishermanRemoval(true)
+            : Place(line == RobberPair.Alone ? Duster : Fisherman, CardLocation.Hand, 3);
+        if (line == RobberPair.SpentFish)
+        {
+            Bot.MonsterZone[3] = null;
+            fish.Location = CardLocation.Hand;
+            Bot.Hand.Add(fish);
+            _ai.OnMove(fish, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Hand);
+        }
+        var foe = Place(56495147, CardLocation.MonsterZone, 0, 1);
+        var publicGrave = Place(55273560, CardLocation.Grave, 0, 1);
+        if (line == RobberPair.Live)
+            Check(_ai.OnSelectChain(new[] { fish, robber, spare }, new[] { Fisherman * 16, Robber * 16, Robber * 16 },
+                new[] { false, false, false }, 32896) == 0, "start with the offered hand Fisherman");
+        if (line == RobberPair.EnemyHand)
+        {
+            Place(Panther, CardLocation.MonsterZone, 1, 1);
+            Chain(Card(Fisherman, CardLocation.Hand, 1), Fisherman * 16);
+        }
+        else if (line != RobberPair.Alone) Chain(fish, Fisherman * 16);
+        if (line == RobberPair.Live || line == RobberPair.Alone)
+            Check(_ai.OnSelectChain(new[] { robber, spare }, new[] { Robber * 16, Robber * 16 },
+                new[] { false, false }, line == RobberPair.Alone ? 32896 : 0) == 0, "activate set Graverobber for " + line);
+        robber.Position = (int)CardPosition.FaceUpAttack;
+        Chain(robber, Robber * 16);
+        if (line == RobberPair.Negated) _duel.NegatedChainIndexList.Add(1);
+        if (line == RobberPair.NoFoe) Enemy.MonsterZone[0] = null;
+        if (line == RobberPair.Replaced)
+        {
+            Bot.Hand.Remove(fish);
+            fish.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(fish);
+            _ai.OnMove(fish, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            Place(Fisherman, CardLocation.Hand, 3);
+        }
+        _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        var deck = new[] { Box, Magic, Dice, Dark, Sleepy, Panther, Fisherman, Rocket, Knight, Jinzo }
+            .SelectMany(id => Enumerable.Range(0, Bot.GetCardCountInDeck(id)).Select(i => Card(id))).ToArray();
+        int send = line == RobberPair.Live || line == RobberPair.TwoFree || line == RobberPair.GraveFish
+            ? Dice : line == RobberPair.DeckKnight || line == RobberPair.NoDice || line == RobberPair.LastDice
+                || line == RobberPair.Replaced || line == RobberPair.NoFoe ? Knight : Fisherman;
+        Check(Pick(HintMsg.ToGrave, deck).Id == send, "choose Graverobber's live send for " + line);
+        var sent = Place(send, CardLocation.Grave, Bot.Graveyard.Count);
+        if (knight == null) knight = sent;
+        var grave = new[] { publicGrave }.Concat(Bot.Graveyard.Where(c => c.IsMonster()).Reverse()).ToArray();
+        var revive = _ai.OnSelectYesNo(Robber * 16 + 2) ? Pick(HintMsg.SpSummon, grave) : null;
+        int expected = line == RobberPair.Replaced || send == Fisherman ? Fisherman : Knight;
+        Check(revive != null && Bot.Graveyard.Contains(revive) && revive.Id == expected,
+            "revive the offered partner above Fisherman for " + line);
+        if (line != RobberPair.Live) return;
+
+        Bot.Graveyard.Remove(knight);
+        knight.Location = CardLocation.MonsterZone;
+        Bot.MonsterZone[0] = knight;
+        SpecialSummon(knight);
+        _duel.SolvingChainIndex = 1;
+        Bot.Hand.Remove(fish);
+        fish.Location = CardLocation.MonsterZone;
+        fish.Sequence = 3;
+        Bot.MonsterZone[3] = fish;
+        SpecialSummon(fish);
+        End();
+        Check(_ai.OnSelectChain(new[] { fish, knight }, new[] { Fisherman * 16 + 1, Knight * 16 + 1 },
+            new[] { false, false }, 8421504) == 0, "use Fisherman's destruction with a fresh Knight beside it");
+        Chain(fish, Fisherman * 16 + 1);
+        Check(Pick(HintMsg.Destroy, foe) == foe && _ai.OnSelectEffectYn(knight, Knight * 16 + 1),
+            "keep the separate Knight search after targeting the opposing monster");
+    }
+
     private enum FishermanZone
     {
         Main1, Main2, HandNegated, FieldNegated, NoFisherman, NoSetImperm,
@@ -4267,6 +4376,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().OgreOnKnight(false);
         new DarkTimeWizardChecks().OgreOnKnight(true);
         new DarkTimeWizardChecks().SaveSleepyAndRobber();
+        foreach (RobberPair line in Enum.GetValues(typeof(RobberPair)))
+            new DarkTimeWizardChecks().RobberAboveFisherman(line);
         foreach (FishermanZone line in Enum.GetValues(typeof(FishermanZone)))
             new DarkTimeWizardChecks().ReserveFishermanZone(line);
         new DarkTimeWizardChecks().ReserveRobberZone(1);

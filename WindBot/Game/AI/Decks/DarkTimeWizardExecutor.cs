@@ -842,6 +842,23 @@ namespace WindBot.Game.AI.Decks
             return Live(CardId.Knight) || Live(CardId.Rocket) || Live(CardId.Jinzo) || Live(CardId.Fisherman);
         }
 
+        private bool RobberCanReviveKnight()
+        {
+            // A lower hand link can still summon Fisherman for the destruction.
+            // Leave its zone free and use Robber for Knight's separate search.
+            if (Duel.Player != 1 || Duel.SolvingChainIndex < 2 || _fishermanUsed || _knightSearch
+                || FreeMainZones() < 2 || Enemy.GetMonsterCount() == 0
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Fisherman) || DefaultCheckWhetherCardIdIsNegated(CardId.Knight)
+                || !DefaultCheckWhetherBotCanSearch() || PendingEnemyLinks().Any(c => c.IsActivateCode(_CardId.LockBird))
+                || !Bot.HasInDeck(CardId.Dark, CardId.Sleepy, CardId.LastTimeMagic, CardId.Robber, CardId.Box, CardId.Dice))
+                return false;
+            return Duel.CurrentChainInfo.Take(Duel.SolvingChainIndex - 1)
+                .Where((c, i) => !Duel.NegatedChainIndexList.Contains(i + 1))
+                .Any(c => c.ActivatePlayer == 0 && c.ActivateLocation == CardLocation.Hand
+                    && c.IsActivateCode(CardId.Fisherman) && c.RelatedCard != null && c.RelatedCard.Controller == 0
+                    && c.RelatedCard.Location == CardLocation.Hand && Bot.Hand.Contains(c.RelatedCard));
+        }
+
         private static bool RecoverableBackrow(ClientCard c)
         {
             return c.Location == CardLocation.Grave && c.Controller == 1 &&
@@ -1253,7 +1270,22 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.Destroy) return Threat(cards, min, max);
                     break;
                 case CardId.Robber:
-                    if (hint == HintMsg.ToGrave) return Prefer(cards, min, max, Recruits());
+                    if (hint == HintMsg.ToGrave)
+                    {
+                        if (RobberCanReviveKnight())
+                        {
+                            var deck = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Deck).ToList();
+                            if (Grave(CardId.Knight) && deck.Any(c => c.IsCode(CardId.Dice))
+                                && !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Deck)
+                                && Bot.GetCardCountInDeck(new[] { CardId.Dark, CardId.Sleepy, CardId.LastTimeMagic,
+                                    CardId.Robber, CardId.Box, CardId.Dice }) > 1)
+                                return Prefer(deck, min, max, CardId.Dice);
+                            if (deck.Any(c => c.IsCode(CardId.Knight))
+                                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck))
+                                return Prefer(deck, min, max, CardId.Knight);
+                        }
+                        return Prefer(cards, min, max, Recruits());
+                    }
                     if (hint == HintMsg.Set)
                     {
                         if (KnightSleepyLine() && cards.Any(c => c.Controller == 0 && c.IsCode(CardId.LastTimeMagic)))
@@ -1265,6 +1297,9 @@ namespace WindBot.Game.AI.Decks
                     }
                     if (hint == HintMsg.SpSummon)
                     {
+                        if (RobberCanReviveKnight()
+                            && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(CardId.Knight)))
+                            return Prefer(cards, min, max, CardId.Knight);
                         var pick = Prefer(cards, min, max, Recruits());
                         if (pick != null) return pick;
                         if (min == 1 && max >= 1 && cards.Count > 0)
