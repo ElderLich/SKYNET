@@ -4033,6 +4033,111 @@ internal static class PumpkingDeltaChecks
         Solve(1);
     }
 
+    private enum CarrierMill
+    {
+        Clear, Reversed, Negated, NoMillOffer, NoSpareDelta, NoGrace, UnlinkedCall, Disabled, DisabledCall
+    }
+
+    // Rebuild the observed board after recruitment even if the opening
+    // search finished normally. The two waits are independent decisions.
+    private static void MillBeforeHubrowWithoutSearchSlot(CarrierMill window)
+    {
+        Start();
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var colossus = Put(Colossus, M, 2, 1);
+        typeof(ClientCard).GetProperty("Attack").SetValue(colossus, 3600);
+        Put(83152482, M, 6, 1);
+        Put(76218313, S, 2, 1).SetEquipTarget(colossus);
+        Put(Ash, G, 0, 1);
+        Put(CardId.MaxxC, G);
+        var grace = Put(window == CarrierMill.NoGrace ? CardId.GhostBelle : CardId.VampireGrace, H);
+        var delta = Put(Delta, H);
+        var hubrow = Put(Hubrow, H);
+        var spare = Put(window == CarrierMill.NoSpareDelta ? CardId.DoomkingBalerdroch : Delta, H);
+        var pumpkin = Put(Ghost, H);
+        AddLink(pumpkin);
+        var call = Put(Call, S, 2);
+        call.Position = (int)CardPosition.FaceDown;
+        Move(pumpkin, G);
+        Solve(1);
+        call.Position = (int)CardPosition.FaceUp;
+        AddLink(call);
+        Move(pumpkin, M, 0);
+        if (window != CarrierMill.UnlinkedCall)
+            call.AddCardTarget(pumpkin);
+        ObserveSpecialSummon(pumpkin);
+        Solve(1);
+        AddLink(pumpkin, 1);
+        var changshi = Put(Changshi, M, 2);
+        ObserveSpecialSummon(changshi);
+        Solve(1);
+        if (window == CarrierMill.Disabled)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(changshi, 1);
+        if (window == CarrierMill.DisabledCall)
+        {
+            typeof(ClientCard).GetProperty("Disabled").SetValue(call, 1);
+            Check(call.IsFaceup() && call.IsDisabled() && call.TargetCards.Contains(pumpkin),
+                "retain the visible link when Call is disabled after recruitment");
+        }
+
+        bool reverse = window == CarrierMill.Reversed;
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        foreach (var card in reverse ? new[] { hubrow, grace } : new[] { grace, hubrow })
+        {
+            card.ActionIndex[0] = menu.SummonableCards.Count;
+            card.ActionIndex[3] = menu.MonsterSetableCards.Count;
+            menu.SummonableCards.Add(card);
+            menu.MonsterSetableCards.Add(card);
+        }
+        if (reverse)
+            Offer(menu, changshi, 0, Changshi * 16);
+        foreach (var card in new[] { spare, delta }.Where(c => c.IsCode(Delta)))
+        {
+            card.ActionIndex[4] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+            Offer(menu, card, menu.ActivableCards.Count, Delta * 16);
+        }
+        if (!reverse && window != CarrierMill.NoMillOffer)
+            Offer(menu, changshi, menu.ActivableCards.Count, Changshi * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (window != CarrierMill.Clear && !reverse && window != CarrierMill.Negated)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == hubrow.ActionIndex[0]
+                && !ai.HaveSelectedCards(), "keep the offered Hubrow summon in " + window);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == (reverse ? 0 : 2),
+            "mill Army before summoning Hubrow when the next search expires");
+        AddLink(changshi);
+        if (window == CarrierMill.Negated)
+        {
+            Solve(1, true);
+            menu = Menu();
+            menu.CanBattlePhase = true;
+            hubrow.ActionIndex[0] = 0;
+            menu.SummonableCards.Add(hubrow);
+            Offer(menu, delta, 0, Delta * 16);
+            Offer(menu, spare, 1, Delta * 16);
+            action = ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 0
+                && bot.HasInDeck(Army) && !bot.HasInGraveyard(Army) && !ai.HaveSelectedCards(),
+                "reconsider Hubrow without an imaginary Army after Changshi is negated");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        var army = C(Army, D);
+        var options = new[] { C(Bloom, D), C(CardId.Mezuki, D), C(Ghost, D), C(Reverie, D),
+            C(Hubrow, D), army, C(CardId.DoomkingBalerdroch, D), C(Eldlich, D), grace, hubrow };
+        var sent = Select(HintMsg.ToGrave, 1, 1, reverse ? options.Reverse().ToArray() : options).Single();
+        Check(sent == army && bot.Hand.Contains(grace) && bot.Hand.Contains(hubrow) && !ai.HaveSelectedCards(),
+            "choose the offered Army from the Deck over Grace and Hubrow in hand");
+        Put(Army, G);
+        Solve(1);
+    }
+
     private static void StareWithoutSearchSlot()
     {
         Start();
@@ -4066,6 +4171,8 @@ internal static class PumpkingDeltaChecks
             GraceOpening(true);
             foreach (CarrierStart window in Enum.GetValues(typeof(CarrierStart)))
                 CarrierWithoutSearchSlot(window);
+            foreach (CarrierMill window in Enum.GetValues(typeof(CarrierMill)))
+                MillBeforeHubrowWithoutSearchSlot(window);
             LastZoneForGrace(LastZone.Clear);
             LastZoneForGrace(LastZone.Reversed);
             GraceOpening(false, offerLegion: false);

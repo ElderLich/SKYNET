@@ -1732,21 +1732,35 @@ namespace WindBot.Game.AI.Decks
                         && e.EquipTarget == c && e.IsCode(DragonBuster) && !e.IsDisabled()));
         }
 
-        private Decision PumpkingBeforeHubrow(Position p)
+        private Decision CarrierFallback(Position p)
         {
             // Start the Call line before using the Normal Summon. With Grace
             // drawn and a second Delta, Lord can later send the equip host.
-            if (!p.Rules.Battle || p.Field.Count != 0 || Bot.GetSpellCount() != 0
-                || p.Spent(Use.Normal | Use.DeltaField | Use.Recruit | Use.LordGrave | Use.LordHand)
+            if (!p.Rules.Battle || p.Rules.Banish || p.Rules.NoGrave
+                || p.Spent(Use.Normal | Use.DeltaField | Use.LordGrave | Use.LordHand)
                 || p.Spent(Use.Mill | Use.HubrowMill | Use.ArmySummon) || !p.CanUse(Hubrow) || !p.CanUse(Changshi)
                 || p.Rules.Maxx || p.Rules.Purulia || p.Rules.Fuwalos || p.Rules.Meowls || p.Rules.BanishSpell
                 || !p.Hand.Contains(Grace) || p.Hand.Count(id => id == Delta) < 2
                 || !p.Deck.Contains(Lord) || !p.CanUse(Lord) || !p.CanSpecial(Grace, Hand)
-                || !p.Deck.Contains(Changshi) || !p.CanSpecial(Changshi, DrawPile)
                 || !p.Deck.Contains(Army) || !p.CanSpecial(Army, Grave) || !p.CanUse(Army)
                 || !p.Rules.Offers.Any(o => o != null && o.Source == Hubrow && o.Effect == Use.Normal)
                 || !p.Rules.Offers.Any(o => o != null && o.From == Hand && o.Effect == Use.DeltaField)
-                || !PumpkinOffered(p) || !EquippedColossus(p))
+                || !EquippedColossus(p))
+                return null;
+
+            // Recheck the actual linked pair after recruitment. A premature
+            // Normal Summon diverts Changshi to Mezuki instead of Army.
+            if (p.Field.Count == 2 && p.Calls == 1 && Bot.GetSpellCount() == 1 && HasFaceupCall()
+                && p.Spent(Use.PumpkinHand) && p.Spent(Use.Recruit)
+                && p.Field.Any(b => b.Id == Pumpkin && b.FaceUp && b.Linked && !b.Stolen))
+            {
+                Step mill = p.Field.Where(b => b.Id == Changshi && b.Live && !b.Stolen)
+                    .SelectMany(b => FieldChoices(p, b))
+                    .FirstOrDefault(m => m.Effect == Use.Mill && m.Target == Army && p.Rules.Offers.Any(m.Matches));
+                return mill == null ? null : new Decision { First = mill };
+            }
+            if (p.Field.Count != 0 || Bot.GetSpellCount() != 0 || p.Spent(Use.Recruit)
+                || !p.Deck.Contains(Changshi) || !p.CanSpecial(Changshi, DrawPile) || !PumpkinOffered(p))
                 return null;
 
             Step move = Expand(p).FirstOrDefault(m => m.Effect == Use.PumpkinHand);
@@ -1916,7 +1930,7 @@ namespace WindBot.Game.AI.Decks
                 _decision = Plan(menu, out root);
                 if (_decision == null && root != null && _menu == menu && !_disconnected)
                 {
-                    _decision = RankTenFallback(root) ?? PumpkingBeforeHubrow(root);
+                    _decision = RankTenFallback(root) ?? CarrierFallback(root);
                     // Great is registered ahead of Stare and Fortification.
                     // Preserve the draw before returning the only face-up Call.
                     if (_decision == null && root.Enemies == 0 && root.Rules.EnemyBackrow == 0
