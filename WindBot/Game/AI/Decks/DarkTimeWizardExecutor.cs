@@ -110,6 +110,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Deployment, () => Ready() && Bot.HasInExtra(CardId.Tomorrow)
                 && Live(CardId.Wizard) && !Field(CardId.Wizard) && Observe().TryWizard(true));
             AddExecutor(ExecutorType.Summon, CardId.Panther, () => _rolledPanther && Ready() && RecoverKnightWithPanther());
+            AddExecutor(ExecutorType.Summon, CardId.Rocket, NormalRocketBeforeWizard);
             AddExecutor(ExecutorType.Summon, CardId.Wizard, () => !Field(CardId.Wizard) && Observe().TryWizard(true));
             AddExecutor(ExecutorType.Activate, CardId.Dark, UseDark);
             AddExecutor(ExecutorType.Activate, CardId.Instant, () => Ready() && Bot.HasInExtra(CardId.Tomorrow)
@@ -690,6 +691,22 @@ namespace WindBot.Game.AI.Decks
                 ChainInfo next = Duel.CurrentChainInfo[chainIndex - 2];
                 if (next.ActivatePlayer == 0 && next.IsActivateCode(CardId.Sleepy)) SelectSheepCount(chainIndex - 2);
             }
+        }
+
+        private bool NormalRocketBeforeWizard()
+        {
+            // After a failed hand summon, a normal Rocket still gains the Dice
+            // boost, survives Tomorrow and can search when it declares an attack.
+            if (!_rocketUsed || _normalUsed || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1
+                || !Duel.MainPhase.CanBattlePhase || Bot.GetMonsterCount() != 0 || !Ready()
+                || !Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Wizard))
+                || !DefaultCheckWhetherBotCanSearch() || !Bot.HasInDeck(CardId.Rocket, CardId.Fisherman)
+                || ActiveSpellLock() || !Bot.HasInExtra(CardId.Tomorrow)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Tomorrow)) return false;
+            var spells = Duel.MainPhase.ActivableCards.Where(c => c.Location == CardLocation.Hand
+                && c.Controller == 0 && !DefaultCheckWhetherCardIsNegated(c));
+            return spells.Any(c => c.IsCode(CardId.Dice)) && spells.Any(c => c.IsCode(CardId.Instant))
+                && Observe().TryTomorrow(true);
         }
 
         private bool UseDice()

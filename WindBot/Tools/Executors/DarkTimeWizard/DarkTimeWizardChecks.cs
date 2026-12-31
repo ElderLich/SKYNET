@@ -184,6 +184,120 @@ internal sealed class DarkTimeWizardChecks
         Check(!_ai.OnSelectEffectYn(deployment, 0) && !_ai.HaveSelectedCards(), "reject Deployment after reveal loss");
     }
 
+    private enum StoppedRocket
+    {
+        Ryzeal, TrapHole, RocketFirst, NoInstant, Unsafe, OneLife, AlreadySummoned,
+        NoAttackTarget, NoDice, MissingDiceOffer, MissingInstantOffer, NoRocketNormal, NoBattle, DrollLock
+    }
+
+    private MainPhase RocketMenu(IEnumerable<ClientCard> activations, params ClientCard[] normals)
+    {
+        var main = OpeningMenu(activations.ToArray());
+        main.CanBattlePhase = true;
+        for (int i = 0; i < main.ActivableCards.Count; i++)
+            if (main.ActivableCards[i].IsCode(Instant, 10045474)) main.ActivableDescs[i] = 0;
+        foreach (var card in normals)
+        {
+            card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = main.SummonableCards.Count;
+            card.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = main.MonsterSetableCards.Count;
+            main.SummonableCards.Add(card);
+            main.MonsterSetableCards.Add(card);
+        }
+        return main;
+    }
+
+    private void NormalAfterStoppedRocket(StoppedRocket line)
+    {
+        // S_822144031 #41-51. Rocket paid Last but stayed in hand. Last's GY search failed too.
+        bool trap = line == StoppedRocket.TrapHole || line == StoppedRocket.RocketFirst || line == StoppedRocket.NoInstant;
+        var wizard = Place(Wizard, CardLocation.Hand);
+        var instant = line == StoppedRocket.NoInstant ? null : Place(Instant, CardLocation.Hand, 1);
+        Place(Robber, CardLocation.Hand, 2);
+        var rocket = Place(Rocket, CardLocation.Hand, 3);
+        var dice = line == StoppedRocket.NoDice ? null : Place(Dice, CardLocation.Hand, 4);
+        var imperm = trap ? Place(10045474, CardLocation.Hand, 5) : null;
+        var other = instant == null ? Place(10045474, CardLocation.Hand, 1) : null;
+        if (trap) Place(Fisherman, CardLocation.MonsterZone, 2, 1);
+        else
+        {
+            Set(Place(10045474, CardLocation.Grave), "Disabled", 1);
+            Place(7511613, CardLocation.MonsterZone, 4, 1);
+            Place(34909328, CardLocation.MonsterZone, 6, 1);
+            Place(6798031, CardLocation.SpellZone, 5, 1);
+        }
+        Place(0, CardLocation.SpellZone, 0, 1);
+        Chain(rocket, Rocket * 16);
+        var last = Place(Magic, CardLocation.Grave);
+        if (line == StoppedRocket.AlreadySummoned)
+        {
+            Bot.Hand.Remove(rocket);
+            rocket.Location = CardLocation.MonsterZone;
+            Bot.MonsterZone[0] = rocket;
+            SpecialSummon(rocket);
+            rocket = Place(Rocket, CardLocation.Hand, 3);
+        }
+        else
+        {
+            if (trap)
+            {
+                Chain(Card(31548215, CardLocation.SpellZone, 1));
+                Bot.LifePoints -= 2000;
+            }
+            _duel.NegatedChainIndexList.Add(1);
+        }
+        End();
+        var spells = new List<ClientCard>();
+        if (instant != null && line != StoppedRocket.MissingInstantOffer) spells.Add(instant);
+        if (other != null) spells.Add(other);
+        if (dice != null && line != StoppedRocket.MissingDiceOffer) spells.Add(dice);
+        if (imperm != null) spells.Add(imperm);
+        var normals = line == StoppedRocket.NoRocketNormal ? new[] { wizard } : line == StoppedRocket.RocketFirst
+            ? new[] { rocket, wizard } : new[] { wizard, rocket };
+        if (line == StoppedRocket.Ryzeal || trap)
+        {
+            var roll = RocketMenu(spells.Concat(new[] { last }), normals);
+            var first = _ai.OnSelectIdleCmd(roll);
+            Check(first.Action == MainPhaseAction.MainAction.Activate && roll.ActivableCards[first.Index] == last,
+                "offer the paid Last roll before committing a normal under " + line);
+        }
+        BanishMagic(last);
+        Chain(Card(trap ? 67750322 : 14558127, CardLocation.Grave, 1));
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        if (line == StoppedRocket.Unsafe || line == StoppedRocket.OneLife)
+            Bot.LifePoints = line == StoppedRocket.Unsafe ? 4750 : 4751;
+        if (line == StoppedRocket.NoAttackTarget)
+            foreach (int id in new[] { Rocket, Fisherman })
+                while (Bot.HasInDeck(id)) Place(id, CardLocation.Grave, Bot.Graveyard.Count);
+        if (line == StoppedRocket.DrollLock)
+        {
+            Chain(Card(Droll, CardLocation.Grave, 1), Droll * 16);
+            End();
+        }
+        var main = RocketMenu(spells, normals);
+        main.CanBattlePhase = line != StoppedRocket.NoBattle;
+        var action = _ai.OnSelectIdleCmd(main);
+        if (line == StoppedRocket.AlreadySummoned)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == dice,
+                "use Dice with the successful Rocket instead of normal summoning another copy");
+            return;
+        }
+        bool protect = line == StoppedRocket.Ryzeal || line == StoppedRocket.TrapHole
+            || line == StoppedRocket.RocketFirst || line == StoppedRocket.OneLife;
+        Check(action.Action == MainPhaseAction.MainAction.Summon
+            && main.SummonableCards[action.Index] == (protect ? rocket : wizard) && !_ai.HaveSelectedCards(),
+            "choose the normal after Rocket was interrupted under " + line);
+        if (!protect) return;
+        Bot.Hand.Remove(rocket);
+        rocket.Location = CardLocation.MonsterZone;
+        rocket.Sequence = 2;
+        Bot.MonsterZone[2] = rocket;
+        NormalSummon(rocket);
+        Check(_ai.OnSelectChain(new[] { dice }, new[] { Dice * 16 }, new[] { false }, 64) == 0,
+            "use the offered Dice on normal Rocket at the summon window for " + line);
+    }
+
     private void TomorrowRisk()
     {
         var instant = Place(Instant, CardLocation.Hand);
@@ -4399,6 +4513,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().OriginalWizard();
         new DarkTimeWizardChecks().DeploymentLine();
         new DarkTimeWizardChecks().TomorrowRisk();
+        foreach (StoppedRocket line in Enum.GetValues(typeof(StoppedRocket)))
+            new DarkTimeWizardChecks().NormalAfterStoppedRocket(line);
         new DarkTimeWizardChecks().DarkModes();
         new DarkTimeWizardChecks().RespondWithDark();
         new DarkTimeWizardChecks().FollowUp();
