@@ -1105,8 +1105,9 @@ namespace WindBot.Game.AI.Decks
             // attacker by 500 per LIGHT Beast, including the fourth attacker.
             int trio = s.Printed[CardId.LollipoWay].Attack + s.Printed[CardId.Cupsy].Attack
                 + s.Printed[CardId.Marshmao].Attack;
-            if (s.EnemyLife <= trio + 3 * 3 * 500
-                || s.EnemyLife > trio + 4 * 4 * 500 + s.Printed[CardId.Lollipo].Attack)
+            // Either starter can be the material. The other can still attack.
+            int last = Math.Max(s.Printed[CardId.Cooky].Attack, s.Printed[CardId.Lollipo].Attack);
+            if (s.EnemyLife <= trio + 3 * 3 * 500 || s.EnemyLife > trio + 4 * 4 * 500 + last)
                 return 0;
             return s.Hand.Where(id => id != CardId.Surprise)
                 .OrderBy(id => DiscardPrice(s, id)).FirstOrDefault();

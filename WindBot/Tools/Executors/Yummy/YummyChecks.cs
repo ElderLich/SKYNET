@@ -2685,11 +2685,15 @@ internal static class YummyChecks
     private static void CupsyWayAfterHorn()
     {
         const int Fuwalos = 42141493, Ash = 14558127, Veiler = 97268402, Lollipo = 4215180;
-        foreach (string state in new[] { "8000 LP", "reversed", "6500 LP", "no battle" })
+        foreach (string state in new[] { "8000 LP", "reversed", "6500 LP", "no battle",
+            "10600 LP", "10601 LP", "11000 LP", "11001 LP" })
         {
             Start();
             duel.Turn = 2;
-            duel.Fields[1].LifePoints = state == "6500 LP" ? 6500 : 8000;
+            int life = state.EndsWith(" LP") ? int.Parse(state.Split(' ')[0]) : 8000;
+            duel.Fields[1].LifePoints = life;
+            if (life >= 10600)
+                bot.LifePoints = life;
             ai.OnNewTurn();
             ai.OnNewPhase();
             DrawHand(Ash, Assist, Surprise, Veiler, Fuwalos, Cupsy, Marshmao, Mignon);
@@ -2761,7 +2765,7 @@ internal static class YummyChecks
             if (state == "reversed")
                 Array.Reverse(offers);
             var pair = Select(HintMsg.AddToHand, 2, 2, offers);
-            int partner = state == "8000 LP" || state == "reversed" ? Lollipo : Marshmao;
+            int partner = state == "no battle" || life == 6500 || life == 11001 ? Marshmao : Lollipo;
             Check(pair.Any(c => c.Id == Cooky) && pair.Any(c => c.Id == partner),
                 "search the fourth attacker only when needed after Horn in " + state);
             foreach (var card in pair)
@@ -2770,7 +2774,37 @@ internal static class YummyChecks
             if (state == "reversed")
                 Array.Reverse(discards);
             Check(Select(HintMsg.Discard, 1, 1, discards).Single() == assist, "discard Assist and retain the pair in " + state);
+            if (life < 10600 || partner != Lollipo)
+            {
+                Finish();
+                continue;
+            }
+
+            // Sequence 68 offers both hand summons. The first is used with Snatchy.
+            duel.RemoveCard(CardLocation.Hand, assist, 0, assist.Sequence);
+            duel.AddCard(CardLocation.Grave, assist, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, Assist);
+            ai.OnMove(assist, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
             Finish();
+            ObservedStats(way, 500, 2200);
+            var main = Idle(true);
+            foreach (var card in new[] { bot.ExtraDeck.Single(c => c.Id == Snatchy),
+                bot.Hand.Single(c => c.Id == Cooky), bot.Hand.Single(c => c.Id == Lollipo) })
+            {
+                card.ActionIndex[1] = main.SpecialSummonableCards.Count;
+                main.SpecialSummonableCards.Add(card);
+            }
+            main.SpellSetableCards.Add(surprise);
+            foreach (var spell in new[] { surprise, assist })
+            {
+                main.ActivableIndexes.Add(main.ActivableCards.Count);
+                main.ActivableCards.Add(spell);
+                main.ActivableDescs.Add(spell.Id * 16 + (spell == assist ? 2 : 0));
+            }
+            var action = ai.OnSelectIdleCmd(main);
+            int material = life == 10600 ? Cooky : Lollipo;
+            Check(action.Action == MainPhaseAction.MainAction.SpSummon
+                && main.SpecialSummonableCards[action.Index].Id == material,
+                "reserve the fourth attacker after Horn in " + state);
         }
     }
 
