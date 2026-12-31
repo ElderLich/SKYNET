@@ -828,9 +828,37 @@ namespace WindBot.Game.AI.Decks
             return Card.IsFacedown() || Duel.Phase == DuelPhase.Standby || Duel.Phase == DuelPhase.Draw;
         }
 
+        private bool PreservePantherPartner()
+        {
+            if (Duel.Player != 0 || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
+                || Duel.CurrentChain.Count != 0 || Bot.GetMonsterCount() != 2 || Bot.Hand.Any(c => c.IsMonster()))
+                return false;
+            var boss = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Exceed) && !c.IsDisabled());
+            if (boss == null || ThreatenedMaterial(boss) || DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic))
+                return false;
+
+            // Releasing enables Panther's attack. Knight can also finish directly.
+            if (Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase && !_knightSearch
+                && Searchable(CardId.Knight) && !DefaultCheckWhetherCardIdIsNegated(CardId.Knight))
+            {
+                int damage = NamedCard.Get(CardId.Knight).Attack;
+                if (Enemy.GetMonsterCount() == 0 && Card.IsAttack()) damage += Card.Attack;
+                if (damage >= Enemy.LifePoints) return false;
+            }
+
+            // Keep the only release for a live Last, or let its GY roll supply
+            // a cheaper monster. Recheck the actual ignition offer at idle.
+            if (Hand(CardId.LastTimeMagic) || Bot.SpellZone.Any(c => c != null && c.IsFacedown()
+                && c.IsCode(CardId.LastTimeMagic) && !c.IsDisabled())) return true;
+            return Grave(CardId.LastTimeMagic) && DefaultCheckWhetherBotCanSearch()
+                && Bot.HasInDeck(CardId.Rocket, CardId.Panther, CardId.Knight, CardId.Fisherman, CardId.Jinzo, CardId.RedEyes)
+                && (CurrentTiming != -1 || Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.LastTimeMagic)
+                    && c.Location == CardLocation.Grave && c.Controller == 0));
+        }
+
         private bool PantherRecruit()
         {
-            if (!Ready() || Duel.LastChainPlayer == 0 || SaveLastForContact()) return false;
+            if (!Ready() || Duel.LastChainPlayer == 0 || SaveLastForContact() || PreservePantherPartner()) return false;
             // Hold the Sheep for Dark unless Panther itself is targeted above it.
             if (PantherSheepBoard() && DisabledKnightNeedsLast()
                 && !(Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Dark))

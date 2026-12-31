@@ -1049,6 +1049,97 @@ internal sealed class DarkTimeWizardChecks
             "do not trade an unthreatened Exceed for Queen");
     }
 
+    private enum PantherRelease
+    {
+        SetLast, Main2, DirectKnight, HeldLast, HeldAndGrave, SpareAsh,
+        GraveOnly, MissingRoll, DrollLock, Disabled, Targeted, NoLast
+    }
+
+    private void KeepExceedForLast(PantherRelease line)
+    {
+        // S_822143991 #196. Knight can finish directly only while a Battle Phase remains.
+        bool pressure = line == PantherRelease.SetLast || line == PantherRelease.Main2 || line == PantherRelease.DirectKnight;
+        bool held = line == PantherRelease.HeldLast || line == PantherRelease.HeldAndGrave || line == PantherRelease.SpareAsh;
+        _duel.Phase = line == PantherRelease.Main2 ? DuelPhase.Main2 : DuelPhase.Main1;
+        _duel.Turn = pressure ? 12 : 2;
+        _ai.OnNewPhase();
+        var exceed = Place(Exceed, CardLocation.MonsterZone, 2);
+        var panther = Place(Panther, CardLocation.MonsterZone, 1);
+        ClientCard last = null, grave = null, instant = null, ash = null;
+        if (pressure)
+        {
+            Enemy.LifePoints = line == PantherRelease.SetLast ? 7100 : 1700;
+            int[] defenders = { 34909328, 35844557, 72238166, 7511613, 34909328, 7511613 };
+            for (int i = 0; i < defenders.Length; i++)
+                Place(defenders[i], CardLocation.MonsterZone, i, 1).Position = (int)CardPosition.FaceUpDefence;
+            instant = Place(Instant, CardLocation.Hand);
+            last = Place(Magic, CardLocation.SpellZone, 2);
+            last.Position = (int)CardPosition.FaceDownDefence;
+            Bot.Banished.Add(Place(Magic, CardLocation.Removed));
+            NormalSummon(panther);
+        }
+        else
+        {
+            // bossL34 and bossA33 #18. Exceed revived Panther using the first Last.
+            Place(RedEyes, CardLocation.Grave);
+            if (line != PantherRelease.NoLast && line != PantherRelease.HeldLast)
+                grave = Place(Magic, CardLocation.Grave, 1);
+            if (held)
+            {
+                Place(10045474, CardLocation.Hand);
+                if (line == PantherRelease.SpareAsh) ash = Place(14558127, CardLocation.Hand, 1);
+                else Place(10045474, CardLocation.Hand, 1);
+                last = Place(Magic, CardLocation.Hand, 2);
+            }
+            if (line == PantherRelease.DrollLock)
+            {
+                Chain(Card(Droll, CardLocation.Grave, 1), Droll * 16);
+                End();
+            }
+            SpecialSummon(panther);
+        }
+        if (line == PantherRelease.Disabled) Set(exceed, "Disabled", 1);
+        if (line == PantherRelease.Targeted) OpposingTarget(4178474, exceed);
+        var main = OpeningMenu();
+        main.CanBattlePhase = _duel.Phase == DuelPhase.Main1;
+        var options = last == null ? new[] { panther } : new[] { last, panther };
+        bool release = line == PantherRelease.DirectKnight || line == PantherRelease.SpareAsh
+            || line == PantherRelease.DrollLock || line == PantherRelease.Disabled
+            || line == PantherRelease.Targeted || line == PantherRelease.NoLast;
+        int choice = _ai.OnSelectChain(options, options.Select(c => c.Id * 16).ToArray(),
+            new bool[options.Length], line == PantherRelease.Targeted ? 0 : pressure ? 64 : 32896);
+        Check(choice == (release ? options.Length - 1 : -1) && !_ai.HaveSelectedCards(),
+            "check Panther's release before spending the only Exceed for " + line);
+        if (release)
+        {
+            Chain(panther, Panther * 16);
+            var costs = ash == null ? new[] { exceed } : new[] { ash, exceed };
+            Check(Pick(HintMsg.Release, costs) == (ash ?? exceed), "pay the available Panther cost for " + line);
+            return;
+        }
+
+        // The GY ignition can only be offered on the next idle menu.
+        var activations = new List<ClientCard> { panther };
+        if (last != null) activations.Add(last);
+        if (instant != null) activations.Add(instant);
+        if (grave != null && line != PantherRelease.MissingRoll) activations.Add(grave);
+        main = OpeningMenu(activations.ToArray());
+        main.CanBattlePhase = _duel.Phase == DuelPhase.Main1;
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        var action = _ai.OnSelectIdleCmd(main);
+        if (pressure)
+            Check(action.Action == (main.CanBattlePhase ? MainPhaseAction.MainAction.ToBattlePhase
+                : MainPhaseAction.MainAction.ToEndPhase) && !_ai.HaveSelectedCards(),
+                "keep Panther, Exceed and the covered Last through the idle menu for " + line);
+        else if (line == PantherRelease.HeldLast)
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == last,
+                "set the held Last while keeping both bodies");
+        else
+            Check(action.Action == MainPhaseAction.MainAction.Activate
+                && main.ActivableCards[action.Index] == (line == PantherRelease.MissingRoll ? panther : grave),
+                "defer Panther only for an offered Last roll at idle for " + line);
+    }
+
     private void InterruptedKnight()
     {
         var knight = Place(Knight, CardLocation.MonsterZone);
@@ -4341,6 +4432,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().ObservedToss(false);
         new DarkTimeWizardChecks().ExceedFollowUp();
         new DarkTimeWizardChecks().ProtectExceed();
+        foreach (PantherRelease line in Enum.GetValues(typeof(PantherRelease)))
+            new DarkTimeWizardChecks().KeepExceedForLast(line);
         new DarkTimeWizardChecks().InterruptedKnight();
         new DarkTimeWizardChecks().RescueSetMagic();
         new DarkTimeWizardChecks().RescueRedEyes(false);
