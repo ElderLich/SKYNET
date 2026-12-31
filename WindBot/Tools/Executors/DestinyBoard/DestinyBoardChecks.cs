@@ -3780,6 +3780,165 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture ShieldOpening()
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.Draw;
+        f.Bot.LifePoints = f.Duel.Fields[1].LifePoints = 8000;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Add(Shield, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        return f;
+    }
+
+    private static void EarlyShield()
+    {
+        const int storm = 14532163, treasures = 69299029;
+        Run("Shield goes live before a wipe and pays its actual counter cost without spending Wave", () =>
+        {
+            var f = ShieldOpening();
+            var shield = f.Bot.SpellZone[0];
+            var camo = f.Add(Camouflage, CardLocation.SpellZone);
+            var wave = f.Add(Wave, CardLocation.SpellZone);
+            wave.Position = camo.Position = (int)CardPosition.FaceDownDefence;
+            f.Add(Ka, CardLocation.MonsterZone);
+            f.Add(27204312, CardLocation.MonsterZone); // Primal Being Token
+            var tour = f.Add(Tour, CardLocation.Grave);
+            var ruler = f.Add(Ruler, CardLocation.Grave);
+            var rhino = f.Add(Rhino, CardLocation.Grave);
+            Require(f.AI.OnSelectChain(new[] { shield, camo }, new[] { -1, -1 }, new bool[2]) == 1,
+                "Lost the offered Camouflage activation");
+            camo.Position = (int)CardPosition.FaceUpAttack;
+            f.Chain(camo, -1);
+            Require(f.AI.OnSelectChain(new[] { shield }, new[] { -1 }, new bool[1]) == -1,
+                "Flipped Shield while Camouflage was still resolving");
+            f.EndChain();
+            Require(f.AI.OnSelectChain(new[] { shield, camo }, new[] { -1, Desc(Camouflage, 0) }, new bool[2]) == 0,
+                "Missed the early Shield flip without Board");
+            shield.Position = (int)CardPosition.FaceUpAttack;
+            f.Chain(shield, -1);
+            f.EndChain();
+            Require(f.Bot.Graveyard.Contains(tour) && f.Queued == 0, "Opening Shield selected a counter cost");
+
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewPhase();
+            var spell = f.Add(storm, CardLocation.SpellZone, 1);
+            f.Chain(spell, -1);
+            Is(TrapResponse(f, wave, camo, shield), shield, "Missed the direct destruction counter");
+            Is(f.Select(HintMsg.Remove, ruler, rhino, tour), tour, "Shield paid a live Ruler before Tour");
+            f.Move(tour, CardLocation.Removed);
+            f.Announce(shield, 1);
+            Require(f.AI.OnSelectChain(new[] { wave, camo }, new[] { Desc(Wave, 0), Desc(Camouflage, 0) },
+                new bool[2]) == -1 && f.Queued == 0, "Spent another Trap above the Storm counter");
+            f.EndChain(resolve: link =>
+            {
+                if (link == 2) f.Duel.NegatedChainIndexList.Add(1);
+            });
+            f.Move(spell, CardLocation.Grave);
+            f.Add(Warwolf, CardLocation.MonsterZone, 1);
+            Is(TrapResponse(f, wave), wave, "Wave was not available against the next visible monster");
+        });
+        Run("An early Shield flip needs a stable Level 8, payable cost and opposing Draw or Standby", () =>
+        {
+            foreach (string state in new[] { "Standby", "Zombie", "empty", "wrong fuel", "no body", "low", "set",
+                "Main", "our turn", "Necrovalley", "Iron Wall", "Lancea", "Decree", "Jinzo", "disabled Wall" })
+            {
+                var f = ShieldOpening();
+                var shield = f.Bot.SpellZone[0];
+                if (state == "Standby") f.Duel.Phase = DuelPhase.Standby;
+                if (state == "Main") f.Duel.Phase = DuelPhase.Main1;
+                if (state == "our turn")
+                {
+                    f.Duel.Turn++;
+                    f.Duel.Player = 0;
+                    f.AI.OnNewTurn();
+                }
+                f.AI.OnNewPhase();
+                if (state != "no body")
+                {
+                    var body = f.Add(state == "low" ? Tour : Ruler, CardLocation.MonsterZone);
+                    if (state == "set") body.Position = (int)CardPosition.FaceDownDefence;
+                }
+                if (state != "empty") f.Add(state == "Zombie" ? Ash : state == "wrong fuel" ? Cherubini : Doomdog,
+                    CardLocation.Grave);
+                if (state == "Necrovalley") f.Add(47355498, CardLocation.SpellZone, 1, 5);
+                if (state == "Iron Wall" || state == "disabled Wall")
+                    Set(f.Add(30459350, CardLocation.SpellZone, 1), "Disabled", state == "Iron Wall" ? 0 : 1);
+                if (state == "Decree") f.Add(51452091, CardLocation.SpellZone, 1);
+                if (state == "Jinzo") f.Add(77585513, CardLocation.MonsterZone, 1);
+                if (state == "Lancea")
+                {
+                    var lancea = f.Add(34267821, CardLocation.Hand);
+                    f.Announce(lancea, 1);
+                    f.Move(lancea, CardLocation.Grave);
+                    f.EndChain();
+                }
+                bool live = state == "Standby" || state == "Zombie" || state == "disabled Wall";
+                Require(f.AI.OnSelectChain(new[] { shield }, new[] { -1 }, new bool[1]) == (live ? 0 : -1)
+                    && f.Queued == 0, "Incorrect early Shield activation with " + state);
+            }
+        });
+        Run("Wave checks whether Shield actually counters the only transient threat", () =>
+        {
+            foreach (string state in new[] { "Storm", "bare", "negated", "Break", "Break and monster", "Phoenix", "Diagram" })
+            {
+                var f = ShieldOpening();
+                f.Duel.Phase = DuelPhase.Main1;
+                f.AI.OnNewPhase();
+                var shield = f.Bot.SpellZone[0];
+                shield.Position = (int)CardPosition.FaceUpAttack;
+                f.Add(Ka, CardLocation.MonsterZone);
+                var wave = f.Add(Wave, CardLocation.SpellZone);
+                wave.Position = (int)CardPosition.FaceDownDefence;
+                var tour = f.Add(Tour, CardLocation.Grave);
+                if (state == "Break and monster") f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                if (state == "Storm") UnknownBackrow(f);
+                int id = state.StartsWith("Break") ? 4178474 : state == "Phoenix" ? Phoenix : state == "Diagram" ? 13035077 : storm;
+                var threat = f.Add(id, id == Phoenix ? CardLocation.MonsterZone : CardLocation.SpellZone, 1,
+                    id == 13035077 ? 5 : -1);
+                f.Chain(threat, -1);
+                if (id == Phoenix || id == 4178474) f.Target(wave);
+                f.AppendChain(shield, state == "bare" ? -1 : Desc(Shield, 1));
+                if (state != "bare") f.Move(tour, CardLocation.Removed);
+                // Synthetic snapshot verifies the guard for an invalidated response.
+                if (state == "negated") f.Duel.NegatedChainIndexList.Add(2);
+                bool live = state != "Storm" && state != "Break";
+                Require(f.AI.OnSelectChain(new[] { wave }, new[] { Desc(Wave, 0) }, new bool[1]) == (live ? 0 : -1)
+                    && f.Queued == 0, "Incorrect Wave response under " + state);
+            }
+        });
+        Run("Opening Shield still flips with Board or an enemy chain when no payment is ready", () =>
+        {
+            foreach (bool board in new[] { true, false })
+            {
+                var f = ShieldOpening();
+                if (board) f.Add(Board, CardLocation.SpellZone);
+                else
+                {
+                    f.Duel.Phase = DuelPhase.Main1;
+                    f.AI.OnNewPhase();
+                    f.Chain(f.Add(storm, CardLocation.SpellZone, 1), -1);
+                }
+                Require(f.AI.OnSelectChain(new[] { f.Bot.SpellZone[0] }, new[] { -1 }, new bool[1]) == 0
+                    && f.Queued == 0, "Early Shield conditions displaced the ordinary activation");
+            }
+        });
+        Run("Wave still interrupts Treasures of the Kings on activation", () =>
+        {
+            var f = ShieldOpening();
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewPhase();
+            f.Add(Ka, CardLocation.MonsterZone);
+            var wave = f.Add(Wave, CardLocation.SpellZone);
+            wave.Position = (int)CardPosition.FaceDownDefence;
+            UnknownBackrow(f);
+            f.Chain(f.Add(treasures, CardLocation.SpellZone, 1, 5), -1);
+            Is(TrapResponse(f, wave), wave, "Wave missed a persistent Field Spell");
+        });
+    }
+
     private static void BoardAfterBattle()
     {
         Run("Board stays in hand before combat and is still set after the field is cleared", () =>
@@ -3928,6 +4087,7 @@ internal static class DestinyBoardChecks
             SpiralWave();
             WaveBesideBoard();
             SpentCherubini();
+            EarlyShield();
             ShadowCamouflage();
             WaveResolution();
             BanishmentResponses();
