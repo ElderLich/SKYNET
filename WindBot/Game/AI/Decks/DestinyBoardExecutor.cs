@@ -896,6 +896,66 @@ namespace WindBot.Game.AI.Decks
                 defender.RealPower = defenderPower;
             }
         }
+        private bool MuckrakerOpensSummon(List<ClientCard> pair, int lostAttack)
+        {
+            // Reserve a Main Monster Zone for the Link if we already own an EMZ.
+            int occupied = Bot.GetMonsters().Any(c => c.Sequence >= 5 && !pair.Contains(c)) ? 1 : 0;
+            int net = occupied - pair.Count(c => c.Sequence < 5);
+            if (FreeMonsters <= net || LastMessageZoneNeeded(net)) return false;
+            if (Bot.Graveyard.Any(c => c.Id == CardId.SpiralWave) && LiveWaveDiscard()) return true;
+            ClientCard ruler = Bot.Hand.FirstOrDefault(c => c.Id == CardId.Ruler && c.Data != null);
+            ClientCard original = Bot.Hand.FirstOrDefault(c => c.Id == CardId.Necrofear && c.Data != null);
+            if (ruler == null && original == null) return false;
+            int fuel = pair.Count(c => !DefaultCheckWhetherBotWillBeBanished(c));
+            // Ruler only counts monsters. Its Main Phase 1 summon can wait
+            // unless the new attackers make up for the pair we give up.
+            int gain = 0;
+            if (ruler != null && !Used(CardId.Ruler, 0) && !DefaultCheckWhetherCardIsNegated(ruler))
+            {
+                int count = Bot.Graveyard.Count(c => c.IsMonster() && (IsFiend(c) || c.HasRace(CardRace.Zombie)));
+                if ((count < 3 || !MonsterRoom) && count + fuel >= 3)
+                {
+                    gain = ruler.Data.Attack;
+                    if (gain >= lostAttack) return true;
+                    net++;
+                    if (FreeMonsters <= net || LastMessageZoneNeeded(net)) return false;
+                }
+            }
+            // Original Necrofear pays three Fiends, enabling a held Curse.
+            // Keep the reserve from NecrofearSummon while Ruler stays in hand.
+            int need = ruler != null && gain == 0 ? 6 : 3;
+            if (original == null || GraveFiends + fuel < need || GraveFiends >= need && MonsterRoom && gain == 0
+                || HasMonster(CardId.Necrofear) && HasBoard || GraveLocked()
+                || resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Bot.GetSpells().Any(c => c.IsFaceup() && c.Id == _CardId.ImperialIronWall && !c.IsDisabled())) return false;
+            gain += original.Data.Attack;
+            if (gain >= lostAttack) return true;
+            return FreeMonsters > net + 1 && !LastMessageZoneNeeded(net + 1) && !Used(CardId.Curse, 0)
+                && Bot.Banished.Count(c => c.IsFaceup() && IsFiend(c)) < 3
+                && Bot.Hand.Any(c => c.Id == CardId.Curse && !DefaultCheckWhetherCardIsNegated(c)
+                    && c.Data != null && gain + c.Data.Attack >= lostAttack);
+        }
+        private bool KeepSpentMuckrakerPair(ClientCard extra, List<ClientCard> pair)
+        {
+            // Revival is once per name. Keep the two attackers for battle,
+            // then keep Camouflage's last bodies if the Link opens no summon.
+            if (!Used(CardId.Muckraker, 0) || Duel.Player != 0 || Duel.Turn <= 1 || Enemy.GetFieldCount() != 0
+                || !pair.Any(c => c.Id == CardId.KaDiabound) || !pair.Any(c => c.Id == CardId.Ruler)
+                || pair.Any(c => c.Owner == 1 || _temporaryControl.Contains(c) || !LevelEightFiend(c))) return false;
+            int lostAttack = 0;
+            if (Duel.Phase == DuelPhase.Main1)
+            {
+                if (!Duel.MainPhase.CanBattlePhase || _noDirectAttack || extra.Data == null
+                    || !pair.All(c => c.IsAttack() && !c.Attacked && c.Attack > 0)) return false;
+                lostAttack = pair.Sum(c => c.Attack) - extra.Data.Attack;
+                if (lostAttack <= 0) return false;
+            }
+            else if (Duel.Phase != DuelPhase.Main2 || GraveLocked() || !pair.All(CamouflageBody)
+                || !Bot.GetSpells().Any(c => c.Id == CardId.ShadowCamouflage && c.IsFacedown() && !DefaultTrapWillBeNegated(c))
+                || Bot.GetMonsters().Any(c => !pair.Contains(c) && !_temporaryControl.Contains(c) && CamouflageBody(c))
+                || Bot.GetMonsters().Any(c => c.Id == (int)Enums.Floodgate.Jinzo && c.IsFaceup() && !c.IsDisabled())) return false;
+            return !MuckrakerOpensSummon(pair, lostAttack);
+        }
         private MaterialPlan FindMaterialPlan(int id, Observation observed, Stopwatch watch)
         {
             ClientCard extra = Bot.ExtraDeck.FirstOrDefault(c => c.Id == id);
@@ -934,6 +994,7 @@ namespace WindBot.Game.AI.Decks
                 if (keepDamage && chosen.Where(c => c.IsAttack() && !c.Attacked)
                     .Sum(c => Math.Max(0, c.Attack)) > extra.Data.Attack) continue;
                 if (!HasExtraDestination(id, chosen)) continue;
+                if (id == CardId.Muckraker && KeepSpentMuckrakerPair(extra, chosen)) continue;
                 if (id == CardId.Rage && !Bot.GetMonsters().Any(c => !chosen.Contains(c) && !IsLetter(c) && IsFiend(c))) continue;
                 if (id == CardId.Muckraker && !Bot.Graveyard.Concat(chosen).Any(c => c.Id != CardId.Muckraker && IsFiend(c)
                     && (c.Id != CardId.Necrofear || c.ProcCompleted != 0))) continue;

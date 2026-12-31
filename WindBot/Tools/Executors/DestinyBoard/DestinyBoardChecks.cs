@@ -3267,6 +3267,353 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static MainPhaseAction MuckrakerMenu(Fixture f, bool reverse, ClientCard[] links,
+        ClientCard activation = null, bool battle = true)
+    {
+        var main = new MainPhase { CanEndPhase = true, CanBattlePhase = battle };
+        foreach (var link in reverse ? links.Reverse() : links.AsEnumerable())
+        {
+            link.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+            main.SpecialSummonableCards.Add(link);
+        }
+        var traps = f.Bot.Hand.Where(c => c.Id == Sentence || c.Id == Camouflage || c.Id == Shield);
+        foreach (var trap in reverse ? traps.Reverse() : traps)
+        {
+            trap.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = main.SpellSetableCards.Count;
+            main.SpellSetableCards.Add(trap);
+        }
+        if (activation != null)
+        {
+            main.ActivableCards.Add(activation);
+            main.ActivableDescs.Add(Desc(activation.Id, activation.Id == Zorc ? 2 : 0));
+            main.ActivableIndexes.Add(0);
+        }
+        f.Duel.MainPhase = main;
+        return f.AI.OnSelectIdleCmd(main);
+    }
+
+    private static void PlaceMuckraker(Fixture f, ClientCard muck, int slot)
+    {
+        f.Duel.RemoveCard(CardLocation.Extra, muck, 0, f.Bot.ExtraDeck.IndexOf(muck));
+        f.Duel.AddCard(CardLocation.MonsterZone, muck, 0, slot, (int)CardPosition.FaceUpAttack, muck.RawId);
+        f.AI.OnMove(muck, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        f.AI.OnSpSummoning();
+        f.AI.OnSpSummoned();
+    }
+
+    private static Fixture FirstMuckraker(bool reverse)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Bot.LifePoints = f.Duel.Fields[1].LifePoints = 8000;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        var ruler = f.Add(Ruler, CardLocation.MonsterZone);
+        var ka = f.Add(Ka, CardLocation.MonsterZone);
+        var zorc = f.Add(Zorc, CardLocation.MonsterZone);
+        f.Add(Sentence, CardLocation.Hand);
+        var camo = f.Add(Camouflage, CardLocation.Hand);
+        f.Add(Shield, CardLocation.Hand);
+        var wave = f.Add(Wave, CardLocation.Removed);
+        var spirit = f.Add(Banishment, CardLocation.Grave);
+        foreach (int id in new[] { Pot, Charity, Charity, Reborn }) f.Add(id, CardLocation.Grave);
+        var links = f.Bot.ExtraDeck.Where(c => c.Id == Muckraker || c.Id == Phoenix || c.Id == Unicorn || c.Id == Rage).ToArray();
+        var action = MuckrakerMenu(f, reverse, links, zorc);
+        Require(action.Action == MainPhaseAction.MainAction.SpSummon, "Skipped the first Muckraker");
+        var muck = f.Duel.MainPhase.SpecialSummonableCards[action.Index];
+        Require(muck.Id == Muckraker, "Skipped the live revival for a different Link");
+        var pair = f.Select(HintMsg.LinkMaterial, 2, 2, reverse ? new[] { zorc, ka, ruler } : new[] { ruler, ka, zorc });
+        Require(pair.Contains(ka) && pair.Contains(zorc), "First Muckraker consumed Ruler");
+        f.Move(ka, CardLocation.Grave);
+        f.Move(zorc, CardLocation.Grave);
+        PlaceMuckraker(f, muck, 5);
+        Require((muck.GetLinkedZones() & 31) != 0, "The second Link has no linked Main Monster Zone");
+        Require(MuckrakerMenu(f, reverse, new ClientCard[0], muck).Action == MainPhaseAction.MainAction.Activate,
+            "Missed the first revival before the Trap sets");
+        f.Announce(muck, 0);
+        Is(f.Select(HintMsg.SpSummon, zorc, ka, spirit), ka, "Muckraker failed to revive Ka");
+        f.Target(ka);
+        f.EndChain(resolve: link =>
+        {
+            Is(f.Select(HintMsg.Discard, f.Bot.Hand.ToArray()), camo, "Missed Camouflage as payment");
+            f.Move(camo, CardLocation.Grave);
+            f.Move(ka, CardLocation.MonsterZone);
+            Set(ka, "Attack", 3300); // Public power of this revived copy.
+        });
+        ReturnWave(f, camo, wave);
+        f.EndChain(resolve: link => f.Move(camo, CardLocation.SpellZone));
+        Require(f.Bot.GetMonsters().Sum(c => c.Attack) == 6500 && f.Queued == 0,
+            "Did not reach the three-attack offer after resetting Camouflage");
+        return f;
+    }
+
+    private static Fixture MuckrakerPair(bool negated = false, bool directLocked = false)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Bot.LifePoints = f.Duel.Fields[1].LifePoints = 8000;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        if (directLocked)
+        {
+            var sp = f.Add(LittleKnight, CardLocation.MonsterZone);
+            f.Chain(sp, Desc(LittleKnight, 0));
+            f.EndChain();
+            f.Move(sp, CardLocation.Grave);
+        }
+        var muck = f.Bot.ExtraDeck.First(c => c.Id == Muckraker);
+        PlaceMuckraker(f, muck, 5);
+        f.Add(Ruler, CardLocation.MonsterZone);
+        var target = f.Add(negated ? Zorc : Ka, CardLocation.Grave);
+        if (negated) f.Add(Ka, CardLocation.MonsterZone);
+        var tour = f.Add(Tour, CardLocation.Hand);
+        var letter = f.Add(LetterI, CardLocation.Hand);
+        Require(f.Activate(muck, 0), "Could not spend the first Muckraker");
+        Is(f.Select(HintMsg.SpSummon, target), target, "Wrong first target");
+        f.Target(target);
+        f.EndChain(negated, link =>
+        {
+            if (negated) return;
+            Is(f.Select(HintMsg.Discard, letter, tour), tour, "Lost I while preparing the second Link");
+            f.Move(tour, CardLocation.Grave);
+            f.Move(target, CardLocation.MonsterZone);
+        });
+        if (!negated) f.Add(Doomdog, CardLocation.Hand);
+        return f;
+    }
+
+    private static MainPhaseAction SecondMuckrakerMenu(Fixture f, bool reverse = false, bool battle = true)
+    {
+        var links = f.Bot.ExtraDeck.Where(c => c.Id == Muckraker || c.Id == Phoenix).ToArray();
+        Require(links.Count(c => c.Id == Muckraker) == 1, "The first copy remained in the Extra Deck");
+        return MuckrakerMenu(f, reverse, links, null, battle);
+    }
+
+    private static void SpentMuckraker()
+    {
+        Run("The live Muckraker sets up three attacks before the second copy is considered", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = FirstMuckraker(reverse);
+                var set = SecondMuckrakerMenu(f, reverse);
+                Require(set.Action == MainPhaseAction.MainAction.SetSpell
+                    && f.Duel.MainPhase.SpellSetableCards[set.Index].Id == Sentence,
+                    "The second Muckraker spent Ka and Ruler before setting Sentence");
+                f.Move(f.Bot.Hand.Single(c => c.Id == Sentence), CardLocation.SpellZone);
+                Require(SecondMuckrakerMenu(f, reverse).Action == MainPhaseAction.MainAction.ToBattlePhase && f.Queued == 0,
+                    "The spent Link displaced the three available attacks");
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                foreach (int id in new[] { Ka, Ruler, Muckraker })
+                {
+                    var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+                    foreach (var attacker in f.Bot.GetMonsters().Where(c => !c.Attacked))
+                    {
+                        attacker.CanDirectAttack = true;
+                        attacker.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+                        battle.AttackableCards.Add(attacker);
+                    }
+                    f.Duel.BattlePhase = battle;
+                    var order = f.AI.OnSelectBattleCmd(battle);
+                    Require(order.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[order.Index].Id == id,
+                        "Missed the available attack by " + id);
+                    battle.AttackableCards[order.Index].Attacked = true;
+                }
+                Require(BattleMenu(f, null) == BattlePhaseAction.BattleAction.ToMainPhaseTwo, "Missed Main Phase 2");
+                f.Duel.Phase = DuelPhase.Main2;
+                f.AI.OnNewPhase();
+                Require(SecondMuckrakerMenu(f, reverse, false).Action == MainPhaseAction.MainAction.ToEndPhase,
+                    "Consumed both Level 8s with reset Camouflage still set after combat");
+            }
+        });
+        Run("The revival stays spent after negation or removal and refreshes on our next turn", () =>
+        {
+            foreach (bool negated in new[] { false, true })
+            foreach (bool removed in new[] { false, true })
+            {
+                var f = MuckrakerPair(negated);
+                if (removed) f.Move(f.Bot.MonsterZone[5], CardLocation.Grave);
+                Require(SecondMuckrakerMenu(f).Action == MainPhaseAction.MainAction.ToBattlePhase && f.Queued == 0,
+                    "Relied on a second revival after negation or removal");
+            }
+            var next = MuckrakerPair();
+            next.Duel.Turn = 4;
+            next.AI.OnNewTurn();
+            next.AI.OnNewPhase();
+            Require(SecondMuckrakerMenu(next).Action == MainPhaseAction.MainAction.SpSummon,
+                "A fresh Link was still blocked after the turn reset");
+            var ka = next.Bot.GetMonsters().Single(c => c.Id == Ka);
+            var first = next.Bot.MonsterZone[5];
+            var ruler = next.Bot.GetMonsters().Single(c => c.Id == Ruler);
+            var materials = next.Select(HintMsg.LinkMaterial, 2, 2, first, ka, ruler);
+            Require(materials.Contains(ka) && materials.Contains(ruler), "Fresh Muckraker lost the available pair");
+            next.Move(ka, CardLocation.Grave);
+            next.Move(ruler, CardLocation.Grave);
+            int slot = Enumerable.Range(0, 5).First(i => (first.GetLinkedZones() & (1 << i)) != 0);
+            var second = next.Bot.ExtraDeck.Single(c => c.Id == Muckraker);
+            PlaceMuckraker(next, second, slot);
+            var chosen = ChooseActivation(next, first, second);
+            next.Announce(chosen, 0);
+            Is(next.Select(HintMsg.SpSummon, ruler, ka), ka, "Missed the fresh Ka revival");
+        });
+        Run("A spent Muckraker still allows other materials and productive Phoenix removal", () =>
+        {
+            var f = MuckrakerPair();
+            var dog = f.Bot.Hand.Single(c => c.Id == Doomdog);
+            f.Move(dog, CardLocation.MonsterZone);
+            f.Add(Shield, CardLocation.Hand);
+            var ka = f.Bot.GetMonsters().Single(c => c.Id == Ka);
+            var ruler = f.Bot.GetMonsters().Single(c => c.Id == Ruler);
+            Require(SecondMuckrakerMenu(f).Action == MainPhaseAction.MainAction.SpSummon,
+                "Banned all Muckraker materials after the revival");
+            var pair = f.Select(HintMsg.LinkMaterial, 2, 2, ruler, ka, dog);
+            Require(pair.Contains(dog), "Missed an available Octhros search");
+
+            f = MuckrakerPair();
+            f.Add(Swords, CardLocation.SpellZone, 1);
+            var clear = SecondMuckrakerMenu(f, true);
+            Require(clear.Action == MainPhaseAction.MainAction.SpSummon
+                && f.Duel.MainPhase.SpecialSummonableCards[clear.Index].Id == Phoenix,
+                "Preserved attacks that require Phoenix to remove Swords");
+        });
+        Run("A second Muckraker remains available with a blocked attack, opposing set card or live Wave", () =>
+        {
+            foreach (string state in new[] { "no Battle", "S:P", "defense", "no attack", "set backrow", "live Wave" })
+            {
+                var f = MuckrakerPair(false, state == "S:P");
+                var ka = f.Bot.GetMonsters().Single(c => c.Id == Ka);
+                if (state == "defense") ka.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "no attack") Set(ka, "Attack", 0);
+                if (state == "set backrow") UnknownBackrow(f);
+                if (state == "live Wave") f.Add(Wave, CardLocation.Grave);
+                var second = f.Bot.ExtraDeck.Single(c => c.Id == Muckraker);
+                var action = MuckrakerMenu(f, false, new[] { second }, null, state != "no Battle");
+                Require(action.Action == MainPhaseAction.MainAction.SpSummon, "Blocked the Link under " + state);
+            }
+        });
+        Run("Main Phase 2 keeps the last Camouflage bodies unless the set Trap cannot help", () =>
+        {
+            foreach (string state in new[] { "set", "none", "face-up", "Decree", "spare Fiend", "live Wave", "blocked Wave" })
+            {
+                var f = MuckrakerPair();
+                f.Duel.Phase = DuelPhase.Main2;
+                f.AI.OnNewPhase();
+                if (state != "none")
+                {
+                    var camo = f.Add(Camouflage, CardLocation.SpellZone);
+                    if (state != "face-up") camo.Position = (int)CardPosition.FaceDownDefence;
+                }
+                if (state == "Decree") f.Add(51452091, CardLocation.SpellZone);
+                if (state == "spare Fiend") f.Add(Curse, CardLocation.MonsterZone);
+                if (state == "live Wave" || state == "blocked Wave") f.Add(Wave, CardLocation.Grave);
+                if (state == "blocked Wave") f.Add(30459350, CardLocation.SpellZone);
+                var action = SecondMuckrakerMenu(f, false, false);
+                var expected = state == "set" || state == "blocked Wave" ?
+                    MainPhaseAction.MainAction.ToEndPhase : MainPhaseAction.MainAction.SpSummon;
+                Require(action.Action == expected, "Wrong second Link decision with " + state);
+            }
+        });
+        Run("A single newly enabled Ruler or Necrofear is available after the stronger attacks", () =>
+        {
+            foreach (int id in new[] { Ruler, Necrofear })
+            foreach (bool blocked in new[] { false, true })
+            {
+                var f = MuckrakerPair();
+                var held = f.Add(id, CardLocation.Hand);
+                var ka = f.Bot.GetMonsters().Single(c => c.Id == Ka);
+                Set(ka, "Attack", 3300);
+                f.Add(Camouflage, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+                if (blocked) f.Add(30459350, CardLocation.SpellZone); // Stops a banish cost, not Ruler's count.
+                Require(SecondMuckrakerMenu(f).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                    "Traded the two attackers for a weaker pre-battle summon");
+                foreach (var attacker in f.Bot.GetMonsters()) attacker.Attacked = true;
+                f.Duel.Phase = DuelPhase.Main2;
+                f.AI.OnNewPhase();
+                var action = SecondMuckrakerMenu(f, false, false);
+                if (blocked && id == Necrofear)
+                {
+                    Require(action.Action == MainPhaseAction.MainAction.ToEndPhase, "Counted a prohibited banish cost");
+                    continue;
+                }
+                Require(action.Action == MainPhaseAction.MainAction.SpSummon, "Missed a newly enabled Main Phase 2 summon");
+                var ruler = f.Bot.GetMonsters().Single(c => c.Id == Ruler);
+                var first = f.Bot.MonsterZone[5];
+                var next = f.Duel.MainPhase.SpecialSummonableCards[action.Index];
+                Require(next.Id == Muckraker, "Wrong post-battle Link");
+                f.Select(HintMsg.LinkMaterial, 2, 2, ruler, ka);
+                f.Move(ruler, CardLocation.Grave);
+                f.Move(ka, CardLocation.Grave);
+                PlaceMuckraker(f, next, Enumerable.Range(0, 5).First(i => (first.GetLinkedZones() & (1 << i)) != 0));
+                if (id == Ruler) Is(ChooseActivation(f, held), held, "Missed Ruler after the new fuel");
+                else
+                {
+                    var main = new MainPhase { CanEndPhase = true };
+                    main.SpecialSummonableCards.Add(held);
+                    f.Duel.MainPhase = main;
+                    Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon,
+                        "Missed Necrofear after the new fuel");
+                }
+            }
+        });
+        Run("Necrofear plus Curse can improve the first battle only if the two summons fit", () =>
+        {
+            foreach (string state in new[] { "open", "one zone", "Iron Wall", "spent Curse" })
+            {
+                var f = MuckrakerPair();
+                var ka = f.Bot.GetMonsters().Single(c => c.Id == Ka);
+                var ruler = f.Bot.GetMonsters().Single(c => c.Id == Ruler);
+                var first = f.Bot.MonsterZone[5];
+                Set(ka, "Attack", 3300);
+                var original = f.Add(Necrofear, CardLocation.Hand);
+                var curse = f.Add(Curse, CardLocation.Hand);
+                if (state == "one zone")
+                    foreach (int id in new[] { Tour, Rhino, Rhino })
+                        f.Add(id, CardLocation.MonsterZone).Position = (int)CardPosition.FaceDownDefence;
+                if (state == "Iron Wall") f.Add(30459350, CardLocation.SpellZone);
+                if (state == "spent Curse")
+                {
+                    foreach (int id in new[] { Zorc, Banishment, Malice }) f.Add(id, CardLocation.Removed);
+                    Require(f.Activate(curse, 0), "Could not spend the Curse effect");
+                    f.EndChain(true);
+                }
+                var action = SecondMuckrakerMenu(f);
+                if (state != "open")
+                {
+                    Require(action.Action == MainPhaseAction.MainAction.ToBattlePhase, "Projected two summons with " + state);
+                    continue;
+                }
+                Require(action.Action == MainPhaseAction.MainAction.SpSummon, "Missed the available double extension");
+                var next = f.Duel.MainPhase.SpecialSummonableCards[action.Index];
+                Require(next.Id == Muckraker, "Wrong Link for Necrofear and Curse");
+                f.Select(HintMsg.LinkMaterial, 2, 2, ka, ruler);
+                f.Move(ka, CardLocation.Grave);
+                f.Move(ruler, CardLocation.Grave);
+                PlaceMuckraker(f, next, Enumerable.Range(0, 5).First(i => (first.GetLinkedZones() & (1 << i)) != 0));
+                var main = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+                main.SpecialSummonableCards.Add(original);
+                f.Duel.MainPhase = main;
+                Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon, "Missed original Necrofear");
+                var cost = f.Select(HintMsg.Remove, 3, 3, ka, ruler, f.Bot.Graveyard.Single(c => c.Id == Tour));
+                foreach (var card in cost) f.Move(card, CardLocation.Removed);
+                f.Move(original, CardLocation.MonsterZone);
+                f.AI.OnSpSummoning();
+                f.AI.OnSpSummoned();
+                Is(ChooseActivation(f, curse), curse, "Missed the three banished Fiends");
+                f.Announce(curse, 0);
+                var recycle = f.Select(HintMsg.ToDeck, 3, 3, cost.ToArray());
+                foreach (var card in recycle) f.Target(card);
+                f.EndChain(resolve: link =>
+                {
+                    f.Move(curse, CardLocation.MonsterZone);
+                    foreach (var card in recycle) f.Move(card, CardLocation.Deck);
+                });
+                Require(f.Bot.GetMonsters().Sum(c => c.Attack) == 7000 && f.Queued == 0,
+                    "The modeled double extension did not leave 7000 attack power");
+            }
+        });
+    }
+
     private static void ZorcDiscard()
     {
         Run("Zorc keeps a live Octhros after Mastery discarded Wave to find Ka", () =>
@@ -4101,6 +4448,7 @@ internal static class DestinyBoardChecks
             AttackTrapResponses();
             KaBeforeLink();
             OpenBattleDamage();
+            SpentMuckraker();
             ZorcDiscard();
         }
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
