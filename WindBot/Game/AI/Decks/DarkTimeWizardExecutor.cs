@@ -66,6 +66,7 @@ namespace WindBot.Game.AI.Decks
         private bool _deploymentUsed;
         private bool _fishermanUsed;
         private bool _normalUsed;
+        private bool _queenSummoned;
         private ClientCard _returningFisherman;
         private ChainInfo _fusionLink;
         private int _fusionId;
@@ -120,7 +121,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Queen, ContactQueen);
             AddExecutor(ExecutorType.Summon, CardId.Rocket, () => !Field(CardId.Rocket));
             AddExecutor(ExecutorType.Summon, CardId.Fisherman, () => (!Field(CardId.Panther) && !Field(CardId.Rocket)
-                && !Field(CardId.Knight)) || (Field(CardId.Rocket) && CanRecoverBattleLast() && Bot.HasInExtra(CardId.Queen)
+                && !Field(CardId.Knight)) || (Field(CardId.Rocket) && !_queenSummoned
+                    && CanRecoverBattleLast() && Bot.HasInExtra(CardId.Queen)
                     && !DefaultCheckWhetherCardIdIsNegated(CardId.Queen)));
             AddExecutor(ExecutorType.Summon, CardId.Knight, () => Field(CardId.Wizard) && !_knightSearch);
             AddExecutor(ExecutorType.Summon, CardId.Wizard, () => Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
@@ -189,7 +191,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             _searched = _returnDark = _flipped = _knightSearch = _rocketUsed = _robberSetUsed = _deploymentUsed = false;
-            _knightHandUsed = _rolledPanther = _fishermanUsed = _normalUsed = false;
+            _knightHandUsed = _rolledPanther = _fishermanUsed = _normalUsed = _queenSummoned = false;
             _returningFisherman = null;
             _fusionLink = null;
         }
@@ -198,6 +200,15 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnSummoning();
             if (Duel.Player == 0 && Duel.LastSummonPlayer == 0) _normalUsed = true;
+        }
+
+        public override void OnSpSummoned()
+        {
+            base.OnSpSummoned();
+            // A successful contact or Fusion spends Queen even if its recovery is negated.
+            if (Duel.LastSummonedCards.Any(c => c != null && c.Controller == 0 && c.Location == CardLocation.MonsterZone
+                && c.LastLocation == CardLocation.Extra && c.IsCode(CardId.Queen)))
+                _queenSummoned = true;
         }
 
         public override void OnChaining(int player, ClientCard card)

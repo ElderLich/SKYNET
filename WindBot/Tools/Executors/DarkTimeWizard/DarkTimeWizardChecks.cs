@@ -3637,12 +3637,46 @@ internal sealed class DarkTimeWizardChecks
     private enum BattleContact
     {
         Live, Main1, MissingLast, HiddenLast, NoQueen, NoExceed, NoDragon, NoJinzo,
-        FreshRocket, EnemyMonster, SpellLock, LockOnQueen
+        FreshRocket, EnemyMonster, SpellLock, LockOnQueen, SpentQueen, PriorTurnQueen, CanceledQueen, EnemyQueen
+    }
+
+    private void EarlierBattleQueen(BattleContact line)
+    {
+        int player = line == BattleContact.EnemyQueen ? 1 : 0;
+        var field = _duel.Fields[player];
+        var queen = Place(Queen, CardLocation.MonsterZone, 3, player);
+        queen.LastLocation = CardLocation.Extra;
+        _ai.OnMove(queen, player, (int)CardLocation.Extra, player, (int)CardLocation.MonsterZone);
+        if (line == BattleContact.CanceledQueen)
+        {
+            // A negated contact attempt never receives OnSpSummoned.
+            _duel.LastSummonedCards.Clear();
+            _duel.SummoningCards.Add(queen);
+            _duel.LastSummonPlayer = player;
+            _ai.OnSpSummoning();
+            _duel.SummoningCards.Clear();
+        }
+        else SpecialSummon(queen);
+        field.MonsterZone[queen.Sequence] = null;
+        queen.LastLocation = CardLocation.MonsterZone;
+        queen.Location = CardLocation.Removed;
+        queen.IsSpecialSummoned = false;
+        field.Banished.Add(queen);
+        _ai.OnMove(queen, player, (int)CardLocation.MonsterZone, player, (int)CardLocation.Removed);
+        if (line == BattleContact.PriorTurnQueen)
+        {
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
     }
 
     private void ContactAfterRocketBattle(BattleContact line)
     {
         // S_758797556 #75. Rocket attacked and found Fisherman. The phase change clears Attacked.
+        bool earlierQueen = line == BattleContact.SpentQueen || line == BattleContact.PriorTurnQueen
+            || line == BattleContact.CanceledQueen || line == BattleContact.EnemyQueen;
+        if (earlierQueen) EarlierBattleQueen(line);
         bool spent = line != BattleContact.FreshRocket;
         var rocket = Place(Rocket, spent ? CardLocation.Hand : CardLocation.MonsterZone);
         if (spent) Chain(rocket, Rocket * 16);
@@ -3684,6 +3718,16 @@ internal sealed class DarkTimeWizardChecks
         var main = OpeningMenu();
         main.CanBattlePhase = line == BattleContact.Main1;
         main.SummonableCards.Add(fish);
+        if (earlierQueen)
+        {
+            main.MonsterSetableCards.Add(fish);
+            var expected = line == BattleContact.SpentQueen ? MainPhaseAction.MainAction.ToEndPhase
+                : MainPhaseAction.MainAction.Summon;
+            Check(Bot.ExtraDeck.Count(c => c.Id == Queen) == (line == BattleContact.EnemyQueen ? 3 : 2)
+                && _ai.OnSelectIdleCmd(main).Action == expected && !_ai.HaveSelectedCards(),
+                "reserve Fisherman only after our successful Queen summon this turn for " + line);
+            return;
+        }
         bool recover = line == BattleContact.Live || line == BattleContact.LockOnQueen;
         Check((_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon) == recover,
             "normal summon Fisherman only with a live post-battle Last recovery for " + line);
@@ -3708,6 +3752,8 @@ internal sealed class DarkTimeWizardChecks
             _ai.OnMove(material, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
         }
         var queen = Place(Queen, CardLocation.MonsterZone);
+        queen.LastLocation = CardLocation.Extra;
+        _ai.OnMove(queen, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
         SpecialSummon(queen);
         Chain(queen, Queen * 16);
         if (line == BattleContact.LockOnQueen) Chain(Place(AntiSpell, CardLocation.SpellZone, 0, 1));
