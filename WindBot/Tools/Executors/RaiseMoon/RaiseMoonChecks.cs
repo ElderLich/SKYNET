@@ -2987,6 +2987,89 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void VeilerAboveCalled()
+    {
+        const int drain = 68937720, veiler = 97268402, beasts = 7894706;
+        foreach (string state in new[] { "Called", "over Lapi", "no Lapi offer", "different cost",
+            "different target", "disabled boss", "no JACKPOT", "other removal", "negated Called",
+            "negated Drain", "negated Lapi", "replacement", "paid card gone" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(veiler, veiler);
+            duel.Turn = 2;
+            NextTurn();
+            var first = bot.Hand.First();
+            var second = bot.Hand.Last();
+            var lapi = Monster(Lapi, 0);
+            var cielo = Monster(Cielo, 1);
+            var boss = EnemyFieldCard(beasts, CardLocation.MonsterZone, 2);
+            var other = EnemyFieldCard(13974207, CardLocation.MonsterZone, 1);
+            bool pending = state == "over Lapi" || state == "negated Lapi";
+            string label = state + " reverse=" + reverse;
+            if (pending)
+                Link(lapi, 2);
+            var trap = EnemyFieldCard(drain, CardLocation.SpellZone, 1);
+            Link(trap, null);
+            Link(first, 0);
+            Move(first, CardLocation.Grave);
+            duel.CurrentChainInfo.Last().Targets.Add(state == "different target" ? other : boss);
+            Check("Keep the second Veiler without a response " + label,
+                ai.OnSelectChain(new[] { second }, new[] { Desc(veiler, 0) }, new[] { false }, 0) == -1 &&
+                !ai.HaveSelectedCards());
+
+            var called = EnemyFieldCard(state == "other removal" ? 30284022 : 24224830, CardLocation.SpellZone, 0);
+            Link(called, null);
+            var cost = state == "different cost" ? Card(veiler, CardLocation.Grave) : first;
+            if (cost != first)
+                bot.Graveyard.Add(cost);
+            duel.CurrentChainInfo.Last().Targets.Add(cost);
+            if (state == "paid card gone")
+                bot.Graveyard.Remove(first);
+            if (state == "disabled boss")
+                Disable(boss);
+            if (state == "replacement")
+                Monster(beasts, 2, 1);
+            if (state == "no JACKPOT")
+                while (bot.HasInExtra(Jackpot))
+                    Dump(Jackpot);
+            if (state.StartsWith("negated"))
+                duel.NegatedChainIndexList.Add(state == "negated Called" ? 3 : 1);
+
+            var offers = pending ? new[] { second } : state == "no Lapi offer" ?
+                new[] { second, cielo } : new[] { second, lapi, cielo };
+            if (reverse)
+                Array.Reverse(offers);
+            int choice = ai.OnSelectChain(offers, offers.Select(c => Desc(c.Id, c == second ? 0 : 2)).ToArray(),
+                new bool[offers.Length], 0);
+            bool use = state == "Called" || state == "over Lapi";
+            Check("Resolve a second Veiler above Called " + label, use ?
+                choice >= 0 && offers[choice] == second : choice == -1 && !ai.HaveSelectedCards());
+            if (!use)
+            {
+                Finish();
+                continue;
+            }
+
+            Link(second, 0, true);
+            Move(second, CardLocation.Grave);
+            var targets = reverse ? new[] { boss, other } : new[] { other, boss };
+            Check("Disable the same live Beasts once " + label, Pick(HintMsg.Disable, targets) == boss &&
+                !ai.HaveSelectedCards() && bot.Graveyard.Contains(second));
+            duel.CurrentChainInfo.Last().Targets.Add(boss);
+            Disable(boss);
+            int last = duel.SolvingChainIndex;
+            ai.OnChainSolved(last);
+            duel.SolvingChainIndex = last - 1;
+            bot.Graveyard.Remove(first);
+            Move(first, CardLocation.Removed);
+            duel.NegatedChainIndexList.Add(last - 2);
+            Finish(remaining: last - 1);
+            Check("Keep the resolved disable and retire the chain " + label,
+                boss.IsDisabled() && bot.Banished.Contains(first) && bot.Graveyard.Contains(second) &&
+                !ai.HaveSelectedCards() && duel.CurrentChainInfo.Count == 0);
+        }
+    }
+
     private static void VeilerBeforeMindDrain()
     {
         const int drain = 68937720, veiler = 97268402, beasts = 7894706;
@@ -5783,6 +5866,7 @@ internal static class RaiseMoonChecks
         VeilerForJackpot();
         VeilerMindDrain();
         VeilerBeforeMindDrain();
+        VeilerAboveCalled();
         VeilerForFallen();
         MindDrainShield();
         MindDrainHandLimit();

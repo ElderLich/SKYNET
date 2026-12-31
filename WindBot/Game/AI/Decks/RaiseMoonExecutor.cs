@@ -3258,7 +3258,8 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnSelectChain(cards);
             // A face-up Lapi may already have spent its quick effect.
-            _offeredLapi = _stockMoon && Duel.CurrentChainInfo.Count == 1 && Duel.CurrentChainInfo[0].IsActivateCode(CardId.MindDrain)
+            int count = Duel.CurrentChainInfo.Count;
+            _offeredLapi = _stockMoon && (count == 1 || count == 3) && Duel.CurrentChainInfo[0].IsActivateCode(CardId.MindDrain)
                 ? cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone &&
                     c.IsCode(CardId.Lapi) && !DefaultCheckWhetherCardIsNegated(c)) : null;
             _offeredFallen = _stockMoon && OpenChain && !OwnTurn && Duel.Phase == DuelPhase.Main1 &&
@@ -3266,21 +3267,20 @@ namespace WindBot.Game.AI.Decks
                 CanDodgeWithFallen(cards);
         }
 
-        private ClientCard VeilerBeforeDrain(ClientCard drain)
+        private ClientCard VeilerBeforeDrain(ClientCard drain, int drainIndex)
         {
-            int count = Duel.CurrentChainInfo.Count;
-            if (!_stockMoon || Card.Location != CardLocation.Hand || count < 1 || count > 2 ||
+            if (!_stockMoon || Card.Location != CardLocation.Hand || drainIndex < 1 || drainIndex > 2 ||
                 drain.Location != CardLocation.SpellZone || !drain.IsFaceup() || DefaultCheckWhetherCardIsNegated(drain) ||
-                Duel.NegatedChainIndexList.Contains(count))
+                Duel.NegatedChainIndexList.Contains(drainIndex))
                 return null;
-            ChainInfo link = Duel.CurrentChainInfo[count - 1];
+            ChainInfo link = Duel.CurrentChainInfo[drainIndex - 1];
             if (link.ActivatePlayer != 1 || link.RelatedCard != drain || !link.IsActivateCode(CardId.MindDrain))
                 return null;
 
             // Either Lapi is offered alongside Veiler or Drain is chained
             // directly to our Xyz effect. Recheck the real board at resolution.
             ClientCard lapi = _offeredLapi;
-            if (count == 2)
+            if (drainIndex == 2)
             {
                 ChainInfo first = Duel.CurrentChainInfo[0];
                 if (first.ActivatePlayer != 0 || !first.IsActivateCode(CardId.Lapi) ||
@@ -3296,6 +3296,33 @@ namespace WindBot.Game.AI.Decks
             if (Bot.Banished.Count != 0 && threats.Any(ReadyDisPater))
                 return null;
             return VeilerTargetForBeasts(threats, drain);
+        }
+
+        private ClientCard VeilerAboveCalled()
+        {
+            // Called has targeted the paid Veiler but has not banished it.
+            // A second copy can still resolve before both Called and Drain.
+            int count = Duel.CurrentChainInfo.Count;
+            if (!_stockMoon || count < 3 || count > 4 || !Bot.Hand.Contains(Card) ||
+                Duel.NegatedChainIndexList.Contains(count) || Duel.NegatedChainIndexList.Contains(count - 1))
+                return null;
+            ChainInfo called = Duel.CurrentChainInfo[count - 1];
+            ChainInfo first = Duel.CurrentChainInfo[count - 2];
+            ClientCard paid = first.RelatedCard;
+            if (called.ActivatePlayer != 1 || called.ActivateLocation != CardLocation.SpellZone ||
+                !called.IsActivateCode(_CardId.CalledByTheGrave) || called.Targets.Count != 1 ||
+                called.RelatedCard == null || !Enemy.SpellZone.Contains(called.RelatedCard) ||
+                !called.RelatedCard.IsFaceup() || DefaultCheckWhetherCardIsNegated(called.RelatedCard) ||
+                first.ActivatePlayer != 0 || first.ActivateLocation != CardLocation.Hand ||
+                !first.IsActivateCode(CardId.Veiler) || first.Targets.Count != 1 ||
+                paid == null || paid == Card || paid.Location != CardLocation.Grave ||
+                !Bot.Graveyard.Contains(paid) || called.Targets[0] != paid)
+                return null;
+            ClientCard drain = Duel.CurrentChainInfo[count - 3].RelatedCard;
+            if (drain == null || !Enemy.SpellZone.Contains(drain))
+                return null;
+            ClientCard target = VeilerBeforeDrain(drain, count - 2);
+            return first.Targets[0] == target ? target : null;
         }
 
         private bool VeilerForFallen()
@@ -3323,9 +3350,10 @@ namespace WindBot.Game.AI.Decks
             if (!OpponentLink || !Ready() || (ProtectedBets && IsSearch() && !_continuousSqueeze))
                 return false;
             ClientCard target = Duel.GetCurrentChainCard();
-            if (target.IsCode(CardId.MindDrain))
+            if (target.IsCode(CardId.MindDrain, _CardId.CalledByTheGrave))
             {
-                target = VeilerBeforeDrain(target);
+                target = target.IsCode(CardId.MindDrain) ? VeilerBeforeDrain(target, Duel.CurrentChainInfo.Count) :
+                    VeilerAboveCalled();
                 if (target == null)
                     return false;
             }
