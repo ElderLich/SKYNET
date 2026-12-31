@@ -2246,6 +2246,144 @@ internal static class ChimeraChecks
         _ai.OnChainSolved(_duel.SolvingChainIndex);
     }
 
+    private static void DragiteNegate(ClientCard dragite, ClientCard spell)
+    {
+        Chain(dragite, 1);
+        _duel.SolvingChainIndex = 2;
+        _duel.NegatedChainIndexList.Add(1);
+        Send(spell);
+        _ai.OnChainSolved(2);
+        _duel.SolvingChainIndex = 1;
+        _ai.OnChainSolved(1);
+        End();
+    }
+
+    private static ClientCard DragiteSpell(bool reverse)
+    {
+        var menu = ProbeMenu();
+        menu.CanBattlePhase = true;
+        foreach (var card in reverse ? _bot.Hand.Reverse() : _bot.Hand)
+            if (card.IsCode(Poly, Called)) Offer(menu, card, 0);
+        var action = _ai.OnSelectIdleCmd(menu);
+        return action.Action == MainPhaseAction.MainAction.Activate ? menu.ActivableCards[action.Index] : null;
+    }
+
+    private static void DragiteBeforePoly()
+    {
+        const int Dragite = 9464441, Longyuan = 93490856;
+        foreach (string state in new[] { "duplicate Wing", "two Poly", "disabled", "no WATER", "two WATER",
+            "negated", "resolved", "reset" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            bool duplicate = state == "duplicate Wing";
+            Fresh(Wing, Poly, Called, duplicate || state == "two Poly" ? Poly : Wing, duplicate ? Wing : Mirror);
+            var called = _bot.Hand.Single(c => c.Id == Called);
+            var enemy = _duel.Fields[1];
+            for (int i = 0; i < 2; ++i) enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
+            foreach (int id in new[] { Chixiao, Dragite, Longyuan })
+            {
+                int slot = enemy.GetMonsterCount();
+                var monster = enemy.MonsterZone[slot] = Card(id, CardLocation.MonsterZone, 1);
+                monster.Sequence = slot;
+                monster.IsSpecialSummoned = true;
+            }
+            var dragite = enemy.MonsterZone[1];
+            _duel.AddCard(CardLocation.Grave, Taia, 1, -1, (int)CardPosition.FaceUpAttack);
+            _duel.AddCard(CardLocation.Grave, MoYe, 1, -1, (int)CardPosition.FaceUpAttack);
+            var water = enemy.Graveyard.Last();
+            if (state == "two WATER") _duel.AddCard(CardLocation.Grave, MoYe, 1, -1, (int)CardPosition.FaceUpAttack);
+            if (state == "resolved") _duel.AddCard(CardLocation.Grave, Vishuda, 1, -1, (int)CardPosition.FaceUpAttack);
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(dragite, 1, null);
+            if (state == "reset")
+            {
+                _duel.Turn = 2;
+                _ai.OnNewTurn();
+                var earlier = Card(Poly);
+                AddMainToHand(earlier);
+                PlayFromHand(earlier);
+                ChainDescription(earlier, 0);
+                DragiteNegate(dragite, earlier);
+                _duel.Turn = 3;
+                _duel.Player = 1;
+                _ai.OnNewTurn();
+            }
+            _duel.Turn = 4;
+            _duel.Player = 0;
+            _bot.LifePoints = 1000;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            if (duplicate)
+            {
+                var menu = DusterMenu(reverse);
+                var action = _ai.OnSelectIdleCmd(menu);
+                Check(action.Action == MainPhaseAction.MainAction.SetSpell && menu.SpellSetableCards[action.Index] == called &&
+                    !_ai.HaveSelectedCards(), "Set the returned Called when two Wings have no legal Fusion");
+                continue;
+            }
+            var mirror = Deploy(Mirror, 0, true);
+            Chain(mirror);
+            Send(mirror);
+            _duel.SolvingChainIndex = 1;
+            var options = new[] { Card(Gazelle), Card(Coatl), Card(Wing) };
+            if (reverse) Array.Reverse(options);
+            var gazelle = Pick(HintMsg.SpSummon, options);
+            Check(gazelle.Id == Gazelle, "Mirror keeps the Beast and Fiend pair through Chixiao with " + state);
+            Deploy(Gazelle, 0, false, gazelle);
+            Resolve(false);
+            Chain(gazelle);
+            ChixiaoNegate(gazelle, state == "no WATER" ? water : enemy.Graveyard.First());
+            _duel.SolvingChainIndex = 1;
+            _duel.NegatedChainIndexList.Add(1);
+            _ai.OnChainSolved(1);
+            End();
+            var first = DragiteSpell(reverse);
+            if (state == "two Poly")
+            {
+                Check(first != null && first.Id == Poly, "Use the spare Polymerization and preserve Called for Veiler");
+                PlayFromHand(first);
+                ChainDescription(first, 0);
+                DragiteNegate(dragite, first);
+                first = DragiteSpell(!reverse);
+            }
+            var poly = _bot.Hand.Single(c => c.Id == Poly);
+            if (state != "negated" && state != "resolved" && state != "reset")
+            {
+                Check(first == poly && !_ai.HaveSelectedCards(), "Keep Called and use Polymerization with " + state);
+                continue;
+            }
+            Check(first == called, "Protect the only Polymerization against live Dragite with " + state);
+            PlayFromHand(called);
+            ChainDescription(called, 0);
+            var targets = enemy.Graveyard.Where(c => c.IsMonster()).ToList();
+            if (reverse) targets.Reverse();
+            Check(Pick(HintMsg.Remove, targets.ToArray()) == water && !_ai.HaveSelectedCards(),
+                "Target only Dragite's last WATER monster");
+            RecordTarget(water);
+            if (state == "resolved")
+            {
+                _duel.SolvingChainIndex = 1;
+                BanishFromGrave(water);
+                Resolve(false);
+                Send(called);
+            }
+            else DragiteNegate(dragite, called);
+            Check(DragiteSpell(!reverse) == poly && enemy.Banished.Contains(water) == (state == "resolved"),
+                "Commit Polymerization after Dragite loses its WATER or spends its negate");
+            PlayFromHand(poly);
+            ChainDescription(poly, 0);
+            _duel.SolvingChainIndex = 1;
+            var bosses = _bot.ExtraDeck.Where(c => c.IsCode(King, Berfomet)).ToList();
+            if (reverse) bosses.Reverse();
+            Check(Pick(HintMsg.SpSummon, bosses.ToArray()).Id == King, "Recover King after clearing Dragite's negate");
+            var materials = _bot.Hand.Concat(new[] { gazelle }).ToList();
+            if (reverse) materials.Reverse();
+            var pair = _ai.OnSelectCard(materials, 2, 2, HintMsg.FusionMaterial, false);
+            Check(pair.Count == 2 && pair.Contains(gazelle) && pair.Count(c => c.Id == Wing) == 1,
+                "Use the negated Gazelle and just one of the duplicate Wings");
+            Resolve(false);
+        }
+    }
+
     private static void MirrorAgainstChixiao()
     {
         foreach (string state in new[] { "disabled", "spent", "no cost", "live", "pair", "reset",
@@ -2846,7 +2984,8 @@ internal static class ChimeraChecks
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
             TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
             DusterFollowup, LongyuanDiscard, LongyuanBurn, SecondTaia, SummitRevival, BaronneRevival,
-            MirrorAgainstChixiao, SecondMoYe, MoYeShuffle, BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
+            MirrorAgainstChixiao, DragiteBeforePoly, SecondMoYe, MoYeShuffle, BaxiaRevival, MoYeAshPriority,
+            DracoNormal, DracoRecovery
         })
         {
             try { test(); }

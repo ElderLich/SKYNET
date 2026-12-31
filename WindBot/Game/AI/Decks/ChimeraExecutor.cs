@@ -59,6 +59,7 @@ namespace WindBot.Game.AI.Decks
             public const int Baxia = 83755611; // Baxia, Brightness of the Yang Zing
             public const int Baronne = 84815190; // Baronne de Fleur
             public const int Draco = 5041348; // Draco Berserker of the Tenyi
+            public const int Dragite = 9464441; // Adamancipator Risen - Dragite
         }
 
         private const int FlyingBeast = 4796100; // Chimera the Flying Mythical Beast
@@ -112,6 +113,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, () => _stop && Card.IsCode(CardId.Fusion,
                 CardId.CalledByTheGrave, CardId.InfiniteImpermanence) && Bot.GetSpellCountWithoutField() < 5 &&
                 !ExposeSecondCalled());
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, ProtectPolymerization);
             AddExecutor(ExecutorType.Activate, TryPlan);
             AddExecutor(ExecutorType.Summon, TryPlan);
             AddExecutor(ExecutorType.SpSummon, TryPlan);
@@ -144,6 +146,31 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, _CardId.MonsterReborn, DefaultMonsterReborn);
             AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
             AddExecutor(ExecutorType.SpellSet, () => DefaultSpellSet() && !ExposeSecondCalled());
+        }
+
+        private bool ProtectPolymerization()
+        {
+            var menu = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || menu == null || CurrentTiming != -1 ||
+                Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || Card.Location != CardLocation.Hand ||
+                !menu.ActivableCards.Contains(Card) || DefaultCheckWhetherSpellActivateWillBeNegated(Card) ||
+                _uses.Contains(CardId.Dragite * 16 + 1) ||
+                !Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.Dragite && !DefaultCheckWhetherCardIsNegated(c))) return false;
+
+            // With a second Polymerization we can afford a negate and keep Called for a hand trap.
+            if (!Bot.HasInMonstersZone(CardId.Gazelle, faceUp: true) || !Hand(CardId.Wing) ||
+                Bot.Hand.Count(c => c.Id == CardId.Poly) != 1 || Bot.HasInSpellZone(CardId.Poly) ||
+                !menu.ActivableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                    c.Id == CardId.Poly && !DefaultSpellWillBeNegated(c)) ||
+                menu.ActivableCards.Any(c => c.Id == CardId.Fusion && c.Location != CardLocation.Grave) ||
+                PredictFusion(CardId.Poly, Bot.ExtraDeck)?.Result != CardId.King) return false;
+
+            // Dragite must spend its negate here or lose its only WATER.
+            var water = Enemy.Graveyard.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
+                ((c.Attribute != 0 ? c.Attribute : c.Data?.Attribute ?? 0) & (int)CardAttribute.Water) != 0).Take(2).ToList();
+            if (water.Count != 1 || !water[0].IsMonster()) return false;
+            AI.SelectCard(water[0]);
+            return true;
         }
 
         private bool ExposeSecondCalled()
@@ -1297,6 +1324,9 @@ namespace WindBot.Game.AI.Decks
             if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Draco) &&
                 link.ActivateDescription == Util.GetStringId(CardId.Draco, 0))
                 _uses.Add(CardId.Draco * 16);
+            if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Dragite) &&
+                link.ActivateLocation == CardLocation.MonsterZone && link.ActivateDescription == Util.GetStringId(CardId.Dragite, 1))
+                _uses.Add(CardId.Dragite * 16 + 1);
             if (link != null && link.IsActivateCode(_CardId.MistakenArrest) && !Duel.IsCurrentSolvingChainNegated())
                 _arrestThrough = Duel.Turn + 1;
             if (link == null || link.ActivatePlayer != 0) return;
