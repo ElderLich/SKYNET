@@ -2462,6 +2462,84 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void StarsUnderMindDrain()
+    {
+        const int drain = 68937720, elf = 15025844;
+        foreach (string state in new[] { "active", "chained", "unlocked", "after", "disabled",
+            "no Carol", "held Lights", "Denko" })
+        foreach (bool plan in new[] { true, false })
+        foreach (bool reverse in new[] { false, true })
+        {
+            if (plan && (state == "held Lights" || state == "Denko" || state == "no Carol"))
+                continue;
+            Open(Stars, state == "no Carol" ? Lapi : Carol, Cielo, Cielo, Cielo,
+                state == "held Lights" ? Lights : 27204311);
+            duel.Turn = 2;
+            EnemyFieldCard(state == "Denko" ? 13974207 : elf, CardLocation.MonsterZone, 0);
+            bool hidden = state == "chained" || state == "after";
+            var trap = state == "unlocked" ? null : EnemyFieldCard(hidden ? 0 : drain, CardLocation.SpellZone, 1);
+            if (trap != null && !hidden)
+                enemy.LifePoints -= 1000;
+            if (state == "disabled")
+                Disable(trap);
+
+            string label = state + " plan=" + plan + " reverse=" + reverse;
+            var stars = bot.Hand.First();
+            if (plan)
+            {
+                Activate(Idle(), stars, Desc(Stars, 0));
+                Planned("Plan Stars into the visible field " + label, MainPhaseAction.MainAction.Activate, 0);
+            }
+            else
+                Check("Activate Stars without a forecast " + label, Offer(stars));
+            Move(stars, CardLocation.SpellZone);
+            Link(stars, 0, state != "chained");
+            if (state == "chained")
+            {
+                trap.SetId(drain);
+                trap.Position = (int)CardPosition.FaceUpAttack;
+                enemy.LifePoints -= 1000;
+                Link(trap, null, true);
+                ai.OnChainSolved(2);
+                duel.SolvingChainIndex = 1;
+            }
+
+            var remaining = deck.Cards.Select(c => c.Id).ToList();
+            foreach (var card in bot.Hand)
+                remaining.Remove(card.Id);
+            var names = new[] { Sharna, Kulshe, Carol, Lapi, 47605577, City, Lights };
+            var offers = remaining.Where(names.Contains).Select(id => Card(id, CardLocation.Deck)).ToArray();
+            if (reverse)
+                Array.Reverse(offers);
+            var top = Pick(Desc(Stars, 2), offers);
+            bool live = state == "unlocked" || state == "disabled" || state == "after";
+            int expected = state == "no Carol" ? Carol : state == "held Lights" || state == "Denko" ? City : Lights;
+            Check("Stack a usable card under Mind Drain " + label, offers.Contains(top) &&
+                (live ? top.IsCode(Sharna, Kulshe) : top.IsCode(expected)));
+            Finish(remaining: 1);
+            Move(stars, CardLocation.Grave);
+            if (state != "after" && state != "unlocked")
+                continue;
+
+            // The chosen card can become stranded between Stars and Carol.
+            // A normal summon and its field draw still work in either case.
+            if (state == "after")
+            {
+                trap.SetId(drain);
+                trap.Position = (int)CardPosition.FaceUpAttack;
+                enemy.LifePoints -= 1000;
+                Link(trap, null);
+                Finish();
+            }
+            Idle().SummonableCards.Add(bot.Hand.Single(c => c.IsCode(Carol)));
+            Planned("Use Carol after stacking " + label, MainPhaseAction.MainAction.Summon, 0);
+            var model = Prediction();
+            Check("Forecast only legal hand summons after Stars " + label,
+                (int)model.GetType().GetField("Summons").GetValue(model) == (hidden ? 1 : 2) &&
+                (bool)model.GetType().GetMethod("Has").Invoke(model, new object[] { top.Id }) == hidden);
+        }
+    }
+
     private static void FallenSpellLocks()
     {
         const int order = 61740673, fragrance = 58921041;
@@ -4869,6 +4947,7 @@ internal static class RaiseMoonChecks
         MindDrainShield();
         DrawPhaseSharna();
         CityUnderMindDrain();
+        StarsUnderMindDrain();
         OgreOrFallen();
         GraveRecovery();
         MatchDecisions();

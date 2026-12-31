@@ -297,7 +297,8 @@ namespace WindBot.Game.AI.Decks
             public int TwinklingUsed, ReturnZone, FinishScore, HostIndex;
             public int SpecialsAfterReturn, SetTwinkling, SpellAnswers;
             public int Untargetable, ProtectedFromEffects;
-            public bool LiveSweep, NoBattleDamage, FieldReturnsBlocked, DragonKnight, Village, HandLocked;
+            public bool LiveSweep, NoBattleDamage, FieldReturnsBlocked, DragonKnight, Village;
+            public bool HandLocked, SetLocked;
             public int[] ProtectedPower;
             public bool NegateAfterReturn;
             public bool DisPater, DisPaterAfterReturn, OwnBanished;
@@ -783,6 +784,7 @@ namespace WindBot.Game.AI.Decks
                 DragonKnight = DragonKnightActive,
                 JackpotUsed = (_drawUses & Bit(CardId.Jackpot)) != 0
             };
+            state.SetLocked = state.HandLocked && active.Any(c => DenkoStopsSets(c) && !DefaultCheckWhetherCardIsNegated(c));
             var protectedBodies = Enemy.GetMonsters().Where(c => !CanReturnByTarget(c)).ToList();
             state.Untargetable = protectedBodies.Count;
             state.ProtectedFromEffects = protectedBodies.Count(CannotReturn);
@@ -873,7 +875,7 @@ namespace WindBot.Game.AI.Decks
                 return;
             }
             state.Targets.Remove(id);
-            if (!MoonMonsters.Contains(id) || id == CardId.Squeeze || state.Space() < 0 ||
+            if (state.HandLocked || !MoonMonsters.Contains(id) || id == CardId.Squeeze || state.Space() < 0 ||
                 state.SpecialLeft == 0 || state.Save || (state.Negated & Bit(id)) != 0)
             {
                 state.Hand.Add(id);
@@ -950,6 +952,18 @@ namespace WindBot.Game.AI.Decks
                 state.Space() >= 0 && !state.Save && (state.Negated & Bit(id)) == 0;
         }
 
+        private static IEnumerable<int> StacksUnderDrain(bool normal, bool lights, bool city)
+        {
+            // Carol can still be Normal Summoned and draw on the field.
+            // Neither the Trap nor City's exchange needs a hand effect.
+            if (normal)
+                yield return CardId.Carol;
+            if (lights)
+                yield return CardId.BrightLights;
+            if (city)
+                yield return CardId.City;
+        }
+
         private static IEnumerable<Move> Expand(Position state)
         {
             if (state.Settled)
@@ -986,7 +1000,14 @@ namespace WindBot.Game.AI.Decks
                     if (state.OneSided && state.Targets.Contains(CardId.Stars))
                         yield return new Move(MoonAction.Goods, CardId.FoolishBurialGoods, CardId.Stars);
                 }
-                if (state.Has(CardId.Stars))
+                if (state.Has(CardId.Stars) && state.HandLocked)
+                {
+                    foreach (int id in StacksUnderDrain(state.Normal && space && !state.Has(CardId.Carol),
+                        !state.SetLocked && !state.Trap && !state.Has(CardId.BrightLights), !state.City && !state.Has(CardId.City)))
+                        if (state.Targets.Contains(id) && (state.Stacked & Bit(id)) == 0)
+                            yield return new Move(MoonAction.Stack, CardId.Stars, id);
+                }
+                else if (state.Has(CardId.Stars))
                 {
                     bool cover = state.Save && state.Emz && state.Extra.Contains(CardId.NoMoreBets) &&
                         (state.Trap || state.Has(CardId.BrightLights));
@@ -1042,7 +1063,7 @@ namespace WindBot.Game.AI.Decks
                     yield return new Move(MoonAction.StarsDraw, CardId.Stars);
                 if (state.Protected && !state.DrawLocked && state.Field.Skip(5).Any(b => b.Id == CardId.NoMoreBets && b.Materials > 0))
                     yield return new Move(MoonAction.Detach, CardId.NoMoreBets);
-                if (!state.Save)
+                if (!state.HandLocked && !state.Save)
                 {
                     foreach (int id in new[] { CardId.Sharna, CardId.Kulshe, CardId.Squeeze })
                         if (state.Has(id) && state.Available(id))
@@ -1064,7 +1085,7 @@ namespace WindBot.Game.AI.Decks
 
             if (state.SpecialLeft <= 0)
                 yield break;
-            if (space && state.Has(CardId.Cielo) && !state.Save && !state.DrawReady && !state.Has(CardId.City))
+            if (space && !state.HandLocked && state.Has(CardId.Cielo) && !state.Save && !state.DrawReady && !state.Has(CardId.City))
             {
                 // After a spent Normal Summon, the last Carol in hand can
                 // pay for Cielo to complete a Rank 7 even if the draw failed.
@@ -2510,6 +2531,14 @@ namespace WindBot.Game.AI.Decks
         private ClientCard StackChoice(IList<ClientCard> cards)
         {
             var names = new List<int>();
+            if (HandEffectsLocked)
+            {
+                bool denko = Enemy.GetFaceupMonsters().Concat(Bot.GetFaceupMonsters())
+                    .Any(c => DenkoStopsSets(c) && !DefaultCheckWhetherCardIsNegated(c));
+                names.AddRange(StacksUnderDrain(!_normalUsed && FreeZones > 0 && !Bot.HasInHand(CardId.Carol),
+                    !denko && !Bot.HasInHandOrInSpellZone(CardId.BrightLights), !Bot.HasInHandOrInSpellZone(CardId.City)));
+                names.Add(CardId.Carol);
+            }
             if (HasBets || HasJackpot || DrawPenalty || Enemy.GetFieldCount() > 0)
             {
                 if (Enemy.GetSpells().Any(CanReturnByTarget))
@@ -3396,6 +3425,11 @@ namespace WindBot.Game.AI.Decks
         private ClientCard ResolutionChoice(ChainInfo link, IList<ClientCard> cards, int hint)
         {
             bool planned = link.RelatedCard == _pendingSource && link.IsActivateCode(_pendingMove.Source);
+            // Higher links can apply or remove Mind Drain before we choose
+            // the actual card for Stars or City.
+            if (planned && _stockMoon && link.IsActivateCode(CardId.Stars, CardId.City) &&
+                (_prediction == null || _prediction.HandLocked != HandEffectsLocked))
+                planned = false;
             if (link.IsActivateCode(CardId.Stars) && hint == Util.GetStringId(CardId.Stars, 2))
             {
                 ClientCard stack = planned && (_pendingMove.Action == MoonAction.Stack || _pendingMove.Action == MoonAction.Reserve)
@@ -3415,9 +3449,7 @@ namespace WindBot.Game.AI.Decks
             {
                 ClientCard pick = planned ? cards.FirstOrDefault(c => c.Controller == 0 &&
                     c.Location == CardLocation.Hand && c.IsCode(_pendingMove.Choice)) : null;
-                // A higher link can switch Mind Drain on or off after
-                // City chose its mode. Recheck before returning the card.
-                if (pick == null || _stockMoon && (_prediction == null || _prediction.HandLocked != HandEffectsLocked))
+                if (pick == null)
                     return CityReturn(cards);
                 _cityReturnTop = _pendingMove.Action == MoonAction.Redraw;
                 return pick;
