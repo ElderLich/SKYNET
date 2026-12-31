@@ -120,6 +120,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard properMerry;
         private bool properHost, cheatedHost, payingTally;
         private ClientCard cheatedMerry;
+        private ClientCard golgondaGungHo;
         private ClientCard hammerForShuraig;
         private ClientCard pendingGolgondaCost;
         private ChainInfo gungHoRegulus;
@@ -972,6 +973,7 @@ namespace WindBot.Game.AI.Decks
             enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = enemyUltimateSpiritUsed = false;
             enemyQixingMonsterUsed = enemyQixingSpellUsed = false;
             summons = 0;
+            golgondaGungHo = null;
             hammerForShuraig = null;
             pendingGolgondaCost = null;
             gungHoRegulus = null;
@@ -1016,6 +1018,8 @@ namespace WindBot.Game.AI.Decks
                     if (link == null) properMerry = card;
                     else if (link.IsActivateCode(CardId.Golgonda)) cheatedMerry = card;
                 }
+                else if (card.Id == CardId.GungHo && ResolvingGolgonda())
+                    golgondaGungHo = card;
                 else if (card.Id == CardId.Champion)
                 {
                     properHost = properMerry != null && properMerry.Location == CardLocation.Overlay;
@@ -1034,6 +1038,7 @@ namespace WindBot.Game.AI.Decks
             if (previousControler != 0 || previousLocation != (int)CardLocation.MonsterZone || card == null
                 || currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone) return;
             hosts.Remove(card);
+            if (card == golgondaGungHo) golgondaGungHo = null;
             if (card.Id == CardId.Champion) properHost = cheatedHost = false;
             if (cheatedMerry == card && currentLocation != (int)CardLocation.Overlay) cheatedMerry = null;
             if (properMerry == card && currentLocation != (int)CardLocation.Overlay) properMerry = null;
@@ -1042,7 +1047,11 @@ namespace WindBot.Game.AI.Decks
         public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
         {
             base.OnPosChange(card, previousPosition, currentPosition);
-            if ((currentPosition & (int)CardPosition.FaceDown) != 0) spentDragonEffects.Remove(card);
+            if ((currentPosition & (int)CardPosition.FaceDown) != 0)
+            {
+                spentDragonEffects.Remove(card);
+                if (card == golgondaGungHo) golgondaGungHo = null;
+            }
         }
 
         public override void OnChaining(int player, ClientCard card)
@@ -1388,7 +1397,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Rockey, SpringMonster);
             AddExecutor(ExecutorType.Activate, CardId.Brothers, SpringMonster);
             AddExecutor(ExecutorType.Activate, CardId.Captain, SpringMonster);
-            AddExecutor(ExecutorType.SpSummon, CardId.Champion, () => !Field(CardId.Champion) && UseBody(CardId.Merrymaker));
+            AddExecutor(ExecutorType.SpSummon, CardId.Champion, () => !Field(CardId.Champion)
+                && (UseBody(CardId.Merrymaker) || golgondaGungHo != null && golgondaGungHo.OverlayCount < 2
+                    && Body(CardId.GungHo) == golgondaGungHo && UseBody(CardId.GungHo)));
             AddExecutor(ExecutorType.Activate, CardId.Champion, ChampionEffect);
             AddExecutor(ExecutorType.Activate, CardId.Tally, TallyEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.GungHo, GungHoSummon);
@@ -1851,6 +1862,26 @@ namespace WindBot.Game.AI.Decks
             return Card.Location == CardLocation.Hand ? Planned(use) : use;
         }
 
+        private bool ResolvingGolgonda()
+        {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            return link != null && link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.SpellZone
+                && link.IsActivateCode(CardId.Golgonda) && link.ActivateDescription == Util.GetStringId(CardId.Golgonda, 0);
+        }
+
+        private bool SaveCaptainTrigger()
+        {
+            // With only Captain, there is no Level 4 partner for Kitt.
+            // Gung-Ho can summon Captain when detached for Tally or sent
+            // to the GY later if Champion's search is stopped.
+            return ResolvingGolgonda() && Bot.Hand.Count == 0 && Bot.GetMonsterCount() == 0
+                && ProtectMerryFromMagia() && !spent.Contains(CardId.GungHo)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.GungHo)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Overlay)
+                && !Bot.Graveyard.Any(c => c.IsCode(CardId.Rockey, CardId.Brothers, CardId.SpringKitt))
+                && Bot.Graveyard.Any(c => c.IsCode(CardId.Captain) && LiveAttachment(c));
+        }
+
         private bool LiveAttachment(ClientCard card)
         {
             return CanAttach(card.Id) && !spent.Contains(card.Id) && !DefaultCheckWhetherCardIsNegated(card);
@@ -1888,6 +1919,9 @@ namespace WindBot.Game.AI.Decks
                 return Duel.Player == 1 && FaceupRemoval();
             if (Card.Location == CardLocation.MonsterZone || Field(CardId.Champion)) return false;
             if (ShortSetup() && MachineReady() && (Hand(CardId.Regulus) || Searchable(CardId.Regulus))) return false;
+            if (Card.IsCode(CardId.Captain) && Card.Location == CardLocation.Grave
+                && ActivateDescription == Util.GetStringId(CardId.Captain, 0) && golgondaGungHo != null
+                && golgondaGungHo.OverlayCount == 0 && Body(CardId.GungHo) == golgondaGungHo) return true;
             ClientCard merry = Body(CardId.Merrymaker);
             return merry != null && (Card.IsCode(CardId.Rockey) || merry.OverlayCount == 0
                 || Card.IsCode(CardId.Captain) && Card.Location == CardLocation.Grave);
@@ -2263,7 +2297,16 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Fraktall, CardId.Ratpier);
                     return Prefer(cards, min, max, CardId.Ratpier);
                 case CardId.Golgonda:
-                    if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Merrymaker, CardId.GungHo);
+                    if (hint == HintMsg.SpSummon)
+                    {
+                        if (min == 1 && max == 1 && SaveCaptainTrigger())
+                        {
+                            ClientCard host = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
+                                && c.IsCode(CardId.GungHo));
+                            if (host != null) return new List<ClientCard> { host };
+                        }
+                        return Prefer(cards, min, max, CardId.Merrymaker, CardId.GungHo);
+                    }
                     if (hint == HintMsg.Faceup && min == 1 && max == 1)
                         return GolgondaAttackLock(cards) ?? Threat(cards, min, max);
                     return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Booty, CardId.Watch, CardId.Captain, CardId.Brothers, CardId.Rockey, CardId.SpringKitt, CardId.Tally);

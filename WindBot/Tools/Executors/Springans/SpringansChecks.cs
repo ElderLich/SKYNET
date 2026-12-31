@@ -1877,6 +1877,130 @@ internal static class SpringansChecks
             "Use Kitt and the revived " + body.Name + " for Gung-Ho after Magia");
     }
 
+    private static void CaptainUnderChampion(string scenario)
+    {
+        // Golgonda has been paid. Magia still has its monster response.
+        Start(2, Id.Golgonda, Id.Captain, Id.Booty);
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        if (scenario != "spare") LeaveHand(Id.Booty, CardLocation.Grave);
+        ClientCard captain = LeaveHand(Id.Captain, scenario == "banished" ? CardLocation.Removed : CardLocation.Grave);
+        ClientCard magia = Opponent(Id.Magia, 0);
+        ClientCard sifr = Opponent(Id.Sifr, 1);
+        if (scenario == "spent") ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(magia, 1, null);
+        if (scenario == "partner") duel.AddCard(CardLocation.Grave, Id.Brothers, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack);
+        if (scenario == "no Champion") ExtraGrave(Id.Champion);
+        if (scenario == "Necrovalley") duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 1, 5, (int)CardPosition.FaceUpAttack);
+        BeginLink(field, Id.Golgonda * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard gung = bot.ExtraDeck.Single(c => c.Id == Id.GungHo);
+        var offers = bot.ExtraDeck.Where(c => c.Id == Id.Merrymaker || c == gung && scenario != "unoffered").ToList();
+        if (scenario == "reversed") offers.Reverse();
+        bool use = scenario == "Veiler" || scenario == "reversed" || scenario == "reset" || scenario == "removed";
+        ClientCard pick = ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(offers.Contains(pick) && (use ? pick == gung : pick.Id == Id.Merrymaker) && !ai.HaveSelectedCards(),
+            (use ? "Keep Gung-Ho under Champion for Captain" : "Keep Merry for the regular line") + ", " + scenario);
+        if (!use) return;
+        bot.ExtraDeck.Remove(gung);
+        duel.AddCard(CardLocation.MonsterZone, gung, 0, 0, (int)CardPosition.FaceUpAttack, gung.Id);
+        duel.LastSummonPlayer = 0;
+        duel.LastSummonedCards.Add(gung);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        ai.OnChainSolved(1);
+        FinishChain();
+        ClientCard champion = bot.ExtraDeck.Single(c => c.Id == Id.Champion);
+        if (scenario == "reset" || scenario == "removed")
+        {
+            if (scenario == "reset")
+            {
+                duel.Turn = 4;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+            else
+            {
+                ai.OnMove(gung, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Removed);
+                Body(Id.GungHo, 0);
+            }
+            MainPhase later = Menu();
+            OfferExtra(later, champion);
+            Check(ai.OnSelectIdleCmd(later).Action == Action.ToBattlePhase && !ai.HaveSelectedCards(),
+                "Do not rank an unrelated or previous turn's Gung-Ho, " + scenario);
+            return;
+        }
+        MainPhase menu = Menu();
+        OfferExtra(menu, champion);
+        OfferEffect(menu, captain, Id.Captain * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Try Captain before ranking Gung-Ho");
+        BeginLink(captain, Id.Captain * 16);
+        Check(ai.OnSelectCard(new[] { gung }, 1, 1, HintMsg.Target, false).Single() == gung,
+            "Target the actual Gung-Ho with Captain");
+        BeginLink(magia, Id.Magia * 16 + 1);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(2);
+        FinishChain();
+        menu = Menu();
+        OfferExtra(menu, champion);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon
+            && ai.OnSelectCard(new[] { gung }, 1, 1, HintMsg.XyzMaterial, false).Single() == gung,
+            "Rank Gung-Ho after Magia stops Captain");
+        ai.CleanSelectMaterials();
+        gung.Location = CardLocation.Overlay;
+        ai.OnMove(gung, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Overlay);
+        bot.ExtraDeck.Remove(champion);
+        duel.AddCard(CardLocation.MonsterZone, champion, 0, 0, (int)CardPosition.FaceUpAttack, champion.Id);
+        champion.RawOverlays.Add(Id.GungHo);
+        duel.LastSummonedCards.Add(champion);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        menu = Menu();
+        OfferEffect(menu, champion, Id.Champion * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Try Champion with Gung-Ho underneath");
+        BeginLink(champion, Id.Champion * 16 + 1);
+        ClientCard veiler = Make(97268402, CardLocation.Hand);
+        veiler.Controller = 1;
+        BeginLink(veiler, veiler.Id * 16);
+        duel.AddCard(CardLocation.Grave, veiler, 1, 0, veiler.Position, veiler.Id);
+        duel.CurrentChainInfo.Last().Targets.Add(champion);
+        duel.SolvingChainIndex = 2;
+        typeof(ClientCard).GetProperty("Disabled").SetValue(champion, 1, null);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(!ai.HaveSelectedCards() && bot.HasInGraveyard(Id.Captain) && champion.Overlays.Contains(Id.GungHo),
+            "Veiler leaves the grave trigger and Captain available");
+        duel.Turn = 3;
+        duel.Phase = DuelPhase.Draw;
+        OpposingMain();
+        duel.RemoveCard(CardLocation.MonsterZone, champion, 0, 0);
+        ai.OnMove(champion, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        champion.RawOverlays.Clear();
+        duel.AddCard(CardLocation.Grave, champion, 0, bot.Graveyard.Count, champion.Position, champion.Id);
+        duel.AddCard(CardLocation.Grave, gung, 0, bot.Graveyard.Count, gung.Position, gung.Id);
+        Check(ChainOffer(gung, 0), "Trigger Gung-Ho after Champion leaves the field");
+        BeginLink(gung, Id.GungHo * 16);
+        if (scenario == "Veiler")
+        {
+            BeginLink(sifr, Id.Sifr * 16);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+            FinishChain();
+            Check(bot.HasInGraveyard(Id.Captain) && !ai.HaveSelectedCards(), "No phantom Captain after Sifr");
+        }
+        else
+        {
+            duel.SolvingChainIndex = 1;
+            Check(ai.OnSelectCard(new[] { captain }, 1, 1, HintMsg.SpSummon, false).Single() == captain,
+                "Revive the offered Captain if Gung-Ho resolves");
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+    }
+
     private static void TyrantBattle(string scenario)
     {
         const int tyrantId = 11443677, whiteDragon = 89631139, sifrId = 26268488, majestyId = 43219114;
@@ -3228,6 +3352,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "no trap", "unknown", "spent", "disabled", "defense", "full",
             "Necrovalley", "unoffered", "own turn", "lethal", "stock", "reversed", "attack", "reset" })
             GolgondaWithoutChampion(scenario);
+        foreach (string scenario in new[] { "spent", "disabled", "partner", "banished", "spare", "unoffered",
+            "Necrovalley", "no Champion", "Veiler", "reversed", "reset", "removed" })
+            CaptainUnderChampion(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
