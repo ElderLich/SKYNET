@@ -2556,11 +2556,21 @@ namespace WindBot.Game.AI.Decks
             if (Bot.LifePoints > first + second)
                 return true;
             // A live Surprise can supply one defender in Battle Start.
-            // Either monster could be the one that attacks directly.
-            return Bot.LifePoints > Math.Max(first, second) && Bot.GetMonsterCount() <= 1
-                && !_surpriseRevived && _surpriseOption == 0 && Bot.HasInHand(Starters) && !SpecialSummonsBlocked()
-                && Bot.SpellZone.Any(c => c != null && c.Id == CardId.Surprise && c.IsFacedown()
-                    && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c));
+            if (Bot.GetMonsterCount() > 1 || _surpriseRevived || _surpriseOption != 0
+                || !Bot.HasInHand(Starters) || SpecialSummonsBlocked()
+                || !Bot.SpellZone.Any(c => c != null && c.Id == CardId.Surprise && c.IsFacedown()
+                    && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c)))
+                return false;
+            if (Bot.LifePoints > Math.Max(first, second))
+                return true;
+
+            // When the smaller attacker cannot clear Cupsy, only that
+            // attacker can deal direct damage. Recheck after paying Assist.
+            int lower = Math.Min(first, second);
+            ClientCard cupsy = Duel.SolvingChainIndex == 0 ? Body(CardId.Cupsy)
+                : Bot.GetMonsterCount() == 0 ? Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Cupsy) : null;
+            return Bot.LifePoints > lower && cupsy != null && cupsy.Data != null && cupsy.Data.Defense >= lower
+                && !Bot.HasInGraveyard(Ways) && !BanishMaterials() && !PairRevivalLocked();
         }
 
         private bool WaitForLongyuan()
