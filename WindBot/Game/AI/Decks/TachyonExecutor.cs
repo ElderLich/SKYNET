@@ -998,9 +998,35 @@ namespace WindBot.Game.AI.Decks
                 return CanRecruitPrimal() && (!Field(CardId.Primal) || Eights() == 1);
             if (Card.Location == CardLocation.Hand && (Effect(0) || UnlabelledTrigger()))
                 return CanRecruitPrimal() && !Field(CardId.Primal);
-            // Keep the hand starter and the graveyard cost for Magnamhut.
-            return Card.Location == CardLocation.Grave && (Effect(2) || UnlabelledTrigger())
-                && Duel.LastSummonedCards.Any(c => c != null && c.Controller == 0 && c.IsCode(CardId.Harbinger, CardId.Neo));
+            if (Card.Location != CardLocation.Grave)
+                return false;
+            bool attach = Effect(2) || UnlabelledTrigger();
+            if (attach && Duel.LastSummonedCards.Any(c => c != null && c.Controller == 0 && c.IsCode(CardId.Harbinger, CardId.Neo)))
+                return true;
+
+            // A revived 107 or one left with just Dragluxion can use another
+            // detach. With Satellite already attached, keep Cloud for 38.
+            return (attach || TimedTrigger()) && Card.Controller == 0 && Bot.Graveyard.Contains(Card)
+                && Duel.LastSummonedCards.Any(c => c != null && c.Controller == 0 && c.IsCode(CardId.Tachyon)
+                    && c.Location == CardLocation.MonsterZone && Bot.MonsterZone.Contains(c)
+                    && c.IsFaceup() && !c.IsDisabled() && c.OverlayCount < 2)
+                && !ReserveCloudForBystial();
+        }
+
+        private bool ReserveCloudForBystial()
+        {
+            // Preserve a cheap banish target instead of spending a recovery
+            // piece or the Satellite waiting in the GY for battle.
+            if (locked || !Bot.MonsterZone.Take(5).Any(c => c == null) || !CanBanishFromGrave()
+                || Enemy.Graveyard.Any(LightOrDark) || Bot.Graveyard.Any(c => c != Card && c.IsCode(CardId.Cloud)))
+                return false;
+            // On their turn only Baldrake uses our own Cloud without an
+            // opposing target. It can also use Lubellion if available.
+            if (Duel.Player == 1)
+                return Enemy.GetMonsterCount() > 0 && !Grave(CardId.Lubellion) && Hand(CardId.Baldrake)
+                    && !usedBystials.Contains(CardId.Baldrake) && !DefaultCheckWhetherCardIdIsNegated(CardId.Baldrake);
+            return Bot.Hand.Any(c => Minor(c.Id) && !usedBystials.Contains(c.Id) && !DefaultCheckWhetherCardIsNegated(c))
+                && !Grave(CardId.Infinity) && !Grave(CardId.EffectVeiler);
         }
 
         private bool SeyfertEffect()
@@ -1205,13 +1231,18 @@ namespace WindBot.Game.AI.Decks
                 && (!Hand(CardId.Infinity) || _infinityUsed) && Ready() && DefaultCheckWhetherBotCanSearch();
         }
 
+        private bool CanBanishFromGrave()
+        {
+            return !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Duel.Fields.Any(f => f.GetSpells().Any(c => c.IsFaceup() && c.Id == _CardId.ImperialIronWall && !c.IsDisabled()))
+                && !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.ChaosHunter, CardId.Kycoo) && !c.IsDisabled());
+        }
+
         private bool CanExtendWithDruiswurm()
         {
             // Banish an opposing target now and leave a zone for Spiral next turn.
             return Duel.Player == 1 && Enemy.GetMonsterCount() > 0 && Enemy.Graveyard.Any(LightOrDark)
-                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
-                && !Duel.Fields.Any(f => f.GetSpells().Any(c => c.IsFaceup() && c.Id == _CardId.ImperialIronWall && !c.IsDisabled()))
-                && !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.ChaosHunter, CardId.Kycoo) && !c.IsDisabled())
+                && CanBanishFromGrave()
                 && !usedBystials.Contains(CardId.Druiswurm) && !DefaultCheckWhetherCardIdIsNegated(CardId.Druiswurm)
                 && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2
                 && Bot.GetFaceupMonsters().Any(c => LightOrDark(c) && c.HasRace(CardRace.Dragon));

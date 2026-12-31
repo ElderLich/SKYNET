@@ -1146,7 +1146,7 @@ internal static class TachyonChecks
                 : "Keep the sole Tachyon Xyz when Baldrake has no spare tribute");
     }
 
-    private static void NextSpiralXyz(ClientCard spiral, ClientCard mag, int boss, bool timedSearch = false)
+    private static void NextSpiralXyz(ClientCard spiral, ClientCard mag, int boss, bool timedSearch = false, bool depleted = false)
     {
         duel.Turn++;
         duel.Player = 0;
@@ -1155,6 +1155,19 @@ internal static class TachyonChecks
         duel.LastSummonPlayer = -1;
         ai.OnNewTurn();
         ai.OnNewPhase();
+        if (boss == Dragluxion)
+        {
+            // Cloud was in hand during the delayed recovery. Ash negates
+            // the next turn's recruit after the tribute has been paid.
+            var cloud = bot.Hand.Single(c => c.Id == Cloud);
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            Move(cloud, CardLocation.MonsterZone, 2);
+            Check(ai.OnSelectEffectYn(cloud, Cloud * 16 + 1), "Attempt the Cloudragon recruit before Spiral");
+            Link(cloud, Cloud * 16 + 1, false);
+            Move(cloud, CardLocation.Grave);
+            EndLink(true);
+        }
         var menu = Menu();
         Activate(menu, spiral, Spiral * 16);
         Check(spiral.Location == CardLocation.Grave && ai.OnSelectIdleCmd(menu).Action == Action.Activate,
@@ -1214,7 +1227,149 @@ internal static class TachyonChecks
         duel.SolvingChainIndex = 1;
         Check(Pick(HintMsg.SpSummon, CardLocation.Extra, Harbinger, Tachyon, Draglubion) == Tachyon,
             "Overlay into 107 after paying both materials");
+        RestoredTachyon(rank, timedSearch, depleted);
+    }
+
+    private static void RestoredTachyon(ClientCard rank, bool reverse, bool depleted)
+    {
+        var tachyon = bot.ExtraDeck.First(c => c.Id == Tachyon);
+        Move(rank, CardLocation.Overlay);
+        tachyon.RawOverlays.Add(rank.RawId);
+        Summoned(tachyon, 1);
+        Check(ai.OnSelectYesNo(Dragluxion * 16 + 2) == !depleted, depleted
+            ? "Keep 38 and Neo when both Satellites and spare 107s are spent"
+            : "Take the extra material while Satellite is available");
+        ClientCard material = bot.Graveyard.Single(c => c.Id == Cloud);
+        if (!depleted)
+        {
+            var extra = bot.ExtraDeck.Where(c => c.IsCode(Harbinger, Neo, Satellite, Tachyon)).ToList();
+            if (reverse) extra.Reverse();
+            var satellite = ai.OnSelectCard(extra, 1, 1, HintMsg.XyzMaterial, false).Single();
+            Check(satellite.Id == Satellite && extra.Contains(satellite), "Attach Satellite before a spare 107");
+            Move(satellite, CardLocation.Overlay);
+            tachyon.RawOverlays.Add(satellite.RawId);
+            EndLink();
+            Check(!ai.OnSelectEffectYn(material, Cloud * 16 + 2), "Save Cloudragon for 38 with Satellite attached");
+            material = satellite;
+        }
+        else
+        {
+            EndLink();
+            bool attach = reverse
+                ? ai.OnSelectChain(new[] { material }, new[] { 0 }, new[] { false }, 0) == 0
+                : ai.OnSelectEffectYn(material, Cloud * 16 + 2);
+            Check(attach && !ai.HaveSelectedCards(), "Attach graveyard Cloudragon to restored 107 with only Dragluxion");
+            Link(material, reverse ? 0 : Cloud * 16 + 2, false);
+            Target(tachyon);
+            duel.SolvingChainIndex = 1;
+            Move(material, CardLocation.Overlay);
+            tachyon.RawOverlays.Add(material.RawId);
+            EndLink();
+        }
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        Check(ai.OnSelectChain(new[] { tachyon }, new[] { Tachyon * 16 }, new[] { false }) == 0,
+            "Start battle with 107 against Linkuriboh");
+        Link(tachyon, Tachyon * 16, false);
+        var costs = reverse ? new[] { material, rank } : new[] { rank, material };
+        Check(ai.OnSelectCard(costs, 1, 1, HintMsg.RemoveXyz, false).Single() == material
+            && !ai.HaveSelectedCards(), "Detach " + material.Name + " before Dragluxion");
+        tachyon.RawOverlays.Remove(material.RawId);
+        Move(material, CardLocation.Grave);
         EndLink();
+    }
+
+    private static void RevivedTachyon(bool wall, bool disabled, bool alternate)
+    {
+        Start(4, Cloud, Baldrake, Destruction);
+        duel.Player = 1;
+        var cloud = bot.Hand[0];
+        var baldrake = bot.Hand[1];
+        var destruction = bot.Hand[2];
+        var boss = bot.ExtraDeck.First(c => c.Id == Tachyon);
+        Move(cloud, CardLocation.Grave);
+        Move(destruction, CardLocation.SpellZone);
+        Move(boss, CardLocation.Grave);
+        OpposingSummon();
+        ResolveDroll();
+        if (wall)
+        {
+            var block = Make(30459350, CardLocation.SpellZone, 1);
+            duel.Fields[1].SpellZone[0] = block;
+            if (disabled) Set(block, "Disabled", 1);
+        }
+        var veiler = Make(Veiler, CardLocation.Grave, 1);
+        if (alternate) duel.Fields[1].Graveyard.Add(veiler);
+        Check(ai.OnSelectEffectYn(destruction, Destruction * 16 + 2), "Revive a properly summoned 107 under Droll");
+        Link(destruction, Destruction * 16 + 2, false);
+        Check(ai.OnSelectCard(new[] { boss }, 1, 1, HintMsg.SpSummon, false).Single() == boss,
+            "Target the offered 107 for Destruction");
+        Target(boss);
+        duel.SolvingChainIndex = 1;
+        Summoned(boss, 0);
+        boss.Position = (int)CardPosition.FaceUpDefence;
+        Move(destruction, CardLocation.Grave);
+        EndLink();
+        bool blocked = wall && !disabled;
+        bool attach = blocked || alternate;
+        Check(ai.OnSelectEffectYn(cloud, -1) == attach && !ai.HaveSelectedCards(), blocked
+            ? "An active Iron Wall stops banishing but allows Cloudragon to arm revived 107"
+            : alternate ? "Arm revived 107 while Baldrake can take the opposing Veiler"
+            : "Preserve the only Baldrake cost under Droll" + (disabled ? " with disabled Iron Wall" : ""));
+        if (attach)
+        {
+            Link(cloud, 0, false);
+            Target(boss);
+            duel.SolvingChainIndex = 1;
+            Move(cloud, CardLocation.Overlay);
+            boss.RawOverlays.Add(cloud.RawId);
+            EndLink();
+        }
+        if (blocked) return;
+        Check(ai.OnSelectChain(new[] { baldrake }, new[] { 0 }, new[] { false }, 0) == 0,
+            "Baldrake remains live after the attachment decision");
+        Link(baldrake, 0, false);
+        var payment = alternate ? veiler : cloud;
+        Check(ai.OnSelectCard(new[] { payment }, 1, 1, HintMsg.Remove, false).Single() == payment,
+            "Use the remaining public banish target");
+        Target(payment);
+        EndLink(true);
+        Check(payment.Location == CardLocation.Grave && boss.OverlayCount == (attach ? 1 : 0),
+            "Negating Baldrake leaves its target in the GY and 107's materials intact");
+    }
+
+    private static void CloudPromptControls()
+    {
+        Start(3, Cloud, Cloud);
+        var cloud = bot.Hand[0];
+        var boss = bot.ExtraDeck.First(c => c.Id == Tachyon);
+        Move(cloud, CardLocation.Grave);
+        Move(boss, CardLocation.Grave);
+        Summoned(boss, 0);
+        int attach = Cloud * 16 + 2;
+        Check(!ai.OnSelectEffectYn(bot.Hand.Single(), attach)
+            && ai.OnSelectChain(new[] { cloud }, new[] { 0 }, new[] { false }) == -1,
+            "Keep the hand starter and decline an untimed zero");
+        Set(boss, "Disabled", 1);
+        Check(!ai.OnSelectEffectYn(cloud, attach), "Do not attach to a disabled 107");
+        Set(boss, "Disabled", 0);
+        Check(ai.OnSelectEffectYn(cloud, attach), "Attach to a live 107 without spending the hand starter");
+        Link(cloud, attach, false);
+        Target(boss);
+        Move(boss, CardLocation.Grave);
+        EndLink();
+        Check(!ai.OnSelectEffectYn(cloud, attach) && !ai.HaveSelectedCards(),
+            "No stale target or queued card after 107 leaves in response");
+        duel.LastSummonedCards.Clear();
+        duel.LastSummonedCards.Add(Make(Tachyon, CardLocation.MonsterZone, 1));
+        duel.LastSummonPlayer = 1;
+        Check(!ai.OnSelectEffectYn(cloud, attach), "Ignore an opposing 107");
+        duel.Turn += 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Summoned(boss, 0);
+        Check(ai.OnSelectEffectYn(cloud, -1) && !ai.HaveSelectedCards(),
+            "A new turn and a new revival re-enable the unlabelled attachment");
     }
 
     private static void DruiswurmOrSpiral(bool reverse, bool target = true, bool monster = true,
@@ -1340,9 +1495,15 @@ internal static class TachyonChecks
         Spent, Spare, Unknown, TachyonReady, LoneDragon, Full, LiveDruiswurm, StrandedDruiswurm
     }
 
-    private static void DragluxionOrSpiral(SpiralBoard board, bool reverse = false)
+    private static void DragluxionOrSpiral(SpiralBoard board, bool reverse = false, bool depleted = false)
     {
-        Start(4, Magnamhut, Spiral, Druiswurm);
+        Start(4, Magnamhut, Spiral, Druiswurm, Cloud);
+        if (depleted)
+        {
+            foreach (var copy in bot.ExtraDeck.Where(c => c.Id == Satellite)
+                .Concat(bot.ExtraDeck.Where(c => c.Id == Tachyon).Skip(1)).ToArray())
+                Move(copy, CardLocation.Removed);
+        }
         duel.Player = 1;
         var mag = bot.Hand[0];
         var spiral = bot.Hand[1];
@@ -1389,7 +1550,10 @@ internal static class TachyonChecks
         if (chosen != drag) return;
         Move(drag, CardLocation.Extra, bot.ExtraDeck.Count);
         drag.Position = (int)CardPosition.FaceDownDefence;
-        NextSpiralXyz(spiral, mag, Dragluxion, timedSearch: reverse);
+        var link = Make(41999284, CardLocation.MonsterZone, 1);
+        link.Sequence = 5;
+        duel.Fields[1].MonsterZone[5] = link;
+        NextSpiralXyz(spiral, mag, Dragluxion, reverse, depleted);
     }
 
     private static void DragluxionPromptControls(bool negated)
@@ -2379,6 +2543,13 @@ internal static class TachyonChecks
         DruiswurmBanishLocks();
         DragluxionOrSpiral(SpiralBoard.Spent);
         DragluxionOrSpiral(SpiralBoard.Spent, true);
+        DragluxionOrSpiral(SpiralBoard.Spent, depleted: true);
+        DragluxionOrSpiral(SpiralBoard.Spent, true, true);
+        RevivedTachyon(false, false, false);
+        RevivedTachyon(true, true, false);
+        RevivedTachyon(true, false, false);
+        RevivedTachyon(false, false, true);
+        CloudPromptControls();
         DragluxionOrSpiral(SpiralBoard.LiveDruiswurm);
         DragluxionOrSpiral(SpiralBoard.StrandedDruiswurm, true);
         DragluxionOrSpiral(SpiralBoard.Spare);
