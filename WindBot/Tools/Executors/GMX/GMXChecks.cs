@@ -4981,6 +4981,111 @@ internal static class GMXChecks
         Check(f.Activate(applied), "Keep Applied available after drawn Report summons COMPREX, window " + window);
     }
 
+    private enum MaxxSquad
+    {
+        Live, Reordered, SetReport, NoNormalOffer, SpentNormal,
+        Absent, Negated, Droll, NoPartner, NoChairman, NoHandEffect, NoReport,
+        SecondSquad, Dig, Selande, Misc, Applied
+    }
+
+    private static MainPhase SquadMenu(Fixture f, MaxxSquad window, ClientCard squad, ClientCard raigeki, ClientCard report)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        if (window != MaxxSquad.NoNormalOffer && window != MaxxSquad.SpentNormal)
+        {
+            squad.ActionIndex[(int)Cmd.Summon] = 0;
+            menu.SummonableCards.Add(squad);
+            menu.MonsterSetableCards.Add(squad);
+        }
+        if (window == MaxxSquad.Selande)
+        {
+            var selande = f.Bot.Hand.Single(c => c.IsCode(C.Selande));
+            selande.ActionIndex[(int)Cmd.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(selande);
+        }
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(squad);
+        menu.ActivableDescs.Add(f.Desc(squad, 0));
+        var links = new[] { C.LittleKnight, C.Masquerena, C.Sheep };
+        if (window == MaxxSquad.Reordered) Array.Reverse(links);
+        foreach (int id in links)
+        {
+            if (!f.Bot.HasInExtra(id)) continue;
+            var link = f.Extra(id);
+            link.ActionIndex[(int)Cmd.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(link);
+        }
+        foreach (var spell in new[] { raigeki, report }.Where(c => c.Location == L.Hand))
+        {
+            spell.ActionIndex[(int)Cmd.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(spell);
+        }
+        return menu;
+    }
+
+    private static void SquadUnderMaxxC(MaxxSquad window)
+    {
+        // Case 790. Maxx C resolves before Ash stops Chairman. Partner
+        // recruits itself, then brings Chairman out of the hand in defence.
+        var f = new Fixture();
+        if (window != MaxxSquad.Absent)
+        {
+            var maxx = f.Enemy(0, 23434538, L.Hand);
+            f.Resolve(maxx);
+            f.Move(maxx, L.Grave);
+            if (window == MaxxSquad.Negated) f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+        var squad = window == MaxxSquad.Reordered ? f.Add(C.Squad, L.Hand) : null;
+        var raigeki = f.Add(C.Raigeki, L.Hand);
+        var report = f.Add(C.Report, L.Hand);
+        if (squad == null) squad = f.Add(C.Squad, L.Hand);
+        var partner = f.Add(C.Partner, L.Hand);
+        var chairman = f.Add(C.Chairman, L.Hand);
+        f.Ash(chairman);
+        if (window == MaxxSquad.SpentNormal) f.Normal(chairman, 1);
+        if (window != MaxxSquad.NoHandEffect) f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 2);
+        partner.IsSpecialSummoned = true;
+        if (window != MaxxSquad.NoHandEffect) f.End();
+        if (window != MaxxSquad.SpentNormal)
+        {
+            f.Resolve(partner, 1);
+            f.Move(chairman, L.MonsterZone, 1);
+            chairman.IsSpecialSummoned = true;
+            chairman.Position = (int)CardPosition.FaceUpDefence;
+            f.End();
+        }
+        if (window == MaxxSquad.NoPartner || window == MaxxSquad.NoChairman)
+        {
+            var lost = window == MaxxSquad.NoPartner ? partner : chairman;
+            int slot = lost.Sequence;
+            f.Move(lost, L.Grave);
+            f.Add(C.AshBlossomJoyousSpring, L.MonsterZone, slot);
+        }
+        if (window == MaxxSquad.Droll) f.Droll();
+        if (window == MaxxSquad.NoReport) f.Move(report, L.Grave);
+        if (window == MaxxSquad.SetReport)
+        {
+            f.Move(report, L.SpellZone, 2);
+            report.Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (window == MaxxSquad.SecondSquad) f.Add(C.Squad, L.Hand);
+        if (window == MaxxSquad.Dig) f.Add(C.Dig, L.Hand);
+        if (window == MaxxSquad.Selande) f.Add(C.Selande, L.Hand);
+        if (window == MaxxSquad.Misc) f.Add(C.Misc, L.Grave);
+        if (window == MaxxSquad.Applied) f.Add(C.Applied, L.Hand);
+
+        var menu = SquadMenu(f, window, squad, raigeki, report);
+        var action = f.AI.OnSelectIdleCmd(menu);
+        bool normal = window == MaxxSquad.Live || window == MaxxSquad.Reordered || window == MaxxSquad.SetReport;
+        bool summon = action.Action == Cmd.Summon && menu.SummonableCards[action.Index].IsCode(
+            window == MaxxSquad.Selande ? C.Selande : C.Squad);
+        bool special = action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == squad;
+        Check((normal || window == MaxxSquad.Selande ? summon : special) && !f.AI.HaveSelectedCards(),
+            "Choose the offered Normal Summon or Squad hand effect under Maxx C, window " + window);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -5120,6 +5225,8 @@ internal static class GMXChecks
             ReportBeforeSquad(window, C.Report);
         }
         ReportBeforeSquad(ReportSweep.NoHit, C.Report);
+        foreach (MaxxSquad window in Enum.GetValues(typeof(MaxxSquad)))
+            SquadUnderMaxxC(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

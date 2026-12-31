@@ -111,6 +111,7 @@ namespace WindBot.Game.AI.Decks
                 Ready() && CanSearchForSweep());
             AddExecutor(ExecutorType.Activate, CardId.Report, () => Card.Location == CardLocation.Hand &&
                 IdleMain() && CanUseSweepSpell() && !DefaultSpellWillBeNegated(Card) && CanFuseForSweep());
+            AddExecutor(ExecutorType.Summon, CardId.Squad, NormalSquadUnderMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.Squad, SquadEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, KnightUnderDroll);
             AddExecutor(ExecutorType.Summon, CardId.Raptor, () => RecruitedBeforeNormal() && Hand(CardId.Partner));
@@ -817,6 +818,25 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             return false;
+        }
+
+        private bool NormalSquadUnderMaxxC()
+        {
+            // After Partner brings out Chairman, Squad can still convert itself
+            // after a Normal Summon. Avoid granting a third draw for the same field.
+            var menu = Duel.MainPhase;
+            if (Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1 || !IdleMain() || EnemyBoard() ||
+                normalSpent || squadConversionUsed || !partnerActivated || reportActivated ||
+                !enemyResolvedEffectIdList.Contains(_CardId.MaxxC) || !DefaultCheckWhetherEnemyCanDraw() ||
+                menu == null || Card.Location != CardLocation.Hand || Bot.GetMonsterCount() != 2 ||
+                !Bot.HasInMonstersZone(CardId.Partner, faceUp: true) ||
+                !Bot.HasInMonstersZone(CardId.Chairman, faceUp: true) || !HaveBackrow(CardId.Report) ||
+                HaveBackrow(CardId.Applied) || CanRecruitWithMisc() ||
+                Bot.Hand.Count(c => c.IsCode(CardId.Squad)) != 1 ||
+                Bot.HasInHand(new[] { CardId.Selande, CardId.Chairman, CardId.Partner, CardId.Dig }) ||
+                Bot.Hand.Concat(Bot.GetFaceupMonsters()).Any(IsDinosaur)) return false;
+            int index = menu.ActivableCards.IndexOf(Card);
+            return index >= 0 && menu.ActivableDescs[index] == Util.GetStringId(CardId.Squad, 0);
         }
 
         private bool SquadEffect()
