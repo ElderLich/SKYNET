@@ -54,6 +54,7 @@ namespace WindBot.Game.AI.Decks
             public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
             public const int Taia = 56495147; // Swordsoul of Taia
             public const int MoYe = 20001443; // Swordsoul of Mo Ye
+            public const int Longyuan = 93490856; // Swordsoul Strategist Longyuan
             public const int SacredSummit = 93850690; // Swordsoul Sacred Summit
             public const int Baxia = 83755611; // Baxia, Brightness of the Yang Zing
             public const int Draco = 5041348; // Draco Berserker of the Tenyi
@@ -165,11 +166,16 @@ namespace WindBot.Game.AI.Decks
                 // A redirected discard may leave an unrelated legal target.
                 // Any copy of the activating monster's original name suffices.
                 var link = Duel.CurrentChainInfo.LastOrDefault();
-                return link != null && link.ActivatePlayer == 1 && link.ActivateOriginalCodeRule > 0 &&
-                    Enemy.Graveyard.Any(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
-                        c.IsMonster() && c.OriginalCodeRule == link.ActivateOriginalCodeRule);
+                return link != null && link.ActivatePlayer == 1 && MatchingGraveMonster(link) != null;
             }
             return card.Id != CardId.AshBlossomJoyousSpring || card.Location != CardLocation.Hand || !SaveAshForGuardian();
+        }
+
+        private ClientCard MatchingGraveMonster(ChainInfo link)
+        {
+            if (link.ActivateOriginalCodeRule <= 0) return null;
+            return Enemy.Graveyard.FirstOrDefault(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
+                c.IsMonster() && c.OriginalCodeRule == link.ActivateOriginalCodeRule);
         }
 
         private ClientCard SwordsoulGraveTarget(ClientCard called)
@@ -179,7 +185,17 @@ namespace WindBot.Game.AI.Decks
             if (links.Count == 1)
             {
                 var link = links[0];
-                if (link.ActivatePlayer != 1 || DefaultCheckWhetherCardIsNegated(link.RelatedCard)) return null;
+                if (link.ActivatePlayer != 1) return null;
+                if (link.IsActivateCode(CardId.Longyuan))
+                {
+                    // The hand summon has already paid its discard. A second
+                    // Longyuan in the graveyard can stop both it and the token.
+                    if (link.ActivateLocation != CardLocation.Hand ||
+                        link.ActivateDescription != Util.GetStringId(CardId.Longyuan, 0) ||
+                        DefaultCheckWhetherCardIdIsNegated(CardId.Longyuan)) return null;
+                    return MatchingGraveMonster(link);
+                }
+                if (DefaultCheckWhetherCardIsNegated(link.RelatedCard)) return null;
                 if (link.IsActivateCode(CardId.Taia))
                 {
                     // Taia has paid its cost. A remaining copy can stop the token,
@@ -187,8 +203,7 @@ namespace WindBot.Game.AI.Decks
                     if (link.ActivateLocation != CardLocation.MonsterZone ||
                         link.ActivateDescription != Util.GetStringId(CardId.Taia, 0) ||
                         link.RelatedCard.Location != CardLocation.MonsterZone || !link.RelatedCard.IsFaceup()) return null;
-                    return Enemy.Graveyard.FirstOrDefault(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
-                        c.IsMonster() && c.OriginalCodeRule == link.ActivateOriginalCodeRule);
+                    return MatchingGraveMonster(link);
                 }
 
                 // Summit and Baxia both need the exact monster they targeted.

@@ -1913,6 +1913,70 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void LongyuanDiscard()
+    {
+        const int Longyuan = 93490856;
+        foreach (string state in new[] { "damage", "Vishuda", "Crossout", "discard", "reset" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            var copies = SwordsoulFollowup(true, reverse);
+            var enemy = _duel.Fields[1];
+            if (state == "damage")
+            {
+                _duel.AddCard(CardLocation.Grave, Longyuan, 1, -1, (int)CardPosition.FaceUpAttack);
+                Chain(enemy.Graveyard.Last(), 1);
+                Check(_ai.OnSelectChain(copies, new int[2], new bool[2]) == -1 && !_ai.HaveSelectedCards(),
+                    "Keep Called at 8000 LP against Longyuan's separate 1200 damage trigger");
+                continue;
+            }
+            if (state == "Crossout" || state == "reset")
+            {
+                enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
+                CrossoutCalled();
+                EnemyToGrave(enemy.SpellZone[4], 65681983);
+                End();
+                if (state == "reset")
+                {
+                    for (int turn = 4; turn <= 5; ++turn)
+                    {
+                        _duel.Turn = turn;
+                        _duel.Player = turn % 2;
+                        _ai.OnNewTurn();
+                        _ai.OnNewPhase();
+                    }
+                }
+            }
+            if (state == "Vishuda") BanishFromGrave(enemy.Graveyard.Single());
+            // Reveal the activating copy on its public link and the discard only
+            // when the opponent pays the cost. The two are distinct instances.
+            var source = enemy.Hand[0];
+            source.SetId(Longyuan);
+            Chain(source);
+            var cost = enemy.Hand[1];
+            EnemyToGrave(cost, state == "Vishuda" ? Vishuda : Longyuan);
+            int reply = _ai.OnSelectChain(copies, new int[2], new bool[2]);
+            if (state == "Vishuda" || state == "Crossout")
+            {
+                Check(reply == -1 && enemy.Graveyard.Contains(cost) && !_ai.HaveSelectedCards(),
+                    "Hold both Called copies against Longyuan under " + state);
+                continue;
+            }
+            Check(reply >= 0 && reply < copies.Length, "Chain a set Called to Longyuan's hand summon with " + state);
+            ActivateCalled(copies[reply], cost, reverse);
+            _duel.SolvingChainIndex = 2;
+            BanishFromGrave(cost);
+            _ai.OnChainSolved(2);
+            _duel.SolvingChainIndex = 1;
+            _duel.NegatedChainIndexList.Add(1);
+            _ai.OnChainSolved(1);
+            End();
+            Send(copies[reply]);
+            Check(enemy.Banished.Contains(cost) && enemy.Hand.Contains(source) &&
+                copies[1 - reply].IsFacedown() && !_ai.HaveSelectedCards(),
+                "Only the discarded Longyuan is banished and the spare Called remains set");
+        }
+    }
+
     private static void SecondTaia()
     {
         const int Blackout = 14821890;
@@ -2582,7 +2646,8 @@ internal static class ChimeraChecks
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
             TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
-            DusterFollowup, SecondTaia, SummitRevival, MirrorAgainstChixiao, MoYeShuffle, BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
+            DusterFollowup, LongyuanDiscard, SecondTaia, SummitRevival, MirrorAgainstChixiao, MoYeShuffle, BaxiaRevival,
+            MoYeAshPriority, DracoNormal, DracoRecovery
         })
         {
             try { test(); }
