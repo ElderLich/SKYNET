@@ -115,6 +115,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Dark, UseDark);
             AddExecutor(ExecutorType.Activate, CardId.Instant, () => Ready() && Bot.HasInExtra(CardId.Tomorrow)
                 && Observe().TryTomorrow(true));
+            AddExecutor(ExecutorType.Activate, CardId.LastTimeMagic, QueenBeforePanther);
 
             AddExecutor(ExecutorType.Activate, CardId.Knight, () => Ready() &&
                 (Card.Location == CardLocation.Hand || DefaultCheckWhetherBotCanSearch()));
@@ -377,6 +378,20 @@ namespace WindBot.Game.AI.Decks
             // can instead turn a tribute into Knight's search and leave Last set.
             return main && Duel.CurrentChain.Count == 0 && CurrentTiming == -1
                 && Bot.GetMonsters().Count(SpendForQueen) < 2 && !CanStartPanther() && !SaveLastForContact();
+        }
+
+        private bool QueenBeforePanther()
+        {
+            // With a spare Last, Queen can recover Fisherman without risking
+            // both monsters on Panther's release. Let Instant try first.
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && CurrentTiming == -1
+                && Duel.CurrentChain.Count == 0 && !_normalUsed && !_queenSummoned && Bot.GetMonsterCount() == 0
+                && Card.Location == CardLocation.Hand && Ready() && !ActiveSpellLock()
+                && Bot.Hand.Count(c => c.IsCode(CardId.LastTimeMagic)) == 2
+                && Bot.Hand.Count(c => c.IsMonster()) == 2 && Hand(CardId.Fisherman) && Hand(CardId.Panther)
+                && Bot.HasInExtra(CardId.Queen) && Bot.HasInExtra(CardId.Exceed)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Queen) && CanStartPanther()
+                && Enemy.GetFaceupMonsters().Count(c => c.HasType(CardType.Effect) && !c.IsDisabled()) >= 2;
         }
 
         private bool SaveLastForContact()

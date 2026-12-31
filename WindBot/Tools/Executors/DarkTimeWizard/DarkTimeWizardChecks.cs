@@ -1462,6 +1462,154 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private enum PantherPressure
+    {
+        Mirror, AfterInstant, FullBoard, TwoActive, SingleLast, SpareAsh, NoEnemy, DisabledSecond,
+        NormalSecond, NoQueen, NoExceed, Order
+    }
+
+    private void QueenUnderPressure(PantherPressure line)
+    {
+        // S_597234910 #54 and the mirror have the same hand and idle menu.
+        bool instant = line == PantherPressure.AfterInstant;
+        bool single = line == PantherPressure.SingleLast;
+        var ids = instant ? new[] { Magic, Panther, Magic, Fisherman, Instant, 10045474 }
+            : single ? new[] { Dice, Magic, Fisherman, Dice, Panther }
+            : new[] { Dice, Magic, Magic, Fisherman, line == PantherPressure.SpareAsh ? 14558127 : Dice, Panther };
+        var hand = ids.Select((id, i) => Place(id, CardLocation.Hand, i)).ToArray();
+        var panther = hand.Single(c => c.Id == Panther);
+        var fish = hand.Single(c => c.Id == Fisherman);
+        var normals = hand.Where(c => c.IsMonster()).ToArray();
+        if (instant)
+        {
+            // S_822144022 #26-30. Pay for Instant first. The response negates it.
+            Bot.LifePoints = 6800;
+            Place(84815190, CardLocation.MonsterZone, 1, 1);
+            Place(69248256, CardLocation.MonsterZone, 2, 1);
+            var foe = Place(9464441, CardLocation.MonsterZone, 3, 1);
+            Place(0, CardLocation.SpellZone, 2, 1);
+            var spell = hand[4];
+            var first = RocketMenu(new[] { spell, hand[0], hand[2], hand[5] }, normals);
+            var attempt = _ai.OnSelectIdleCmd(first);
+            Check(attempt.Action == MainPhaseAction.MainAction.Activate && first.ActivableCards[attempt.Index] == spell,
+                "try Instant before spending either Last under pressure");
+            Bot.Hand.Remove(spell);
+            spell.Location = CardLocation.SpellZone;
+            spell.Sequence = 2;
+            Bot.SpellZone[2] = spell;
+            Bot.LifePoints -= 1000;
+            Chain(spell);
+            Chain(foe, foe.Id * 16 + 1);
+            Check(_ai.OnSelectChain(new[] { hand[0], hand[2] }, new[] { Magic * 16, Magic * 16 },
+                new[] { false, false }, 0) == -1, "wait for Instant to resolve before choosing Queen");
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+            Bot.SpellZone[2] = null;
+            spell.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(spell);
+        }
+        else if (line == PantherPressure.FullBoard)
+        {
+            var foes = new[] { 2463794, 80453041, 70636044, 67680512, 29479265 };
+            for (int i = 0; i < foes.Length; i++) Place(foes[i], CardLocation.MonsterZone, i == 4 ? 6 : i, 1);
+            Place(65261141, CardLocation.SpellZone, 2, 1);
+            Place(93729896, CardLocation.SpellZone, 5, 1);
+        }
+        else if (line != PantherPressure.NoEnemy)
+        {
+            Place(Queen, CardLocation.MonsterZone, 1, 1);
+            var second = Place(line == PantherPressure.NormalSecond ? BlueEyes : 17242023, CardLocation.MonsterZone, 2, 1);
+            if (line == PantherPressure.DisabledSecond) Set(second, "Disabled", 1);
+            if (line == PantherPressure.Mirror || single)
+            {
+                Place(Rocket, CardLocation.MonsterZone, 3, 1);
+                for (int i = 0; i < 4; i++) Place(!single && i == 2 ? Box : 0, CardLocation.SpellZone, i, 1);
+            }
+            if (single) Place(10045474, CardLocation.Grave);
+            if (line == PantherPressure.Order) Place(ImperialOrder, CardLocation.SpellZone, 2, 1);
+            if (line == PantherPressure.NoQueen || line == PantherPressure.NoExceed)
+            {
+                int id = line == PantherPressure.NoQueen ? Queen : Exceed;
+                foreach (var fusion in Bot.ExtraDeck.Where(c => c.Id == id).ToList()) Bot.ExtraDeck.Remove(fusion);
+            }
+        }
+        var spells = Bot.Hand.Where(c => !c.IsMonster() && (line != PantherPressure.NoQueen || c.Id != Magic));
+        var main = RocketMenu(spells, normals);
+        var action = _ai.OnSelectIdleCmd(main);
+        if (line != PantherPressure.Mirror && line != PantherPressure.TwoActive && line != PantherPressure.FullBoard && !instant)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index] == panther,
+                "preserve the Panther normal under " + line);
+            if (single) SavePantherFromDice(hand, panther);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index].Id == Magic,
+            "use one Last before risking the only Panther cost under " + line);
+        if (line != PantherPressure.Mirror) return;
+
+        var magic = main.ActivableCards[action.Index];
+        Bot.Hand.Remove(magic);
+        magic.Location = CardLocation.SpellZone;
+        magic.Sequence = 2;
+        Bot.SpellZone[2] = magic;
+        Chain(magic, Magic * 16);
+        var spare = Bot.Hand.Single(c => c.Id == Magic);
+        Check(_ai.OnSelectChain(new[] { hand[0], spare, hand[4] }, new[] { Dice * 16, Magic * 16, Dice * 16 },
+            new[] { false, false, false }, 0) == -1, "keep the second Last while the first resolves");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, Bot.ExtraDeck.Where(c => c.Id == Queen).ToArray()).Id == Queen,
+            "only Queen is offered from Panther and Fisherman");
+        var firstMaterial = Pick(HintMsg.FusionMaterial, fish, panther);
+        var remaining = firstMaterial == fish ? panther : fish;
+        Check(Pick(HintMsg.FusionMaterial, remaining) == remaining && !_ai.HaveSelectedCards(),
+            "use both hand materials without committing the normal summon");
+        foreach (var material in new[] { fish, panther })
+        {
+            Bot.Hand.Remove(material);
+            material.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(material);
+        }
+        var queen = Place(Queen, CardLocation.MonsterZone);
+        queen.LastLocation = CardLocation.Extra;
+        _ai.OnMove(queen, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        SpecialSummon(queen);
+        End();
+        Bot.SpellZone[2] = null;
+        magic.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(magic);
+        Chain(queen, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var pair = _ai.OnSelectCard(new[] { panther, magic, fish }, 1, 2, HintMsg.AddToHand, false);
+        Check(pair.Count == 2 && pair.Contains(magic) && pair.Contains(fish) && Bot.Hand.Contains(spare),
+            "Queen returns spent Last and Fisherman with the spare Last intact");
+        End();
+    }
+
+    private void SavePantherFromDice(ClientCard[] hand, ClientCard panther)
+    {
+        // one35 #28-30. The opponent's GY Dice targets Panther, then Robber chains to our Dice.
+        Bot.Hand.Remove(panther);
+        panther.Location = CardLocation.MonsterZone;
+        panther.Sequence = 2;
+        Bot.MonsterZone[2] = panther;
+        NormalSummon(panther);
+        var foe = Card(Dice, CardLocation.Grave, 1);
+        Chain(foe, Dice * 16 + 1);
+        foe.Location = CardLocation.Removed;
+        Enemy.Banished.Add(foe);
+        _duel.CurrentChainInfo.Last().Targets.Add(panther);
+        _duel.ChainTargets.Add(panther);
+        var dice = hand[0];
+        Bot.Hand.Remove(dice);
+        dice.Location = CardLocation.SpellZone;
+        dice.Sequence = 2;
+        Bot.SpellZone[2] = dice;
+        Chain(dice, Dice * 16);
+        Chain(Place(Robber, CardLocation.SpellZone, 1, 1), Robber * 16);
+        Check(_ai.OnSelectChain(new[] { hand[1], hand[3], panther }, new[] { Magic * 16, Dice * 16, Panther * 16 },
+            new[] { false, false, false }, 0) == 0, "use the single Last to save Panther from pending Dice");
+    }
+
     private void PantherBeforeQueen(bool canSummon, bool dragonInHand, bool droll = false)
     {
         _duel.Turn = 1;
@@ -4515,6 +4663,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().TomorrowRisk();
         foreach (StoppedRocket line in Enum.GetValues(typeof(StoppedRocket)))
             new DarkTimeWizardChecks().NormalAfterStoppedRocket(line);
+        foreach (PantherPressure line in Enum.GetValues(typeof(PantherPressure)))
+            new DarkTimeWizardChecks().QueenUnderPressure(line);
         new DarkTimeWizardChecks().DarkModes();
         new DarkTimeWizardChecks().RespondWithDark();
         new DarkTimeWizardChecks().FollowUp();
