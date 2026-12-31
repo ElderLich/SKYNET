@@ -1695,6 +1695,74 @@ internal static class GemKnightChecks
             "Preserve the Lurrie normal summon when both Engravers are drawn and planning timed out");
     }
 
+    private static void ShadowStandby()
+    {
+        foreach (string state in new[] { "550 LP", "5700 LP", "5701 LP", "blocker", "set card", "empty hand", "defence" })
+        {
+            // Turn six after A Bao cleared Akasuna. Only the opponent's hand count is public.
+            var f = new Fixture();
+            f.Bot.LifePoints = 5700;
+            f.Enemy.LifePoints = state == "5700 LP" ? 5700 : state == "5701 LP" ? 5701 : state == "defence" ? 2801 : 550;
+            if (state != "empty hand") f.Enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
+            if (state == "blocker") f.Threat(46986414);
+            if (state == "set card")
+            {
+                var set = f.Enemy.SpellZone[0] = Card(0, CardLocation.SpellZone, 1);
+                set.Position = (int)CardPosition.FaceDownDefence;
+            }
+            var shadow = f.Add(C.Shadow, CardLocation.MonsterZone, 6);
+            var rock = f.Add(C.Zirconia, CardLocation.MonsterZone, 1);
+            if (state == "defence") rock.Position = (int)CardPosition.FaceUpDefence;
+            f.Add(C.FiendsmithsSequence, CardLocation.Grave);
+            f.Add(C.FiendsmithEngraver, CardLocation.Grave);
+            f.Add(C.Rose, CardLocation.Grave);
+            f.Add(C.AshBlossomJoyousSpring, CardLocation.Grave);
+            var fusion = f.Add(C.Fusion, CardLocation.Grave);
+            f.Hand(C.AshBlossomJoyousSpring);
+            var garnet = f.Hand(C.Garnet);
+            f.Duel.Turn = 6;
+            f.Duel.Phase = DuelPhase.Standby;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            bool draw = state != "550 LP" && state != "5700 LP";
+            Check(f.AI.OnSelectEffectYn(shadow, -1) == draw && !f.AI.HaveSelectedCards(),
+                "Handle the generic phase trigger for A Bao with " + state);
+            Check(f.AI.OnSelectEffectYn(shadow, C.Shadow * 16 + 1) == draw && !f.AI.HaveSelectedCards(),
+                "Choose the optional A Bao standby draw only when useful with " + state);
+            if (state == "5700 LP")
+            {
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                f.Threat(46986414);
+                Check(f.AI.OnSelectEffectYn(shadow, C.Shadow * 16 + 1),
+                    "Reconsider the draw on the next turn when a blocker is present");
+            }
+            if (state != "550 LP") continue;
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewPhase();
+            var menu = f.Duel.MainPhase = Activate(fusion, C.Fusion * 16 + 1);
+            Fixture.Offer(menu, shadow, C.Shadow * 16);
+            menu.SummonableCards.Add(garnet);
+            menu.CanBattlePhase = menu.CanEndPhase = true;
+            Check(f.AI.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                "Pass over Fusion recovery and Garnet to enter battle at 550 LP");
+            f.Duel.Phase = DuelPhase.BattleStep;
+            f.AI.OnNewPhase();
+            var battle = f.Duel.BattlePhase;
+            battle.CanMainPhaseTwo = true;
+            foreach (var attacker in new[] { rock, shadow })
+            {
+                attacker.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+                battle.AttackableCards.Add(attacker);
+            }
+            var attack = f.AI.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack &&
+                battle.AttackableCards[attack.Index].Attack >= f.Enemy.LifePoints,
+                "Take a winning direct attack without starting a standby chain");
+        }
+    }
+
     private static void ShadowChoice(int life, bool quick, int restriction, int slot, bool full, bool expected)
     {
         var f = new Fixture();
@@ -3543,7 +3611,7 @@ internal static class GemKnightChecks
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
-            ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
+            ShadowStandby, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ShadowDestroy
         })
         {

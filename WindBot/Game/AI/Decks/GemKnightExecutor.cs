@@ -1801,6 +1801,12 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        private bool EnoughDirectDamage()
+        {
+            return Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c))
+                .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints;
+        }
+
         private bool ShadowLethal(bool clear = false)
         {
             // This free-chain offer can precede the idle planner. A Bao
@@ -1809,8 +1815,7 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetMonsterCount() != (clear ? 1 : 0) || Enemy.LifePoints <= 0 ||
                 Duel.MainPhase != null && !Duel.MainPhase.CanBattlePhase && !_responding && !AI.SelectingEffectYn)
                 return false;
-            return Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c))
-                .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints;
+            return EnoughDirectDamage();
         }
 
         // If Sequence lost its materials, the spent Links can make Shadow.
@@ -1904,7 +1909,16 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Duel.Phase == DuelPhase.Standby)
+            {
+                // A redraw can give a hand effect a chance to remove our attackers.
+                if (Duel.Player == 0 && Duel.Turn > 1 && Duel.CurrentChain.Count == 0 &&
+                    Card.Location == CardLocation.MonsterZone && Enemy.Hand.Count > 0 && !EnemyBoard() &&
+                    // The Standby draw is Shadow's only phase trigger. Its yes/no prompt can omit the description.
+                    (Index(Card.Id, ActivateDescription) == 1 || AI.SelectingEffectYn && ActivateDescription == -1) &&
+                    Enemy.LifePoints > 0 && EnoughDirectDamage())
+                    return false;
                 return Bot.Deck.Count > Bot.Graveyard.Where(c => c.IsMonster()).Select(c => c.Race).Distinct().Count();
+            }
             if (Duel.Player == 1) return HasLastingTarget() && Duel.LastChainPlayer != 0 && Bot.Hand.Count > 0 && Payment(CardId.Shadow);
             if (Duel.CurrentChain.Count == 0 && Bot.Hand.Count > 0 && Card.Location == CardLocation.MonsterZone &&
                 Index(Card.Id, ActivateDescription) == 0 && !_uses.Contains(CardId.Shadow * 16) && ShadowClear())
