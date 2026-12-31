@@ -1672,9 +1672,27 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectYesNo(int desc)
         {
-            if (desc == Util.GetStringId(CardId.Dragluxion, 2))
-                return Bot.HasInExtra(CardId.Satellite) || Bot.HasInExtra(CardId.Tachyon);
-            return base.OnSelectYesNo(desc);
+            if (desc != Util.GetStringId(CardId.Dragluxion, 2))
+                return base.OnSelectYesNo(desc);
+            if (Bot.HasInExtra(CardId.Satellite))
+                return true;
+
+            // With both Satellites gone the optional attachment would use
+            // another 107. Keep the last reveal for a live Seventh into Primal.
+            int copies = Bot.ExtraDeck.Count(c => c != null && c.IsCode(CardId.Tachyon));
+            if (copies != 1)
+                return copies > 0;
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            bool keep = link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Dragluxion)
+                && link.ActivateDescription == Util.GetStringId(CardId.Dragluxion, 1)
+                && Duel.LastSummonedCards.Any(c => c != null && c.Controller == 0 && c.IsCode(CardId.Tachyon)
+                    && c.IsFaceup() && Bot.MonsterZone.Contains(c))
+                && !_seventhActivated && !primalSummoned && Bot.Hand.Count > 1
+                && Bot.Hand.Any(c => c.IsCode(CardId.Seventh) && !DefaultCheckWhetherCardIsNegated(c)
+                    && !DefaultCheckWhetherSpellActivateWillBeNegated(c))
+                && Bot.MonsterZone.Take(5).Any(c => c == null) && DefaultCheckWhetherBotCanSearch()
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Primal) && SeventhTarget() == CardId.Primal;
+            return !keep;
         }
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)

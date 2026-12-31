@@ -1279,6 +1279,115 @@ internal static class TachyonChecks
         EndLink();
     }
 
+    private static void LastSeventhReveal(bool droll, bool spare, bool reverse)
+    {
+        // The restored Xyz has two eights. Both Satellites and 102 have
+        // already left the Extra Deck. Cloud is available from a prior turn.
+        Start(reverse ? 4 : 5, Seventh, Ash, Counter, Cloud, Infinity, Spiral);
+        if (reverse)
+        {
+            duel.Player = 1;
+            ResolveDroll();
+            duel.Turn++;
+            duel.Player = 0;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        var seventh = bot.Hand[0];
+        var payment = bot.Hand[1];
+        var cloud = bot.Hand[3];
+        var pair = bot.Hand.Skip(4).ToList();
+        var rank = bot.ExtraDeck.First(c => c.Id == Dragluxion);
+        Move(cloud, CardLocation.Grave);
+        foreach (var card in bot.ExtraDeck.Where(c => c.IsCode(Satellite, Sentry)).ToArray())
+            Move(card, CardLocation.Removed);
+        if (!spare) Move(bot.ExtraDeck.First(c => c.Id == Tachyon), CardLocation.Removed);
+        foreach (var card in pair)
+        {
+            Move(card, CardLocation.Overlay);
+            rank.RawOverlays.Add(card.RawId);
+        }
+        if (droll) ResolveDroll();
+        Summoned(rank, 0);
+        if (!droll)
+        {
+            Check(ai.OnSelectEffectYn(rank, Dragluxion * 16), "Attempt the restored Xyz search before interruption");
+            Link(rank, Dragluxion * 16, false);
+            EndLink(true);
+        }
+        var menu = Menu();
+        if (!droll) Activate(menu, seventh, 0);
+        Activate(menu, rank, Dragluxion * 16 + 1);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Action.Activate && menu.ActivableCards[action.Index] == rank,
+            "Make the held counter live through Dragluxion");
+        Link(rank, Dragluxion * 16 + 1, false);
+        rank.RawOverlays.Clear();
+        foreach (var card in pair) Move(card, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        var bosses = bot.ExtraDeck.Where(c => c.IsCode(Tachyon, Harbinger, Draglubion)).ToList();
+        if (reverse) bosses.Reverse();
+        var boss = ai.OnSelectCard(bosses, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(bosses.Contains(boss) && boss.Id == Tachyon, "Select an offered 107 after the interrupted search");
+        Move(rank, CardLocation.Overlay);
+        boss.RawOverlays.Add(rank.RawId);
+        Summoned(boss, 0);
+        bool accept = ai.OnSelectYesNo(Dragluxion * 16 + 2);
+        Check(accept == (droll || spare) && !ai.HaveSelectedCards(), droll
+            ? "Use a spare material while Droll blocks Seventh"
+            : spare ? "Attach 107 when another still remains for Seventh"
+            : "Keep the last 107 in Extra to reveal for Seventh after the interrupted search");
+        var reveal = bot.ExtraDeck.First(c => c.Id == Tachyon);
+        if (accept)
+        {
+            var offered = bot.ExtraDeck.Where(c => c.IsCode(Neo, Tachyon, Harbinger)).Reverse().ToList();
+            reveal = ai.OnSelectCard(offered, 1, 1, HintMsg.XyzMaterial, false).Single();
+            Check(offered.Contains(reveal) && reveal.Id == Tachyon, "Spend the offered 107 without using 38 or Neo");
+            Move(reveal, CardLocation.Overlay);
+            boss.RawOverlays.Add(reveal.RawId);
+            EndLink();
+            Check(!ai.OnSelectEffectYn(cloud, Cloud * 16 + 2), "Hold Cloud with a second 107 attached");
+            return;
+        }
+        EndLink();
+        Check(ai.OnSelectEffectYn(cloud, Cloud * 16 + 2), "Cloud supplies material in place of the last reveal");
+        Link(cloud, Cloud * 16 + 2, false);
+        Target(boss);
+        duel.SolvingChainIndex = 1;
+        Move(cloud, CardLocation.Overlay);
+        boss.RawOverlays.Add(cloud.RawId);
+        EndLink();
+        menu = Menu();
+        Activate(menu, seventh, 0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Resume with Seventh after the negated Dragluxion search");
+        Move(seventh, CardLocation.SpellZone);
+        Check(ai.OnSelectCard(new[] { reveal }, 1, 1, HintMsg.Confirm, false).Single() == reveal,
+            "Reveal the remaining 107 without removing it");
+        Link(seventh, 0, true);
+        var targets = new[] { Infinity, Lubellion, Spiral, Primal };
+        if (reverse) Array.Reverse(targets);
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, targets) == Primal,
+            "Seventh finds the self-summoning Primal");
+        var primal = Make(Primal, CardLocation.Hand);
+        bot.Hand.Add(primal);
+        var hand = bot.Hand.ToList();
+        if (reverse) hand.Reverse();
+        Check(ai.OnSelectCard(hand, 1, 1, HintMsg.ToDeck, false).Single() == payment,
+            "Return Ash and keep Primal with the live counter");
+        Move(payment, CardLocation.Deck);
+        Move(seventh, CardLocation.Grave);
+        EndLink();
+        Check(ai.OnSelectEffectYn(primal, Primal * 16) && bot.ExtraDeck.Contains(reveal)
+            && boss.OverlayCount == 2 && !ai.HaveSelectedCards(), "Primal is live beside a two-material 107");
+        Link(primal, Primal * 16, true);
+        Summoned(primal, 1);
+        EndLink();
+        Link(primal, Primal * 16 + 1, true);
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Destruction, Seventh, Counter) == Counter,
+            "Complete the recovery with another Transmigration");
+        EndLink();
+    }
+
     private static void RevivedTachyon(bool wall, bool disabled, bool alternate)
     {
         Start(4, Cloud, Baldrake, Destruction);
@@ -2550,6 +2659,10 @@ internal static class TachyonChecks
         RevivedTachyon(true, false, false);
         RevivedTachyon(false, false, true);
         CloudPromptControls();
+        LastSeventhReveal(true, false, false);
+        LastSeventhReveal(false, true, false);
+        LastSeventhReveal(false, false, false);
+        LastSeventhReveal(false, false, true);
         DragluxionOrSpiral(SpiralBoard.LiveDruiswurm);
         DragluxionOrSpiral(SpiralBoard.StrandedDruiswurm, true);
         DragluxionOrSpiral(SpiralBoard.Spare);
