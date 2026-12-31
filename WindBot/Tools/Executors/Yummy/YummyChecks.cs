@@ -3803,6 +3803,99 @@ internal static class YummyChecks
         }
     }
 
+    private static void SaveDronesUnderMaxxC()
+    {
+        const int Imperm = 10045474, MaxxC = 23434538, Lollipo = 4215180, Acroquey = 93360904;
+        foreach (string state in new[] { "Imperm", "Surprise", "no Maxx", "no set", "no activation", "second turn" })
+        {
+            Start();
+            if (state == "second turn")
+            {
+                duel.Turn = 2;
+                ai.OnNewTurn();
+            }
+            ai.OnNewPhase();
+            if (state == "Surprise")
+                DrawHand(Mignon, Acroquey, Marshmao, Drones, Surprise);
+            else
+                DrawHand(Imperm, Lollipo, MaxxC, Drones, Marshmao);
+            if (state != "no Maxx")
+            {
+                var response = Card(MaxxC, CardLocation.Hand, 1);
+                Chain(response, 0);
+                duel.AddCard(CardLocation.Grave, response, 1, 0, (int)CardPosition.FaceUpAttack, MaxxC);
+                ai.OnMove(response, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+                Finish();
+            }
+            var main = Idle(state == "second turn");
+            foreach (var card in bot.Hand.Where(c => c.IsMonster()))
+            {
+                card.ActionIndex[0] = main.SummonableCards.Count;
+                card.ActionIndex[3] = main.MonsterSetableCards.Count;
+                main.SummonableCards.Add(card);
+                main.MonsterSetableCards.Add(card);
+            }
+            foreach (var card in bot.Hand.Where(c => c.IsSpell() || c.IsTrap()))
+            {
+                if (state == "no set" && card.Id == Drones)
+                    continue;
+                card.ActionIndex[4] = main.SpellSetableCards.Count;
+                main.SpellSetableCards.Add(card);
+            }
+            foreach (int id in new[] { Mignon, Acroquey, Marshmao, Drones, MaxxC, Surprise })
+            {
+                var card = bot.Hand.FirstOrDefault(c => c.Id == id);
+                if (card == null || (id == Drones && state == "no activation"))
+                    continue;
+                main.ActivableIndexes.Add(main.ActivableCards.Count);
+                main.ActivableCards.Add(card);
+                main.ActivableDescs.Add(id == Marshmao || id == MaxxC || id == Surprise ? id * 16 : 0);
+            }
+            var action = ai.OnSelectIdleCmd(main);
+            bool setDrones = action.Action == MainPhaseAction.MainAction.SetSpell
+                && main.SpellSetableCards[action.Index].Id == Drones;
+            Check(setDrones == (state == "Imperm" || state == "Surprise") && !ai.HaveSelectedCards(),
+                "set the offered Drones under a resolved opening Maxx C in " + state);
+            if (state == "second turn")
+                Check(action.Action == MainPhaseAction.MainAction.Summon,
+                    "preserve the second turn Normal under resolved Maxx C");
+            if (state == "no Maxx" || state == "no set")
+                Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index].Id == Drones,
+                    "preserve Drones ignition in " + state);
+        }
+
+        foreach (string state in new[] { "Battle Start", "Main End", "defense", "no attacker", "occupied", "fresh Maxx" })
+        {
+            Start();
+            duel.Turn = 2;
+            duel.Player = 1;
+            duel.Phase = state == "Main End" ? DuelPhase.Main1 : DuelPhase.BattleStart;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            duel.AddCard(CardLocation.SpellZone, Drones, 0, 0, (int)CardPosition.FaceDownDefence);
+            var drones = bot.SpellZone[0];
+            if (state != "no attacker")
+            {
+                var enemy = duel.Fields[1].MonsterZone[0] = Card(69247929, CardLocation.MonsterZone, 1);
+                if (state == "defense")
+                    enemy.Position = (int)CardPosition.FaceUpDefence;
+            }
+            if (state == "occupied")
+            {
+                var elf = bot.MonsterZone[5] = Card(Elf, CardLocation.MonsterZone);
+                elf.Sequence = 5;
+            }
+            if (state == "fresh Maxx")
+            {
+                Chain(Card(MaxxC, CardLocation.Hand, 1), 0);
+                Finish();
+            }
+            int pick = ai.OnSelectChain(new[] { drones }, new[] { 0 }, new[] { false }, state == "Main End" ? 4 : 8);
+            Check(pick == (state == "Battle Start" ? 0 : -1) && !ai.HaveSelectedCards(),
+                "defend with Drones on the opponent's turn in " + state);
+        }
+    }
+
     private static void LollipoRevivalResponses()
     {
         const int Belle = 73642296, Called = 24224830, Lollipo = 4215180, Necrovalley = 47355498;
@@ -5026,6 +5119,7 @@ internal static class YummyChecks
             WayAgainstGhostOgre();
             MaterialAgainstGhostOgre();
             LollipoWayForBattle();
+            SaveDronesUnderMaxxC();
             PainBeforeBattle();
             SnatchyAfterSurprise();
             AssistAtBattleStart();

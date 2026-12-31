@@ -149,6 +149,7 @@ namespace WindBot.Game.AI.Decks
                 && CookyBattlePair(Bot.GetFaceupMonsters()));
             AddExecutor(ExecutorType.GoToEndPhase, () => Duel.Phase == DuelPhase.Main2 && KeepSnatchyAfterFour());
 
+            AddExecutor(ExecutorType.SpellSet, CardId.Drones, SetDronesUnderMaxxC);
             AddExecutor(ExecutorType.Activate, PlanOffer);
             AddExecutor(ExecutorType.SpSummon, PlanOffer);
             AddExecutor(ExecutorType.Summon, PlanOffer);
@@ -1904,8 +1905,27 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // An opening token costs a draw under Maxx "C". Set the Quick-Play
+        // Spell while both choices are legal and keep a starter in hand.
+        private bool SetDronesUnderMaxxC()
+        {
+            MainPhase main = Duel.MainPhase;
+            if (Duel.Turn != 1 || !OwnMain() || main == null || CurrentTiming != -1
+                || !enemyResolvedEffectIdList.Contains(CardId.MaxxC) || Bot.GetFieldCount() != 0
+                || !Bot.HasInHand(Starters) || Hand(CardId.Fuwalos) || Card.Location != CardLocation.Hand
+                || !Bot.Hand.Contains(Card) || !main.SpellSetableCards.Contains(Card) || !main.ActivableCards.Contains(Card))
+                return false;
+            Retire(false);
+            return true;
+        }
+
         private bool UseDrones()
         {
+            if (Duel.Player == 1 && Duel.Phase == DuelPhase.BattleStart && CurrentTiming == 8
+                && Duel.CurrentChain.Count == 0 && Card.Location == CardLocation.SpellZone && Card.IsFacedown()
+                && Bot.GetMonsterCount() == 0 && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.GetAttackPower() > 0))
+                return Ready() && !SpecialSummonsBlocked() && !enemyResolvedEffectIdList.Contains(CardId.MaxxC)
+                    && !DefaultCheckWhetherSpellActivateWillBeNegated(Card);
             return OwnMain() && Ready() && (Body(CardId.Kagari, CardId.Snatchy, CardId.Gravity) != null
                 || (Bot.GetMonsterCount() == 0 && Bot.HasInExtra(CardId.Kagari)));
         }
