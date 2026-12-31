@@ -1019,6 +1019,41 @@ namespace WindBot.Game.AI.Decks
                 || Bot.GetMonsters().Any(c => c.Id == (int)Enums.Floodgate.Jinzo && c.IsFaceup() && !c.IsDisabled())) return false;
             return !MuckrakerOpensSummon(pair, lostAttack);
         }
+        private bool CanRefreshZorc(Observation observed, List<ClientCard> pair, double materialCost)
+        {
+            // The Link materials will reach the empty Fiend pool before
+            // Muckraker targets. Zorc loses its field negation on that move.
+            if (observed.Fuel != 0 || observed.Enemies < 2 || Bot.GetMonsterCount() != 2
+                || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || observed.Letters != 0
+                || HasHand(CardId.Board) || Bot.GetSpells().Any(c => c.Id == CardId.Board)
+                || !pair.Any(c => c.Id == CardId.Zorc && c.IsDisabled())
+                || !pair.Any(c => c.Id == CardId.KaDiabound) || !Used(CardId.KaDiabound, 1)
+                || pair.Any(c => !c.IsAttack() || _temporaryControl.Contains(c) || !CamouflageBody(c))
+                || Used(CardId.Muckraker, 0) || Used(CardId.Zorc, 2) || GraveLocked()
+                || SkillDrainActive() || DefaultCheckWhetherNumber41IsActive()
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Muckraker) || DefaultCheckWhetherCardIdIsNegated(CardId.Zorc)
+                || Enemy.GetSpells().Any(ActiveSwords)) return false;
+            // Keep both bodies unless Phoenix would take this pair. The two
+            // different names share a Link-2 destination. Phoenix's normal
+            // score already requires a discard and non-field backrow.
+            if (_failedExtraSummons.Contains(CardId.Phoenix) || Used(CardId.Phoenix, 0)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Phoenix) || SummonValue(CardId.Phoenix, observed, pair) <= materialCost
+                || !Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == CardId.Phoenix && c.Location == CardLocation.Extra
+                    && Bot.ExtraDeck.Contains(c) && SummonAllowed(c))) return false;
+            var enemies = Enemy.GetFaceupMonsters().Where(c => c.Id != 0).ToList();
+            int power = pair.Max(c => c.Attack);
+            if (enemies.Count < 2 || !enemies.Any(c => c.IsAttack() && c.Attack > power)) return false;
+
+            // Prefer a fresh die roll to a backrow probe only when the
+            // resolution discard can still reset Camouflage and return Wave.
+            ClientCard camo = Bot.Hand.FirstOrDefault(c => c.Id == CardId.ShadowCamouflage);
+            if (camo == null || Used(CardId.ShadowCamouflage, 2) || TrapSuppressed(camo)
+                || !CanSetSupport() || DefaultCheckWhetherBotWillBeBanished(camo)
+                || !Used(CardId.SpiralWave, 0) || HasHand(CardId.SpiralWave)
+                || !Bot.Banished.Any(c => c.Id == CardId.SpiralWave && RecyclableTrap(c))) return false;
+            double cost = DiscardScore(camo);
+            return !Bot.Hand.Any(c => c != camo && (c.Id == CardId.Pot || c.Id == CardId.Charity || DiscardScore(c) <= cost));
+        }
         private MaterialPlan FindMaterialPlan(int id, Observation observed, Stopwatch watch)
         {
             ClientCard extra = Bot.ExtraDeck.FirstOrDefault(c => c.Id == id);
@@ -1078,7 +1113,9 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Phoenix && chosen.Any(c => c.Id == CardId.Ruler && !c.IsDisabled())
                 && !Used(CardId.Ruler, 1) && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.Id != 0 && c.Attack > 0)
                 && !Enemy.GetSpells().Any(c => c.IsFaceup() && c.Id != 0 && !c.IsDisabled())) return best;
-            double score = SummonValue(id, observed, chosen) - chosen.Sum(c => MaterialCost(c));
+            double materialCost = chosen.Sum(c => MaterialCost(c));
+            double value = id == CardId.Muckraker && CanRefreshZorc(observed, chosen, materialCost) ? 100 : SummonValue(id, observed, chosen);
+            double score = value - materialCost;
             if (clearSwords && chosen.Any(c => c.Id == CardId.KaDiabound && !_temporaryControl.Contains(c))
                 && chosen.Any(_temporaryControl.Contains)) score += 200;
             // Preserve the imminent Board win and don't turn all our attackers

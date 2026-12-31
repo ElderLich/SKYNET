@@ -5869,6 +5869,339 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture DisabledZorcField(bool spentSearch = true, bool spentWave = true)
+    {
+        var f = CharityField();
+        var berry = f.Add(20747792, CardLocation.MonsterZone, 1);
+        UnknownBackrow(f);
+        f.Add(44947065, CardLocation.SpellZone, 1); // Burden of the Mighty
+        f.Add(68337209, CardLocation.SpellZone, 1, 5); // Maliss in Underground
+        var zorc = f.Add(Zorc, CardLocation.Hand);
+        var wave = f.Add(Wave, CardLocation.Hand);
+        var malice = f.Add(Malice, CardLocation.Hand);
+        var sentence = f.Add(Sentence, CardLocation.Hand);
+        Require(f.Activate(zorc, 0), "Zorc declined the search");
+        Is(f.Select(HintMsg.Discard, wave, malice, sentence), wave, "Zorc did not pay Wave");
+        f.Move(zorc, CardLocation.Grave);
+        f.Move(wave, CardLocation.Grave);
+        var ka = Card(Ka, CardLocation.Deck);
+        f.EndChain(resolve: link =>
+        {
+            Is(f.Select(HintMsg.AddToHand, Card(Ruler, CardLocation.Deck), ka), ka, "Zorc did not search Ka");
+            f.Move(ka, CardLocation.Hand);
+        });
+        if (spentWave)
+        {
+            StartWave(f, wave, zorc);
+            f.EndChain(true);
+        }
+        else f.Move(wave, CardLocation.Removed);
+
+        Require(f.Activate(ka, 0), "Ka declined the visible target");
+        Is(f.Select(HintMsg.Destroy, berry), berry, "Ka lost its target");
+        f.Target(berry);
+        f.Announce(berry, 1);
+        Require(f.Activate(malice, 0), "Malice declined the opposing link");
+        f.Move(malice, CardLocation.Grave);
+        Is(f.Select(HintMsg.SpSummon, zorc), zorc, "Malice missed Zorc");
+        f.Target(zorc);
+        f.EndChain(resolve: link =>
+        {
+            if (link == 3)
+            {
+                f.Move(zorc, CardLocation.MonsterZone);
+                Set(zorc, "Disabled", 1);
+                Set(zorc, "Attack", 1900);
+            }
+            if (link == 2) f.Add(7198399, CardLocation.MonsterZone, 1); // Chocolate Magician Girl
+            if (link == 1)
+            {
+                f.Move(berry, CardLocation.Grave);
+                f.Move(ka, CardLocation.MonsterZone);
+                Set(ka, "Attack", 2200);
+            }
+        });
+        f.Move(malice, CardLocation.Removed);
+        f.Add(60242223, CardLocation.MonsterZone, 1); // Bystial Saronir, 2500 ATK
+        if (spentSearch)
+        {
+            Require(f.Activate(ka, 1), "Ka declined the offered Camouflage search");
+            f.EndChain(resolve: link =>
+            {
+                var camo = Card(Camouflage, CardLocation.Deck);
+                Is(f.Select(HintMsg.AddToHand, camo), camo, "Ka missed Camouflage");
+                f.Move(camo, CardLocation.Hand);
+            });
+        }
+        else f.Add(Camouflage, CardLocation.Hand);
+        Require(f.Bot.Graveyard.Count == 0 && zorc.IsDisabled() && f.Queued == 0, "Incorrect state before Link choice");
+        return f;
+    }
+
+    private static ClientCard ZorcLinkChoice(Fixture f, bool reverse, bool diceOffered = true)
+    {
+        var options = f.Bot.ExtraDeck.Where(c => c.Id == Phoenix || c.Id == Muckraker).ToArray();
+        var zorc = f.Bot.GetMonsters().SingleOrDefault(c => c.Id == Zorc);
+        var choice = MuckrakerMenu(f, reverse, options, diceOffered ? zorc : null, f.Duel.Phase == DuelPhase.Main1);
+        return choice.Action == MainPhaseAction.MainAction.SpSummon
+            ? f.Duel.MainPhase.SpecialSummonableCards[choice.Index] : null;
+    }
+
+    private static void ZorcRefresh()
+    {
+        Run("An empty graveyard gains both Link materials before Muckraker targets the disabled Zorc", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            foreach (string outcome in new[] { "control", "own destruction", "target lost", "negated" })
+            {
+                var f = DisabledZorcField();
+                var zorc = f.Bot.GetMonsters().Single(c => c.Id == Zorc);
+                var ka = f.Bot.GetMonsters().Single(c => c.Id == Ka);
+                var camo = f.Bot.Hand.Single(c => c.Id == Camouflage);
+                var wave = f.Bot.Banished.Single(c => c.Id == Wave);
+                var sentence = f.Bot.Hand.Single(c => c.Id == Sentence);
+                var muck = ZorcLinkChoice(f, reverse);
+                Require(muck != null && muck.Id == Muckraker, "Missed the available Zorc refresh");
+                var pair = f.Select(HintMsg.LinkMaterial, 2, 2, reverse ? new[] { ka, zorc } : new[] { zorc, ka });
+                Require(pair.Contains(ka) && pair.Contains(zorc), "Wrong Link materials");
+                foreach (var card in pair) f.Move(card, CardLocation.Grave);
+                Set(zorc, "Disabled", 0); // The field-only Malice negation retired on movement.
+                PlaceMuckraker(f, muck, 5);
+                Is(ChooseActivation(f, muck), muck, "Missed the real revival offer");
+                f.Announce(muck, 0);
+                Is(f.Select(HintMsg.SpSummon, reverse ? new[] { zorc, ka } : new[] { ka, zorc }), zorc,
+                    "Preferred Ka after its search was spent");
+                f.Target(zorc);
+                Require(f.Bot.Hand.Contains(camo) && f.Queued == 0, "Discarded before resolution");
+                bool negated = outcome == "negated";
+                bool lost = outcome == "target lost";
+                if (lost) f.Move(zorc, CardLocation.Removed);
+                f.EndChain(negated, link =>
+                {
+                    if (negated) return;
+                    Is(f.Select(HintMsg.Discard, reverse ? new[] { camo, sentence } : new[] { sentence, camo }),
+                        camo, "Muckraker missed the recyclable discard");
+                    f.Move(camo, CardLocation.Grave);
+                    if (!lost) f.Move(zorc, CardLocation.MonsterZone);
+                });
+                Require(f.Bot.Hand.Contains(sentence) && f.Bot.Hand.Contains(camo) == negated && f.Queued == 0,
+                    "Wrong payment after " + outcome);
+                if (!negated)
+                {
+                    ReturnWave(f, camo, wave);
+                    f.EndChain(resolve: link => f.Move(camo, CardLocation.SpellZone));
+                }
+                Require(!f.Activate(muck, 0), "Offered a second revival on the same turn");
+                if (!negated && !lost)
+                {
+                    Require(f.Activate(zorc, 2), "The fresh Zorc lost its dice effect under the Fiend lock");
+                    f.EndChain(resolve: link =>
+                    {
+                        if (outcome == "control")
+                        {
+                            var foes = f.Duel.Fields[1].GetMonsters().ToArray();
+                            Is(f.Select(HintMsg.OperateCard, foes), foes.Single(c => c.Attack == 2500),
+                                "Zorc missed the stronger public attacker");
+                            Require(f.AI.OnSelectYesNo(Desc(Zorc, 3)), "Declined the offered control change");
+                        }
+                        else f.Select(HintMsg.Destroy, camo, muck, zorc);
+                    });
+                    Require(!f.Activate(zorc, 2) && !f.AI.OnSelectYesNo(Desc(Zorc, 3)), "Zorc leaked its choice or use");
+                    continue;
+                }
+
+                // Ka permits a Zombie. Isolate that target so only Muckraker's
+                // resolving link can close the route after the target disappears.
+                foreach (var card in f.Bot.Graveyard.Where(c => c.IsMonster()).ToList()) f.Move(card, CardLocation.Removed);
+                f.Add(Ash, CardLocation.Grave, 1);
+                var reborn = f.Add(Reborn, CardLocation.Hand);
+                Require(f.Activate(reborn, 0) == negated, "Incorrect Fiend restriction after " + outcome);
+                if (negated) f.EndChain(true);
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                f.Add(Ruler, CardLocation.Grave);
+                Require(f.Activate(muck, 0), "Muckraker did not refresh on the next turn");
+                f.EndChain(true);
+            }
+        });
+        Run("The Zorc refresh needs real pressure, legal materials, a fresh revival and recoverable Wave", () =>
+        {
+            foreach (string state in new[] { "one foe", "tie", "defense", "unknown", "Swords", "Macro", "Fissure",
+                "Necrovalley", "Skill Drain", "spent revival", "spent dice", "live Zorc", "fresh search", "unused Wave",
+                "no Wave", "no Camouflage", "cheaper payment", "Board", "prior Fiend", "Main 2" })
+            {
+                var f = DisabledZorcField(state != "fresh search", state != "unused Wave");
+                var zorc = f.Bot.GetMonsters().Single(c => c.Id == Zorc);
+                var threat = f.Duel.Fields[1].GetMonsters().Single(c => c.Attack == 2500);
+                if (state == "one foe" || state == "unknown")
+                {
+                    var small = f.Duel.Fields[1].GetMonsters().Single(c => c != threat);
+                    int slot = small.Sequence;
+                    f.Move(small, CardLocation.Grave);
+                    if (state == "unknown")
+                        f.Duel.Fields[1].MonsterZone[slot] = new ClientCard(0, CardLocation.MonsterZone, slot,
+                            (int)CardPosition.FaceDownDefence) { Controller = 1 };
+                }
+                if (state == "tie") Set(threat, "Attack", 2200);
+                if (state == "defense") threat.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "Swords") f.Add(Swords, CardLocation.SpellZone, 1);
+                if (state == "Macro") f.Add(30241314, CardLocation.SpellZone, 1);
+                if (state == "Fissure") f.Add(81674782, CardLocation.SpellZone, 1);
+                if (state == "Necrovalley")
+                {
+                    f.Move(f.Duel.Fields[1].SpellZone[5], CardLocation.Grave);
+                    f.Add(47355498, CardLocation.SpellZone, 1, 5);
+                }
+                if (state == "Skill Drain") f.Add(82732705, CardLocation.SpellZone, 1);
+                if (state == "spent revival")
+                {
+                    var first = f.Bot.ExtraDeck.First(c => c.Id == Muckraker);
+                    PlaceMuckraker(f, first, 5);
+                    var target = f.Add(Tour, CardLocation.Grave);
+                    Require(f.Activate(first, 0), "Could not spend the previous revival");
+                    f.Target(target);
+                    f.EndChain(true);
+                    f.Move(target, CardLocation.Removed);
+                    f.Move(first, CardLocation.Removed);
+                }
+                if (state == "spent dice" || state == "live Zorc") Set(zorc, "Disabled", 0);
+                if (state == "spent dice")
+                {
+                    Require(f.Activate(zorc, 2), "Could not spend the earlier dice effect");
+                    f.EndChain(true);
+                    Set(zorc, "Disabled", 1);
+                }
+                if (state == "no Wave") f.Move(f.Bot.Banished.Single(c => c.Id == Wave), CardLocation.Deck);
+                if (state == "no Camouflage") f.Move(f.Bot.Hand.Single(c => c.Id == Camouflage), CardLocation.Grave);
+                if (state == "cheaper payment") f.Add(Rhino, CardLocation.Hand);
+                if (state == "Board") f.Add(Board, CardLocation.SpellZone);
+                if (state == "prior Fiend") f.Add(Ruler, CardLocation.Grave);
+                if (state == "Main 2")
+                {
+                    f.Duel.Phase = DuelPhase.Main2;
+                    f.AI.OnNewPhase();
+                }
+                var choice = ZorcLinkChoice(f, false, state != "spent dice");
+                Require((choice == null || choice.Id != Muckraker) && f.Queued == 0,
+                    "Relied on a speculative refresh with " + state);
+                if (state == "Swords" || state == "Macro" || state == "Fissure")
+                    Require(choice != null && choice.Id == Phoenix, "Lost Phoenix against " + state);
+            }
+        });
+        foreach (bool fieldOnly in new[] { false, true })
+        {
+            Run(fieldOnly ? "Hold Ka and Zorc when only the opposing Field Spell remains"
+                : "Hold Ka and Zorc when neither offered Link is Phoenix", () =>
+            {
+                foreach (bool reverse in new[] { false, true })
+                {
+                    var f = DisabledZorcField();
+                    var enemy = f.Duel.Fields[1];
+                    var ka = f.Bot.GetMonsters().Single(c => c.Id == Ka);
+                    var zorc = f.Bot.GetMonsters().Single(c => c.Id == Zorc);
+                    if (fieldOnly)
+                    {
+                        enemy.SpellZone[0] = null; // No unknown set in this variant.
+                        f.Move(enemy.SpellZone[1], CardLocation.Grave);
+                        // Without Burden, use printed ATK and a larger public attacker.
+                        Set(ka, "Attack", ka.Data.Attack);
+                        Set(zorc, "Attack", zorc.Data.Attack);
+                        Set(enemy.GetMonsters().Single(c => c.Id == 60242223), "Attack", 3300);
+                        Require(enemy.SpellZone[5] != null && enemy.GetSpellCountWithoutField() == 0,
+                            "Unexpected regular backrow target");
+                    }
+                    var links = f.Bot.ExtraDeck.Where(c => c.Id == Muckraker || fieldOnly && c.Id == Phoenix).ToArray();
+                    Require(links.Count(c => c.Id == Muckraker) == 2 && links.Any(c => c.Id == Phoenix) == fieldOnly
+                        && enemy.GetMonsters().Any(c => c.IsAttack() && c.Attack > Math.Max(ka.Attack, zorc.Attack)),
+                        "Lost the competing Link offers or the stronger attacker");
+                    for (int i = 0; i < 2; i++)
+                    {
+                        var action = MuckrakerMenu(f, reverse, links, zorc);
+                        var sets = f.Duel.MainPhase.SpellSetableCards;
+                        Require(action.Action == MainPhaseAction.MainAction.SetSpell
+                            && action.Index >= 0 && action.Index < sets.Count && f.Bot.Hand.Contains(sets[action.Index]),
+                            "Linked away the attackers instead of using an offered set");
+                        f.Move(sets[action.Index], CardLocation.SpellZone);
+                    }
+                    Require(MuckrakerMenu(f, reverse, links, zorc).Action == MainPhaseAction.MainAction.ToBattlePhase
+                        && f.Bot.GetMonsters().Contains(ka) && f.Bot.GetMonsters().Contains(zorc) && f.Queued == 0,
+                        "Spent the pair before the available battle");
+                }
+            });
+        }
+        Run("Phoenix still spends live Wave with Ka beside Octhros or Abomination and keeps Board progress", () =>
+        {
+            foreach (bool dog in new[] { false, true })
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 4;
+                f.Duel.Fields[1].LifePoints = 8000;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                UnknownBackrow(f);
+                f.Add(dog ? 69272449 : 32061192, CardLocation.MonsterZone, 1); // White Rabbit or Dormouse
+                var board = f.Add(Board, CardLocation.SpellZone);
+                var ka = f.Add(Ka, CardLocation.MonsterZone);
+                var partner = f.Add(dog ? Doomdog : Abomination, CardLocation.MonsterZone, 0, dog ? 1 : 5);
+                ClientCard keep;
+                if (dog)
+                {
+                    f.Add(Sanctuary, CardLocation.SpellZone);
+                    keep = f.Add(LetterI, CardLocation.MonsterZone);
+                    MessageMonster(keep);
+                    f.Add(Judgment, CardLocation.Hand);
+                }
+                else
+                {
+                    f.Add(LetterL, CardLocation.SpellZone);
+                    f.Add(LetterI, CardLocation.SpellZone);
+                    keep = f.Add(Ruler, CardLocation.MonsterZone);
+                    f.Add(Banishment, CardLocation.Grave);
+                }
+                var follow = f.Add(dog ? Camouflage : Malice, CardLocation.Hand);
+                var wave = f.Add(Wave, CardLocation.Hand);
+                var phoenix = ZorcLinkChoice(f, reverse);
+                Require(phoenix != null && phoenix.Id == Phoenix, "Lost the live Wave route");
+                var materials = f.Select(HintMsg.LinkMaterial, 2, 2,
+                    reverse ? new[] { partner, ka, keep } : new[] { keep, ka, partner });
+                Require(materials.Contains(ka) && materials.Contains(partner), "Spent I or the remaining Ruler");
+                foreach (var card in materials) f.Move(card, CardLocation.Grave);
+                f.Duel.RemoveCard(CardLocation.Extra, phoenix, 0, f.Bot.ExtraDeck.IndexOf(phoenix));
+                f.Duel.AddCard(CardLocation.MonsterZone, phoenix, 0, 5, (int)CardPosition.FaceUpAttack, phoenix.RawId);
+                f.AI.OnMove(phoenix, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+                f.AI.OnSpSummoning();
+                f.AI.OnSpSummoned();
+                Require(f.Activate(phoenix, 0), "Phoenix missed the offered removal");
+                Is(f.Select(HintMsg.Discard, f.Bot.Hand.ToArray()), wave, "Phoenix lost its Wave discard");
+                f.Move(wave, CardLocation.Grave);
+                f.EndChain();
+                if (dog)
+                {
+                    f.Announce(partner, 0);
+                    var spare = Card(Ka, CardLocation.Deck);
+                    f.EndChain(resolve: link =>
+                    {
+                        Is(f.Select(HintMsg.AddToHand, Card(Ruler, CardLocation.Deck), spare), spare,
+                            "Octhros missed the next Ka");
+                        f.Move(spare, CardLocation.Hand);
+                    });
+                }
+                StartWave(f, wave, ka);
+                f.EndChain(resolve: link =>
+                {
+                    f.Move(ka, CardLocation.MonsterZone);
+                    Require(f.AI.OnSelectYesNo(Desc(Wave, 2)), "Wave declined the optional removal");
+                    Is(f.Select(HintMsg.Discard, f.Bot.Hand.ToArray()), follow, "Wave displaced the follow-up payment");
+                    f.Move(follow, CardLocation.Grave);
+                });
+                Require(f.Bot.GetSpells().Contains(board) && f.Bot.GetMonsters().Contains(keep)
+                    && f.Bot.GetMonsters().Contains(ka) && f.Queued == 0, "Lost a retained card after Wave");
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -5928,6 +6261,7 @@ internal static class DestinyBoardChecks
         FixedPairDeadline();
         if (!standard) CharityKaSearch();
         MasteryShieldControls();
+        if (!standard) ZorcRefresh();
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },
