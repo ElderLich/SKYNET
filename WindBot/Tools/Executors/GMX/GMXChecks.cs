@@ -3522,6 +3522,94 @@ internal static class GMXChecks
             "Use the offered Dolkka negate against Chengying after Daneen is banished");
     }
 
+    private enum WolfResponseWindow
+    {
+        Village, WithReport, LastMaterial, Meluseek, Friendly, NoDolkka, Spent, DisabledDolkka,
+        DisabledSource, NegatedLink, LeftField, Grave, Spell, NewerSpell
+    }
+
+    private static void WolfBeforeDolkka(WolfResponseWindow window)
+    {
+        // Wolf points to the opposing zone 1 from zone 6. Its optional
+        // recovery and Dolkka's Quick Effect arrive in separate prompts.
+        var f = window == WolfResponseWindow.Friendly ? new Fixture() : new Fixture(2, 1);
+        var wolf = f.Add(C.Wolf, L.MonsterZone, 6);
+        f.Add(C.Allos, L.MonsterZone, 2);
+        var dolkka = window == WolfResponseWindow.NoDolkka ? null : f.Add(C.Dolkka, L.MonsterZone, 1);
+        if (dolkka != null && window != WolfResponseWindow.Spent)
+        {
+            dolkka.RawOverlays.Add(C.Misc);
+            if (window != WolfResponseWindow.LastMaterial) dolkka.RawOverlays.Add(C.Misc);
+        }
+        if (window == WolfResponseWindow.DisabledDolkka) f.Disable(dolkka);
+        var princess = f.Add(C.Princess, L.Grave);
+        var recovery = f.Add(window == WolfResponseWindow.Meluseek ? C.Misc : C.Selande, L.Grave);
+        ClientCard report = null;
+        if (window == WolfResponseWindow.Village || window == WolfResponseWindow.WithReport)
+        {
+            report = f.Add(C.Report, L.SpellZone, 2);
+            report.Position = (int)CardPosition.FaceDownDefence;
+            if (window == WolfResponseWindow.Village) f.Enemy(5, 68462976, L.SpellZone);
+        }
+        if (window == WolfResponseWindow.Meluseek)
+        {
+            // Case 913. Meluseek has no on-summon activation.
+            f.Enemy(1, 25533642);
+        }
+        else if (window == WolfResponseWindow.Friendly)
+        {
+            var selande = f.Add(C.Selande, L.Hand);
+            f.Normal(selande, 3);
+            f.Link(selande);
+        }
+        else if (window == WolfResponseWindow.Grave)
+        {
+            f.Enemy(1, C.Masquerena);
+            f.Link(f.Enemy(0, 25533642, L.Grave), 1);
+        }
+        else if (window == WolfResponseWindow.Spell || window == WolfResponseWindow.NewerSpell)
+        {
+            var blizzard = f.Enemy(1, 22835145);
+            if (window == WolfResponseWindow.NewerSpell)
+            {
+                f.Link(blizzard);
+                f.Target(f.Enemy(0, 49003716, L.Grave));
+            }
+            f.Link(f.Enemy(0, 91351370, L.SpellZone)); // Black Whirlwind
+        }
+        else
+        {
+            var source = f.Enemy(1, window == WolfResponseWindow.LastMaterial ? C.Raptor : 53143898);
+            f.Link(source);
+            if (window == WolfResponseWindow.DisabledSource) f.Disable(source);
+            if (window == WolfResponseWindow.NegatedLink) f.Duel.NegatedChainIndexList.Add(1);
+            if (window == WolfResponseWindow.LeftField)
+            {
+                f.Move(source, L.Grave);
+                f.Enemy(1, 53143898);
+            }
+        }
+        int answer = f.AI.OnSelectChain(new[] { wolf }, new[] { f.Desc(wolf, 0) }, new[] { false }, 0);
+        bool defer = window == WolfResponseWindow.Village || window == WolfResponseWindow.WithReport ||
+            window == WolfResponseWindow.LastMaterial;
+        Check(answer == (defer ? -1 : 0) && !f.AI.HaveSelectedCards(),
+            "Keep Wolf recovery unless it blocks a live Dolkka response, window " + window);
+        if (window == WolfResponseWindow.Meluseek)
+        {
+            f.Resolve(wolf);
+            Check(f.Pick(HintMsg.AddToHand, princess, recovery) == recovery,
+                "Recover Misc with Wolf after Meluseek enters the linked zone");
+        }
+        if (!defer) return;
+        // Cases 911 and 915. The original opponent link is still last.
+        // Secret Village prevents the Report offer in the first case.
+        var options = window == WolfResponseWindow.WithReport ? new[] { report, dolkka } : new[] { dolkka };
+        int response = f.AI.OnSelectChain(options, options.Select(c => f.Desc(c, 0)).ToArray(),
+            new bool[options.Length], 0);
+        Check(response >= 0 && options[response] == dolkka,
+            "Take the fresh Dolkka offer before spending Report, window " + window);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -3629,6 +3717,8 @@ internal static class GMXChecks
             PreserveLastSlot(window);
         foreach (EarlyRank window in Enum.GetValues(typeof(EarlyRank)))
             DolkkaBeforeApplied(window);
+        foreach (WolfResponseWindow window in Enum.GetValues(typeof(WolfResponseWindow)))
+            WolfBeforeDolkka(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

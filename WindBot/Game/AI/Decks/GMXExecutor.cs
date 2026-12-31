@@ -91,7 +91,7 @@ namespace WindBot.Game.AI.Decks
                 (ActivateDescription != Util.GetStringId(CardId.Evolved, 0) || DefaultCheckWhetherBotCanSearch()));
             // Resolve the wipe before reviving Evolved from the same excavation.
             AddExecutor(ExecutorType.Activate, CardId.Comprex, () => Ready() && CanClearWithComprex(Card));
-            AddExecutor(ExecutorType.Activate, CardId.Wolf, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Wolf, WolfEffect);
             AddExecutor(ExecutorType.Activate, CardId.Princess, PrincessEffect);
             AddExecutor(ExecutorType.Summon, CardId.Selande);
             AddExecutor(ExecutorType.Summon, CardId.Daneen, () => Ready() && CanPrepareComprex(false));
@@ -743,6 +743,24 @@ namespace WindBot.Game.AI.Decks
             // a monster. Do not rely on Wolf resolving to supply a material.
             int[] gmx = { CardId.Selande, CardId.Squad, CardId.Partner, CardId.Chairman };
             return Bot.HasInHand(gmx) || Bot.HasInDeck(gmx);
+        }
+
+        private bool WolfEffect()
+        {
+            if (!Ready()) return false;
+            // Wolf's optional recovery is offered before the Quick Effect
+            // window. Dolkka can only negate the immediately preceding link.
+            if (Card.Location != CardLocation.MonsterZone || ActivateDescription != Util.GetStringId(CardId.Wolf, 0) ||
+                !Respond() || Duel.CurrentChainInfo.Count == 0 || Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count))
+                return true;
+            var link = Duel.CurrentChainInfo.Last();
+            var source = link.RelatedCard;
+            if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.MonsterZone ||
+                ((CardType)link.ActivateType & CardType.Monster) == 0 || !link.HasPosition(CardPosition.FaceUp) ||
+                source != Duel.GetCurrentChainCard() || !Enemy.GetFaceupMonsters().Contains(source) ||
+                DefaultCheckWhetherCardIsNegated(source)) return true;
+            return !Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Dolkka) && c.HasXyzMaterial() &&
+                !DefaultCheckWhetherCardIsNegated(c));
         }
 
         private bool PrincessEffect()
