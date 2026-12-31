@@ -2202,14 +2202,22 @@ internal static class TachyonChecks
 
     private enum BystialCase
     {
-        NoTarget, Live, NoLubellion, SpentLubellion, SpentMagnamhut, Interrupted
+        NoTarget, Live, NoLubellion, SpentLubellion, SpentMagnamhut, Interrupted,
+        HeldMagnamhut, HeldInterrupted, NoDruiswurm
     }
 
     private static void SeventhAfterFusion(bool reverse, int normal = Cloud, bool wall = false,
         bool disabled = false, bool otherXyz = false, bool spent = false, FusionCase test = FusionCase.Empty,
-        BystialCase route = BystialCase.NoTarget)
+        BystialCase route = BystialCase.NoTarget, bool planned = true)
     {
-        Start(3, Seventh, Ash, Counter, normal, Spiral, Infinity);
+        bool held = route == BystialCase.HeldMagnamhut || route == BystialCase.HeldInterrupted
+            || route == BystialCase.NoDruiswurm;
+        if (route == BystialCase.NoDruiswurm)
+        {
+            Start(3, Seventh, Ash, Magnamhut, normal, Spiral, Infinity, Druiswurm);
+            Move(bot.Hand.Last(), CardLocation.Removed);
+        }
+        else Start(3, Seventh, Ash, held ? Magnamhut : Counter, normal, Spiral, Infinity);
         if (route == BystialCase.SpentLubellion || route == BystialCase.SpentMagnamhut)
         {
             int id = route == BystialCase.SpentLubellion ? Lubellion : Magnamhut;
@@ -2254,10 +2262,14 @@ internal static class TachyonChecks
             if (disabled) Set(enemy.SpellZone[1], "Disabled", 1);
         }
         var menu = Menu();
-        Activate(menu, seventh, 0);
-        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Plan Seventh beside 107 after the normal summon");
+        if (planned)
+        {
+            Activate(menu, seventh, 0);
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Plan Seventh beside 107 after the normal summon");
+        }
         Move(seventh, CardLocation.SpellZone);
-        Check(Pick(HintMsg.Confirm, CardLocation.Extra, Sentry, Tachyon) == Tachyon, "Reveal 107 before Super Polymerization");
+        if (planned)
+            Check(Pick(HintMsg.Confirm, CardLocation.Extra, Sentry, Tachyon) == Tachyon, "Reveal 107 before Super Polymerization");
         Link(seventh, 0, false);
         Link(Make(48130397, CardLocation.SpellZone, 1), 0, false);
         duel.SolvingChainIndex = 2;
@@ -2286,19 +2298,23 @@ internal static class TachyonChecks
         bool pivot = !recover && !otherXyz && !spent && (test == FusionCase.Empty
             || test == FusionCase.Survivor || test == FusionCase.AtThreshold || test == FusionCase.TwoFreeZones);
         bool bridge = spent && !otherXyz && (!wall || disabled) && test != FusionCase.FriendlyXyz
-            && (route == BystialCase.Live || route == BystialCase.Interrupted);
+            && (route == BystialCase.Live || route == BystialCase.Interrupted
+                || route == BystialCase.HeldMagnamhut || route == BystialCase.HeldInterrupted);
         int wanted = bridge ? Lubellion : pivot ? Infinity : Primal;
         Check(offered.Contains(chosen) && chosen.Id == wanted,
-            "Seventh after fusion, " + test + ", " + route + " expected " + wanted + " and chose " + chosen.Id);
+            "Seventh after fusion, " + test + ", " + route + (planned ? " planned" : " unplanned")
+                + " expected " + wanted + " and chose " + chosen.Id);
         Move(chosen, CardLocation.Hand);
         var hand = bot.Hand.ToList();
         if (reverse) hand.Reverse();
         Check(ai.OnSelectCard(hand, 1, 1, HintMsg.ToDeck, false).Single() == payment
-            && !ai.HaveSelectedCards(), "Keep the new search and Transmigration when returning a card");
+            && !ai.HaveSelectedCards(), held ? "Keep the new search and the held Magnamhut"
+                : "Keep the new search and Transmigration when returning a card");
         Move(payment, CardLocation.Deck);
         EndLink();
         Move(seventh, CardLocation.Grave);
-        if (bridge) FollowFusionWithLubellion(chosen, reverse, route == BystialCase.Interrupted);
+        if (bridge)
+            FollowFusionWithLubellion(chosen, reverse, route == BystialCase.Interrupted || route == BystialCase.HeldInterrupted);
         if (!pivot) return;
         menu = Menu();
         Activate(menu, chosen, Infinity * 16);
@@ -2311,6 +2327,8 @@ internal static class TachyonChecks
 
     private static void FollowFusionWithLubellion(ClientCard lubellion, bool reverse, bool interrupt)
     {
+        var held = bot.Hand.FirstOrDefault(c => c.Id == Magnamhut);
+        if (held != null) SummonFusionMagnamhut(held, reverse);
         var menu = Menu();
         Activate(menu, lubellion, 0);
         Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use the searched Lubellion from hand");
@@ -2322,7 +2340,8 @@ internal static class TachyonChecks
             duel.SolvingChainIndex = 2;
             ai.OnChainSolved(2);
             EndLink(true);
-            Check(bot.Graveyard.Contains(lubellion) && !bot.HasInHand(Magnamhut) && !ai.HaveSelectedCards(),
+            Check(bot.Graveyard.Contains(lubellion) && !ai.HaveSelectedCards()
+                && (held == null ? !bot.HasInHand(Magnamhut) : bot.MonsterZone.Contains(held) && !bot.HasInHand(Druiswurm)),
                 "Ash stops the add and leaves Lubellion in the GY without a queued target");
             duel.Turn += 2;
             ai.OnNewTurn();
@@ -2336,13 +2355,33 @@ internal static class TachyonChecks
         }
 
         duel.SolvingChainIndex = 1;
-        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Druiswurm, Baldrake, Magnamhut) == Magnamhut,
-            "Lubellion searches Magnamhut after 107 is fused away");
-        var mag = Make(Magnamhut, CardLocation.Hand);
-        mag.Sequence = bot.Hand.Count;
-        bot.Hand.Add(mag);
+        var choices = held == null ? new[] { Druiswurm, Baldrake, Magnamhut } : new[] { Druiswurm, Baldrake };
+        if (reverse) Array.Reverse(choices);
+        int target = held == null ? Magnamhut : Druiswurm;
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, choices) == target,
+            held == null ? "Lubellion searches Magnamhut after 107 is fused away"
+                : "Lubellion adds Druiswurm after the held Magnamhut banishes Alius");
+        var added = Make(target, CardLocation.Hand);
+        added.Sequence = bot.Hand.Count;
+        bot.Hand.Add(added);
         EndLink();
+        var mag = held ?? added;
+        if (held == null) SummonFusionMagnamhut(mag, reverse);
         menu = Menu();
+        menu.SpecialSummonableCards.Add(lubellion);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon
+            && ai.OnSelectCard(new[] { mag }, 1, 1, HintMsg.Release, false).Single() == mag,
+            "Release Magnamhut for Lubellion after registering its search");
+        Move(mag, CardLocation.Grave);
+        Summoned(lubellion, 0);
+        menu = Menu();
+        Activate(menu, lubellion, 0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Lubellion on the field for Regained");
+    }
+
+    private static void SummonFusionMagnamhut(ClientCard mag, bool reverse)
+    {
+        var menu = Menu();
         Activate(menu, mag, 0);
         Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Magnamhut before battle");
         Link(mag, 0, false);
@@ -2362,16 +2401,6 @@ internal static class TachyonChecks
         Check(ai.OnSelectEffectYn(mag, -1), "Register the delayed Magnamhut search after banishing Alius");
         Link(mag, 0, true);
         EndLink();
-        menu = Menu();
-        menu.SpecialSummonableCards.Add(lubellion);
-        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon
-            && ai.OnSelectCard(new[] { mag }, 1, 1, HintMsg.Release, false).Single() == mag,
-            "Release Magnamhut for Lubellion after registering its search");
-        Move(mag, CardLocation.Grave);
-        Summoned(lubellion, 0);
-        menu = Menu();
-        Activate(menu, lubellion, 0);
-        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Lubellion on the field for Regained");
     }
 
     private static void SeyfertRestart(bool survivor, bool reverse, bool interrupt = false)
@@ -2973,6 +3002,15 @@ internal static class TachyonChecks
         InterruptedStarterAndBystials();
         RegainedTargets();
         SeventhReturn();
+        SeventhAfterFusion(false, spent: true, test: FusionCase.Survivor, route: BystialCase.HeldMagnamhut, planned: false);
+        SeventhAfterFusion(true, spent: true, route: BystialCase.Live, planned: false);
+        SeventhAfterFusion(false, spent: true, test: FusionCase.Survivor, route: BystialCase.HeldMagnamhut);
+        SeventhAfterFusion(true, spent: true, test: FusionCase.Survivor, route: BystialCase.HeldMagnamhut);
+        SeventhAfterFusion(false, spent: true, wall: true, route: BystialCase.HeldMagnamhut);
+        SeventhAfterFusion(true, spent: true, wall: true, disabled: true, route: BystialCase.HeldMagnamhut);
+        SeventhAfterFusion(false, spent: true, otherXyz: true, route: BystialCase.HeldMagnamhut);
+        SeventhAfterFusion(true, spent: true, route: BystialCase.NoDruiswurm);
+        SeventhAfterFusion(false, spent: true, route: BystialCase.HeldInterrupted);
         SeventhAfterFusion(false, spent: true, test: FusionCase.Survivor, route: BystialCase.Live);
         SeventhAfterFusion(true, spent: true, route: BystialCase.Live);
         SeventhAfterFusion(false, spent: true, wall: true, route: BystialCase.Live);

@@ -1014,7 +1014,11 @@ namespace WindBot.Game.AI.Decks
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Lubellion)
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
                 && !usedBystials.Contains(CardId.Magnamhut) && !DefaultCheckWhetherCardIdIsNegated(CardId.Magnamhut)
-                && Searchable(CardId.Magnamhut) && CanBanishFromGrave() && Enemy.Graveyard.Any(LightOrDark);
+                && CanBanishFromGrave() && Enemy.Graveyard.Any(LightOrDark)
+                && (Hand(CardId.Magnamhut)
+                    ? Searchable(CardId.Druiswurm) && !usedBystials.Contains(CardId.Druiswurm)
+                        && !DefaultCheckWhetherCardIdIsNegated(CardId.Druiswurm)
+                    : Searchable(CardId.Magnamhut));
         }
 
         private bool CloudEffect()
@@ -1896,9 +1900,10 @@ namespace WindBot.Game.AI.Decks
                     && !(Grave(CardId.Seyfert) && Grave(CardId.Infinity) && CanBanishFromGrave()
                         && !DefaultCheckWhetherCardIdIsNegated(CardId.Seyfert)))
                     target = CardId.Infinity;
-                // With Infinity spent, a public opposing target can still
-                // turn Lubellion into Magnamhut and its End Phase search.
-                else if (target == CardId.Primal && CanRestartWithLubellion()
+                // Without an idle plan the old Primal target can disappear
+                // with the last Dragon Xyz. Check Lubellion before falling
+                // back to a second copy of the already spent Infinity.
+                else if ((target == CardId.Primal || target == 0) && CanRestartWithLubellion()
                     && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Deck && c.IsCode(CardId.Lubellion)))
                     target = CardId.Lubellion;
                 IList<ClientCard> result = Prefer(cards, min, max, target, CardId.Infinity, CardId.Seyfert, CardId.Lubellion, CardId.Cloud, CardId.Primal);
