@@ -8165,6 +8165,80 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private enum BoxRecruit
+    {
+        Fresh, Spent, Reversed, Negated, SpentKnight, NoKnight, NoSearch, DrollResolved, NewTurn
+    }
+
+    private void BoxAfterFisherman(BoxRecruit line)
+    {
+        _duel.Player = 1;
+        var box = Place(Box, CardLocation.SpellZone);
+        if (line != BoxRecruit.Fresh)
+        {
+            var first = FishermanRemoval(line == BoxRecruit.Negated);
+            if (line == BoxRecruit.NewTurn)
+            {
+                Bot.MonsterZone[first.Sequence] = null;
+                first.Location = CardLocation.Hand;
+                Bot.Hand.Add(first);
+                _ai.OnMove(first, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Hand);
+                _duel.Turn += 2;
+                _ai.OnNewTurn();
+                _ai.OnNewPhase();
+            }
+        }
+        if (line == BoxRecruit.SpentKnight)
+        {
+            Chain(Place(Knight, CardLocation.MonsterZone), Knight * 16 + 1);
+            End(true);
+        }
+        if (line == BoxRecruit.NoKnight)
+            while (Bot.HasInDeck(Knight)) Place(Knight, CardLocation.Grave);
+        if (line == BoxRecruit.NoSearch)
+            foreach (int id in new[] { Dark, Magic, Box, Robber, Sleepy, Dice })
+                while (Bot.HasInDeck(id)) Place(id, CardLocation.Grave);
+        if (line == BoxRecruit.DrollResolved)
+        {
+            Chain(Card(Droll, CardLocation.Grave, 1), Droll * 16);
+            End();
+        }
+
+        // Box has a counter. Exercise the coin branch that actually offers a Deck summon.
+        var wizard = Place(Wizard, CardLocation.MonsterZone, 1, 1);
+        Chain(wizard, Wizard * 16);
+        Check(_ai.OnSelectChain(new[] { box }, new[] { Box * 16 + 1 }, new bool[1], 0) == 0,
+            "chain Box to the opposing Wizard under " + line);
+        Chain(box, Box * 16 + 1);
+        _duel.CurrentChainInfo.Last().Targets.Add(wizard);
+        _duel.ChainTargets.Add(wizard);
+        _duel.SolvingChainIndex = 2;
+        Check(_ai.OnSelectOption(new[] { 61, 60 }) == 0, "announce an offered coin side for Box");
+        var fish = Card(Fisherman);
+        var knight = Card(Knight);
+        var offers = new List<ClientCard> { fish, Card(Rocket), Card(Jinzo) };
+        if (Bot.HasInDeck(Knight)) offers.Add(knight);
+        if (line == BoxRecruit.Reversed) offers.Reverse();
+        bool search = line == BoxRecruit.Spent || line == BoxRecruit.Reversed || line == BoxRecruit.Negated;
+        Check(Pick(HintMsg.SpSummon, offers.ToArray()) == (search ? knight : fish) && !_ai.HaveSelectedCards(),
+            "Box recruits " + (search ? "a fresh Knight" : "Fisherman") + " under " + line);
+        if (!search) return;
+        var summoned = Place(Knight, CardLocation.MonsterZone);
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        Check(_ai.OnSelectEffectYn(summoned, Knight * 16 + 1), "search after Box stops Wizard");
+        Chain(summoned, Knight * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        var pair = _ai.OnSelectCard(new[] { Card(Sleepy), Card(Robber), Card(Box), Card(Dark) },
+            1, 2, HintMsg.AddToHand, false);
+        Check(pair.Count == 2 && pair.Any(c => c.IsCode(Dark)) && pair.Any(c => c.IsCode(Robber)),
+            "Knight adds Dark and Graverobber after Box");
+        foreach (var card in pair) Place(card.Id, CardLocation.Hand);
+        Check(Pick(HintMsg.Discard, Bot.Hand.ToArray()).IsCode(Robber) && !_ai.HaveSelectedCards(),
+            "discard the added Graverobber and keep Dark");
+        End();
+    }
+
     private enum FishermanCost { Returning, Negated, Revived, Threatened, Disabled, Sole }
 
     private void ReturningFisherman(FishermanCost line)
@@ -8577,6 +8651,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NegatePanther);
         foreach (FishermanLine line in Enum.GetValues(typeof(FishermanLine)))
             new DarkTimeWizardChecks().PantherAfterFisherman(line);
+        foreach (BoxRecruit line in Enum.GetValues(typeof(BoxRecruit)))
+            new DarkTimeWizardChecks().BoxAfterFisherman(line);
         foreach (FishermanCost line in Enum.GetValues(typeof(FishermanCost)))
             new DarkTimeWizardChecks().ReturningFisherman(line);
         new DarkTimeWizardChecks().SleepyAfterRobber();

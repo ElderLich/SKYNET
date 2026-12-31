@@ -1492,6 +1492,15 @@ namespace WindBot.Game.AI.Decks
             return safe == null ? null : new[] { safe };
         }
 
+        private bool KnightAfterFisherman()
+        {
+            // A negated destruction still spends Fisherman's field effect.
+            return Duel.Player == 1 && _fishermanUsed && !_knightSearch
+                && DefaultCheckWhetherBotCanSearch() && !DefaultCheckWhetherCardIdIsNegated(CardId.Knight)
+                && !PendingEnemyLinks().Any(c => c.IsActivateCode(_CardId.LockBird))
+                && Bot.HasInDeck(CardId.Dark, CardId.Sleepy, CardId.LastTimeMagic, CardId.Robber, CardId.Box, CardId.Dice);
+        }
+
         private int[] Recruits()
         {
             if (Duel.Player == 1 && Enemy.GetMonsterCount() > 0)
@@ -1686,11 +1695,7 @@ namespace WindBot.Game.AI.Decks
                             && (c.Location == CardLocation.Hand || c.Location == CardLocation.Deck) && !c.IsDisabled());
                         if (fisherman != null) return new[] { fisherman };
                     }
-                    // A second Fisherman cannot destroy again this turn.
-                    if (hint == HintMsg.SpSummon && Duel.Player == 1 && _fishermanUsed && !_knightSearch
-                        && DefaultCheckWhetherBotCanSearch() && !DefaultCheckWhetherCardIdIsNegated(CardId.Knight)
-                        && !PendingEnemyLinks().Any(c => c.IsActivateCode(_CardId.LockBird))
-                        && Bot.HasInDeck(CardId.Dark, CardId.Sleepy, CardId.LastTimeMagic, CardId.Robber, CardId.Box, CardId.Dice)
+                    if (hint == HintMsg.SpSummon && KnightAfterFisherman()
                         && cards.Any(c => c.Controller == 0 && c.IsCode(CardId.Knight)))
                         return Prefer(cards, min, max, CardId.Knight);
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, Recruits());
@@ -1880,6 +1885,14 @@ namespace WindBot.Game.AI.Decks
                     }
                     break;
                 case CardId.Box:
+                    if (hint == HintMsg.SpSummon && min == 1 && max == 1 && !cancelable
+                        && Duel.GetCurrentSolvingChainInfo() != null && !Duel.IsCurrentSolvingChainNegated()
+                        && Enemy.GetMonsterCount() > 0 && KnightAfterFisherman())
+                    {
+                        var knight = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                            && c.IsCode(CardId.Knight));
+                        if (knight != null) return new[] { knight };
+                    }
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, Recruits());
                     break;
             }
