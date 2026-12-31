@@ -4206,6 +4206,145 @@ internal static class GMXChecks
             "Use the two distinct field Daneens and preserve ALLOS");
     }
 
+    private enum SpellNegate
+    {
+        Live, Reverse, NoMaterial, NoApplied, UsedApplied, NoComprex, LowLife, ProtectLink,
+        Disabled, Omitted, Spent, Dig746, FreshCopy, Redirect, AttackGain, NextTurn,
+        Resummoned, FaceDownReset, FaceUpChange, SetApplied, BlockedSet, BlockedHand,
+        AntiSpell, DisabledComprex, SpentComprex, Later
+    }
+
+    private static void ChangePosition(Fixture f, ClientCard card, CardPosition position)
+    {
+        int previous = card.Position;
+        card.Position = (int)position;
+        f.AI.OnPosChange(card, previous, card.Position);
+    }
+
+    private static void SelandeBeforeApplied(SpellNegate window)
+    {
+        // Case 726. Zombie Vampire and Hope Harbinger have equal ATK.
+        // Only the latter can prevent Applied from triggering COMPREX.
+        var f = window == SpellNegate.NextTurn ? new Fixture(1, 1) : new Fixture(2);
+        bool digLine = window == SpellNegate.Dig746;
+        f.Bot.LifePoints = digLine ? 7200 : window == SpellNegate.LowLife ? 3200 : 8000;
+        if (window == SpellNegate.BlockedHand || window == SpellNegate.BlockedSet)
+            ResolveImperm(f, 2, 1024);
+        var vampire = f.Enemy(1, 73082255);
+        var hope = f.Enemy(2, 63767246);
+        var squad = f.Enemy(3, C.Squad);
+        f.Enemy(2, 16528181, L.SpellZone);
+        vampire.RawOverlays.Add(11335209);
+        // The spell negate has no detach cost.
+        if (window != SpellNegate.NoMaterial)
+        {
+            hope.RawOverlays.Add(84941194);
+            hope.RawOverlays.Add(74725513);
+        }
+        if (window == SpellNegate.Disabled) f.Disable(hope);
+        if (window == SpellNegate.Redirect || window == SpellNegate.AttackGain)
+        {
+            // Isolate description routing. Neither of the other effects spends #0.
+            f.Resolve(hope, window == SpellNegate.Redirect ? 1 : 2);
+            f.End();
+        }
+        if (window == SpellNegate.Spent || digLine || window == SpellNegate.FreshCopy ||
+            window == SpellNegate.NextTurn || window == SpellNegate.Resummoned ||
+            window == SpellNegate.FaceDownReset || window == SpellNegate.FaceUpChange)
+        {
+            // Case 746. Negate Dig and attach it. The prior turn instead uses
+            // a public opposing Foolish Burial. The negate allows either player's Spell.
+            var spell = window == SpellNegate.NextTurn ? f.Enemy(4, 81439173, L.SpellZone) : f.Add(C.Dig, L.SpellZone, 2);
+            f.Link(spell);
+            f.Resolve(hope);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Duel.RemoveCard(L.SpellZone, spell, spell.Controller, spell.Sequence);
+            hope.RawOverlays.Add(spell.RawId);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            f.End();
+            if (window == SpellNegate.NextTurn) f.Turn(2, 0);
+            if (window == SpellNegate.Resummoned)
+            {
+                hope.RawOverlays.Clear();
+                f.Move(hope, L.Grave);
+                f.Move(hope, L.MonsterZone, 2);
+            }
+            if (window == SpellNegate.FaceDownReset)
+            {
+                ChangePosition(f, hope, CardPosition.FaceDownDefence);
+                ChangePosition(f, hope, CardPosition.FaceUpAttack);
+            }
+            if (window == SpellNegate.FaceUpChange)
+                ChangePosition(f, hope, CardPosition.FaceUpDefence);
+        }
+        if (window == SpellNegate.UsedApplied || digLine)
+        {
+            var spent = f.Add(C.Applied, L.SpellZone);
+            f.Resolve(spent);
+            f.End();
+            f.Move(spent, L.Grave);
+        }
+        if (window == SpellNegate.SetApplied || window == SpellNegate.BlockedSet)
+            f.Add(C.Applied, L.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        else if (window != SpellNegate.NoApplied && !digLine) f.Add(C.Applied, L.Hand);
+        if (window == SpellNegate.BlockedHand)
+        {
+            // The only free spell zone is the negated center column.
+            f.Add(C.Report, L.SpellZone, 0).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.InfiniteImpermanence, L.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.InfiniteImpermanence, L.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.CalledByTheGrave, L.SpellZone, 4).Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (window == SpellNegate.AntiSpell) f.Enemy(3, 58921041, L.SpellZone);
+        if (window == SpellNegate.Later) f.Turn(4, 0);
+        f.Add(C.Report, L.Hand);
+        var selande = f.Add(C.Selande, L.MonsterZone, digLine ? 1 : 2);
+        if (digLine)
+        {
+            f.Add(C.Report, L.Hand);
+            f.Add(C.Daneen, L.Hand);
+            f.Add(C.Partner, L.Hand);
+            f.Add(C.Allos, L.MonsterZone, 2);
+            f.Add(C.Partner, L.MonsterZone, 3);
+            f.Add(C.Misc, L.MonsterZone, 4);
+            f.Add(C.Wolf, L.MonsterZone, 6);
+        }
+        else
+        {
+            f.Add(C.Chairman, L.Hand);
+            f.Add(C.Selande, L.Hand);
+            var fusion = f.Add(window == SpellNegate.NoComprex ? C.Allos : C.Comprex, L.MonsterZone, 1);
+            if (fusion.IsCode(C.Comprex)) f.Observe(fusion, attack: 4100);
+            if (window == SpellNegate.DisabledComprex) f.Disable(fusion);
+            if (window == SpellNegate.SpentComprex)
+            {
+                f.Resolve(fusion);
+                f.Duel.NegatedChainIndexList.Add(1);
+                f.End();
+            }
+            if (window == SpellNegate.ProtectLink) f.Add(C.Masquerena, L.MonsterZone, 6);
+        }
+        var fresh = window == SpellNegate.FreshCopy ? f.Enemy(4, 63767246) : null;
+        bool activate = f.Activate(selande, 2);
+        f.Resolve(selande, 2);
+        f.Move(selande, L.Deck);
+        var offered = f.Bot.GetFaceupMonsters().Concat(new[] { vampire, hope, squad, fresh }.Where(c => c != null))
+            .Concat(f.Duel.Fields[1].GetSpells())
+            .Where(c => c != hope || window != SpellNegate.Omitted && window != SpellNegate.Disabled).ToArray();
+        if (window == SpellNegate.Reverse)
+        {
+            Array.Reverse(offered);
+            f.Observe(vampire, attack: 3200);
+        }
+        bool priority = window == SpellNegate.Live || window == SpellNegate.Reverse || window == SpellNegate.NoMaterial ||
+            window == SpellNegate.Redirect || window == SpellNegate.AttackGain || window == SpellNegate.NextTurn ||
+            window == SpellNegate.Resummoned || window == SpellNegate.FaceDownReset || window == SpellNegate.SetApplied;
+        var expected = fresh ?? (priority ? hope : vampire);
+        Check(activate && f.Pick(HintMsg.Disable, offered) == expected,
+            "Select Selande's negate before Applied, window " + window);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -4329,6 +4468,8 @@ internal static class GMXChecks
             EvolvedAfterApplied(window);
         foreach (FailedConversion window in Enum.GetValues(typeof(FailedConversion)))
             SelandeAfterFailedConversion(window);
+        foreach (SpellNegate window in Enum.GetValues(typeof(SpellNegate)))
+            SelandeBeforeApplied(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

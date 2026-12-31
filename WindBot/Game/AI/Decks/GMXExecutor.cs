@@ -49,6 +49,7 @@ namespace WindBot.Game.AI.Decks
             // Other card references
             public const int PrayersOfTheVoicelessVoice = 52472775; // Prayers of the Voiceless Voice
             public const int DynaMondo = 73898890; // Dyna Mondo
+            public const int HopeHarbinger = 63767246; // Number 38: Hope Harbinger Dragon Titanic Galaxy
         }
 
         private enum TargetPrompt { None, Squad, Allos, Destroy, Banish, Protect, Opponent, PrincessAlly, PrincessEnemy, Chairman }
@@ -72,6 +73,7 @@ namespace WindBot.Game.AI.Decks
         private bool directAttackBlocked;
         private ClientCard usedComprex;
         private ClientCard allosWithoutAttack;
+        private readonly HashSet<ClientCard> spentSpellNegates = new HashSet<ClientCard>();
         private ChainInfo fusionLink;
         private int fusionId;
         private readonly List<ClientCard> selectedMaterials = new List<ClientCard>();
@@ -474,13 +476,18 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private bool AppliedEffect()
+        private bool CanAttemptApplied(ClientCard spell)
         {
             // Lua checks the deck at activation but charges LP before checking
             // whether a Fusion can actually occupy a zone. Link off bodies first.
-            return Ready() && CanExcavate() && Util.GetBotAvailZonesFromExtraDeck(CardType.Fusion) != 0 &&
+            return CanExcavate() && Util.GetBotAvailZonesFromExtraDeck(CardType.Fusion) != 0 &&
                 !Bot.HasInMonstersZone(CardId.Princess, notDisabled: true, faceUp: true) &&
-                !DefaultCheckWhetherSpellActivateWillBeNegated(Card);
+                !DefaultCheckWhetherSpellActivateWillBeNegated(spell);
+        }
+
+        private bool AppliedEffect()
+        {
+            return Ready() && CanAttemptApplied(Card);
         }
 
         private bool CanLinkWithApplied()
@@ -819,6 +826,25 @@ namespace WindBot.Game.AI.Decks
             return Enemy.GetMonsterCount() > 0 && Enemy.GetMonsterCount() > Bot.GetMonsterCount() - 1 &&
                 !Bot.GetFaceupMonsters().Any(c => c != boss && !c.IsDisabled() && (c.IsCode(CardId.Dolkka) && c.HasXyzMaterial()
                     || c.IsCode(CardId.Velox, CardId.Masquerena)));
+        }
+
+        private bool LiveComprexClear()
+        {
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Comprex) && c != usedComprex &&
+                !DefaultCheckWhetherCardIsNegated(c) && CanClearWithComprex(c));
+        }
+
+        private ClientCard SpellNegateBeforeClear(IList<ClientCard> choices)
+        {
+            // Selande has returned to the Deck. Protect the excavation that
+            // triggers COMPREX instead of choosing by attack alone.
+            if (Duel.Turn != 2 || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || appliedActivated ||
+                !LiveComprexClear() || DefaultSpellMustSetFirst() ||
+                !Bot.Hand.Concat(Bot.GetSpells()).Any(c => c.IsCode(CardId.Applied) &&
+                    (c.Location == CardLocation.Hand || c.IsFacedown()) && !DefaultSpellWillBeNegated(c) &&
+                    CanAttemptApplied(c))) return null;
+            return choices.FirstOrDefault(c => c.Location == CardLocation.MonsterZone && c.IsCode(CardId.HopeHarbinger) &&
+                !DefaultCheckWhetherCardIsNegated(c) && !spentSpellNegates.Contains(c));
         }
 
         private bool VeloxTarget(ClientCard c)
@@ -1165,6 +1191,12 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             var link = Duel.GetCurrentSolvingChainInfo();
+            // Number 38's spell negate is once per copy and costs no material.
+            // Its attack redirect is a separate effect.
+            if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.HopeHarbinger) &&
+                link.ActivateDescription == Util.GetStringId(CardId.HopeHarbinger, 0) &&
+                link.ActivateLocation == CardLocation.MonsterZone && Enemy.GetFaceupMonsters().Contains(link.RelatedCard))
+                spentSpellNegates.Add(link.RelatedCard);
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Misc) &&
                 link.ActivateLocation == CardLocation.Hand && !Duel.IsCurrentSolvingChainNegated() &&
                 Hand(CardId.Misc) && CanSaveNormalWithMisc()) savedNormalWithMisc = true;
@@ -1182,6 +1214,7 @@ namespace WindBot.Game.AI.Decks
             directAttackBlocked = false;
             usedComprex = null;
             allosWithoutAttack = null;
+            spentSpellNegates.Clear();
             pendingMasquerena = null;
             ClearPrompts();
             base.OnNewTurn();
@@ -1231,10 +1264,17 @@ namespace WindBot.Game.AI.Decks
             base.OnChainEnd();
         }
 
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            if ((currentPosition & (int)CardPosition.FaceDown) != 0) spentSpellNegates.Remove(card);
+            base.OnPosChange(card, previousPosition, currentPosition);
+        }
+
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
         {
             if (card == usedComprex && currentLocation != (int)CardLocation.MonsterZone) usedComprex = null;
             if (card == allosWithoutAttack && currentLocation != (int)CardLocation.MonsterZone) allosWithoutAttack = null;
+            if (currentLocation != (int)CardLocation.MonsterZone) spentSpellNegates.Remove(card);
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
         }
 
@@ -1358,8 +1398,7 @@ namespace WindBot.Game.AI.Decks
             {
                 // The event has already been raised. Do not feed the planned
                 // wipe a new Fusion, but take it if the wipe is no longer live.
-                return !Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Comprex) && c != usedComprex &&
-                    !DefaultCheckWhetherCardIsNegated(c) && CanClearWithComprex(c));
+                return !LiveComprexClear();
             }
             return base.OnSelectYesNo(desc);
         }
@@ -1610,7 +1649,13 @@ namespace WindBot.Game.AI.Decks
             if (Duel.GetCurrentSolvingChainInfo() == null) return null;
             if (source == CardId.Selande)
             {
-                if (hint == HintMsg.Disable) return Threat(cards.Where(CanDisable).ToList(), min, max);
+                if (hint == HintMsg.Disable)
+                {
+                    var choices = cards.Where(CanDisable).ToList();
+                    var blocker = min == 1 && max == 1 ? SpellNegateBeforeClear(choices) : null;
+                    if (blocker != null) return new[] { blocker };
+                    return Threat(choices, min, max);
+                }
                 if (hint == HintMsg.SpSummon)
                 {
                     if (min <= 1 && max == 1 && NeedSecondDaneen())
