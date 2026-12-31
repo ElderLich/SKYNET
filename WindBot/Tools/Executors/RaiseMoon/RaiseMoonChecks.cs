@@ -1364,6 +1364,120 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void GradielleUnderHunter()
+    {
+        const int drain = 68937720, hunter = 4130270, ultimate = 23995346, oz = 27134689;
+        const int skull = 11901678, gaia = 66889139, tyrant = 11443677, squeeze = 47605577;
+        foreach (string state in new[] { "LIGHT", "EARTH", "changed Lapi", "DARK", "WIND", "changed attacker",
+            "effect", "Beasts", "weak", "too strong", "defense", "no Hunter", "disabled Hunter", "no Drain", "disabled Drain",
+            "extra Set", "extra attacker", "own Set", "third material", "other pair", "unoffered",
+            "disabled Gradielle", "no Iris", "no Photon", "rank lock", "search", "Main2" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(state == "rank lock" ? new[] { Lapi, squeeze } : new[] { Lapi });
+            duel.Turn = 2;
+            NextTurn();
+            string label = state + " reverse=" + reverse;
+            if (state == "rank lock")
+            {
+                duel.Phase = DuelPhase.Standby;
+                ai.OnNewPhase();
+                var watch = bot.Hand.Last();
+                Check("Reserve Squeeze before Hunter " + label, Offer(watch) &&
+                    ai.OnSelectOption(new[] { Desc(squeeze, 1), Desc(squeeze, 2) }) == 0);
+                Link(watch, 0);
+                Move(watch, CardLocation.Grave);
+                Finish();
+            }
+            duel.Phase = state == "Main2" ? DuelPhase.Main2 : DuelPhase.Main1;
+            ai.OnNewPhase();
+            if (state != "no Drain")
+            {
+                var trap = EnemyFieldCard(drain, CardLocation.SpellZone, 2);
+                if (state == "disabled Drain")
+                    Disable(trap);
+            }
+            var blocker = EnemyFieldCard(state == "no Hunter" ? 13974207 : hunter, CardLocation.MonsterZone, 1);
+            int id = state == "EARTH" || state == "changed Lapi" ? oz : state == "DARK" ? skull :
+                state == "WIND" ? gaia : state == "effect" ? tyrant : state == "Beasts" ? 7894706 :
+                state == "weak" ? 62397231 : ultimate;
+            var boss = EnemyFieldCard(id, CardLocation.MonsterZone, 2);
+            if (state == "defense")
+                boss.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "too strong")
+                typeof(ClientCard).GetProperty("Attack").SetValue(boss, 5300, null);
+            if (state == "changed attacker")
+                ObservedAttribute(boss, CardAttribute.Dark);
+            if (id == ultimate || id == oz || id == skull)
+            {
+                var grave = id == ultimate ? new[] { BlueEyes, BlueEyes, BlueEyes } :
+                    id == oz ? new[] { 42129512, 78613627 } : new[] { 70781052, 74677422 };
+                foreach (int material in grave)
+                    enemy.Graveyard.Add(Card(material, CardLocation.Grave, 1));
+            }
+            if (state == "extra Set")
+                EnemyFieldCard(0, CardLocation.SpellZone, 1);
+            if (state == "extra attacker")
+                EnemyFieldCard(Magician, CardLocation.MonsterZone, 3);
+            if (state == "own Set")
+                SetSpellAt(Card(Fallen, CardLocation.Deck), 0);
+            if (state == "disabled Gradielle")
+                Disable(Extra(Number76));
+            if (state == "no Iris" || state == "no Photon")
+                Dump(state == "no Iris" ? Iris : Photon);
+
+            var lapi = Monster(Lapi, 0);
+            var partner = Monster(state == "other pair" ? Carol : Cielo, 1);
+            lapi.Position = partner.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "changed Lapi")
+                ObservedAttribute(lapi, CardAttribute.Dark);
+            if (state == "third material")
+                Monster(Carol, 3);
+            if (state == "search")
+                Link(Card(RunickTip, CardLocation.SpellZone, 1), 0);
+            Link(lapi, 2, true);
+            if (state == "disabled Hunter")
+            {
+                Link(EnemyFieldCard(25789292, CardLocation.SpellZone, 1), null, true);
+                duel.CurrentChainInfo.Last().Targets.Add(blocker);
+                Disable(blocker);
+                ai.OnChainSolved(2);
+                duel.SolvingChainIndex = 1;
+            }
+
+            // Both controllers see the attacker's current Attribute. Lapi
+            // contributes its printed EARTH only after it becomes material.
+            var offers = bot.ExtraDeck.Where(c => c.IsCode(Bets, Jackpot) ||
+                state != "unoffered" && c.IsCode(Number76)).ToArray();
+            if (reverse)
+                Array.Reverse(offers);
+            int expected = state == "no Hunter" || state == "disabled Hunter" ? Jackpot :
+                state == "LIGHT" || state == "EARTH" || state == "changed Lapi" ? Number76 : Bets;
+            var chosen = Pick(HintMsg.SpSummon, offers);
+            Check("Lapi under Hunter and Mind Drain " + label, offers.Contains(chosen) && chosen.IsCode(expected));
+            if (expected != Number76)
+                continue;
+
+            // The material prompt follows chain end. There is no third
+            // option and no need to activate Gradielle before the battle.
+            Finish();
+            var pair = ai.OnSelectCard(reverse ? new[] { partner, lapi } : new[] { lapi, partner },
+                2, 2, HintMsg.XyzMaterial, false);
+            var pos = ai.OnSelectPosition(Number76, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+            Check("Defend with both required materials " + label, pair.Count == 2 && pair.Contains(lapi) &&
+                pair.Contains(partner) && pos == CardPosition.FaceUpDefence);
+            bot.ExtraDeck.Remove(chosen);
+            bot.MonsterZone[1] = null;
+            var shield = Monster(Number76, 0);
+            shield.Position = (int)pos;
+            shield.RawOverlays.AddRange(pair.Select(c => c.Id));
+            Check("Keep the matching Attributes through battle " + label, !Offer(shield));
+            NextTurn();
+            Check("Use the surviving Gradielle next turn " + label,
+                Summon(Iris) && Pick(HintMsg.XyzMaterial, shield) == shield);
+        }
+    }
+
     private static void ZeusRecovery()
     {
         // c90448279 distinguishes the free destruction trigger (2) from the
@@ -5361,6 +5475,7 @@ internal static class RaiseMoonChecks
         PhotonLine();
         HowlingBeforeArmor();
         ZeusAfterIrisfil();
+        GradielleUnderHunter();
         ZeusRecovery();
         FallenLine();
         FallenSetTiming();

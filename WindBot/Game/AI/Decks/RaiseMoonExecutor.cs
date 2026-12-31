@@ -3379,6 +3379,40 @@ namespace WindBot.Game.AI.Decks
                 c.IsFaceup() && c.HasType(CardType.Normal) && c.IsAttack() && c.Attack <= jackpot.Data.Defense);
         }
 
+        private bool ShieldAgainstHunter(IList<ClientCard> extra)
+        {
+            if (OwnTurn || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || !HandEffectsLocked ||
+                Duel.SolvingChainIndex != 1 || Duel.CurrentChainInfo.Count != 1 || Duel.IsCurrentSolvingChainNegated() ||
+                Bot.GetFieldCount() != 2 || Enemy.GetSpellCount() != 1 || Enemy.GetMonsterCount() != 2 || !ClimbAvailable())
+                return false;
+
+            ChainInfo link = Duel.CurrentChainInfo[0];
+            var pair = LevelSevens();
+            if (link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Lapi) || link.ActivateLocation != CardLocation.MonsterZone ||
+                link.ActivateDescription != Util.GetStringId(CardId.Lapi, 2) || pair.Count != 2 ||
+                !pair.Contains(link.RelatedCard) || !link.RelatedCard.IsCode(CardId.Lapi) ||
+                !pair.Any(c => c.IsCode(CardId.Cielo)) || pair.Any(c => c.Data == null))
+                return false;
+
+            ClientCard bets = extra.FirstOrDefault(c => c.IsCode(CardId.NoMoreBets));
+            ClientCard gradielle = extra.FirstOrDefault(c => c.IsCode(CardId.Gradielle));
+            if (bets == null || bets.Data == null || gradielle == null || gradielle.Data == null ||
+                gradielle.IsDisabled() || DefaultCheckWhetherCardIsNegated(gradielle))
+                return false;
+
+            // Hunter stops JACKPOT. Gradielle can survive without activating
+            // an effect, using the printed attributes of both forced materials.
+            var enemies = Enemy.GetFaceupMonsters();
+            if (!enemies.Any(c => c.IsCode(CardId.GBHunter) && !DefaultCheckWhetherCardIsNegated(c)))
+                return false;
+            int attributes = gradielle.Data.Attribute;
+            foreach (ClientCard material in pair)
+                attributes |= material.Data.Attribute;
+            return enemies.Any(c => c.IsAttack() && c.Data != null && !c.HasType(CardType.Effect) &&
+                !c.HasOriginalType(CardType.Effect) && c.Attack > bets.Data.Defense && c.Attack < 5300 &&
+                (c.Attribute & attributes) != 0);
+        }
+
         private bool HasJackpotReturnOnBeasts(IList<ClientCard> extra)
         {
             if (!_stockMoon || HasJackpot || (_drawUses & Bit(CardId.Jackpot)) != 0 ||
@@ -3415,6 +3449,8 @@ namespace WindBot.Game.AI.Decks
             if (lights && canBets && needBets && Duel.SolvingChainIndex == 1 &&
                 Duel.CurrentChainInfo.Count == 1 && ShieldAgainstOphion(extra))
                 order.Add(CardId.Jackpot);
+            if (!lights && canBets && ShieldAgainstHunter(extra))
+                order.Add(CardId.Gradielle);
             if (canBets && needBets)
                 order.Add(CardId.NoMoreBets);
             if (!lights && Enemy.GetMonsterCount() >= 3)
