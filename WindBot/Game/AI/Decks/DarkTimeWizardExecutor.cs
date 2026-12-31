@@ -86,6 +86,7 @@ namespace WindBot.Game.AI.Decks
         private bool _fishermanUsed;
         private bool _normalUsed;
         private bool _queenSummoned;
+        private bool _guardianNegateUsed;
         private ClientCard _returningFisherman;
         private ChainInfo _fusionLink;
         private int _fusionId;
@@ -247,6 +248,7 @@ namespace WindBot.Game.AI.Decks
             _searched = _returnDark = _flipped = _knightSearch = _rocketUsed = _robberSetUsed = _deploymentUsed = false;
             _knightHandUsed = _rolledPanther = _pantherReleased = _normalUsed = _queenSummoned = false;
             _lastGraveUsed = false;
+            _guardianNegateUsed = false;
             _fishermanHandUsed = _fishermanUsed = false;
             _returningFisherman = null;
             _fusionLink = null;
@@ -392,6 +394,31 @@ namespace WindBot.Game.AI.Decks
                 && !Hand(CardId.RedEyes) && !Field(CardId.RedEyes) && Bot.Hand.Concat(Bot.GetMonsters()).Any(MentionsDark);
         }
 
+        private bool SaveLastForGuardian()
+        {
+            // Let S:P banish Queen if two other partners remain. Last can
+            // take Guardian itself once the opponent enters battle.
+            if (!_guardianNegateUsed || Duel.Player != 1 || Duel.Phase != DuelPhase.Main1
+                || Duel.CurrentChainInfo.Count != 1 || Duel.SolvingChainIndex != 0 || Duel.NegatedChainIndexList.Contains(1)
+                || Card.Location != CardLocation.SpellZone || !Card.IsFacedown() || !Bot.SpellZone.Contains(Card)
+                || Bot.SpellZone.Any(c => c != null && c != Card && c.IsFacedown() && c.IsCode(CardId.LastTimeMagic))
+                || !Bot.HasInExtra(CardId.Exceed) || DefaultCheckWhetherCardIdIsNegated(CardId.Exceed)) return false;
+
+            var banish = Duel.CurrentChainInfo[0];
+            if (banish.ActivatePlayer != 1 || banish.ActivateLocation != CardLocation.MonsterZone
+                || !banish.IsActivateCode((int)Enums.Floodgate.SPLittleKnight)
+                || banish.ActivateDescription != Util.GetStringId(banish.ActivateId, 0)
+                || banish.Targets.Count != 1) return false;
+
+            var queen = banish.Targets[0];
+            var allies = Bot.GetFaceupMonsters();
+            return allies.Contains(queen) && queen.IsCode(CardId.Queen) && !queen.IsDisabled()
+                && allies.Where(c => c != queen && !c.IsDisabled() && MentionsDark(c)
+                    && !c.IsCode(CardId.Queen, CardId.Exceed) && !ThreatenedMaterial(c)).Distinct().Count() >= 2
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode((int)Enums.Floodgate.SkullGuardianProtectorOfTheVoicelessVoice)
+                    && c.IsAttack() && !c.IsDisabled() && c.Attack > NamedCard.Get(CardId.Exceed).Attack);
+        }
+
         private bool UseLastTimeMagic()
         {
             if (!Ready()) return false;
@@ -435,7 +462,8 @@ namespace WindBot.Game.AI.Decks
             // Quick-Play for a later Exceed or to save a targeted material.
             bool saveMaterial = Respond() && Bot.GetMonsters().Any(c => SpendForQueen(c) && ThreatenedMaterial(c));
             if (count < 2) return false;
-            if (saveSpell || saveMaterial) return true;
+            if (saveSpell) return true;
+            if (saveMaterial) return !SaveLastForGuardian();
             // With a spare Last, fuse two Sheep now and roll the spent copy.
             // A low roll still leaves the other copy for their Battle Phase.
             if (main && CurrentTiming == -1 && Duel.CurrentChain.Count == 0 && Card.Location == CardLocation.Hand
@@ -938,6 +966,12 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            // The once-per-turn negate is spent on use, independently of the search.
+            if (link != null && chainIndex == Duel.SolvingChainIndex && link.ActivatePlayer == 1
+                && link.ActivateLocation == CardLocation.MonsterZone
+                && link.IsActivateCode((int)Enums.Floodgate.SkullGuardianProtectorOfTheVoicelessVoice)
+                && link.ActivateDescription == Util.GetStringId(link.ActivateId, 1))
+                _guardianNegateUsed = true;
             if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.SpellZone
                 && link.IsActivateCode(CardId.ThreateningRoar, CardId.Waboku) && !Duel.IsCurrentSolvingChainNegated())
                 enemyResolvedEffectIdList.Add(link.ActivateId);

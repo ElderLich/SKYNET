@@ -1678,6 +1678,144 @@ internal sealed class DarkTimeWizardChecks
             "set the dormant Quick-Play for the next opposing Battle Phase");
     }
 
+    private enum SaveLast
+    {
+        Battle, Reversed, KnightRemoved, SearchOnly, SolePartner, ThreatenedSpell, Main2,
+        NewTurn, NoExceed, SecondSet, WeakerGuardian
+    }
+
+    private void LastAgainstLittleKnight(SaveLast line)
+    {
+        const int guardian = 10774240, lo = 25801745, littleKnight = 29301450;
+        _duel.Player = 1;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var magic = Covered(Magic, 2);
+        var knight = Place(Knight, CardLocation.MonsterZone, 1);
+        var queen = Place(Queen, CardLocation.MonsterZone, 2);
+        var rocket = line == SaveLast.SolePartner ? null : Place(Rocket, CardLocation.MonsterZone, 3);
+        var fish = Place(Fisherman, CardLocation.Grave);
+        Place(Robber, CardLocation.Grave, 1);
+        var boss = Place(guardian, CardLocation.MonsterZone, 2, 1);
+        Set(boss, "Attack", 4100);
+        Chain(boss, guardian * 16);
+        var prayer = Place(lo, CardLocation.Grave, 0, 1);
+        Chain(prayer);
+        Move958(prayer, CardLocation.MonsterZone, 1);
+        End();
+
+        // spare0 #69. The earlier search is separate from the negate above Fisherman at CL5.
+        if (line != SaveLast.SearchOnly)
+        {
+            var trap = Place(10045474, CardLocation.SpellZone, 1);
+            var second = Place(Fisherman, CardLocation.Hand);
+            Chain(prayer);
+            Chain(trap);
+            _duel.CurrentChainInfo.Last().Targets.Add(prayer);
+            _duel.ChainTargets.Add(prayer);
+            Chain(Card(0, CardLocation.Hand, 1), -1);
+            Chain(second, Fisherman * 16);
+            Chain(boss, guardian * 16 + 1);
+            _duel.NegatedChainIndexList.Add(2);
+            _duel.NegatedChainIndexList.Add(4);
+            Move958(second, CardLocation.Grave);
+            End();
+            Move958(trap, CardLocation.Grave);
+        }
+        if (line == SaveLast.NewTurn)
+        {
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        if (line == SaveLast.Main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        if (line == SaveLast.NoExceed)
+            foreach (var card in Bot.ExtraDeck.Where(c => c.IsCode(Exceed)).ToList()) Bot.ExtraDeck.Remove(card);
+        if (line == SaveLast.SecondSet) Covered(Magic, 4);
+        if (line == SaveLast.WeakerGuardian) Set(boss, "Attack", 2050);
+        Place(98477480, CardLocation.SpellZone, 2, 1);
+        var link = Place(littleKnight, CardLocation.MonsterZone, 6, 1);
+        link.LastLocation = CardLocation.Extra;
+        link.IsSpecialSummoned = true;
+        Chain(link, littleKnight * 16);
+        var target = line == SaveLast.ThreatenedSpell ? magic : queen;
+        _duel.CurrentChainInfo.Last().Targets.Add(target);
+        _duel.ChainTargets.Add(target);
+        _duel.LastChainTargets.Add(target);
+        _duel.ChainTargetOnly.Add(target);
+        bool save = line == SaveLast.Battle || line == SaveLast.Reversed || line == SaveLast.KnightRemoved;
+        Check(_ai.OnSelectChain(new[] { magic }, new[] { Magic * 16 }, new bool[1], 0) == (save ? -1 : 0)
+            && !_ai.HaveSelectedCards(), "save Last for Guardian over the S:P rescue only under " + line);
+        if (!save)
+        {
+            if (line != SaveLast.SolePartner) return;
+            magic.Position = (int)CardPosition.FaceUpAttack;
+            Chain(magic, Magic * 16);
+            _duel.SolvingChainIndex = 2;
+            Check(Pick(HintMsg.SpSummon, Bot.ExtraDeck.First(c => c.IsCode(Queen))).IsCode(Queen)
+                && Pick(HintMsg.FusionMaterial, knight, queen) == queen && Pick(HintMsg.FusionMaterial, knight) == knight,
+                "rescue the targeted Queen with a sole partner");
+            return;
+        }
+
+        Move958(queen, CardLocation.Removed);
+        End();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        Check(magic.IsFacedown() && _ai.OnSelectChain(new[] { magic }, new[] { Magic * 16 }, new bool[1], 8) == 0,
+            "use the original set Last at Battle Start under " + line);
+        magic.Position = (int)CardPosition.FaceUpAttack;
+        Chain(magic, Magic * 16);
+        bool removed = line == SaveLast.KnightRemoved;
+        if (removed)
+        {
+            // S:P can still remove itself and Knight in response to Last.
+            Chain(link, littleKnight * 16 + 1);
+            foreach (var card in new[] { link, knight })
+            {
+                _duel.CurrentChainInfo.Last().Targets.Add(card);
+                _duel.ChainTargets.Add(card);
+                Move958(card, CardLocation.Removed);
+            }
+        }
+        _duel.SolvingChainIndex = 1;
+        var exceed = Bot.ExtraDeck.First(c => c.IsCode(Exceed));
+        var fusions = removed ? new[] { exceed } : new[] { Bot.ExtraDeck.First(c => c.IsCode(Queen)), exceed };
+        var materials = removed ? new[] { rocket, prayer, boss } : new[] { prayer, boss, link, knight, rocket };
+        if (line == SaveLast.Reversed)
+        {
+            Array.Reverse(fusions);
+            Array.Reverse(materials);
+        }
+        var partners = removed ? new[] { rocket } : new[] { rocket, knight };
+        var paid = removed ? rocket : knight;
+        Check(Pick(HintMsg.SpSummon, fusions) == exceed && Pick(HintMsg.FusionMaterial, materials) == boss
+            && Pick(HintMsg.FusionMaterial, partners) == paid && !_ai.HaveSelectedCards(),
+            "make Exceed with Guardian and an offered survivor under " + line);
+        Move958(boss, CardLocation.Grave);
+        Move958(paid, CardLocation.Grave);
+        Move958(exceed, CardLocation.MonsterZone, 2);
+        SpecialSummon(exceed);
+        End();
+        Move958(magic, CardLocation.Grave);
+        Check(_ai.OnSelectEffectYn(exceed, Exceed * 16), "revive after Guardian leaves the field");
+        Chain(exceed, Exceed * 16);
+        _duel.SolvingChainIndex = 1;
+        var choices = Bot.Graveyard.Where(c => c.IsMonster()).Reverse().ToArray();
+        var revived = Pick(HintMsg.SpSummon, choices);
+        Check(choices.Contains(revived) && revived.IsCode(Fisherman) && choices.Contains(fish),
+            "recover Fisherman while Lo remains without Ritual protection");
+        Move958(revived, CardLocation.MonsterZone, 1);
+        SpecialSummon(revived);
+        End();
+        FishermanTarget(revived, removed ? prayer : link, line.ToString(),
+            removed ? new[] { prayer } : new[] { prayer, link });
+    }
+
     private void DisruptedBattleFusion(bool fallback)
     {
         _duel.Player = 1;
@@ -8690,6 +8828,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().WizardBattleWindow(DuelPhase.Main1, false);
         new DarkTimeWizardChecks().WizardBattleWindow(DuelPhase.Main1, true);
         new DarkTimeWizardChecks().BattleFusion();
+        foreach (SaveLast line in Enum.GetValues(typeof(SaveLast)))
+            new DarkTimeWizardChecks().LastAgainstLittleKnight(line);
         new DarkTimeWizardChecks().DiceSearch();
         new DarkTimeWizardChecks().DiceRecovery();
         new DarkTimeWizardChecks().FusionBoundaries();
