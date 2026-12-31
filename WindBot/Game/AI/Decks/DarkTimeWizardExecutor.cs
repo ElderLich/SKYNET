@@ -119,7 +119,9 @@ namespace WindBot.Game.AI.Decks
                 || Bot.GetMonsterCount() != 0);
             AddExecutor(ExecutorType.SpSummon, CardId.Queen, ContactQueen);
             AddExecutor(ExecutorType.Summon, CardId.Rocket, () => !Field(CardId.Rocket));
-            AddExecutor(ExecutorType.Summon, CardId.Fisherman, () => !Field(CardId.Panther) && !Field(CardId.Rocket) && !Field(CardId.Knight));
+            AddExecutor(ExecutorType.Summon, CardId.Fisherman, () => (!Field(CardId.Panther) && !Field(CardId.Rocket)
+                && !Field(CardId.Knight)) || (Field(CardId.Rocket) && CanRecoverBattleLast() && Bot.HasInExtra(CardId.Queen)
+                    && !DefaultCheckWhetherCardIdIsNegated(CardId.Queen)));
             AddExecutor(ExecutorType.Summon, CardId.Knight, () => Field(CardId.Wizard) && !_knightSearch);
             AddExecutor(ExecutorType.Summon, CardId.Wizard, () => Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
                 && Duel.Turn > 1 && Duel.MainPhase.CanBattlePhase && Enemy.GetMonsterCount() == 0
@@ -387,6 +389,21 @@ namespace WindBot.Game.AI.Decks
                 && (releaseRocket || Bot.Hand.Any(other => other != c && other.IsMonster())));
         }
 
+        private bool PostBattleExceed()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main2 && _rocketUsed
+                && Bot.GetMonsterCount() == 1 && Enemy.GetMonsterCount() == 0
+                && Hand(CardId.RedEyes) && Hand(CardId.Jinzo) && Bot.HasInExtra(CardId.Exceed)
+                && !ActiveSpellLock() && !DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic);
+        }
+
+        private bool CanRecoverBattleLast()
+        {
+            return PostBattleExceed() && Bot.GetSpellCountWithoutField() < 5
+                && !Bot.HasInHandOrInSpellZone(CardId.LastTimeMagic)
+                && Bot.Banished.Any(c => c.IsFaceup() && c.IsCode(CardId.LastTimeMagic));
+        }
+
         private IList<ClientCard> SelectFusion(IList<ClientCard> cards, int min, int max)
         {
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
@@ -411,9 +428,16 @@ namespace WindBot.Game.AI.Decks
                 if (choices.Count == 0 || (MentionsDark(choices[0]) && !own.Any(MentionsDark)))
                     choices.AddRange(own.Where(c => c.CurrentCode == CardId.RedEyes).Take(1));
                 if (choices.Count < 2)
-                    choices.AddRange(own.Where(MentionsDark).Except(choices).OrderBy(MaterialCost)
+                {
+                    // Exceed can revive Jinzo. Keep Fisherman for their turn.
+                    bool keepFisherman = PostBattleExceed() && Field(CardId.Queen) && Grave(CardId.Rocket)
+                        && own.Any(c => c.Location == CardLocation.Hand && c.IsCode(CardId.Jinzo));
+                    choices.AddRange(own.Where(MentionsDark).Except(choices)
+                        .OrderBy(c => keepFisherman && c.Location == CardLocation.Hand && c.IsCode(CardId.Fisherman)
+                            && !ThreatenedMaterial(c) ? 4 : MaterialCost(c))
                         .ThenBy(c => c == _returningFisherman && c.IsFaceup())
                         .ThenByDescending(c => c.Location == CardLocation.Hand).Take(1));
+                }
             }
             else
                 choices.AddRange(own.Where(QueenMaterial).OrderBy(MaterialCost));
@@ -468,6 +492,12 @@ namespace WindBot.Game.AI.Decks
                 int defense = Bot.HasInHandOrInSpellZone(CardId.Robber) ? CardId.Fisherman : CardId.Robber;
                 order = new[] { CardId.Dark, CardId.LastTimeMagic, defense }.Concat(order).Distinct().ToArray();
             }
+            // After Rocket attacks, contact Queen with the normal-summoned
+            // Fisherman and recover both the interruption and the banished spell.
+            if (CanRecoverBattleLast() && Field(CardId.Queen) && Grave(CardId.Rocket)
+                && offered.Any(c => c.Location == CardLocation.Removed && c.IsCode(CardId.LastTimeMagic))
+                && offered.Any(c => c.Location == CardLocation.Grave && c.IsCode(CardId.Fisherman)))
+                order = new[] { CardId.LastTimeMagic, CardId.Fisherman }.Concat(order).Distinct().ToArray();
             var picks = offered.Where(c => order.Contains(c.Id)).OrderBy(c => Array.IndexOf(order, c.Id))
                 .ThenByDescending(c => c.Location == CardLocation.Removed).GroupBy(c => c.Id).Select(g => g.First())
                 .Take(Math.Min(2, max)).ToList();

@@ -3634,6 +3634,117 @@ internal sealed class DarkTimeWizardChecks
             "keep two Sheep for Queen after Deployment supplies Red-Eyes");
     }
 
+    private enum BattleContact
+    {
+        Live, Main1, MissingLast, HiddenLast, NoQueen, NoExceed, NoDragon, NoJinzo,
+        FreshRocket, EnemyMonster, SpellLock, LockOnQueen
+    }
+
+    private void ContactAfterRocketBattle(BattleContact line)
+    {
+        // S_758797556 #75. Rocket attacked and found Fisherman. The phase change clears Attacked.
+        bool spent = line != BattleContact.FreshRocket;
+        var rocket = Place(Rocket, spent ? CardLocation.Hand : CardLocation.MonsterZone);
+        if (spent) Chain(rocket, Rocket * 16);
+        bool rolled = line != BattleContact.MissingLast && line != BattleContact.HiddenLast;
+        var sleepy = Place(Sleepy, CardLocation.Grave);
+        var magic = rolled ? Place(Magic, CardLocation.Grave) : null;
+        if (spent)
+        {
+            Bot.Hand.Remove(rocket);
+            rocket.Location = CardLocation.MonsterZone;
+            Bot.MonsterZone[0] = rocket;
+            SpecialSummon(rocket);
+            End();
+        }
+        if (rolled)
+        {
+            BanishMagic(magic);
+            End(); // Low roll, no add.
+        }
+        if (line == BattleContact.HiddenLast)
+        {
+            var hidden = Place(Magic, CardLocation.Removed);
+            hidden.Position = (int)CardPosition.FaceDownDefence;
+            Bot.Banished.Add(hidden);
+        }
+        var dragon = line == BattleContact.NoDragon ? null : Place(RedEyes, CardLocation.Hand);
+        var jinzo = line == BattleContact.NoJinzo ? null : Place(Jinzo, CardLocation.Hand);
+        var fish = Place(Fisherman, CardLocation.Hand);
+        Place(24224830, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (line == BattleContact.EnemyMonster) Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        if (line == BattleContact.SpellLock) Place(AntiSpell, CardLocation.SpellZone, 0, 1);
+        if (line == BattleContact.NoQueen || line == BattleContact.NoExceed)
+        {
+            int id = line == BattleContact.NoQueen ? Queen : Exceed;
+            foreach (var fusion in Bot.ExtraDeck.Where(c => c.Id == id).ToList()) Bot.ExtraDeck.Remove(fusion);
+        }
+        _duel.Phase = line == BattleContact.Main1 ? DuelPhase.Main1 : DuelPhase.Main2;
+        _ai.OnNewPhase();
+        var main = OpeningMenu();
+        main.CanBattlePhase = line == BattleContact.Main1;
+        main.SummonableCards.Add(fish);
+        bool recover = line == BattleContact.Live || line == BattleContact.LockOnQueen;
+        Check((_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon) == recover,
+            "normal summon Fisherman only with a live post-battle Last recovery for " + line);
+        if (!recover) return;
+
+        Bot.Hand.Remove(fish);
+        fish.Location = CardLocation.MonsterZone;
+        fish.Sequence = 1;
+        Bot.MonsterZone[1] = fish;
+        NormalSummon(fish);
+        main = OpeningMenu();
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon
+            && Pick(HintMsg.FusionMaterial, rocket, fish) == fish && Pick(HintMsg.FusionMaterial, rocket) == rocket,
+            "contact Queen with Fisherman and spent Rocket after battle");
+        _ai.CleanSelectMaterials();
+        foreach (var material in new[] { fish, rocket })
+        {
+            Bot.MonsterZone[material.Sequence] = null;
+            material.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(material);
+            _ai.OnMove(material, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        }
+        var queen = Place(Queen, CardLocation.MonsterZone);
+        SpecialSummon(queen);
+        Chain(queen, Queen * 16);
+        if (line == BattleContact.LockOnQueen) Chain(Place(AntiSpell, CardLocation.SpellZone, 0, 1));
+        _duel.SolvingChainIndex = 1;
+        var pair = _ai.OnSelectCard(new[] { rocket, sleepy, fish, magic }, 1, 2, HintMsg.AddToHand, false);
+        if (line == BattleContact.LockOnQueen)
+        {
+            Check(pair.Contains(rocket) && pair.Contains(magic), "keep ordinary Queen recovery after Anti-Spell resolves above it");
+            End();
+            return;
+        }
+        Check(pair.Count == 2 && pair.Contains(magic) && pair.Contains(fish),
+            "recover face-up banished Last and Fisherman over spent Rocket and Sleepy");
+        foreach (var card in pair)
+        {
+            Bot.Graveyard.Remove(card);
+            Bot.Banished.Remove(card);
+            card.Location = CardLocation.Hand;
+            Bot.Hand.Add(card);
+        }
+        End();
+        Check(_ai.OnSelectIdleCmd(OpeningMenu(magic)).Action == MainPhaseAction.MainAction.Activate,
+            "use recovered Last for Exceed in Main Phase 2");
+        Bot.Hand.Remove(magic);
+        magic.Location = CardLocation.SpellZone;
+        magic.Sequence = 1;
+        Bot.SpellZone[1] = magic;
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = 1;
+        var exceed = Bot.ExtraDeck.First(c => c.Id == Exceed);
+        Check(Pick(HintMsg.SpSummon, exceed) == exceed
+            && Pick(HintMsg.FusionMaterial, fish, queen, jinzo, dragon) == dragon
+            && Pick(HintMsg.FusionMaterial, fish, queen, jinzo) == jinzo,
+            "fuse Red-Eyes with Jinzo for Exceed and keep Fisherman for their turn");
+        End();
+    }
+
     private ClientCard FishermanRemoval(bool negated)
     {
         var fisherman = Place(Fisherman, CardLocation.MonsterZone, 3);
@@ -4133,6 +4244,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().RollAfterHandKnight(line);
         foreach (LostKnight line in Enum.GetValues(typeof(LostKnight)))
             new DarkTimeWizardChecks().DarkAfterLostKnight(line);
+        foreach (BattleContact line in Enum.GetValues(typeof(BattleContact)))
+            new DarkTimeWizardChecks().ContactAfterRocketBattle(line);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);
