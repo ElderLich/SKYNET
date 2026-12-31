@@ -801,6 +801,274 @@ internal sealed class DarkTimeWizardChecks
                 "preserve the existing phase choice after Queen under " + line);
     }
 
+    private enum CrypterLine
+    {
+        Arena, Native, Charged, DisabledBow, NoBow, NoFuel, CoveredFuel, Unrelated, NoCrypter,
+        DisabledCrypter, NoLast, LastNotOffered, NoPantherOffer, NoFisherman, SpentFisherman,
+        FreshKnight, FreshRocket, Body, Clear, Alone
+    }
+
+    private void RefreshHand(params int[] ids)
+    {
+        // OnShuffleHand reuses the slots. Refresh the card queries before the next menu.
+        for (int i = 0; i < ids.Length; i++)
+        {
+            var c = Bot.Hand[i];
+            c.SetId(ids[i]);
+            foreach (string field in new[] { "Type", "Level", "Attribute", "Attack", "Defense" })
+                Set(c, field, (int)typeof(NamedCard).GetProperty(field).GetValue(c.Data));
+        }
+    }
+
+    private void PantherBeforeWizard(CrypterLine line)
+    {
+        // S_226029804 #57-65 and malP #29-37. Both hand effects failed and the field search is fresh.
+        bool arena = line == CrypterLine.Arena;
+        bool native = line == CrypterLine.Native;
+        Enemy.LifePoints = arena ? 9300 : 6200;
+        if (arena)
+        {
+            Chain(Card(23434538, CardLocation.Hand, 1));
+            End();
+            Place(69272449, CardLocation.MonsterZone, 0, 1);
+            Place(95454996, CardLocation.MonsterZone, 1, 1);
+            Set(Place(39138610, CardLocation.MonsterZone, 3, 1), "Attack", 2800);
+            Place(68059897, CardLocation.MonsterZone, 4, 1);
+            Place(0, CardLocation.SpellZone, 4, 1);
+            foreach (int id in new[] { 20938824, 73628505, 59859086, 30118811, 96676583, 3723262, 23434538, 20726052 })
+                Place(id, CardLocation.Grave, Enemy.Graveyard.Count, 1);
+            Enemy.Banished.Add(Card(30342076, CardLocation.Removed, 1));
+            Enemy.Banished.Add(Card(32061192, CardLocation.Removed, 1));
+        }
+        else Place(75500286, CardLocation.Grave, 0, 1); // Gold Sarcophagus keeps Robber legally available.
+        var bow = Place(4280258, CardLocation.MonsterZone, 6, 1);
+        Set(bow, "Attack", 1600);
+        var crypter = Place(21848500, CardLocation.MonsterZone, arena ? 2 : 3, 1);
+        Place(0, CardLocation.SpellZone, 2, 1);
+        Place(68337209, CardLocation.SpellZone, 5, 1).Position = (int)CardPosition.FaceUp;
+        int banished = line == CrypterLine.CoveredFuel ? 0 : line == CrypterLine.Unrelated ? 30342076 : 93453053;
+        var fuel = Card(banished, CardLocation.Removed, 1);
+        fuel.Sequence = Enemy.Banished.Count;
+        if (line != CrypterLine.NoFuel) Enemy.Banished.Add(fuel);
+
+        var h = Bot.Hand;
+        foreach (int id in new[] { Knight, Fisherman, Magic, Rocket, Panther, Wizard })
+            Place(id, CardLocation.Hand, h.Count);
+        if (arena || native)
+        {
+            var opening = RocketMenu(new[] { h[0], h[3], h[2] }, h[1], h[3], h[4], h[5]);
+            var first = _ai.OnSelectIdleCmd(opening);
+            Check(first.Action == MainPhaseAction.MainAction.Activate && opening.ActivableCards[first.Index] == h[0],
+                "try Knight before Rocket under " + line);
+        }
+        if (line != CrypterLine.FreshKnight)
+        {
+            Chain(h[0], Knight * 16);
+            if (arena || native)
+                Check(Pick(HintMsg.Confirm, h[1], h[2], h[3], h[4]) == h[3], "reveal Rocket under " + line);
+            if (arena) RefreshHand(Rocket, Knight, Magic, Panther, Fisherman, Wizard);
+            if (native) RefreshHand(Knight, Magic, Fisherman, Rocket, Panther, Wizard);
+            Chain(bow, 4280258 * 16);
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+        }
+        Set(bow, "Attack", 800);
+        if (native) RefreshHand(Panther, Fisherman, Rocket, Magic, Wizard, Knight);
+        else RefreshHand(Wizard, Magic, Fisherman, Panther, Knight, Rocket);
+        var rocket = h.Single(c => c.IsCode(Rocket));
+        if (arena || native)
+        {
+            var follow = RocketMenu(new[] { rocket, h.Single(c => c.IsCode(Magic)) },
+                h.Where(c => c.IsMonster() && c.Id != Knight).ToArray());
+            var second = _ai.OnSelectIdleCmd(follow);
+            Check(second.Action == MainPhaseAction.MainAction.Activate && follow.ActivableCards[second.Index] == rocket,
+                "spend Rocket into the last 800 ATK under " + line);
+        }
+        if (line != CrypterLine.FreshRocket)
+        {
+            Chain(rocket, Rocket * 16);
+            if (arena || native)
+            {
+                var ids = new[] { Robber, Robber, Box, Box, Magic, Magic, Dice, Dice, Dark, Dark, Dark, Sleepy, Sleepy, Sleepy };
+                Check(Pick(HintMsg.ToGrave, ids.Select(id => Card(id)).ToArray()).IsCode(Robber),
+                    "send Robber before the second negation under " + line);
+            }
+            Chain(bow, 4280258 * 16);
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+        }
+        var robber = Place(Robber, CardLocation.Grave);
+        Set(bow, "Attack", line == CrypterLine.Charged ? 800 : 0);
+        if (line == CrypterLine.DisabledBow) Set(bow, "Disabled", 1);
+        if (line == CrypterLine.NoBow) Enemy.MonsterZone[6] = null;
+        if (line == CrypterLine.DisabledCrypter) Set(crypter, "Disabled", 1);
+        if (line == CrypterLine.NoCrypter) Enemy.MonsterZone[crypter.Sequence] = null;
+        if (line == CrypterLine.Body) Place(Fisherman, CardLocation.MonsterZone, 1);
+        if (line == CrypterLine.Clear)
+        {
+            Array.Clear(Enemy.MonsterZone, 0, Enemy.MonsterZone.Length);
+            Array.Clear(Enemy.SpellZone, 0, Enemy.SpellZone.Length);
+        }
+        if (arena) RefreshHand(Magic, Knight, Wizard, Panther, Fisherman, Rocket);
+        else RefreshHand(Panther, Wizard, line == CrypterLine.NoFisherman ? Jinzo : Fisherman,
+            Knight, Rocket, line == CrypterLine.NoLast ? RedEyes : Magic);
+        var panther = h.Single(c => c.IsCode(Panther));
+        var wizard = h.Single(c => c.IsCode(Wizard));
+        var last = h.FirstOrDefault(c => c.IsCode(Magic));
+        if (line == CrypterLine.SpentFisherman)
+        {
+            Chain(h.Single(c => c.IsCode(Fisherman)), Fisherman * 16);
+            End(true);
+        }
+        if (line == CrypterLine.Alone)
+        {
+            foreach (var c in h.Where(c => c != panther && c != last).ToList()) h.Remove(c);
+            for (int i = 0; i < h.Count; i++) h[i].Sequence = i;
+            var lone = RocketMenu(new[] { robber }, panther);
+            var choice = _ai.OnSelectIdleCmd(lone);
+            Check(choice.Action == MainPhaseAction.MainAction.SetSpell && lone.SpellSetableCards[choice.Index] == last,
+                "hold a lone Panther with no monster to release");
+            return;
+        }
+        var spells = last == null || line == CrypterLine.LastNotOffered ? new[] { robber } : new[] { last, robber };
+        var normals = h.Where(c => c.IsCode(Wizard, Panther, Fisherman, Rocket)
+            && (line != CrypterLine.NoPantherOffer || c != panther)).ToArray();
+        var menu = RocketMenu(spells, normals);
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (line == CrypterLine.NoPantherOffer)
+            Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == last,
+                "keep Last when the Panther normal is not offered");
+        else
+        {
+            var expected = arena || native || line == CrypterLine.Clear ? panther : wizard;
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index] == expected
+                && !_ai.HaveSelectedCards(), "normal " + expected.Name + " under " + line);
+        }
+        if (native) RecruitPastCrypter(panther, wizard, last, robber, crypter, fuel);
+    }
+
+    private void RecruitPastCrypter(ClientCard panther, ClientCard wizard, ClientCard last, ClientCard robber,
+        ClientCard crypter, ClientCard fuel)
+    {
+        // malP #40-48. The release happens before Crypter returns its targeted banished card.
+        Bot.Hand.Remove(panther);
+        panther.Location = CardLocation.MonsterZone;
+        Bot.MonsterZone[2] = panther;
+        panther.Sequence = 2;
+        NormalSummon(panther);
+        for (int i = 0; i < Bot.Hand.Count; i++) Bot.Hand[i].Sequence = i;
+        Check(_ai.OnSelectChain(new[] { last, robber, panther }, new[] { Magic * 16, Robber * 16 + 1, Panther * 16 },
+            new bool[3], 64) == 2, "activate Panther on the summon window before Wizard would have priority");
+        Chain(panther, Panther * 16);
+        Check(Pick(HintMsg.Release, Bot.Hand.Where(c => c.IsMonster()).ToArray()) == wizard
+            && _ai.OnSelectOption(new[] { Panther * 16 + 2, Panther * 16 + 3 }) == 0,
+            "release hand Wizard for Panther's summon mode");
+        Bot.Hand.Remove(wizard);
+        wizard.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(wizard);
+        for (int i = 0; i < Bot.Hand.Count; i++) Bot.Hand[i].Sequence = i;
+        Chain(crypter, 21848500 * 16);
+        _duel.CurrentChainInfo.Last().Targets.Add(fuel);
+        _duel.ChainTargets.Add(fuel);
+        Check(_ai.OnSelectChain(new[] { last, robber }, new[] { Magic * 16, Robber * 16 + 1 }, new bool[2], 0) == -1,
+            "keep Last while Crypter targets its banished card");
+        Enemy.Banished.Remove(fuel);
+        Bot.MonsterZone[2] = null;
+        panther.Location = CardLocation.Removed;
+        Bot.Banished.Add(panther);
+        _ai.OnMove(panther, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Removed);
+        _duel.SolvingChainIndex = 1;
+        var deck = new[] { Fisherman, Rocket, Rocket, Knight, Knight, Jinzo }.Select(id => Card(id)).ToArray();
+        for (int i = 0; i < deck.Length; i++) deck[i].Sequence = i;
+        var eligible = deck.Concat(Bot.Hand.Where(c => c.IsMonster())).ToArray();
+        Check(Pick(HintMsg.SpSummon, eligible) == deck[3], "resolve banished Panther for the first offered deck Knight");
+        _ai.CleanSelectMaterials();
+        var knight = Place(Knight, CardLocation.MonsterZone, 2);
+        SpecialSummon(knight);
+        End();
+        Check(_ai.OnSelectEffectYn(knight, Knight * 16 + 1), "use Knight's separate on-summon search");
+        Chain(knight, Knight * 16 + 1);
+        var fish = Bot.Hand.Single(c => c.IsCode(Fisherman));
+        Check(_ai.OnSelectChain(new[] { fish, last, robber }, new[] { Fisherman * 16, Magic * 16, Robber * 16 + 1 },
+            new bool[3], 0) == 0, "follow the Crypter activation with Fisherman above Knight");
+    }
+
+    private void MalissWizardControl()
+    {
+        // S_226029924 #50-54. Sleepy was stopped, no Last, no Crypter and both negates remain.
+        Enemy.LifePoints = 6200;
+        Place(68059897, CardLocation.MonsterZone, 1, 1);
+        Set(Place(39138610, CardLocation.MonsterZone, 2, 1), "Attack", 3300);
+        Place(95454996, CardLocation.MonsterZone, 3, 1);
+        Set(Place(4280258, CardLocation.MonsterZone, 6, 1), "Attack", 1600);
+        Place(0, CardLocation.SpellZone, 2, 1);
+        Place(0, CardLocation.SpellZone, 3, 1);
+        Place(68337209, CardLocation.SpellZone, 5, 1).Position = (int)CardPosition.FaceUp;
+        Place(40366667, CardLocation.Grave, 0, 1);
+        Place(10045474, CardLocation.Grave);
+        Place(Sleepy, CardLocation.Grave, 1);
+        Bot.Banished.Add(Place(14558127, CardLocation.Removed));
+        var panther = Place(Panther, CardLocation.Hand);
+        var wizard = Place(Wizard, CardLocation.Hand, 1);
+        var fish = Place(Fisherman, CardLocation.Hand, 2);
+        var menu = RocketMenu(new ClientCard[0], panther, wizard, fish);
+        var choice = _ai.OnSelectIdleCmd(menu);
+        Check(choice.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[choice.Index] == wizard,
+            "retain Wizard without Crypter or Last against a live Apollousa");
+        Bot.Hand.Remove(wizard);
+        wizard.Location = CardLocation.MonsterZone;
+        wizard.Sequence = 2;
+        Bot.MonsterZone[2] = wizard;
+        Set(wizard, "Attack", 400);
+        NormalSummon(wizard);
+        Check(_ai.OnSelectIdleCmd(RocketMenu(new[] { wizard })).Action == MainPhaseAction.MainAction.Activate,
+            "retain the offered Wizard ignition against a live Apollousa");
+    }
+
+    private void QueenBeforeFisherman()
+    {
+        // S_226029844 #16-25. Three covered cards, no opposing monster. Contact before the normal.
+        foreach (int i in new[] { 1, 2, 3 }) Place(0, CardLocation.SpellZone, i, 1);
+        Place(Sleepy, CardLocation.Grave);
+        Place(RedEyes, CardLocation.Hand);
+        Place(24224830, CardLocation.Hand, 1);
+        Place(Box, CardLocation.Hand, 2);
+        var fish = Place(Fisherman, CardLocation.Hand, 3);
+        var wizard = Place(Wizard, CardLocation.Hand, 4);
+        var sheep = new[] { Token(1, Sheep + 1), Token(2, Sheep), Token(3, Sheep + 2) };
+        var menu = RocketMenu(new ClientCard[0], fish, wizard);
+        foreach (var q in Bot.ExtraDeck.Where(c => c.IsCode(Queen)))
+        {
+            q.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(q);
+        }
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SpSummon
+            && _ai.OnSelectCard(sheep, 1, 1, HintMsg.FusionMaterial, true).Single() == sheep[0]
+            && _ai.OnSelectCard(sheep.Skip(1).ToArray(), 1, 1, HintMsg.FusionMaterial, true).Single() == sheep[1],
+            "keep contact Queen with two Sheep against covered backrow");
+        Bot.MonsterZone[1] = Bot.MonsterZone[2] = null;
+        _ai.CleanSelectMaterials();
+        var queen = Place(Queen, CardLocation.MonsterZone, 2);
+        queen.LastLocation = CardLocation.Extra;
+        SpecialSummon(queen);
+        Chain(queen, Queen * 16);
+        var imperm = Enemy.SpellZone[1];
+        imperm.SetId(10045474);
+        imperm.Position = (int)CardPosition.FaceUp;
+        Chain(imperm);
+        _duel.CurrentChainInfo.Last().Targets.Add(queen);
+        Set(queen, "Disabled", 1);
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        Enemy.SpellZone[1] = null;
+        imperm.Location = CardLocation.Grave;
+        Enemy.Graveyard.Add(imperm);
+        menu = RocketMenu(new ClientCard[0], fish, wizard);
+        var choice = _ai.OnSelectIdleCmd(menu);
+        Check(choice.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[choice.Index] == fish,
+            "keep normal Fisherman after Queen's recovery is negated");
+    }
+
     private void PreserveDark()
     {
         var knight = Place(Knight, CardLocation.Hand);
@@ -6418,6 +6686,10 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().DirectAgainstYubelPair(line);
         foreach (QueenNormal line in Enum.GetValues(typeof(QueenNormal)))
             new DarkTimeWizardChecks().NormalAfterQueen(line);
+        foreach (CrypterLine line in Enum.GetValues(typeof(CrypterLine)))
+            new DarkTimeWizardChecks().PantherBeforeWizard(line);
+        new DarkTimeWizardChecks().MalissWizardControl();
+        new DarkTimeWizardChecks().QueenBeforeFisherman();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
