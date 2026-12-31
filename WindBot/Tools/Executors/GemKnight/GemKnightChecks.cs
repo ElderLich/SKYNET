@@ -533,7 +533,7 @@ internal static class GemKnightChecks
         }
     }
 
-    private static Fixture AfterAccusation(int opponent)
+    private static Fixture AfterAccusation(int opponent, bool noLight = false)
     {
         // Turn four after Phantom returned Nepyrim and Lazuli, then Lady fell in battle.
         var f = new Fixture();
@@ -551,8 +551,16 @@ internal static class GemKnightChecks
         f.Add(C.Rose, CardLocation.Grave);
         f.Add(C.InfiniteImpermanence, CardLocation.Grave);
         f.Add(C.InfiniteImpermanence, CardLocation.Grave);
-        f.Hand(C.EffectVeiler);
-        f.Hand(C.EffectVeiler);
+        if (noLight)
+        {
+            f.Add(C.AshBlossomJoyousSpring, CardLocation.Grave); // Stopped Maxx "C".
+            f.Hand(C.AshBlossomJoyousSpring);
+        }
+        else
+        {
+            f.Hand(C.EffectVeiler);
+            f.Hand(C.EffectVeiler);
+        }
         var held = f.Hand(C.Dispersion);
         var arm = f.Add(C.Armadillo, CardLocation.MonsterZone, 2);
         f.Duel.LastSummonPlayer = 0;
@@ -807,18 +815,17 @@ internal static class GemKnightChecks
         }
     }
 
-    private static Fixture ReachSequence(bool mudora)
+    private static Fixture MoonBeforePhantom(bool mudora, bool noLight)
     {
-        var f = AfterAccusation(38331244);
+        var f = AfterAccusation(38331244, noLight);
         if (mudora) f.Enemy.Graveyard.Add(Card(99937011, CardLocation.Grave, 1));
         var phantom = f.Bot.MonsterZone[6];
         var arm = f.Bot.MonsterZone[2];
         var hollow = f.Bot.MonsterZone[1];
-        var lady = f.Bot.Graveyard.Single(c => c.Id == C.Rose);
         var fusion = f.Bot.Graveyard.Single(c => c.Id == C.Fusion);
         Check(BlockerChoice(f) == f.Extra(C.MoonOfTheClosedHeaven), "Use Moon before S:P against the exposed Akasuna");
         SmithMaterials(f, arm, hollow);
-        var moon = SmithBody(f, C.MoonOfTheClosedHeaven, 2);
+        SmithBody(f, C.MoonOfTheClosedHeaven, 2);
         var menu = Activate(fusion, C.Fusion * 16 + 1);
         Fixture.Offer(menu, phantom, C.Phantom * 16 + 1);
         menu.CanBattlePhase = true;
@@ -826,14 +833,44 @@ internal static class GemKnightChecks
             "Recycle Moon's materials before using Requiem");
         f.Bot.LifePoints -= 1000;
         f.Link(phantom, C.Phantom * 16 + 1, true);
+        return f;
+    }
+
+    private static void MoonMaterials(Fixture f, bool protect, bool split)
+    {
+        var lady = f.Bot.Graveyard.Single(c => c.Id == C.Rose);
+        var hollow = f.Bot.Graveyard.Single(c => c.Id == C.Hollow);
+        var arm = f.Bot.Graveyard.Single(c => c.Id == C.Armadillo);
         var offered = f.Extra(C.Zirconia);
         Check(f.AI.OnSelectCard(new[] { offered }, 1, 1, HintMsg.SpSummon, false).Single() == offered,
             "Summon the offered Zirconia for battle");
-        var pair = f.AI.OnSelectCard(new[] { lady, hollow, arm }, 2, 2, HintMsg.FusionMaterial, false);
-        Check(pair.Contains(arm) && pair.Contains(hollow), "Return the Rock and Knight without losing Lady");
-        foreach (var card in pair) f.Pay(card, CardLocation.Deck);
+        var knight = protect ? lady : hollow;
+        if (split)
+        {
+            var first = f.AI.OnSelectCard(new[] { arm, hollow, lady }, 1, 1, HintMsg.FusionMaterial, false).Single();
+            Check(first == knight, protect ? "Return Lady first to keep Hollowcore for Mudora" : "Keep Lady without a live negate");
+            Check(f.AI.OnSelectCard(new[] { arm }, 1, 1, HintMsg.FusionMaterial, false).Single() == arm,
+                "Use the remaining Rock after selecting the Knight");
+        }
+        else
+        {
+            var pair = f.AI.OnSelectCard(new[] { lady, hollow, arm }, 2, 2, HintMsg.FusionMaterial, false);
+            Check(pair.Contains(arm) && pair.Contains(knight), protect ?
+                "Return Lady and Armadillo together to preserve the negate" : "Return the Rock and Knight without losing Lady");
+        }
+        f.Pay(arm, CardLocation.Deck);
+        f.Pay(knight, protect ? CardLocation.Extra : CardLocation.Deck);
+        if (protect) f.Bot.ExtraDeck.Add(lady);
         SmithBody(f, C.Zirconia, 1);
         f.End(false);
+    }
+
+    private static Fixture ReachSequence(bool mudora, bool protect = false)
+    {
+        var f = MoonBeforePhantom(mudora, protect);
+        MoonMaterials(f, protect, protect);
+        var moon = f.Bot.MonsterZone[2];
+        var fusion = f.Bot.Graveyard.Single(c => c.Id == C.Fusion);
         var follow = Activate(fusion, C.Fusion * 16 + 1);
         follow.CanBattlePhase = true;
         Check(f.Select(follow, C.FiendsmithsSequence, C.LittleKnight, C.FiendsmithsRequiem) == f.Extra(C.FiendsmithsRequiem) &&
@@ -886,7 +923,11 @@ internal static class GemKnightChecks
 
     private static void FiendsmithAfterAccusation()
     {
-        var f = ReachSequence(false);
+        FinishSequence(ReachSequence(false), false);
+    }
+
+    private static void FinishSequence(Fixture f, bool boosted)
+    {
         var zirconia = f.Bot.MonsterZone[1];
         var crimson = f.Bot.Graveyard.Single(c => c.Id == C.LacrimaTheCrimsonTears);
         var engraver = f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithEngraver);
@@ -902,7 +943,7 @@ internal static class GemKnightChecks
         SmithBody(f, lacrima.Id, 3);
         var wall = f.Enemy.MonsterZone[0];
         typeof(ClientCard).GetProperty("Attack").SetValue(wall, wall.Attack - 600, null);
-        f.End(false);
+        f.End(false, 1);
         Check(f.AI.OnSelectEffectYn(lacrima, lacrima.Id * 16) &&
             f.AI.OnSelectCard(new[] { engraver }, 1, 1, HintMsg.Target, false).Single() == engraver,
             "Target Engraver with Lacrima");
@@ -917,7 +958,7 @@ internal static class GemKnightChecks
         var battle = f.Duel.BattlePhase;
         battle.CanMainPhaseTwo = true;
         var attackers = f.Bot.GetFaceupMonsters().Where(c => c.IsAttack()).ToList();
-        Check(attackers.Count == 5 && attackers.Sum(c => c.Attack) - wall.Attack == 7350 &&
+        Check(attackers.Count == 5 && attackers.Sum(c => c.Attack) - wall.Attack == (boosted ? 9350 : 7350) &&
             f.Bot.LifePoints == 5700 && f.Enemy.LifePoints == 4850, "Five attackers cover the remaining LP after the paid effects");
         while (f.Enemy.LifePoints > 0 && attackers.Count != 0)
         {
@@ -947,19 +988,23 @@ internal static class GemKnightChecks
         Check(f.Enemy.LifePoints <= 0, "Win on turn four without attacking directly with Zirconia");
     }
 
-    private static Fixture InterruptedSequence()
+    private static void ChainMudora(Fixture f)
     {
-        var f = ReachSequence(true);
         var mudora = f.Enemy.Graveyard.Single(c => c.Id == 99937011);
-        var crimson = f.Bot.Graveyard.Single(c => c.Id == C.LacrimaTheCrimsonTears);
-        var requiem = f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsRequiem);
-        f.Link(mudora, 0, true);
+        f.Link(mudora, 0, false);
         f.Enemy.Graveyard.Remove(mudora);
         mudora.Location = CardLocation.Removed;
         f.Enemy.Banished.Add(mudora);
         f.AI.OnMove(mudora, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
-        f.Duel.CurrentChainInfo.Last().Targets.Add(crimson);
-        f.Duel.CurrentChainInfo.Last().Targets.Add(requiem);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(f.Bot.Graveyard.Single(c => c.Id == C.LacrimaTheCrimsonTears));
+        f.Duel.CurrentChainInfo.Last().Targets.Add(f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsRequiem));
+    }
+
+    private static void ResolveMudora(Fixture f)
+    {
+        f.Duel.SolvingChainIndex = 2;
+        var crimson = f.Bot.Graveyard.Single(c => c.Id == C.LacrimaTheCrimsonTears);
+        var requiem = f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsRequiem);
         f.Pay(crimson, CardLocation.Deck);
         f.Pay(requiem, CardLocation.Extra);
         f.Bot.ExtraDeck.Add(requiem);
@@ -969,7 +1014,76 @@ internal static class GemKnightChecks
         Check(f.Bot.HasInGraveyard(C.FiendsmithEngraver) && f.Bot.HasInExtra(C.FiendsmithsLacrima) &&
             f.Enemy.MonsterZone[0].Attack == 3000 && f.Bot.LifePoints == 5700 && f.Enemy.LifePoints == 4850,
             "Mudora returns Crimson and Requiem without refunding Phantom or weakening Akasuna");
+    }
+
+    private static Fixture InterruptedSequence()
+    {
+        var f = ReachSequence(true);
+        ChainMudora(f);
+        ResolveMudora(f);
         return f;
+    }
+
+    private static void ProtectSequence()
+    {
+        foreach (bool negated in new[] { false, true })
+        {
+            var f = ReachSequence(true, true);
+            ChainMudora(f);
+            var hollow = f.Bot.Graveyard.Single(c => c.Id == C.Hollow);
+            var fusion = f.Bot.Graveyard.Single(c => c.Id == C.Fusion);
+            var dispersion = f.Bot.Graveyard.Single(c => c.Id == C.Dispersion);
+            var rock = f.Bot.MonsterZone[1];
+            var phantom = f.Bot.MonsterZone[6];
+            Check(f.Bot.Hand.Single().Id == C.AshBlossomJoyousSpring && f.Bot.HasInExtra(C.Rose) &&
+                f.AI.OnSelectChain(new[] { hollow }, new[] { C.Hollow * 16 + 1 }, new[] { false }) == 0,
+                "Chain Hollowcore to Mudora with the two Fiends still in the graveyard");
+            f.Link(hollow, C.Hollow * 16 + 1, true);
+            // With exactly two other Knights the script pays all three without a selection prompt.
+            foreach (var card in new[] { hollow, fusion, dispersion }) f.Pay(card, CardLocation.Removed);
+            if (negated) f.Duel.NegatedChainIndexList.Add(3);
+            else
+            {
+                f.Duel.NegatedChainIndexList.Add(2);
+                foreach (var card in new[] { phantom, rock })
+                    typeof(ClientCard).GetProperty("Attack").SetValue(card, card.Attack + 1000, null);
+            }
+            f.AI.OnChainSolved(3);
+            if (!negated)
+            {
+                f.Duel.SolvingChainIndex = 2;
+                f.AI.OnChainSolved(2);
+                f.Duel.SolvingChainIndex = 1;
+                FinishSequence(f, true);
+                continue;
+            }
+            ResolveMudora(f);
+            Check(f.Bot.Banished.Contains(hollow) && f.Bot.Banished.Contains(fusion) && f.Bot.Banished.Contains(dispersion) &&
+                !f.AI.HaveSelectedCards(), "A negated Hollowcore leaves all three costs spent and no stale selection");
+            f.Enemy.MonsterZone[0] = null;
+            f.Bot.BattlingMonster = rock;
+            Check(!f.AI.OnSelectBattleReplay(), "The interrupted Sequence does not free Zirconia to attack directly");
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            f.Bot.BattlingMonster = rock;
+            Check(f.AI.OnSelectBattleReplay(), "Zirconia's direct attack becomes legal on the next turn");
+        }
+    }
+
+    private static void ProtectSequenceGuards()
+    {
+        foreach (string state in new[] { "no Mudora", "one Veiler", "no fuel", "Iron Wall", "both materials" })
+        {
+            var f = MoonBeforePhantom(state != "no Mudora", true);
+            if (state == "one Veiler") f.Hand(C.EffectVeiler);
+            if (state == "no fuel") f.Pay(f.Bot.Graveyard.Single(c => c.Id == C.Dispersion), CardLocation.Removed);
+            if (state == "Iron Wall") f.Bot.SpellZone[0] = Card(30459350, CardLocation.SpellZone, 0);
+            bool protect = state == "both materials";
+            MoonMaterials(f, protect, !protect);
+            Check(f.Bot.HasInGraveyard(C.Hollow) == protect && !f.AI.HaveSelectedCards(),
+                "Recheck the actual payment and public threat before recycling Lady with " + state);
+        }
     }
 
     private static void SequenceGuards()
@@ -3306,6 +3420,7 @@ internal static class GemKnightChecks
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
             FiendsmithGuards, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,
+            ProtectSequence, ProtectSequenceGuards,
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,

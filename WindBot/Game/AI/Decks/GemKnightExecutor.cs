@@ -64,6 +64,8 @@ namespace WindBot.Game.AI.Decks
             public const int ChaosHunter = 97940434; // Chaos Hunter
             public const int Necrovalley = 47355498; // Necrovalley
             public const int SoulDrain = 73599290; // Soul Drain
+            public const int Mudora = 99937011; // Mudora the Sword Oracle
+            public const int Keldo = 63542003; // Keldo the Sacred Protector
         }
 
         private bool _dispersionSearch, _failedSearch;
@@ -1506,6 +1508,25 @@ namespace WindBot.Game.AI.Decks
                 (!Bot.DeckTrackingActive || Live(Crimson) && (Live(Engraver) || Grave(Engraver)));
         }
 
+        // Without Veiler for the Shadow finish, protect Sequence from a
+        // visible graveyard shuffle. Lady can supply Zirconia's Knight
+        // while Hollowcore and two other Knights stay available to negate.
+        private bool ProtectSequence()
+        {
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || _allNoDirect || _gemOnly ||
+                !Field(Moon) || !Bot.HasInExtra(Sequence) || !Bot.HasInExtra(Lacrima) ||
+                Hand(CardId.EffectVeiler) || !Grave(CardId.Hollow) || _uses.Contains(CardId.Hollow * 16 + 1) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Hollow) ||
+                Bot.Graveyard.Count(c => Knight(c.CurrentCode) && !c.IsCode(CardId.Hollow, CardId.Rose)) < 2 ||
+                !Enemy.Graveyard.Any(c => c.IsCode(CardId.Mudora, CardId.Keldo) && !DefaultCheckWhetherCardIsNegated(c)))
+                return false;
+            Table t = ReadTable();
+            return !t.NoBanish && !t.Redirect && t.Wall > 0 &&
+                !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                    c.IsCode(CardId.SoulDrain, CardId.Necrovalley));
+        }
+
         // The extra Normal Summon and the Fusion resolve on separate links.
         // Recheck the wall and the actual Fusion choices after an interruption.
         private IList<ClientCard> SelectBattleFusion(int source, IList<ClientCard> cards, int min, int max, int hint)
@@ -1513,6 +1534,15 @@ namespace WindBot.Game.AI.Decks
             var link = Duel.GetCurrentSolvingChainInfo();
             if (link == null || link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.MonsterZone ||
                 link.ActivateDescription != Util.GetStringId(source, 1)) return null;
+            if (source == CardId.Phantom && hint == HintMsg.FusionMaterial && min <= 2 && ProtectSequence())
+            {
+                var pool = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                    c.CurrentCode == c.Id && Bot.Graveyard.Contains(c)).ToList();
+                var lady = pool.FirstOrDefault(c => c.Id == CardId.Rose);
+                var rock = pool.FirstOrDefault(c => c.Id == CardId.Armadillo && c.HasRace(CardRace.Rock));
+                if (lady != null && rock != null)
+                    return Prefer(new[] { lady, rock }, min, max, CardId.Rose, CardId.Armadillo);
+            }
             if (link == _recycledMaster && hint == HintMsg.FusionMaterial)
             {
                 int count = Math.Max(1, min);
