@@ -3415,6 +3415,83 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void StarsAfterHandTax()
+    {
+        foreach (string state in new[] { "Maxx", "Purulia", "Sharna", "negated", "no response",
+            "no discard", "held Lights", "earlier Maxx", "both", "City" })
+        foreach (bool plan in new[] { true, false })
+        foreach (bool reverse in new[] { false, true })
+        {
+            if (plan && state != "Maxx" && state != "Purulia" && state != "negated" && state != "no response")
+                continue;
+            int draw = state == "Sharna" ? Sharna : state == "no discard" ? 59438930 : Kulshe;
+            Open(Cielo, Sword, Stars, draw, state == "held Lights" ? Lights : state == "City" ? City : 30397787);
+            var stars = bot.Hand[2];
+            string label = state + " plan=" + plan + " reverse=" + reverse;
+            if (state == "earlier Maxx" || state == "both")
+            {
+                var prior = Card(state == "both" ? Purulia : MaxxC, CardLocation.Hand, 1);
+                Link(prior, 0, true);
+                prior.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(prior);
+                Finish();
+            }
+            if (plan)
+            {
+                Activate(Idle(), stars, Desc(Stars, 0));
+                Planned("Plan Stars before their response " + label, MainPhaseAction.MainAction.Activate, 0);
+            }
+            else
+                Check("Offer Stars without a forecast " + label, Offer(stars));
+            Move(stars, CardLocation.SpellZone);
+            Link(stars, 0, true);
+            if (state != "no response" && state != "earlier Maxx")
+            {
+                var answer = Card(state == "Purulia" ? Purulia : MaxxC, CardLocation.Hand, 1);
+                Link(answer, 0, true);
+                answer.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(answer);
+                if (state == "negated")
+                    duel.NegatedChainIndexList.Add(2);
+                ai.OnChainSolved(2);
+                duel.SolvingChainIndex = 1;
+            }
+
+            var remaining = deck.Cards.Select(c => c.Id).ToList();
+            foreach (var card in bot.Hand)
+                remaining.Remove(card.Id);
+            var names = new[] { Sharna, Kulshe, Cielo, Carol, Lapi, 47605577, City, Lights };
+            var offers = remaining.Where(names.Contains).Select(id => Card(id, CardLocation.Deck)).ToArray();
+            if (reverse)
+                Array.Reverse(offers);
+            var stack = Pick(Desc(Stars, 2), offers);
+            bool cover = state == "Maxx" || state == "Sharna";
+            Check("Recheck Lights after the draw response " + label, offers.Contains(stack) &&
+                stack.IsCode(cover ? Lights : Lapi) && !ai.HaveSelectedCards());
+            Finish(remaining: 1);
+            Move(stars, CardLocation.Grave);
+            if (!cover)
+                continue;
+
+            var main = Idle();
+            Activate(main, bot.Hand.First(c => c.IsCode(Cielo)), Desc(Cielo, 1));
+            Activate(main, bot.Hand.First(c => c.IsCode(Sword)), 0);
+            Activate(main, bot.Hand.First(c => c.IsCode(draw)), Desc(draw, 2));
+            Activate(main, stars, Desc(Stars, 1));
+            Planned("Draw Lights without a summon " + label, MainPhaseAction.MainAction.Activate, 2);
+            var payment = bot.Hand.First(c => c.IsCode(draw));
+            Link(payment, 2);
+            Move(payment, CardLocation.Grave);
+            Link(Card(14558127, CardLocation.Hand, 1), 0);
+            duel.NegatedChainIndexList.Add(1);
+            Finish();
+            Check("Ash leaves the discard spent " + label, bot.Graveyard.Contains(payment) &&
+                !bot.HasInHand(Lights) && Prediction() == null && !ai.HaveSelectedCards());
+            Activate(Idle(), stars, Desc(Stars, 1));
+            Planned("Recover the confirmed Lights from Stars " + label, MainPhaseAction.MainAction.Activate, 0);
+        }
+    }
+
     private static void StarsUnderMindDrain()
     {
         const int drain = 68937720, elf = 15025844;
@@ -5907,6 +5984,7 @@ internal static class RaiseMoonChecks
         DrawPhaseSharna();
         CityUnderMindDrain();
         StarsUnderMindDrain();
+        StarsAfterHandTax();
         OgreOrFallen();
         GraveRecovery();
         MatchDecisions();

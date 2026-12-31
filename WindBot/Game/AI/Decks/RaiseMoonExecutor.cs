@@ -2562,6 +2562,17 @@ namespace WindBot.Game.AI.Decks
                     !denko && !Bot.HasInHandOrInSpellZone(CardId.BrightLights), !Bot.HasInHandOrInSpellZone(CardId.City)));
                 names.Add(CardId.Carol);
             }
+            // Maxx "C" resolved above Stars. Draw Lights by discarding a
+            // monster, so we can defend next turn without a Special Summon.
+            if (_stockMoon && OwnTurn && Duel.Turn == 1 && _maxxC && _puruliaCount == 0 &&
+                Duel.SolvingChainIndex == 1 && Duel.CurrentChainInfo.Count == 2 &&
+                Duel.CurrentChainInfo[1].ActivatePlayer == 1 && Duel.CurrentChainInfo[1].IsActivateCode(CardId.MaxxC) &&
+                !Duel.NegatedChainIndexList.Contains(2) && !HandEffectsLocked && CanDraw && Bot.GetMonsterCount() == 0 &&
+                Enemy.GetFieldCount() == 0 && !Bot.HasInHandOrInSpellZone(CardId.BrightLights) &&
+                !Bot.HasInHandOrInSpellZone(CardId.City) && !_addedWithoutDraw &&
+                ExtraZoneOpen && Bot.HasInExtra(CardId.NoMoreBets) && CanSet(CardId.BrightLights) &&
+                Bot.Hand.Any(c => c.IsCode(CardId.Kulshe, CardId.Sharna) && (_drawUses & Bit(c.Id)) == 0 && Usable(c)))
+                names.Add(CardId.BrightLights);
             if (HasBets || HasJackpot || DrawPenalty || Enemy.GetFieldCount() > 0)
             {
                 if (Enemy.GetSpells().Any(CanReturnByTarget))
