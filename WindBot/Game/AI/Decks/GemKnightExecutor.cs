@@ -67,6 +67,8 @@ namespace WindBot.Game.AI.Decks
             public const int Mudora = 99937011; // Mudora the Sword Oracle
             public const int Keldo = 63542003; // Keldo the Sacred Protector
             public const int DeepForest = 19954877; // Deep Forest of the Winter Raven
+            public const int SpellCanceller = 84636823; // Spell Canceller
+            public const int SecretVillage = 68462976; // Secret Village of the Spellcasters
         }
 
         private bool _dispersionSearch, _failedSearch;
@@ -2371,6 +2373,44 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectOption(options);
         }
 
+        private bool CanKeepDuster(ClientCard duster)
+        {
+            if (duster == null || duster.IsDisabled() || DefaultCheckWhetherCardIsNegated(duster) ||
+                !DefaultHarpiesFeatherDusterFirst() ||
+                Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                    c.IsCode(_CardId.ImperialOrder, _CardId.AntiSpellFragrance)) ||
+                Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
+                    c.IsCode(CardId.SpellCanceller, _CardId.DiabellzeOfTheOriginalSin))) return false;
+            if (Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled() && c.Id == CardId.SecretVillage) &&
+                Enemy.GetFaceupMonsters().Any(c => c.HasRace(CardRace.SpellCaster)) &&
+                !Bot.GetFaceupMonsters().Any(c => c.HasRace(CardRace.SpellCaster))) return false;
+            int blocked = 0;
+            foreach (var source in _sealed)
+                if (Enemy.MonsterZone.Contains(source.Key) && source.Key.IsFaceup()) blocked |= source.Value;
+            return Enumerable.Range(0, 5).Any(i => Bot.SpellZone[i] == null &&
+                (blocked & (256 << i)) == 0 && !infiniteImpermanenceNegatedColumns.Contains(i));
+        }
+
+        private IList<ClientCard> ShadowReturns(IList<ClientCard> cards, int min, int max)
+        {
+            int[] order = { CardId.Garnet, CardId.Lurrie, CardId.Crystal, CardId.Quartz, CardId.Lazuli, CardId.Fusion };
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (Duel.Player == 0 && Duel.Phase == DuelPhase.Standby && link != null && link.ActivatePlayer == 0 &&
+                link.ActivateLocation == CardLocation.MonsterZone && Index(CardId.Shadow, link.ActivateDescription) == 1 &&
+                !Duel.IsCurrentSolvingChainNegated() && min > 0 && min == max && min < cards.Count &&
+                cards.All(c => c.Controller == 0 && c.Location == CardLocation.Hand && Bot.Hand.Contains(c)))
+            {
+                // Keep one live board clear without changing the order of the other returns.
+                var duster = cards.FirstOrDefault(c => c.Id == CardId.HarpiesFeatherDuster);
+                if (CanKeepDuster(duster))
+                {
+                    var rest = cards.Where(c => c != duster).Distinct().ToList();
+                    if (rest.Count >= min) return Prefer(rest, min, max, order) ?? rest.Take(min).ToList();
+                }
+            }
+            return Prefer(cards, min, max, order);
+        }
+
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
@@ -2439,7 +2479,7 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.SpSummon)
                     return Field(CardId.Masquerena) ? Prefer(cards, min, max, Sequence, CardId.Crystal, CardId.Hollow, CardId.Nepyrim)
                         : Prefer(cards, min, max, CardId.Crystal, CardId.Nepyrim, CardId.Hollow, Crimson, Engraver);
-                if (hint == HintMsg.ToDeck) return Prefer(cards, min, max, CardId.Garnet, CardId.Lurrie, CardId.Crystal, CardId.Quartz, CardId.Lazuli, CardId.Fusion);
+                if (hint == HintMsg.ToDeck) return ShadowReturns(cards, min, max);
                 if (cards.All(c => c.Location == CardLocation.Hand)) return Prefer(cards, min, max, CardId.Fusion, CardId.Garnet, CardId.Lazuli);
             }
             if (source == CardId.LittleKnight && hint == HintMsg.Remove)

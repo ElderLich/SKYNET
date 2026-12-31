@@ -1695,6 +1695,99 @@ internal static class GemKnightChecks
             "Preserve the Lurrie normal summon when both Engravers are drawn and planning timed out");
     }
 
+    private static void ShadowDuster()
+    {
+        foreach (string state in new[] { "four sets", "reversed", "two sets without preferred returns",
+            "no Duster", "mandatory", "one set", "Imperial Order", "Ash then reset" })
+        {
+            // Stock turn three. Only the occupied opposing zones are known.
+            var f = new Fixture();
+            f.Bot.LifePoints = 7000;
+            f.Add(C.Rose, CardLocation.MonsterZone, 0);
+            f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone, 1);
+            f.Add(C.LittleKnight, CardLocation.MonsterZone, 3);
+            var shadow = f.Add(C.Shadow, CardLocation.MonsterZone, 4);
+            f.Add(C.CalledByTheGrave, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+            foreach (int id in new[] { C.Armadillo, C.Dispersion, C.Dispersion, C.Nepyrim, C.Armadillo,
+                C.Seraphinite, C.AshBlossomJoyousSpring, C.Masquerena, C.FiendsmithsSequence, C.Fusion })
+                f.Add(id, CardLocation.Grave);
+            bool fallback = state == "two sets without preferred returns";
+            int sets = state == "one set" ? 1 : fallback ? 2 : 4;
+            for (int i = 0; i < sets; ++i)
+            {
+                var set = f.Enemy.SpellZone[i] = Card(0, CardLocation.SpellZone, 1);
+                set.Sequence = i;
+                set.Position = (int)CardPosition.FaceDownDefence;
+            }
+            if (state != "mandatory")
+            {
+                f.Hand(state == "no Duster" ? C.Raigeki : C.HarpiesFeatherDuster);
+                f.Hand(fallback ? C.EffectVeiler : C.Garnet);
+            }
+            f.Duel.Turn = 3;
+            f.Duel.Phase = DuelPhase.Standby;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            int desc = C.Shadow * 16 + 1;
+            Check(f.AI.OnSelectEffectYn(shadow, -1) && !f.AI.HaveSelectedCards(),
+                "Start A Bao's redraw without queuing a return with " + state);
+            f.Link(shadow, desc, false);
+            if (state == "Ash then reset")
+            {
+                f.Link(Card(C.AshBlossomJoyousSpring, CardLocation.Hand, 1), 0, true);
+                f.AI.OnChainSolved(2);
+                f.End(true, 1);
+                Check(f.Bot.Hand.Count == 2 && !f.AI.HaveSelectedCards(),
+                    "Ash stops the redraw before any return is selected");
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                Check(f.AI.OnSelectEffectYn(shadow, desc), "Reconsider A Bao after a negated standby draw");
+                f.Link(shadow, desc, false);
+            }
+            if (state == "Imperial Order")
+            {
+                var order = f.Enemy.SpellZone[0] = Card(61740673, CardLocation.SpellZone, 1);
+                f.Link(order, 0, true);
+                f.AI.OnChainSolved(2);
+            }
+            f.Duel.SolvingChainIndex = 1;
+
+            // The five new hand cards have no updated attack values at the return prompt.
+            foreach (int id in new[] { state == "mandatory" ? C.HarpiesFeatherDuster : C.Armadillo,
+                C.Hollow, C.Hollow, fallback ? C.Raigeki : C.Fusion, C.Dispersion })
+            {
+                var drawn = f.Hand(id);
+                typeof(ClientCard).GetProperty("Attack").SetValue(drawn, 0, null);
+                f.AI.OnMove(drawn, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            }
+            var offers = f.Bot.Hand.ToArray();
+            if (state == "reversed") Array.Reverse(offers);
+            var returned = f.AI.OnSelectCard(offers, 5, 5, HintMsg.ToDeck, false);
+            Check(returned.Count == 5 && returned.Distinct().Count() == 5 && returned.All(c => offers.Contains(c)),
+                "Return five distinct offered cards with " + state);
+            bool keep = state != "mandatory" && state != "one set" && state != "Imperial Order" && state != "no Duster";
+            if (!fallback && state != "mandatory")
+                Check(returned[0].Id == C.Garnet && returned[1].Id == C.Fusion,
+                    "Preserve the usual Garnet and Fusion returns with " + state);
+            if (state == "four sets" || state == "no Duster")
+                Check(returned.SequenceEqual((keep ? new[] { 1, 5, 2, 3, 4 } : new[] { 1, 5, 0, 2, 3 }).Select(i => offers[i])),
+                    "Respect the stock return order and both Hollowcore copies with " + state);
+            foreach (var card in returned.ToArray()) f.Pay(card, CardLocation.Deck);
+            f.End(false, 1);
+            Check(f.Bot.HasInHand(C.HarpiesFeatherDuster) == keep && !f.AI.HaveSelectedCards(),
+                "Keep a usable Duster only with alternatives and multiple backrow cards with " + state);
+            if (!keep) continue;
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewPhase();
+            var duster = f.Bot.Hand.Single(c => c.Id == C.HarpiesFeatherDuster);
+            var menu = Activate(duster, 0);
+            menu.CanBattlePhase = true;
+            Check(f.Select(menu) == duster, "Use retained Duster before battle with " + state);
+        }
+    }
+
     private static void ShadowStandby()
     {
         foreach (string state in new[] { "550 LP", "5700 LP", "5701 LP", "blocker", "set card", "empty hand", "defence" })
@@ -3903,7 +3996,7 @@ internal static class GemKnightChecks
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
-            ShadowStandby, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
+            ShadowStandby, ShadowDuster, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
         })
         {
