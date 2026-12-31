@@ -4849,22 +4849,39 @@ namespace WindBot.Game.AI.Decks
                 && chain.ActivateLocation == Monster && !Duel.IsCurrentSolvingChainNegated();
         }
 
+        private bool IsResolvedNormalBackrow(ClientCard card)
+        {
+            // Higher links have resolved, but their normal Spells and Traps
+            // can still occupy a zone until this chain ends.
+            return card.IsFaceup() && card.Id != 0 && card.Location == Spell
+                && Duel.CurrentChainInfo.Skip(Duel.SolvingChainIndex).Any(link =>
+                    link.ActivatePlayer == 1 && link.ActivateLocation == Spell && link.RelatedCard == card
+                    && link.IsActivateCode(card.Id) && (card.Type == 0 || card.Type == link.ActivateType)
+                    && (link.ActivateType == (int)CardType.Spell || link.ActivateType == (int)CardType.Trap));
+        }
+
         // Angel and Hubrow can still make Mary after a failed Xyz Summon.
-        // Recover Army here so its summon from hand avoids a GY response.
-        private bool CanRecoverArmyForLethal(IList<ClientCard> cards)
+        // Recover Army to summon from hand, or Reverie if Call is gone.
+        private bool CanRecoverForLethal(IList<ClientCard> cards, int attacker)
         {
             if (!BattlePhaseIsAvailableThisTurn() || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase
-                || Enemy.GetMonsterCount() != 0 || Enemy.GetSpellCount() != 0 || !HasFaceupCall()
-                || !ResolvingOwnHubrow()
-                || !cards.Any(c => c.Controller == 0 && c.Location == DrawPile && c.IsCode(Army)))
+                || !ResolvingOwnHubrow() || Enemy.GetMonsterCount() != 0
+                || !Enemy.GetSpells().All(IsResolvedNormalBackrow)
+                || !cards.Any(c => c.Controller == 0 && c.Location == DrawPile && c.IsCode(attacker)))
                 return false;
 
             Position p = Capture(null);
+            Use summon = attacker == Army ? Use.ArmySummon : Use.ReverieHand;
             if (p.Field.Count != 2 || p.Rules.Banish || p.Rules.NoGrave || p.Rules.Drain
-                || p.Spent(Use.ArmySummon | Use.MaryRevive | Use.AngelRecruit)
-                || !p.CanUse(Army) || !p.CanUse(Mary) || !p.CanUse(Angel)
-                || !p.CanSpecial(Army, Hand) || !p.Grave.Contains(Lord) || !p.CanSpecial(Lord, Grave)
+                || p.Spent(summon | Use.MaryRevive | Use.AngelRecruit)
+                || !p.CanUse(attacker) || !p.CanUse(Mary) || !p.CanUse(Angel)
+                || !p.CanSpecial(attacker, Hand) || !p.Grave.Contains(Lord) || !p.CanSpecial(Lord, Grave)
                 || !p.Extra.Contains(Mad) || !p.CanSpecial(Mad, Extra))
+                return false;
+
+            // A second copy of a hand trap scores 25, a spent one 30.
+            if (attacker == Reverie && (p.Calls != 0 || !Bot.Hand.Any(c => !c.IsCode(Reverie)
+                && GetReverieDiscardScore(c, Bot.Hand) <= 30)))
                 return false;
 
             Body angel = p.Field.FirstOrDefault(b => b.Id == Angel && b.Live && b.Zombie);
@@ -4874,7 +4891,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
 
             int damage = p.Rules.Printed[Mad].Power + p.Rules.Printed[Lord].Power;
-            return damage < p.Rules.EnemyLife && damage + p.Rules.Printed[Army].Power >= p.Rules.EnemyLife;
+            return damage < p.Rules.EnemyLife && damage + p.Rules.Printed[attacker].Power >= p.Rules.EnemyLife;
         }
 
         private int GetHublotSendTargetId(IList<ClientCard> cards)
@@ -10468,6 +10485,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     selectedHublotSendId = GetHublotSendTargetId(cards);
                     selectedHublotRecoverId = 0;
+                    int attacker = HasFaceupCall() ? Army : Reverie;
                     if (changshiHandRescueRouteActive
                         && selectedHublotSendId == CardId.OfficiatingReverie)
                     {
@@ -10475,10 +10493,10 @@ namespace WindBot.Game.AI.Decks
                         DebugRoute("Hublot rescue recover: Reverie to discard Changshi");
                     }
                     else if (selectedHublotSendId == Reverie && min == 1 && max == 1
-                        && CanRecoverArmyForLethal(cards))
+                        && CanRecoverForLethal(cards, attacker))
                     {
-                        selectedHublotSendId = Army;
-                        selectedHublotRecoverId = Army;
+                        selectedHublotSendId = attacker;
+                        selectedHublotRecoverId = attacker;
                     }
                     else if (CanRecoverPumpkingFromHublotNow()
                         && (HasPumpkingInGrave()
@@ -11153,8 +11171,8 @@ namespace WindBot.Game.AI.Decks
 
             if (desc == Util.GetStringId(CardId.Hublot, 3))
             {
-                if (selectedHublotRecoverId == Army)
-                    return ResolvingOwnHubrow() && Bot.HasInGraveyard(Army);
+                if (selectedHublotRecoverId == Army || (selectedHublotRecoverId == Reverie && !changshiHandRescueRouteActive))
+                    return ResolvingOwnHubrow() && Bot.HasInGraveyard(selectedHublotRecoverId);
                 return selectedHublotRecover;
             }
 

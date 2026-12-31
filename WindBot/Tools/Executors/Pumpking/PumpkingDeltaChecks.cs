@@ -1195,9 +1195,15 @@ internal static class PumpkingDeltaChecks
         NoAngel, NoLord, NoMary, NoMad, LastZone, NoZone, NegatedArmy, SpentArmy, NextTurn
     }
 
+    private enum LostCall
+    {
+        SetOnly, BeforeHubrow, Typhoon, UnknownSet, Continuous, EmptyHand, OneBelle,
+        Spent, Negated, NoBattle, Enough, MissedGrave
+    }
+
     // Hubrow's mill after Strike negated Samuel. Eldlich spent a fresh Set
-    // Call. Recover Army to hand so its summon does not rely on the GY.
-    private static void ArmyAfterStrike(StrikeRecovery state)
+    // Call. Recover Army with a live Call, or Reverie with a spare discard.
+    private static void RecoveryAfterStrike(StrikeRecovery state, LostCall loss = LostCall.SetOnly)
     {
         Start();
         duel.Turn = 2;
@@ -1224,8 +1230,16 @@ internal static class PumpkingDeltaChecks
         var liveCall = bot.SpellZone[2] ?? Put(Call, S, 2);
         Move(pumpkin, G);
         Solve(1);
-        Put(CardId.GhostBelle, H);
-        Put(CardId.GhostBelle, H);
+        if (loss == LostCall.Spent)
+        {
+            // Prior negated hand attempt before Reverie returned to the Deck.
+            AddLink(C(Reverie, H));
+            Solve(1, true);
+        }
+        if (loss != LostCall.EmptyHand)
+            Put(CardId.GhostBelle, H);
+        if (loss != LostCall.EmptyHand && loss != LostCall.OneBelle)
+            Put(CardId.GhostBelle, H);
         Put(CardId.MaxxC, G);
         Put(Snake, G);
         bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Samuel));
@@ -1252,8 +1266,16 @@ internal static class PumpkingDeltaChecks
             foreach (var card in bot.ExtraDeck.Where(c => c.Id == missing).ToArray())
                 bot.ExtraDeck.Remove(card);
         }
-        if (state == StrikeRecovery.SetCallsOnly)
-            liveCall.Position = (int)CardPosition.FaceDown;
+        bool typhoon = loss == LostCall.Typhoon || loss == LostCall.UnknownSet;
+        if (state == StrikeRecovery.SetCallsOnly && !typhoon)
+        {
+            if (loss == LostCall.SetOnly)
+                liveCall.Position = (int)CardPosition.FaceDown;
+            else
+                Move(liveCall, G);
+        }
+        if (loss == LostCall.UnknownSet)
+            enemy.SpellZone[3] = new ClientCard(0, S, 3, (int)CardPosition.FaceDown) { Controller = 1 };
         if (state == StrikeRecovery.OpposingSet)
             enemy.SpellZone[2] = new ClientCard(0, S, 2, (int)CardPosition.FaceDown) { Controller = 1 };
         if (state == StrikeRecovery.LastZone || state == StrikeRecovery.NoZone)
@@ -1263,17 +1285,31 @@ internal static class PumpkingDeltaChecks
             Put(CardId.VortexOfTime, S, 0).Position = (int)CardPosition.FaceDown;
         if (state == StrikeRecovery.NoArmy)
             Put(Army, CardLocation.Removed);
-        if (state == StrikeRecovery.NegatedArmy)
-            ((List<int>)typeof(DefaultExecutor).GetField("crossoutDesignatorIdList", Hidden).GetValue(ai.Executor)).Add(Army);
-        enemy.LifePoints = state == StrikeRecovery.Enough ? 6300 : state == StrikeRecovery.LastPoint ? 8700
+        if (state == StrikeRecovery.NegatedArmy || loss == LostCall.Negated)
+            ((List<int>)typeof(DefaultExecutor).GetField("crossoutDesignatorIdList", Hidden).GetValue(ai.Executor))
+                .Add(loss == LostCall.Negated ? Reverie : Army);
+        enemy.LifePoints = state == StrikeRecovery.Enough || loss == LostCall.Enough ? 6300 : state == StrikeRecovery.LastPoint ? 8700
             : state == StrikeRecovery.TooFar ? 8701 : 6500;
 
-        Menu().CanBattlePhase = state != StrikeRecovery.NoBattle;
+        Menu().CanBattlePhase = state != StrikeRecovery.NoBattle && loss != LostCall.NoBattle;
         var hubrow = Put(Hubrow, M, 2);
         duel.LastSummonPlayer = 0;
         ai.OnSummoning();
         Check(ai.OnSelectEffectYn(hubrow, Hubrow * 16 + 1), "take Hubrow's summon trigger after Strike");
         AddLink(hubrow, 1);
+        ClientCard response = null;
+        if (typhoon || loss == LostCall.Continuous)
+        {
+            // Typhoon remains in S/T through CL1. Royal Decree stays live after the chain.
+            response = Put(typhoon ? 14883228 : 51452091, S, 2, 1);
+            AddLink(response, description: 0);
+            if (typhoon)
+            {
+                duel.CurrentChainInfo.Last().Targets.Add(liveCall);
+                Move(liveCall, G);
+            }
+            Solve(2);
+        }
         duel.SolvingChainIndex = 1;
         var offers = new[] { Ghost, Ghost, CardId.GreatMammothOfTheNetherworld, Changshi, Snake, Snake,
             Reverie, CardId.VampireGrace, Army, CardId.DoomkingBalerdroch }
@@ -1285,6 +1321,8 @@ internal static class PumpkingDeltaChecks
         var sent = Select(HintMsg.ToGrave, 1, 1, offers).Single();
         Check(sent.Id == (lethal ? Army : Reverie), "Hubrow sends " + (lethal ? "Army" : "Reverie")
             + " after Strike in " + state);
+        if (state == StrikeRecovery.SetCallsOnly)
+            ReverieAfterStrike(loss, response);
         if (!lethal)
             return;
         var army = Put(Army, G);
@@ -1304,6 +1342,41 @@ internal static class PumpkingDeltaChecks
             Move(liveCall, CardLocation.Removed);
             Check(!CanPlanActivation(Army), "reconsider the hand summon if the only face-up Call disappears");
         }
+    }
+
+    private static void ReverieAfterStrike(LostCall loss, ClientCard response)
+    {
+        var reverie = Put(Reverie, loss == LostCall.MissedGrave ? CardLocation.Removed : G);
+        bool recover = loss == LostCall.SetOnly || loss == LostCall.BeforeHubrow || loss == LostCall.Typhoon;
+        Check(ai.OnSelectYesNo(Hubrow * 16 + 3) == recover,
+            "Hubrow recovery " + recover + " after losing Call in " + loss);
+        if (!recover)
+            return;
+        var choices = bot.Graveyard.Where(c => c.IsCode(Ghost, Snake, Eldlich, Reverie)).ToArray();
+        if (loss == LostCall.BeforeHubrow)
+            Array.Reverse(choices);
+        Check(Select(HintMsg.AddToHand, 1, 1, choices).Single() == reverie,
+            "Hubrow returns the offered Reverie for lethal in " + loss);
+        Move(reverie, H);
+        Solve(1);
+        if (response != null)
+            Move(response, G);
+        Check(bot.Hand.Count(c => c.IsCode(CardId.GhostBelle)) == 2 && !ai.HaveSelectedCards()
+            && (int)typeof(PumpkingExecutor).GetField("selectedHublotRecoverId", Hidden).GetValue(ai.Executor) == 0,
+            "Hubrow clears the recovery without preselecting a discard");
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, reverie, 6, Reverie * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6,
+            "activate the recovered Reverie from hand");
+        var discard = Select(HintMsg.ToGrave, 1, 1, bot.Hand.Where(c => c != reverie).ToArray()).Single();
+        Move(discard, G);
+        AddLink(reverie);
+        Move(reverie, M, 1);
+        Solve(1);
+        Check(discard.IsCode(CardId.GhostBelle) && bot.Hand.Single().IsCode(CardId.GhostBelle)
+            && !ai.HaveSelectedCards(), "pay exactly one spare Belle and retain the other after Reverie");
     }
 
     private static void DeltaStarter(bool withPumpking)
@@ -3262,7 +3335,15 @@ internal static class PumpkingDeltaChecks
         LinkedCallBeforeFortification(true);
         LinkedCallBeforeFortification(false, true);
         foreach (StrikeRecovery state in Enum.GetValues(typeof(StrikeRecovery)))
-            ArmyAfterStrike(state);
+        {
+            if (state == StrikeRecovery.SetCallsOnly)
+            {
+                foreach (LostCall loss in Enum.GetValues(typeof(LostCall)))
+                    RecoveryAfterStrike(state, loss);
+            }
+            else
+                RecoveryAfterStrike(state);
+        }
         DeltaStarter(false);
         DeltaStarter(true);
         DeltaAfterEldlich(false);
