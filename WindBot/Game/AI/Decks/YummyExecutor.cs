@@ -2292,10 +2292,37 @@ namespace WindBot.Game.AI.Decks
                 && Bot.Hand.Any(c => c.IsCode(CardId.Cooky, CardId.Lollipo) && !_handSpecials.Contains(c.Id));
         }
 
+        private bool ReplaceLollipoMaterial(ChainInfo trigger, IList<ClientCard> grave)
+        {
+            // Ogre destroys Lollipo, not Cupsy Way. Return the spent Way
+            // first so Snatchy and Cupsy can become the new materials.
+            ClientCard material = trigger.RelatedCard;
+            if (Duel.SolvingChainIndex != 0 || Duel.CurrentChainInfo.Count != 2 || Duel.MainPhase == null
+                || !Duel.MainPhase.CanBattlePhase || _directLocked || Enemy.GetFieldCount() != 0
+                || Bot.GetMonsterCount() != 2 || material == null || material.Controller != 0
+                || !material.IsFaceup() || !Bot.MonsterZone.Contains(material) || !IsOne(material)
+                || material.Id != CardId.Lollipo || trigger.Targets.Count != 1 || !Enemy.Graveyard.Contains(trigger.Targets[0])
+                || !_usedTriggers.Contains(CardId.CupsyWay) || _usedTriggers.Contains(CardId.LollipoWay)
+                || !_usedTriggers.Contains(CardId.Cupsy) || !_usedTriggers.Contains(CardId.Marshmao)
+                || grave.Any(c => c.Id == CardId.Cooky) || DefaultCheckWhetherCardIdIsNegated(CardId.LollipoWay)
+                || BanishMaterials() || _handSpecials.Contains(CardId.Cooky) || !Bot.HasInSpellZone(CardId.Mignon, true, true)
+                || enemyResolvedEffectIdList.Any(id => id == CardId.MaxxC || id == CardId.Fuwalos
+                    || id == _CardId.MulcharmyPurulia || id == _CardId.MulcharmyNyalus))
+                return false;
+
+            // The return prefers Cooky over Cupsy if another copy is in the graveyard.
+            // With Cupsy and Marshmao spent, keep the hand copy for the fourth attack.
+            ClientCard way = Bot.ExtraDeck.FirstOrDefault(c => c.Id == CardId.LollipoWay);
+            ClientCard cupsy = grave.FirstOrDefault(c => c.Id == CardId.Cupsy && IsOne(c));
+            ClientCard mao = grave.FirstOrDefault(c => c.Id == CardId.Marshmao && IsOne(c));
+            ClientCard cooky = Bot.Hand.FirstOrDefault(c => c.Id == CardId.Cooky);
+            return way != null && cupsy != null && mao != null && cooky != null
+                && Enemy.LifePoints <= way.Data.Attack + cupsy.Data.Attack + mao.Data.Attack + cooky.Data.Attack + 4 * 4 * 500;
+        }
+
         private bool SaveWayRevival()
         {
-            // Returning this same Way pays for an independent revival
-            // and frees its zone before the opponent's reply resolves.
+            // The return pays for a separate revival before the opponent's reply resolves.
             var links = Duel.CurrentChainInfo;
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || links.Count < 2
                 || !Card.IsCode(CardId.CupsyWay, CardId.LollipoWay) || _returnedWays.Contains(Card.Id)
@@ -2307,9 +2334,12 @@ namespace WindBot.Game.AI.Decks
             bool ogre = reply.IsActivateCode(_CardId.GhostOgreAndSnowRabbit) && reply.ActivateDescription == 0;
             bool stopsRevival = Card.Id == CardId.LollipoWay && reply.IsActivateCode(_CardId.GhostBelle, CardId.DDCrow)
                 && reply.ActivateDescription == Util.GetStringId(reply.ActivateId, 0);
-            if ((!ogre && !stopsRevival) || trigger.ActivatePlayer != 0 || trigger.RelatedCard != Card
-                || !trigger.IsActivateCode(Card.Id) || trigger.ActivateLocation != CardLocation.MonsterZone
-                || trigger.ActivateDescription != Util.GetStringId(Card.Id, 0)
+            bool material = ogre && Card.Id == CardId.CupsyWay && trigger.IsActivateCode(CardId.Lollipo)
+                && trigger.ActivateDescription == Util.GetStringId(CardId.Lollipo, 1);
+            bool sameWay = trigger.RelatedCard == Card && trigger.IsActivateCode(Card.Id)
+                && trigger.ActivateDescription == Util.GetStringId(Card.Id, 0);
+            if ((!ogre && !stopsRevival) || (!sameWay && !material) || trigger.ActivatePlayer != 0
+                || trigger.ActivateLocation != CardLocation.MonsterZone
                 || Duel.NegatedChainIndexList.Contains(links.Count - 1) || DefaultCheckWhetherCardIsNegated(Card)
                 || reply.ActivatePlayer != 1 || reply.ActivateLocation != CardLocation.Hand
                 || Duel.NegatedChainIndexList.Contains(links.Count) || DefaultCheckWhetherCardIsNegated(reply.RelatedCard)
@@ -2323,6 +2353,8 @@ namespace WindBot.Game.AI.Decks
                 && YummyMonster(c.Id) && c.IsCanRevive()).Distinct().ToList();
             if (!grave.Any(c => c.Id == CardId.Snatchy) || !grave.Any(c => c.IsCode(Starters) && IsOne(c)))
                 return false;
+            if (material)
+                return ReplaceLollipoMaterial(trigger, grave);
             if (ogre)
                 return RebuildAfterGhostOgre(grave);
             if (reply.IsActivateCode(_CardId.GhostBelle))
