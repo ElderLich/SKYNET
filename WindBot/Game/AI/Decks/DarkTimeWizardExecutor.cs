@@ -192,13 +192,8 @@ namespace WindBot.Game.AI.Decks
                 if (link != null && link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
                     && link.IsActivateCode(CardId.Exceed) && !Duel.IsCurrentSolvingChainNegated()
                     && Bot.GetFaceupMonsters().Any(c => c == link.RelatedCard && c.IsCode(CardId.Exceed) && !c.IsDisabled())
-                    && Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled()
-                        && c.IsCode(_CardId.BarrierOfTheVoicelessVoice))
                     && Enemy.GetFaceupMonsters().Any(ritual => ritual.IsAttack() && !ritual.Attacked
-                        && ritual.HasType(CardType.Ritual) && ritual.HasAttribute(CardAttribute.Light)
-                        && ritual.Attack > NamedCard.Get(CardId.Fisherman).Attack
-                        && Enemy.MonsterZone.Concat(Enemy.SpellZone).Any(lo => lo != null && lo != ritual
-                            && lo.IsFaceup() && lo.CurrentCode == _CardId.LoThePrayersOfTheVoicelessVoice)))
+                        && ritual.Attack > NamedCard.Get(CardId.Fisherman).Attack && BarrierProtects(ritual)))
                     return CardPosition.FaceUpDefence;
             }
             return base.OnSelectPosition(cardId, positions);
@@ -1129,6 +1124,39 @@ namespace WindBot.Game.AI.Decks
                 && Observe().TryTomorrow(true);
         }
 
+        private bool BarrierProtects(ClientCard ritual)
+        {
+            return ritual.HasType(CardType.Ritual) && ritual.HasAttribute(CardAttribute.Light)
+                && Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled()
+                    && c.IsCode(_CardId.BarrierOfTheVoicelessVoice))
+                && Enemy.MonsterZone.Concat(Enemy.SpellZone).Any(lo => lo != null && lo != ritual
+                    && lo.IsFaceup() && lo.CurrentCode == _CardId.LoThePrayersOfTheVoicelessVoice);
+        }
+
+        private IList<ClientCard> RocketBattleTarget(IList<ClientCard> reducible, ClientCard threat)
+        {
+            // Barrier permits attacks only on Rituals. Rocket's reduction does not target,
+            // so it can open a winning attack and a search even under that protection.
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (!_guardianNegateUsed || !_rocketUsed || !CanBattleForDamage() || Bot.GetMonsterCount() != 1
+                || link == null || link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.Hand
+                || !link.IsActivateCode(CardId.Rocket) || link.ActivateDescription != Util.GetStringId(CardId.Rocket, 0)
+                || Duel.IsCurrentSolvingChainNegated() || DefaultCheckWhetherCardIdIsNegated(CardId.Rocket)
+                || !DefaultCheckWhetherBotCanSearch() || !Bot.HasInDeck(CardId.Rocket, CardId.Fisherman)) return null;
+
+            const int reduction = 1500;
+            var rocket = link.RelatedCard;
+            if (rocket == null || !Bot.MonsterZone.Contains(rocket) || !rocket.IsCode(CardId.Rocket)
+                || !ReadyAtPrintedAttack(rocket) || !Enemy.MonsterZone.Contains(threat)
+                || !threat.IsCode((int)Enums.Floodgate.SkullGuardianProtectorOfTheVoicelessVoice)
+                || !threat.IsAttack() || threat.IsDisabled() || threat.Attack - reduction <= rocket.Attack
+                || !BarrierProtects(threat) || Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Ritual)
+                    && c.GetDefensePower() < rocket.Attack)) return null;
+
+            return Threat(reducible.Where(c => Enemy.MonsterZone.Contains(c) && c.HasType(CardType.Ritual)
+                && c.IsAttack() && c.Attack - reduction < rocket.Attack).ToList(), 1, 1);
+        }
+
         private static bool PotentialDestructionTarget(ClientCard card)
         {
             // Exceed ignores opposing activated monster and spell effects,
@@ -1448,12 +1476,16 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanBattleForDamage()
+        {
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
+                && !enemyResolvedEffectIdList.Contains(CardId.ThreateningRoar) && !enemyResolvedEffectIdList.Contains(CardId.Waboku);
+        }
+
         private bool ClearForDirectAttacks()
         {
             // Underground restricts direct attacks only while its controller has a Maliss Link.
-            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
-                && !enemyResolvedEffectIdList.Contains(CardId.ThreateningRoar) && !enemyResolvedEffectIdList.Contains(CardId.Waboku)
-                && Enemy.GetMonsterCount() == 0
+            return CanBattleForDamage() && Enemy.GetMonsterCount() == 0
                 && Enemy.SpellZone.All(c => c == null || (c.IsFaceup() && c.IsCode(CardId.MalissInUnderground)));
         }
 
@@ -1909,7 +1941,10 @@ namespace WindBot.Game.AI.Decks
                         var reducible = cards.Where(c => c != null && c.Controller == 1
                             && c.Location == CardLocation.MonsterZone && c.IsFaceup() && c.Attack > 0
                             && (c.IsDisabled() || !c.IsCode(CardId.Exceed))).ToList();
-                        return Threat(reducible, min, max) ?? Threat(cards, min, max);
+                        var threat = Threat(reducible, min, max);
+                        if (!cancelable && min == 1 && max == 1 && threat != null)
+                            return RocketBattleTarget(reducible, threat[0]) ?? threat;
+                        return threat ?? Threat(cards, min, max);
                     }
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Fisherman, CardId.Panther, CardId.Rocket);
                     break;

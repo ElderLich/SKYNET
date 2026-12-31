@@ -433,6 +433,102 @@ internal sealed class DarkTimeWizardChecks
             "choose the offered ATK reduction on " + line);
     }
 
+    private enum RocketRitual
+    {
+        Battle, Reversed, Removed, SearchOnly, NextTurn, Droll, Waboku, DisabledBarrier, LoGone,
+        NoBattle, Main2, Defence, RocketDefence, DisabledRocket, OtherAttacker, AlreadyWeaker, Tie
+    }
+
+    private void RocketThroughBarrier(RocketRitual line)
+    {
+        // t02 #49. Guardian stopped Duster. Lo keeps Barrier's attack restriction active.
+        const int guardian = 10774240;
+        var barrier = Place(98477480, CardLocation.SpellZone, 2, 1);
+        var lo = Place(25801745, CardLocation.MonsterZone, 1, 1);
+        lo.Position = (int)CardPosition.FaceUpDefence;
+        var boss = Place(guardian, CardLocation.MonsterZone, 2, 1);
+        Set(boss, "Attack", 4100);
+        var ritual = Place(4810828, CardLocation.MonsterZone, 3, 1);
+        if (line == RocketRitual.SearchOnly)
+        {
+            Chain(boss, guardian * 16);
+            End();
+        }
+        else
+        {
+            var duster = Place(Duster, CardLocation.SpellZone, 2);
+            Chain(duster);
+            Chain(boss, guardian * 16 + 1);
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+            Move958(duster, CardLocation.Grave);
+        }
+        if (line == RocketRitual.NextTurn)
+        {
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        if (line == RocketRitual.Main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        if (line == RocketRitual.Droll)
+        {
+            Chain(Card(Droll, CardLocation.Grave, 1), Droll * 16);
+            End();
+        }
+        if (line == RocketRitual.Waboku)
+        {
+            Chain(Card(12607053, CardLocation.SpellZone, 1));
+            End();
+        }
+        if (line == RocketRitual.Removed) Move958(ritual, CardLocation.Removed);
+        if (line == RocketRitual.DisabledBarrier) Set(barrier, "Disabled", 1);
+        if (line == RocketRitual.LoGone) Move958(lo, CardLocation.Grave);
+        if (line == RocketRitual.Defence) ritual.Position = (int)CardPosition.FaceUpDefence;
+        if (line == RocketRitual.AlreadyWeaker) Set(Place(4810828, CardLocation.MonsterZone, 4, 1), "Attack", 1400);
+        if (line == RocketRitual.Tie) Set(ritual, "Attack", 3000);
+        if (line == RocketRitual.OtherAttacker) Place(Fisherman, CardLocation.MonsterZone, 1);
+        Covered(Dark, 2);
+        var rocket = Place(Rocket, CardLocation.Hand);
+        var main = RocketMenu(new[] { rocket }, rocket);
+        main.CanBattlePhase = line != RocketRitual.NoBattle && line != RocketRitual.Main2;
+        Chain(rocket, Rocket * 16);
+        Place(Dice, CardLocation.Grave, Bot.Graveyard.Count);
+        _duel.SolvingChainIndex = 1;
+        Move958(rocket, CardLocation.MonsterZone, 2);
+        if (line == RocketRitual.RocketDefence) rocket.Position = (int)CardPosition.FaceUpDefence;
+        if (line == RocketRitual.DisabledRocket) Set(rocket, "Disabled", 1);
+        SpecialSummon(rocket);
+        var offers = Enemy.GetFaceupMonsters().ToList();
+        if (line == RocketRitual.Reversed) offers.Reverse();
+        Check(_ai.OnSelectYesNo(Rocket * 16 + 3), "take the offered Rocket reduction under " + line);
+        var target = Pick(HintMsg.Faceup, offers.ToArray());
+        bool attack = line == RocketRitual.Battle || line == RocketRitual.Reversed;
+        Check(target == (attack ? ritual : boss) && offers.Contains(target) && !_ai.HaveSelectedCards(),
+            "t02 #49 reduce the beatable Ritual only with a live Rocket attack under " + line);
+        Set(target, "Attack", target.Attack - 1500);
+        End();
+        if (!attack) return;
+
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = _duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        battle.AttackableCards.Add(rocket);
+        var choice = _ai.OnSelectBattleCmd(battle);
+        Check(choice.Action == BattlePhaseAction.BattleAction.Attack && choice.Index == 0
+            && Pick(HintMsg.AttackTarget, boss, ritual) == ritual && ritual.Attack == 1100
+            && boss.Attack == 4100 && !_ai.HaveSelectedCards(), "attack the reduced Ritual through Barrier");
+        Check(_ai.OnSelectEffectYn(rocket, Rocket * 16 + 2), "use Rocket's attack declaration search");
+        Chain(rocket, Rocket * 16 + 2);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Fisherman)).IsCode(Fisherman)
+            && !_ai.HaveSelectedCards(), "find Fisherman among the offered Level 4 Warriors");
+        End();
+    }
+
     private void FollowUp()
     {
         var knight = Place(Knight, CardLocation.MonsterZone);
@@ -9205,6 +9301,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().FishermanTargetControl(line);
         foreach (RocketReduction line in Enum.GetValues(typeof(RocketReduction)))
             new DarkTimeWizardChecks().RocketReductionTarget(line);
+        foreach (RocketRitual line in Enum.GetValues(typeof(RocketRitual)))
+            new DarkTimeWizardChecks().RocketThroughBarrier(line);
         new DarkTimeWizardChecks().GraveDiceAfterSummon(false, false);
         new DarkTimeWizardChecks().GraveDiceAfterSummon(false, true);
         new DarkTimeWizardChecks().GraveDiceAfterSummon(true, false);
