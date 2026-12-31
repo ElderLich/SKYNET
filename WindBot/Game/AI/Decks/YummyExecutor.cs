@@ -590,7 +590,7 @@ namespace WindBot.Game.AI.Decks
             public int FieldSpell, Summons, Draws, Risk, Breaks, FlipTargets, Life;
             public int PairDefense = -1;
             public bool Normal, Battle, DirectLocked, Search, NoSpecial, NoGrave, NoHandGrave, NoSpellGrave;
-            public bool NoHandSpellGrave, MignonRecycleUsed;
+            public bool NoHandSpellGrave, MignonRecycleUsed, CupsyWayReturned;
             public bool Revived, Bounced, CatReturned, ElfUsed, SkillDrain, GraveLocked, CanLinkElf, HeraldCalledNextTurn;
             public bool Maxx, Fuwalos, Purulia, Nyalus, ThreateningMonster;
 
@@ -737,7 +737,7 @@ namespace WindBot.Game.AI.Decks
                 NoSpellGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
                 NoHandGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand),
                 NoHandSpellGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Hand),
-                MignonRecycleUsed = _mignonRecycleUsed,
+                MignonRecycleUsed = _mignonRecycleUsed, CupsyWayReturned = _returnedWays.Contains(CardId.CupsyWay),
                 GraveLocked = Enemy.HasInSpellZone(CardId.Necrovalley, true, true),
                 SkillDrain = Enemy.HasInSpellZone(_CardId.SkillDrain, true, true),
                 HeraldCalledNextTurn = HeraldSuppressedNextTurn(),
@@ -1150,6 +1150,23 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private static bool ReviveSnatchyForBattle(Position s)
+        {
+            // After Cupsy Way returns, both Snatchy and Cupsy are available
+            // again as spent materials. Keep Cupsy unless the extra ATK matters.
+            if (s == null || !s.CupsyWayReturned || !s.Battle || !s.Mignon || s.DirectLocked || s.EnemyCards != 0
+                || s.Pressure || s.NoSpecial || s.GraveLocked || s.SkillDrain || s.Field.Count != 1
+                || !s.Live(CardId.LollipoWay) || !s.Field[0].Beast || !s.Field[0].CanAttack || !s.Field[0].Direct
+                || !s.Hand.Contains(CardId.Cooky) || s.Extended.Contains(CardId.Cooky)
+                || !s.Grave.Contains(CardId.Snatchy) || !s.Grave.Contains(CardId.Marshmao))
+                return false;
+
+            int others = s.Field[0].Attack - s.Field[0].AppliedBoost + s.Printed[CardId.Marshmao].Attack
+                + s.Printed[CardId.Cooky].Attack + 4 * 4 * 500;
+            return s.EnemyLife > others + s.Printed[CardId.Cupsy].Attack
+                && s.EnemyLife <= others + s.Printed[CardId.Snatchy].Attack;
+        }
+
         // Include only deterministic, optional triggers that we intend to take. Unknown
         // draws never supply a named cost or material. Reconciliation catches negations.
         private static bool Trigger(Position s, Play action, int id)
@@ -1202,6 +1219,8 @@ namespace WindBot.Game.AI.Decks
                 int[] order = striker
                     ? new[] { CardId.Cupsy, CardId.Snatchy, CardId.Cooky, CardId.Lollipo, CardId.Marshmao }
                     : new[] { CardId.Cupsy, CardId.Marshmao, CardId.Cooky, CardId.Lollipo, CardId.Snatchy };
+                if (ReviveSnatchyForBattle(s))
+                    order = new[] { CardId.Snatchy, CardId.Marshmao };
                 var names = s.Grave.Where(YummyMonster).OrderBy(i => Rank(i, order)).ToList();
                 var pair = names.Distinct().Concat(names.Skip(1)).Take(2).ToList();
                 if (pair.Count != 2 || s.Room < 2)
@@ -2797,6 +2816,27 @@ namespace WindBot.Game.AI.Decks
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
+            // Recheck the live pair at resolution. An intervening Crow can
+            // retire the plan and leave a different copy of Snatchy available.
+            if (source == CardId.LollipoWay && hint == HintMsg.SpSummon && min == 2 && max == 2
+                && _returnedWays.Contains(CardId.CupsyWay) && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
+                && Duel.MainPhase != null)
+            {
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(source)
+                    && link.ActivateLocation == CardLocation.MonsterZone && link.ActivateDescription == Util.GetStringId(source, 0)
+                    && !Duel.IsCurrentSolvingChainNegated() && link.RelatedCard == Body(source)
+                    && ReviveSnatchyForBattle(Observe()))
+                {
+                    ClientCard snatchy = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave
+                        && c.Id == CardId.Snatchy);
+                    ClientCard mao = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave
+                        && c.Id == CardId.Marshmao);
+                    if (snatchy != null && mao != null)
+                        return new[] { snatchy, mao };
+                }
+                return RevivePair(cards, min, max);
+            }
             var planned = PlannedPicks(source, cards, min, max, hint);
             if (planned != null)
                 return planned;

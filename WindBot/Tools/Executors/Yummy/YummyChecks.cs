@@ -3337,6 +3337,183 @@ internal static class YummyChecks
         }
     }
 
+    private static void LollipoWayForBattle()
+    {
+        const int Fuwalos = 42141493, Ash = 14558127, Veiler = 97268402, Horn = 50323155;
+        const int Ogre = 59438930, Crow = 24508238;
+        foreach (string state in new[] { "11001", "11600", "11000", "11601", "reordered", "Crow on Link", "Crow on Marshmao",
+            "no plan", "no Cooky", "no Mignon", "no battle", "backrow", "S:P lock", "reset", "no Link offered",
+            "changed race", "changed position" })
+        {
+            Start();
+            if (state == "reset")
+            {
+                Chain(Card(LittleKnight, CardLocation.MonsterZone), 0);
+                Finish();
+            }
+            duel.Turn = 2;
+            var enemy = duel.Fields[1];
+            int life;
+            bot.LifePoints = enemy.LifePoints = int.TryParse(state, out life) ? life : 11600;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            var main = Idle(state != "no battle");
+            DrawHand(Marshmao, Ash, Surprise, Veiler, state == "no Cooky" ? Ash : Cooky,
+                Fuwalos, Cupsy, Marshmao, Mignon, Assist);
+            while (bot.Hand.Count > 5)
+                bot.Hand.RemoveAt(bot.Hand.Count - 1);
+            var surprise = bot.Hand.Single(c => c.Id == Surprise);
+            if (state == "S:P lock")
+            {
+                Chain(Card(LittleKnight, CardLocation.MonsterZone), 0);
+                Finish();
+            }
+            if (state == "backrow")
+                enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            if (state != "no Mignon")
+            {
+                var field = bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+                field.Sequence = 5;
+                Chain(field, 1);
+                Finish();
+            }
+
+            // Prior uses matter. The second Marshmao in hand cannot summon itself again.
+            Chain(Card(Marshmao, CardLocation.Hand), 0);
+            Finish();
+            Chain(Card(Surprise, CardLocation.SpellZone), 0);
+            ai.OnSelectOption(new[] { Surprise * 16 + 3, Surprise * 16 + 2 });
+            Finish();
+            var snatchy = Card(Snatchy, CardLocation.MonsterZone);
+            var cupsy = Card(Cupsy, CardLocation.MonsterZone);
+            var mao = Card(Marshmao, CardLocation.MonsterZone);
+            var assist = Card(Assist, CardLocation.Grave);
+            var first = Card(Snatchy, CardLocation.MonsterZone);
+            ObserveMaterial(first, 0, true);
+            ObserveMaterial(snatchy, 0, true);
+            foreach (var card in new[] { cupsy, first, mao })
+            {
+                Chain(card, card == first ? 0 : 1);
+                Finish();
+            }
+            var failed = Card(CupsyWay, CardLocation.MonsterZone);
+            ObserveMaterial(failed, 0, false);
+            foreach (var card in new[] { first, snatchy, failed })
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == card.Id));
+            foreach (var card in new[] { Card(Fuwalos, CardLocation.Grave), first, failed, mao, assist })
+                duel.AddCard(CardLocation.Grave, card, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, card.Id);
+            enemy.Graveyard.Add(Card(Horn, CardLocation.Grave, 1));
+            var cupWay = Card(CupsyWay, CardLocation.MonsterZone);
+            Chain(cupWay, 0);
+            var ogre = Card(Ogre, CardLocation.Hand, 1);
+            ChainWithDescription(ogre, 0);
+            duel.AddCard(CardLocation.Grave, ogre, 1, enemy.Graveyard.Count, (int)CardPosition.FaceUpAttack, Ogre);
+            Chain(cupWay, 1);
+            duel.SolvingChainIndex = 3;
+            duel.AddCard(CardLocation.MonsterZone, snatchy, 0, 1, (int)CardPosition.FaceUpAttack, Snatchy);
+            duel.AddCard(CardLocation.MonsterZone, cupsy, 0, 3, (int)CardPosition.FaceUpAttack, Cupsy);
+            ai.OnMove(snatchy, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+            ai.OnMove(cupsy, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            Finish();
+            ObservedStats(snatchy, state == "no Mignon" ? 600 : 1600, 0);
+            ObservedStats(cupsy, state == "no Mignon" ? 0 : 1000, 1600);
+
+            // Match the idle menu at 73 and the two separate material prompts at 74 and 75.
+            bool planned = life > 0 || state == "reordered" || state.StartsWith("Crow ", StringComparison.Ordinal)
+                || state == "no Link offered" || state.StartsWith("changed ", StringComparison.Ordinal);
+            if (planned)
+            {
+                var summons = new[] { LittleKnight, Snatchy, LollipoWay, CookyWay, CupsyWay, Cooky };
+                if (state == "reordered")
+                    Array.Reverse(summons);
+                foreach (int id in summons)
+                {
+                    var card = id == Cooky ? bot.Hand.Single(c => c.Id == id) : bot.ExtraDeck.Single(c => c.Id == id);
+                    card.ActionIndex[1] = main.SpecialSummonableCards.Count;
+                    main.SpecialSummonableCards.Add(card);
+                }
+                main.SpellSetableCards.Add(surprise);
+                foreach (var card in new[] { surprise, snatchy, assist })
+                {
+                    main.ActivableIndexes.Add(main.ActivableCards.Count);
+                    main.ActivableCards.Add(card);
+                    main.ActivableDescs.Add(card.Id * 16 + (card == snatchy ? 1 : card == assist ? 2 : 0));
+                }
+                var action = ai.OnSelectIdleCmd(main);
+                Check(action.Action == MainPhaseAction.MainAction.SpSummon && summons[action.Index] == LollipoWay
+                    && PlannerField("_pending") != null, "plan Lollipo Way before Cooky in " + state);
+                Check(Select(HintMsg.SynchroMaterial, 1, 1, snatchy).Single() == snatchy
+                    && Select(HintMsg.SynchroMaterial, 1, 1, cupsy).Single() == cupsy, "use the revived materials in " + state);
+                ai.CleanSelectMaterials();
+            }
+            foreach (var card in new[] { snatchy, cupsy })
+            {
+                duel.RemoveCard(CardLocation.MonsterZone, card, 0, card.Sequence);
+                duel.AddCard(CardLocation.Grave, card, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, card.Id);
+                ai.OnMove(card, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+            }
+            var way = Card(LollipoWay, CardLocation.MonsterZone);
+            ObserveMaterial(way, 0, true);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == LollipoWay));
+            duel.AddCard(CardLocation.MonsterZone, way, 0, 1, (int)CardPosition.FaceUpAttack, LollipoWay);
+            ai.OnMove(way, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+            ObservedStats(way, state == "no Mignon" ? 1200 : 1700, way.Data.Defense);
+            Chain(way, 0);
+
+            // The prediction at the idle prompt can also be stale at resolution.
+            if (state == "changed race")
+            {
+                using (var stream = new MemoryStream())
+                {
+                    var writer = new BinaryWriter(stream);
+                    writer.Write((int)Query.Race);
+                    writer.Write(Card(Veiler, CardLocation.Hand).Data.Race);
+                    stream.Position = 0;
+                    way.Update(new BinaryReader(stream), duel);
+                }
+                ObservedStats(way, 1200, way.Data.Defense);
+            }
+            if (state == "changed position")
+                way.Position = (int)CardPosition.FaceUpDefence;
+
+            // Only the offered copies are eligible. A reply retires the idle plan.
+            var offers = new List<ClientCard> { cupsy, snatchy, mao, first };
+            if (state == "reordered")
+                offers.Reverse();
+            if (state == "no Link offered")
+                offers.RemoveAll(c => c.Id == Snatchy);
+            if (state.StartsWith("Crow ", StringComparison.Ordinal))
+            {
+                var target = state == "Crow on Link" ? snatchy : mao;
+                var crow = Card(Crow, CardLocation.Hand, 1);
+                Chain(crow, 0);
+                duel.AddCard(CardLocation.Grave, crow, 1, enemy.Graveyard.Count, (int)CardPosition.FaceUpAttack, Crow);
+                RecordTargets(new[] { target });
+                duel.SolvingChainIndex = 2;
+                duel.RemoveCard(CardLocation.Grave, target, 0, target.Sequence);
+                duel.AddCard(CardLocation.Removed, target, 0, bot.Banished.Count, (int)CardPosition.FaceUpAttack, target.Id);
+                ai.OnMove(target, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+                offers.Remove(target);
+                ai.OnChainSolved(2);
+                Check(PlannerField("_pending") == null, "retire the planned pair after " + state);
+            }
+            duel.SolvingChainIndex = 1;
+            var pair = Select(HintMsg.SpSummon, 2, 2, offers.ToArray());
+            bool extend = state == "11001" || state == "11600" || state == "reordered"
+                || state == "Crow on Link" || state == "no plan" || state == "reset";
+            Check(pair.Any(c => c.Id == (extend ? Snatchy : Cupsy))
+                && pair.Any(c => c.Id == (state == "Crow on Marshmao" ? Snatchy : Marshmao)),
+                "choose the two offered attackers after Cupsy Way returns in " + state);
+            Finish();
+            Check(!ai.HaveSelectedCards(), "leave no queued Lollipo Way selection in " + state);
+        }
+    }
+
     private static void LollipoRevivalResponses()
     {
         const int Belle = 73642296, Called = 24224830, Lollipo = 4215180, Necrovalley = 47355498;
@@ -4559,6 +4736,7 @@ internal static class YummyChecks
             LollipoBeforeBattle();
             WayAgainstGhostOgre();
             MaterialAgainstGhostOgre();
+            LollipoWayForBattle();
             LollipoRevivalResponses();
             CupsyAtResolution();
             CupsyDrawUnderSearchLock();
