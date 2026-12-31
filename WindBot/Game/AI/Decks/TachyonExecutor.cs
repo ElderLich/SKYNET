@@ -983,11 +983,23 @@ namespace WindBot.Game.AI.Decks
             return Grave(CardId.Primal) || Bot.HasInDeck(CardId.Primal);
         }
 
-        private bool InfinityEffect()
+        private bool CanSummonInfinityPair()
         {
-            return !_infinityUsed && Ready() && Card.Location == CardLocation.Hand && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2
+            return !_infinityUsed && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2
                 && Bot.HasInDeck(CardId.Spiral, CardId.Primal)
                 && (Bot.GetMonsterCount() == 0 || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2000));
+        }
+
+        private bool InfinityEffect()
+        {
+            return Card.Location == CardLocation.Hand && Ready() && CanSummonInfinityPair();
+        }
+
+        private bool CanRestartWithInfinity()
+        {
+            return !locked && !Hand(CardId.Infinity) && !DefaultCheckWhetherCardIdIsNegated(CardId.Infinity)
+                && CanSummonInfinityPair() && !Duel.Fields.Any(f => f.GetFaceupMonsters()
+                    .Any(c => c.HasType(CardType.Xyz) && c.HasRace(CardRace.Dragon)));
         }
 
         private bool CloudEffect()
@@ -1857,10 +1869,10 @@ namespace WindBot.Game.AI.Decks
                     : Prefer(cards, min, max, CardId.Tachyon, CardId.Sentry);
             if (hint == HintMsg.AddToHand)
             {
-                // A response can remove the last Dragon Xyz after the reveal.
-                // Keep Primal if Seyfert can recover Infinity instead.
-                if (target == CardId.Primal && SeventhTarget() == CardId.Infinity
-                    && !Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Xyz) && c.HasRace(CardRace.Dragon))
+                // A response can remove the last Dragon Xyz while leaving
+                // another monster beside it. Recheck Infinity on the new field.
+                if (target == CardId.Primal && CanRestartWithInfinity()
+                    && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Deck && c.IsCode(CardId.Infinity))
                     && !(Grave(CardId.Seyfert) && Grave(CardId.Infinity) && CanBanishFromGrave()
                         && !DefaultCheckWhetherCardIdIsNegated(CardId.Seyfert)))
                     target = CardId.Infinity;

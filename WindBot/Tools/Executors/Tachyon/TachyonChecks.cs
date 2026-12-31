@@ -2195,8 +2195,13 @@ internal static class TachyonChecks
         SeventhPayment(opening, false, true, Ash, Veiler);
     }
 
+    private enum FusionCase
+    {
+        Empty, Survivor, BelowThreshold, AtThreshold, FaceDown, OneFreeZone, TwoFreeZones, NoOffer, FriendlyXyz
+    }
+
     private static void SeventhAfterFusion(bool reverse, int normal = Cloud, bool wall = false,
-        bool disabled = false, bool otherXyz = false, bool spent = false)
+        bool disabled = false, bool otherXyz = false, bool spent = false, FusionCase test = FusionCase.Empty)
     {
         Start(3, Seventh, Ash, Counter, normal, Spiral, Infinity);
         var seventh = bot.Hand[0];
@@ -2216,6 +2221,14 @@ internal static class TachyonChecks
         Summoned(boss, 0);
         ai.OnSummoning();
         Move(bot.Hand[3], CardLocation.Grave);
+        if (test != FusionCase.Empty && test != FusionCase.NoOffer)
+            Monster(1, test == FusionCase.FriendlyXyz ? Harbinger : Ash);
+        if (test == FusionCase.OneFreeZone || test == FusionCase.TwoFreeZones)
+        {
+            Monster(2, Veiler);
+            Monster(3, Veiler);
+            if (test == FusionCase.OneFreeZone) Monster(4, Ash);
+        }
         var enemy = duel.Fields[1];
         enemy.MonsterZone[0] = Make(69884162, CardLocation.MonsterZone, 1);
         if (otherXyz)
@@ -2240,17 +2253,25 @@ internal static class TachyonChecks
         boss.RawOverlays.Clear();
         foreach (var card in pair) Move(card, CardLocation.Grave);
         enemy.MonsterZone[0] = Make(22061412, CardLocation.MonsterZone, 1);
+        if (test == FusionCase.BelowThreshold || test == FusionCase.AtThreshold)
+        {
+            Set(enemy.MonsterZone[0], "Attack", test == FusionCase.BelowThreshold ? 1999 : 2000);
+            enemy.MonsterZone[0].Position = (int)CardPosition.FaceUpDefence;
+        }
+        if (test == FusionCase.FaceDown)
+            enemy.MonsterZone[0].Position = (int)CardPosition.FaceDownDefence;
         ai.OnChainSolved(2);
         duel.SolvingChainIndex = 1;
         var ids = new[] { Primal, Spiral, Lubellion, Infinity };
+        if (test == FusionCase.NoOffer) ids = new[] { Lubellion, Primal, Spiral };
         if (reverse) Array.Reverse(ids);
         var offered = ids.Select(id => Make(id, CardLocation.Deck)).ToList();
         var chosen = ai.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single();
         bool recover = normal == Seyfert && (!wall || disabled);
-        bool pivot = !recover && !otherXyz && !spent;
+        bool pivot = !recover && !otherXyz && !spent && (test == FusionCase.Empty
+            || test == FusionCase.Survivor || test == FusionCase.AtThreshold || test == FusionCase.TwoFreeZones);
         Check(offered.Contains(chosen) && chosen.Id == (pivot ? Infinity : Primal),
-            pivot ? "Replace stranded Primal with Infinity after 107 leaves"
-            : "Keep Primal for Seyfert recovery, a surviving Dragon Xyz or a spent Infinity");
+            (pivot ? "Replace stranded Primal with an offered Infinity" : "Keep the planned Primal") + " after fusion, " + test);
         Move(chosen, CardLocation.Hand);
         var hand = bot.Hand.ToList();
         if (reverse) hand.Reverse();
@@ -2262,7 +2283,7 @@ internal static class TachyonChecks
         if (!pivot) return;
         menu = Menu();
         Activate(menu, chosen, Infinity * 16);
-        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Infinity on the cleared field");
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Infinity after the field changes, " + test);
         Link(chosen, Infinity * 16, true);
         Check(Pick(HintMsg.SpSummon, CardLocation.Deck, Primal, Spiral) == Spiral,
             "Recruit the remaining Spiral after Super Polymerization");
@@ -2818,6 +2839,16 @@ internal static class TachyonChecks
         SeventhAfterFusion(true);
         SeventhAfterFusion(false);
         SeventhAfterFusion(false, Seyfert, wall: true);
+        SeventhAfterFusion(false, test: FusionCase.BelowThreshold);
+        SeventhAfterFusion(true, test: FusionCase.FaceDown);
+        SeventhAfterFusion(false, test: FusionCase.OneFreeZone);
+        SeventhAfterFusion(true, test: FusionCase.FriendlyXyz);
+        SeventhAfterFusion(false, otherXyz: true, test: FusionCase.Survivor);
+        SeventhAfterFusion(true, spent: true, test: FusionCase.Survivor);
+        SeventhAfterFusion(false, test: FusionCase.Survivor);
+        SeventhAfterFusion(true, test: FusionCase.AtThreshold);
+        SeventhAfterFusion(false, test: FusionCase.TwoFreeZones);
+        SeventhAfterFusion(true, test: FusionCase.NoOffer);
         SeventhInterruption();
         ThirdBystial(3, 0);
         ThirdBystial(2, Lubellion);
