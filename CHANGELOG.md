@@ -6,6 +6,10 @@
 
 ## Latest changes
 
+### 31 December 2026
+
+- **WindBot** · [Raise Moon](WindBot/Guides/DeckReference.md#raisemoon) can draw with Cielo before Red Hypernova Dragon clears both Level 7 monsters. It also checks whether Red Zone can bring the attacker back before using Effect Veiler.
+
 ### 30 December 2026
 
 - **[Deck reference](WindBot/Guides/DeckReference.md#run-the-checks)** · Added links to the tested YGOCombo openings and explained when to use their fallback plays.

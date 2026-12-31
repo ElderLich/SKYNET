@@ -285,6 +285,13 @@ Ordered duels confirmed two separate draws with Bets and a fresh Cielo
 draw on the following turn. Zeus keeps its materials when its own wipe
 is already the last live chain link. A response can change that decision.
 
+With an empty hand and an unknown next draw, Cielo can chain its draw to
+Red Hypernova Dragon before the sweep removes both Cielo and Carol.
+If the opponent waits, the pair stays available for an Xyz Summon.
+Before using Effect Veiler on Quetzalcoatl, the bot checks whether Red Zone
+can still revive a banished attacker. Its destruction and revival effects
+have separate limits.
+
 The optional [Showdown list](../Tools/Executors/RaiseMoon/AI_RaiseMoonShowdown.ydk)
 uses the same executor. Two copies of The Twinkling Lights of Raise Moon take
 the slots of one Pot of Desires and one Sacred Sword of Seven Stars. One
