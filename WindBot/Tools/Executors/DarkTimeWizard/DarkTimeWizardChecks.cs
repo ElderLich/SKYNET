@@ -807,6 +807,146 @@ internal sealed class DarkTimeWizardChecks
         NoSpace, OtherSet, LiveDark, OwnSleepy, OwnBox, OwnLast, PriorTarget, Stopped, Withdrawn
     }
 
+    private enum HeldReset
+    {
+        Sole, Reverse, Deflector, Warning, Impulse, NoWaboku, WarningOnly, NoRoll, NoNormal, SpareLast, PriorReset,
+        Cyclone, LateDeflector, LateWarning, Withdrawn, Disabled, Defending, Stopped
+    }
+
+    private static void CheckHeldTrap()
+    {
+        foreach (HeldReset line in Enum.GetValues(typeof(HeldReset)))
+            new DarkTimeWizardChecks().HeldResetAfterLast(line);
+        new DarkTimeWizardChecks().OtherCoveredTrap();
+    }
+
+    private void OtherCoveredTrap()
+    {
+        // A previously set Magic Deflector is also a free-chain trap. It cannot stop battle damage.
+        var other = Card(96474800, CardLocation.SpellZone);
+        other.Position = (int)CardPosition.FaceDownDefence;
+        Bot.SpellZone[0] = other;
+        _duel.Player = 1;
+        _duel.Turn++;
+        _ai.OnNewTurn();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        Enemy.BattlingMonster = Place(RedEyes, CardLocation.MonsterZone, 2, 1);
+        Bot.UnderAttack = true;
+        _ai.OnAttack();
+        Check(_ai.OnSelectChain(new[] { other }, new[] { 0 }, new bool[1], 0x1000) == -1,
+            "leave an unrelated free-chain trap covered on attack");
+    }
+
+    private void HeldResetAfterLast(HeldReset line)
+    {
+        const int waboku = 12607053, deflector = 96474800, warning = 84749824, impulse = 40366667;
+        var robber = Place(Robber, CardLocation.Grave);
+        var pot = Place(55144522, CardLocation.Grave, 0, 1);
+        var gold = Place(75500286, CardLocation.Grave, 1, 1);
+        var bow = Place(4280258, CardLocation.MonsterZone, 6, 1);
+        var hearts = Place(21848500, CardLocation.MonsterZone, 3, 1);
+        Set(bow, "Attack", 0);
+        if (line != HeldReset.NoRoll)
+        {
+            BanishMagic(Place(Magic, CardLocation.Grave, 1));
+            Chain(Card(67750322, CardLocation.Hand, 1));
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+        }
+        if (line != HeldReset.NoNormal)
+        {
+            var wizard = Place(Wizard, CardLocation.MonsterZone, 2);
+            NormalSummon(wizard);
+            Chain(hearts, 21848500 * 16);
+            Bot.MonsterZone[2] = null;
+            wizard.Location = CardLocation.Removed;
+            Bot.Banished.Add(wizard);
+            End();
+        }
+        if (line == HeldReset.SpareLast)
+        {
+            var spare = Place(Magic, CardLocation.Grave, 1);
+            Place(waboku, CardLocation.Grave, 2, 1);
+            var choice = _ai.OnSelectIdleCmd(RocketMenu(new[] { robber, spare }));
+            Check(choice.Action == MainPhaseAction.MainAction.Activate && choice.Index == 1,
+                "keep a second offered Last attempt before Waboku");
+            return;
+        }
+        var offered = new List<ClientCard> { pot, gold };
+        if (line == HeldReset.Cyclone)
+            offered.Add(Place(8267140, CardLocation.Grave, 2, 1));
+        if (line == HeldReset.Deflector || line == HeldReset.NoWaboku || line == HeldReset.LateDeflector)
+            offered.Add(Place(deflector, CardLocation.Grave, 2, 1));
+        if (line == HeldReset.Warning || line == HeldReset.WarningOnly || line == HeldReset.LateWarning)
+            offered.Add(Place(warning, CardLocation.Grave, 2, 1));
+        ClientCard trap = null;
+        if (line != HeldReset.NoWaboku && line != HeldReset.WarningOnly)
+        {
+            trap = Place(waboku, CardLocation.Grave, Enemy.Graveyard.Count, 1);
+            offered.Add(trap);
+        }
+        if (line == HeldReset.Impulse) offered.Add(Place(impulse, CardLocation.Grave, Enemy.Graveyard.Count, 1));
+        if (line == HeldReset.PriorReset) offered.Add(Place(Dark, CardLocation.Grave, 1));
+        if (line == HeldReset.Reverse || line == HeldReset.LateWarning || line == HeldReset.LateDeflector)
+            offered.Reverse();
+        var action = _ai.OnSelectIdleCmd(RocketMenu(new[] { robber }));
+        bool reset = trap != null && line != HeldReset.NoRoll && line != HeldReset.NoNormal;
+        Check((action.Action == MainPhaseAction.MainAction.Activate) == reset && !_ai.HaveSelectedCards(),
+            "narrow Graverobber recovery under " + line);
+        if (!reset) return;
+        Chain(robber, Robber * 16 + 1);
+        Bot.Graveyard.Remove(robber);
+        robber.Location = CardLocation.Removed;
+        Bot.Banished.Add(robber);
+        if (line == HeldReset.Stopped)
+        {
+            End(true);
+            Check(!_ai.HaveSelectedCards() && Bot.GetSpellCountWithoutField() == 0, "stopped Waboku reset leaves no pending set");
+            return;
+        }
+        if (line == HeldReset.Withdrawn) offered.Remove(trap);
+        _duel.SolvingChainIndex = 1;
+        var expected = line == HeldReset.Impulse || line == HeldReset.PriorReset ? offered.Last() : trap;
+        var selected = Pick(HintMsg.Set, offered.ToArray());
+        Check(offered.Contains(selected) && (line == HeldReset.Withdrawn || selected == expected) && !_ai.HaveSelectedCards(),
+            "select the exact offered trap after other resets under " + line);
+        End();
+        if (line != HeldReset.Sole && line != HeldReset.Disabled && line != HeldReset.Defending) return;
+
+        Enemy.Graveyard.Remove(trap);
+        trap.Controller = 0;
+        trap.Location = CardLocation.SpellZone;
+        trap.Sequence = 2;
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        Bot.SpellZone[2] = trap;
+        _duel.Player = 1;
+        _duel.Turn++;
+        _ai.OnNewTurn();
+        _duel.Phase = DuelPhase.Main1;
+        _ai.OnNewPhase();
+        Chain(Card(Deployment, CardLocation.SpellZone, 1));
+        Check(_ai.OnSelectChain(new[] { trap }, new[] { 0 }, new bool[1], 0) == -1, "hold Waboku on Deployment");
+        End();
+        var dragon = Place(RedEyes, CardLocation.MonsterZone, 2, 1);
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        // The native client retains phase 8 through declarations. 0x1000 is TIMING_ATTACK.
+        Check(_ai.OnSelectChain(new[] { trap }, new[] { 0 }, new bool[1], 8) == -1, "hold before an attack");
+        Enemy.BattlingMonster = bow;
+        Bot.UnderAttack = true;
+        _ai.OnAttack();
+        Check(_ai.OnSelectChain(new[] { trap }, new[] { 0 }, new bool[1], 0x1000) == -1, "pass zero ATK Apollousa");
+        if (line == HeldReset.Disabled) Set(trap, "Disabled", 1);
+        if (line == HeldReset.Defending) Bot.BattlingMonster = Place(Rocket, CardLocation.MonsterZone, 2);
+        Enemy.BattlingMonster = dragon;
+        Bot.UnderAttack = true;
+        _ai.OnAttack();
+        Check(_ai.OnSelectChain(new[] { trap }, new[] { 0 }, new bool[1], 0x1000) == (line == HeldReset.Sole ? 0 : -1)
+            && !_ai.HaveSelectedCards(), "respond to a live direct attack with the covered Waboku under " + line);
+    }
+
+
     private void RobberAfterLast(RobberFallback line)
     {
         const int impulse = 40366667;
@@ -7648,6 +7788,7 @@ internal sealed class DarkTimeWizardChecks
         CheckRocketFinish();
         CheckQueenFinish();
         CheckStopDice();
+        CheckHeldTrap();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

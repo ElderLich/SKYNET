@@ -105,6 +105,10 @@ namespace WindBot.Game.AI.Decks
                 && FreeMainZones() > 1 && UseSleepy(afterRobber: false));
             AddExecutor(ExecutorType.Activate, CardId.DominusImpulse, () => Card.Location == CardLocation.SpellZone
                 && Card.Controller == 0 && Card.IsFacedown() && Ready() && Respond());
+            AddExecutor(ExecutorType.Activate, CardId.Waboku, () => Card.Location == CardLocation.SpellZone
+                && Card.Controller == 0 && Card.IsFacedown() && Ready() && Duel.Player == 1 && InBattle()
+                && Bot.UnderAttack && Bot.BattlingMonster == null && Enemy.BattlingMonster != null
+                && Enemy.BattlingMonster.Attack > 0);
             AddExecutor(ExecutorType.Activate, CardId.Robber, UseRobber);
             AddExecutor(ExecutorType.Activate, CardId.Exceed, ReviveWithExceed);
             AddExecutor(ExecutorType.Activate, CardId.Queen, () => Ready() &&
@@ -1176,7 +1180,12 @@ namespace WindBot.Game.AI.Decks
             return card.Controller == 1 && card.Location == CardLocation.Grave && card.IsCode(CardId.DominusImpulse);
         }
 
-        private bool CanSetImpulse()
+        private static bool OpposingWaboku(ClientCard card)
+        {
+            return card.Controller == 1 && card.Location == CardLocation.Grave && card.IsCode(CardId.Waboku);
+        }
+
+        private bool CanSetFallbackTrap()
         {
             // Let Last roll and use the normal summon first. If neither left a
             // play, Graverobber can set an opposing trap for the next turn.
@@ -1188,7 +1197,7 @@ namespace WindBot.Game.AI.Decks
             var main = Duel.MainPhase;
             return main.ActivableCards.Count == 1 && main.ActivableCards[0] == Card
                 && main.SummonableCards.Count == 0 && main.SpecialSummonableCards.Count == 0
-                && main.SpellSetableCards.Count == 0 && Enemy.Graveyard.Any(OpposingImpulse);
+                && main.SpellSetableCards.Count == 0 && Enemy.Graveyard.Any(c => OpposingImpulse(c) || OpposingWaboku(c));
         }
 
         private bool UseRobber()
@@ -1202,7 +1211,7 @@ namespace WindBot.Game.AI.Decks
                 return !_robberSetUsed && !BackrowWipe() && Bot.GetSpellCountWithoutField() < 5 &&
                     (CanSetDark() || (Grave(CardId.Box) && !Field(CardId.Box)) || Grave(CardId.Sleepy)
                         || (Grave(CardId.LastTimeMagic) && Duel.Player == 1)
-                        || Enemy.Graveyard.Any(RecoverableBackrow) || CanSetImpulse());
+                        || Enemy.Graveyard.Any(RecoverableBackrow) || CanSetFallbackTrap());
             }
             if (Card.Location == CardLocation.SpellZone && BackrowWipe())
                 return FreeMainZones() > 0 && !PendingSetCard(CardId.Robber);
@@ -1721,7 +1730,8 @@ namespace WindBot.Game.AI.Decks
                             : Prefer(cards, min, max, CardId.Dark, CardId.Box, CardId.Sleepy, CardId.LastTimeMagic);
                         if (own != null) return own;
                         return Threat(cards.Where(RecoverableBackrow).ToList(), min, max)
-                            ?? Threat(cards.Where(OpposingImpulse).ToList(), min, max);
+                            ?? Threat(cards.Where(OpposingImpulse).ToList(), min, max)
+                            ?? Threat(cards.Where(OpposingWaboku).ToList(), min, max);
                     }
                     if (hint == HintMsg.SpSummon)
                     {
