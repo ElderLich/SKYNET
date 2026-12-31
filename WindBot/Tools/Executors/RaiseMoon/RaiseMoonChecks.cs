@@ -2283,6 +2283,103 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void DrawPhaseSharna()
+    {
+        const int rod = 40672993, squeeze = 47605577;
+        foreach (string state in new[] { "Rod", "clear", "exact", "short", "redundant", "no Iris",
+            "no Photon", "no JACKPOT", "spent JACKPOT", "rank lock", "immune", "second blocker",
+            "Beasts", "Skill Drain", "Waboku", "opponent", "first", "Standby", "Main1", "Main2",
+            "Kulshe", "defense only" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            int id = state == "Kulshe" ? Kulshe : Sharna;
+            Open(state == "rank lock" ? new[] { id, squeeze } : new[] { id });
+            string label = state + " reverse=" + reverse;
+            if (state == "rank lock")
+            {
+                duel.Turn = 2;
+                NextTurn();
+                duel.Phase = DuelPhase.Standby;
+                ai.OnNewPhase();
+                var watch = bot.Hand.Last();
+                Check("Reserve Squeeze before Lapi's overlay " + label, Offer(watch) &&
+                    ai.OnSelectOption(new[] { Desc(squeeze, 1), Desc(squeeze, 2) }) == 0);
+                Link(watch, 0);
+                Move(watch, CardLocation.Grave);
+                Finish();
+                NextTurn();
+            }
+            duel.Turn = state == "first" ? 1 : 4;
+            if (state == "opponent")
+                NextTurn();
+            duel.Phase = state == "Standby" ? DuelPhase.Standby : state == "Main1" ? DuelPhase.Main1 :
+                state == "Main2" ? DuelPhase.Main2 : DuelPhase.Draw;
+            ai.OnNewPhase();
+            enemy.LifePoints = state == "exact" ? 8100 : state == "short" ? 8101 : state == "redundant" ? 5300 : 7000;
+            if (state == "no Iris" || state == "no Photon")
+                Dump(state == "no Iris" ? Iris : Photon);
+            if (state != "no JACKPOT" && state != "first")
+            {
+                bot.ExtraDeck.Remove(Extra(Jackpot));
+                var jackpot = Monster(Jackpot, 0);
+                // An attacking material cannot also deal damage after the climb.
+                if (state != "short")
+                    jackpot.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "spent JACKPOT")
+                {
+                    Link(jackpot, 2);
+                    Finish();
+                }
+            }
+            if (state == "Skill Drain")
+                EnemyFieldCard(82732705, CardLocation.SpellZone, 0);
+            if (state == "second blocker")
+                EnemyFieldCard(Magician, CardLocation.MonsterZone, 2);
+            var blocker = state == "clear" || state == "first" ? null :
+                EnemyFieldCard(state == "immune" ? 86221741 : state == "Beasts" ? 7894706 : rod,
+                    CardLocation.MonsterZone, 1);
+
+            // Sharna has to pick its position before the return trigger.
+            // Irisfil adds 800 to Photon Howling, so both attacks total 8100.
+            var drawn = bot.Hand.Single();
+            Link(drawn, 0, state != "Waboku");
+            if (state == "Waboku")
+            {
+                Link(Card(12607053, CardLocation.SpellZone, 1), null, true);
+                ai.OnChainSolved(2);
+                duel.SolvingChainIndex = 1;
+            }
+            var options = state == "defense only" ? new[] { CardPosition.FaceUpDefence } :
+                new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack };
+            if (reverse)
+                Array.Reverse(options);
+            var position = ai.OnSelectPosition(id, options);
+            bool attack = state == "Rod" || state == "clear" || state == "exact" || state == "Main1";
+            Check("Sharna position before battle " + label,
+                position == (attack ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence));
+            if (state == "Rod")
+            {
+                Move(drawn, CardLocation.MonsterZone);
+                drawn.Position = (int)position;
+                drawn.Sequence = 1;
+                bot.MonsterZone[1] = drawn;
+            }
+            Finish(remaining: 1);
+            if (state != "Rod")
+                continue;
+            Check("Activate the summoned Sharna " + label, Offer(drawn, 1));
+            Link(drawn, 1);
+            Check("Clear Rod before climbing " + label, Pick(HintMsg.ToDeck, blocker) == blocker);
+            enemy.MonsterZone[1] = null;
+            Finish();
+            duel.Phase = DuelPhase.Main1;
+            ai.OnNewPhase();
+            Check("Keep Sharna attacking and use JACKPOT for Irisfil " + label,
+                drawn.IsAttack() && Summon(Iris) && Pick(HintMsg.XyzMaterial, bot.MonsterZone[0]) == bot.MonsterZone[0]);
+            ai.CleanSelectMaterials();
+        }
+    }
+
     private static void FallenSpellLocks()
     {
         const int order = 61740673, fragrance = 58921041;
@@ -4688,6 +4785,7 @@ internal static class RaiseMoonChecks
         VeilerMindDrain();
         VeilerBeforeMindDrain();
         MindDrainShield();
+        DrawPhaseSharna();
         OgreOrFallen();
         GraveRecovery();
         MatchDecisions();

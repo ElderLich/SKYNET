@@ -2874,11 +2874,16 @@ namespace WindBot.Game.AI.Decks
                 Enemy.Graveyard.Any(c => c.IsMonster()) && (HasJackpot || !Bot.HasInExtra(CardId.Jackpot)) && UseSevens(2);
         }
 
+        private bool ClimbAvailable()
+        {
+            return !_wipe && !RankSevenOnly && !DrawPenalty &&
+                !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos) && Bot.HasInExtra(CardId.Irisfil) &&
+                Bot.HasInExtra(CardId.PhotonHowling);
+        }
+
         private bool CanClimb()
         {
-            return CanAttack && !_wipe && !RankSevenOnly && !DrawPenalty &&
-                !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos) && Bot.HasInExtra(CardId.Irisfil) &&
-                Bot.HasInExtra(CardId.PhotonHowling) && !Enemy.GetFaceupMonsters().Any(c => c.Attack >= 5300);
+            return CanAttack && ClimbAvailable() && !Enemy.GetFaceupMonsters().Any(c => c.Attack >= 5300);
         }
 
         private int TotalAttack()
@@ -2907,15 +2912,19 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private bool SummonIrisfil()
+        private ClientCard IrisfilMaterial()
         {
             // Irisfil requires an Xyz whose field effect has not resolved.
-            if (!CanClimb() || Enemy.GetMonsterCount() == 0 && TotalAttack() >= Enemy.LifePoints)
-                return false;
-            ClientCard material = Bot.GetFaceupMonsters().Where(c => c.HasType(CardType.Xyz) &&
+            return Bot.GetFaceupMonsters().Where(c => c.HasType(CardType.Xyz) &&
                 c.IsCode(CardId.Jackpot, CardId.Gradielle) && !_usedXyz.Contains(c))
                 .OrderByDescending(c => c.IsCode(CardId.Jackpot)).FirstOrDefault();
-            return Overlay(material);
+        }
+
+        private bool SummonIrisfil()
+        {
+            if (!CanClimb() || Enemy.GetMonsterCount() == 0 && TotalAttack() >= Enemy.LifePoints)
+                return false;
+            return Overlay(IrisfilMaterial());
         }
 
         private bool SummonHowling()
@@ -3612,9 +3621,42 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectPlace(cardId, player, location, available);
         }
 
+        private bool DrawPhaseSharnaWins()
+        {
+            if (!_stockMoon || !OwnTurn || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Draw ||
+                DamagePrevented || !ClimbAvailable() || LiveSpellLock(_CardId.SkillDrain) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Irisfil))
+                return false;
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.Hand ||
+                !link.IsActivateCode(CardId.Sharna) || link.ActivateDescription != Util.GetStringId(CardId.Sharna, 0) ||
+                Duel.IsCurrentSolvingChainNegated() || link.RelatedCard.Data == null)
+                return false;
+
+            var blockers = Enemy.GetMonsters();
+            if (blockers.Count > 1)
+                return false;
+            if (blockers.Count == 1)
+            {
+                ClientCard target = blockers[0];
+                if (!CanReturnByTarget(target) || target.IsFaceup() && (ReadyDisPater(target) ||
+                    target.IsCode(CardId.SacredBeasts) && !DefaultCheckWhetherCardIsNegated(target) && ReadyBeasts(target) ||
+                    OtherJackpotNegate(blockers)))
+                    return false;
+            }
+
+            // Sharna cannot change position again this turn. Count Howling
+            // with Irisfil's Rank 8 bonus in place of its original material.
+            ClientCard material = IrisfilMaterial();
+            if (material == null)
+                return false;
+            int direct = 5300 + TotalAttack() - (material.IsAttack() && !material.Attacked ? Math.Max(0, material.Attack) : 0);
+            return direct < Enemy.LifePoints && direct + link.RelatedCard.Data.Attack >= Enemy.LifePoints;
+        }
+
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
-            bool attack = CanAttack;
+            bool attack = CanAttack || cardId == CardId.Sharna && DrawPhaseSharnaWins();
             if (cardId == CardId.Nibiru && _nibiruPower > 3000)
                 attack = false;
             if (cardId == CardId.WhitePhantomBeast || cardId == CardId.PhotonHowling || cardId == CardId.FullArmor)
