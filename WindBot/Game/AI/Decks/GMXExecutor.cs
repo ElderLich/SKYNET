@@ -72,6 +72,7 @@ namespace WindBot.Game.AI.Decks
         private bool daneenFieldUsed;
         private bool daneenSearchUsed;
         private bool daneenFusionUsed;
+        private bool daneenBoostUsed;
         private bool raptorSearchUsed;
         private bool squadConversionUsed;
         private bool chairmanRecycleUsed;
@@ -129,6 +130,12 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Comprex, () => Ready() && CanClearWithComprex(Card));
             AddExecutor(ExecutorType.Activate, CardId.Wolf, WolfEffect);
             AddExecutor(ExecutorType.Activate, CardId.Princess, PrincessEffect);
+            AddExecutor(ExecutorType.Summon, CardId.Selande, () => !normalSpent &&
+                Bot.GetMonsterCount() == 3 && Bot.HasInDeck(CardId.Daneen) && FuseAgainstFullmetal() &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Selande));
+            AddExecutor(ExecutorType.Activate, CardId.Daneen, () => IdleMain() &&
+                Card.Location == CardLocation.MonsterZone && ActivateDescription == Util.GetStringId(CardId.Daneen, 1) &&
+                Ready() && FuseAgainstFullmetal());
             AddExecutor(ExecutorType.Summon, CardId.Selande);
             AddExecutor(ExecutorType.Summon, CardId.Daneen, () => Ready() && CanPrepareComprex(false));
             AddExecutor(ExecutorType.Activate, CardId.Daneen, FuseBeforeSquad);
@@ -233,10 +240,15 @@ namespace WindBot.Game.AI.Decks
 
         private static bool ShieldedFullmetal(ClientCard monster)
         {
+            return EquippedFullmetal(monster, true);
+        }
+
+        private static bool EquippedFullmetal(ClientCard monster, bool requireActive)
+        {
             return monster.IsCode(CardId.Fullmetal) && monster.IsAttack() && monster.Attack < 4100 &&
                 monster.EquipCards.Any(equip => equip.IsCode(CardId.MaxMetalmorph) &&
-                    equip.Location == CardLocation.SpellZone && equip.IsFaceup() && !equip.IsDisabled() &&
-                    equip.EquipTarget == monster);
+                    equip.Location == CardLocation.SpellZone && equip.IsFaceup() &&
+                    (!requireActive || !equip.IsDisabled()) && equip.EquipTarget == monster);
         }
 
         private bool SetSpareChairman()
@@ -1298,6 +1310,26 @@ namespace WindBot.Game.AI.Decks
                 !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true);
         }
 
+        private bool CanBattleLastFullmetal()
+        {
+            // Selande can recruit the second Daneen and leave ALLOS in
+            // defense. If interrupted, ALLOS supplies the other Dinosaur.
+            // Max can stay equipped after Selande disables it.
+            return !daneenBoostUsed && !daneenFusionUsed && CanRemoveLastFullmetal() &&
+                !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone) &&
+                Bot.HasInExtra(CardId.Comprex) && Field(CardId.Partner) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Daneen) &&
+                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
+                Enemy.GetFaceupMonsters().Any(c => EquippedFullmetal(c, false));
+        }
+
+        private bool FuseAgainstFullmetal()
+        {
+            return Bot.GetMonsterCount() >= 3 && CanBattleLastFullmetal() &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Daneen) && IsDinosaur(c) &&
+                    !DefaultCheckWhetherCardIsNegated(c));
+        }
+
         private bool PartnerAgainstFullmetal()
         {
             return Bot.GetMonsterCount() == 1 && CanRemoveLastFullmetal() && Grave(CardId.Partner) &&
@@ -1897,7 +1929,7 @@ namespace WindBot.Game.AI.Decks
             fullmetalSpent = false;
             allosBattleUsed = false;
             chixiaoSpent = false;
-            normalSpent = daneenFieldUsed = daneenSearchUsed = daneenFusionUsed = raptorSearchUsed = false;
+            normalSpent = daneenFieldUsed = daneenSearchUsed = daneenFusionUsed = daneenBoostUsed = raptorSearchUsed = false;
             squadConversionUsed = chairmanRecycleUsed = appliedActivated = reportActivated = partnerActivated = false;
             selandeSearchUsed = veloxUsed = miscBanishUsed = savedNormalWithMisc = recoveredWithDaneen = false;
             directAttackBlocked = false;
@@ -1963,6 +1995,9 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Daneen) &&
                 link.ActivateDescription == Util.GetStringId(CardId.Daneen, 1)))
                 daneenFusionUsed = true;
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Daneen) &&
+                link.ActivateLocation == CardLocation.Grave && link.ActivateDescription == Util.GetStringId(CardId.Daneen, 2)))
+                daneenBoostUsed = true;
             ClearPrompts();
             base.OnChainEnd();
         }
@@ -2200,6 +2235,8 @@ namespace WindBot.Game.AI.Decks
             // COMPREX needs a later excavation to clear a board.
             bool sweep = source != CardId.Applied && CanPrepareComprex(source == CardId.Report);
             if (source == CardId.Report && CanFuseForSweep()) sweep = true;
+            if (source == CardId.Daneen && FuseAgainstFullmetal() && !Duel.IsCurrentSolvingChainNegated() &&
+                Duel.GetCurrentSolvingChainInfo().ActivateDescription == Util.GetStringId(CardId.Daneen, 1)) sweep = true;
             if (source == CardId.Daneen && CanFuseBeforeGraveReport() && !Duel.IsCurrentSolvingChainNegated() &&
                 Duel.GetCurrentSolvingChainInfo().ActivateDescription == Util.GetStringId(CardId.Daneen, 1)) sweep = true;
             if (source == CardId.Daneen && squadForComprex != null &&
@@ -2284,6 +2321,10 @@ namespace WindBot.Game.AI.Decks
                     ? field && card.IsCode(CardId.Selande) && card.IsDefense() ||
                         card.Location == CardLocation.Hand && card.IsCode(CardId.Daneen)
                     : card.Location == CardLocation.Hand && card.IsCode(CardId.Misc, CardId.Chairman))) cost = 0;
+            // Saving ALLOS is worth more than the non-Dinosaur cost for Partner.
+            else if (source == CardId.Daneen && fusionId == CardId.Comprex && FuseAgainstFullmetal())
+                cost = field && card.IsCode(CardId.Daneen, CardId.Partner) ? 0 :
+                    field && card.IsCode(CardId.Allos) ? 12 : 30;
             else if (field && card.IsCode(CardId.Misc) && source == CardId.Daneen &&
                 fusionId == CardId.Comprex && partnerActivated && Hand(CardId.Raptor) && BothDragonsProtected())
                 cost = 2;
@@ -2466,7 +2507,7 @@ namespace WindBot.Game.AI.Decks
                 }
                 if (hint == HintMsg.SpSummon)
                 {
-                    if (min <= 1 && max == 1 && NeedSecondDaneen())
+                    if (min <= 1 && max == 1 && (NeedSecondDaneen() || FuseAgainstFullmetal()))
                     {
                         var daneen = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck &&
                             c.IsCode(CardId.Daneen));
@@ -2565,6 +2606,12 @@ namespace WindBot.Game.AI.Decks
                     RouteLink().ActivateDescription == Util.GetStringId(CardId.Partner, 1) &&
                     !Duel.IsCurrentSolvingChainNegated() && Field(CardId.Partner) && CanRemoveLastFullmetal())
                 {
+                    if (Bot.GetMonsterCount() == 2 && CanBattleLastFullmetal())
+                    {
+                        var fusion = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                            c.IsCode(CardId.Daneen) && Bot.Graveyard.Contains(c));
+                        if (fusion != null) return new[] { fusion };
+                    }
                     var researcher = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
                         c.IsCode(CardId.Selande) && Bot.Graveyard.Contains(c));
                     if (researcher != null) return new[] { researcher };

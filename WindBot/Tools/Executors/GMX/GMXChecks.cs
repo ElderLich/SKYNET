@@ -5352,6 +5352,149 @@ internal static class GMXChecks
             "Clear the opposing monsters after paying for Report, window " + window);
     }
 
+    private enum FullmetalWall
+    {
+        Live, Reverse, NoDaneen, NoBattle, SpentBoost, ResetBoost, PriorTurn, NoEquip,
+        NoBoss, Tie, NoDeckDaneen, Ash, LostPartner, NoBossOffer
+    }
+
+    private static void BattleLastFullmetal(FullmetalWall window)
+    {
+        // #489, turn six. Report drew Fullmetal's negate while ALLOS
+        // was in defense. Partner's revival offers two Graveyard Daneens.
+        var f = new Fixture(6);
+        bool reverse = window == FullmetalWall.Reverse;
+        f.Bot.LifePoints = 600;
+        var dragon = f.Enemy(1, C.Fullmetal);
+        var max = f.Enemy(4, C.MaxMetalmorph, L.SpellZone);
+        if (window != FullmetalWall.NoEquip) max.SetEquipTarget(dragon);
+        f.Observe(dragon, attack: window == FullmetalWall.NoEquip ? 3400 : window == FullmetalWall.Tie ? 4100 : 3800);
+        f.Add(C.AshBlossomJoyousSpring, L.Hand);
+        f.Add(C.Report, L.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        var allos = f.Add(C.Allos, L.MonsterZone, 1);
+        allos.Position = (int)CardPosition.FaceUpDefence;
+        f.Add(C.Allos, L.Grave);
+        f.Add(C.Allos, L.Grave);
+        var partner = f.Add(C.Partner, L.Grave);
+        var researcher = f.Add(C.Selande, L.Grave);
+        var daneen = f.Add(C.Daneen, L.Grave);
+        var other = f.Add(C.Daneen, L.Grave);
+        var third = window == FullmetalWall.NoDeckDaneen ? f.Add(C.Daneen, L.Grave) : null;
+        var chairman = f.Add(C.Chairman, L.Grave);
+        var second = f.Add(C.Chairman, L.Grave);
+        if (window == FullmetalWall.SpentBoost || window == FullmetalWall.ResetBoost)
+        {
+            f.Resolve(other, 2);
+            f.End();
+            if (window == FullmetalWall.ResetBoost)
+            {
+                f.Turn(7, 1);
+                f.Turn(8, 0);
+            }
+        }
+        var report = f.Add(C.Report, L.Grave);
+        f.Link(report, 1);
+        f.Move(report, L.Removed);
+        f.Resolve(dragon, 1);
+        f.Duel.NegatedChainIndexList.Add(1);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        if (window == FullmetalWall.PriorTurn)
+        {
+            f.Turn(7, 1);
+            f.Turn(8, 0);
+        }
+        if (window == FullmetalWall.NoBoss) f.Add(C.Comprex, L.Removed);
+        f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = window != FullmetalWall.NoBattle };
+        f.Resolve(allos, 1);
+        f.Target(partner);
+        f.Move(partner, L.MonsterZone, 2);
+        partner.IsSpecialSummoned = true;
+        f.End();
+        f.Resolve(partner, 1);
+        var offers = new[] { researcher, daneen, other, third, chairman, second }
+            .Where(c => c != null && (window != FullmetalWall.NoDaneen || !c.IsCode(C.Daneen))).ToArray();
+        if (reverse) Array.Reverse(offers);
+        bool attack = window == FullmetalWall.Live || reverse || window == FullmetalWall.ResetBoost ||
+            window == FullmetalWall.NoDeckDaneen || window == FullmetalWall.Ash ||
+            window == FullmetalWall.LostPartner || window == FullmetalWall.NoBossOffer;
+        var chosen = f.Pick(HintMsg.SpSummon, offers);
+        Check((attack ? chosen == daneen || chosen == other || third != null && chosen == third : chosen == researcher) && !f.AI.HaveSelectedCards(),
+            "Revive an offered Daneen only with a live boosted COMPREX attack, window " + window);
+        if (!attack) return;
+
+        // Exercise the remaining choices independently on the predecessor.
+        if (chosen == other || third != null && chosen == third) daneen = chosen;
+        f.Move(daneen, L.MonsterZone, 3);
+        daneen.IsSpecialSummoned = true;
+        daneen.Position = (int)CardPosition.FaceUpDefence;
+        f.End();
+        ClientCard starter = null;
+        if (window == FullmetalWall.Ash) f.Ash(daneen);
+        else
+        {
+            f.Resolve(daneen);
+            var offer = f.Card(C.Selande);
+            Check(f.Pick(HintMsg.AddToHand, f.Card(C.Partner), offer, f.Card(C.Squad), f.Card(C.Chairman)) == offer,
+                "Find Selande for the remaining Normal Summon, window " + window);
+            starter = f.Add(C.Selande, L.Hand);
+            f.End();
+        }
+        var menu = BlackoutMenu(f, starter, daneen);
+        var play = f.AI.OnSelectIdleCmd(menu);
+        bool extend = starter != null && window != FullmetalWall.NoDeckDaneen;
+        Check((extend ? play.Action == Cmd.Summon && menu.SummonableCards[play.Index] == starter :
+            play.Action == Cmd.Activate && menu.ActivableCards[play.Index] == daneen) && !f.AI.HaveSelectedCards(),
+            "Use the Normal Summon first only to recruit another Daneen, window " + window);
+        ClientCard extra = null;
+        if (extend)
+        {
+            f.Normal(starter);
+            f.Resolve(starter);
+            var offered = f.Card(C.Daneen);
+            Check(f.Pick(HintMsg.SpSummon, f.Card(C.Squad), offered, f.Card(C.Chairman)) == offered,
+                "Recruit the remaining Daneen to preserve ALLOS, window " + window);
+            extra = f.Add(C.Daneen, L.MonsterZone, 4);
+            extra.IsSpecialSummoned = true;
+            f.End();
+            f.Resolve(starter, 2);
+            f.Move(starter, L.Deck);
+            Check(f.Pick(HintMsg.Disable, dragon, max, allos) == max,
+                "Disable the active equip before battle, window " + window);
+            f.Disable(max);
+            f.Observe(dragon, attack: 3400);
+            f.End();
+            menu = BlackoutMenu(f, null, daneen, extra);
+            play = f.AI.OnSelectIdleCmd(menu);
+            Check(play.Action == Cmd.Activate && menu.ActivableCards[play.Index].IsCode(C.Daneen),
+                "Fuse after Selande disables the equip, window " + window);
+        }
+        f.Resolve(daneen, 1);
+        if (window == FullmetalWall.LostPartner) f.Move(partner, L.Grave);
+        var boss = f.Extra(C.Comprex);
+        var fusions = f.Bot.ExtraDeck.Where(c => c.IsCode(C.Evolved, C.Velox) ||
+            c == boss && window != FullmetalWall.NoBossOffer).ToArray();
+        if (reverse) Array.Reverse(fusions);
+        var fusion = f.Pick(HintMsg.SpSummon, fusions);
+        bool fallback = window == FullmetalWall.NoBossOffer || window == FullmetalWall.LostPartner;
+        Check(fallback ? fusion.IsCode(C.Evolved) : fusion == boss,
+            "Recheck the offered Fusion and Partner at resolution, window " + window);
+        if (fallback) return;
+        var materials = new[] { extend ? extra : starter, allos, partner, daneen }.Where(c => c != null).ToList();
+        if (reverse) materials.Reverse();
+        if (fusion == boss)
+            for (int i = 0; i < 3; i++)
+                materials.Remove(f.Pick(HintMsg.FusionMaterial, materials.ToArray()));
+        Check(materials.SequenceEqual(new[] { extend ? allos : starter }.Where(c => c != null)) &&
+            !f.AI.HaveSelectedCards(), "Preserve ALLOS whenever both Daneens are available, window " + window);
+        foreach (var card in new[] { extend ? extra : allos, partner, daneen }) f.Move(card, L.Grave);
+        f.Move(boss, L.MonsterZone, 2);
+        f.End();
+        Check(f.AI.OnSelectEffectYn(daneen, f.Desc(daneen, 2)) && boss.Attack + 400 > dragon.Attack,
+            "Take Daneen's 400 ATK boost to beat the equipped Fullmetal, window " + window);
+    }
+
     private enum BurnCover
     {
         Live, Reverse, Exact, Above, NoRepos, NoGraveOffer, Droll, NoEquip, Disabled, SecondTarget,
@@ -7033,6 +7176,8 @@ internal static class GMXChecks
             SquadUnderMaxxC(window);
         foreach (BlackoutWindow window in Enum.GetValues(typeof(BlackoutWindow)))
             PartnerAfterBlackout(window);
+        foreach (FullmetalWall window in Enum.GetValues(typeof(FullmetalWall)))
+            BattleLastFullmetal(window);
         foreach (BurnCover window in Enum.GetValues(typeof(BurnCover)))
             DefendAfterStardust(window);
         foreach (MetalCover window in Enum.GetValues(typeof(MetalCover)))
