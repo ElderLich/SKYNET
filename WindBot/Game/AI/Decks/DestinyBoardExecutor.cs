@@ -939,25 +939,38 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Muckraker) return s.HasDiscard && s.Fuel > 0 ? 90 : -100;
             return -100;
         }
-        private bool KeepKaForBattle(ClientCard attacker, ClientCard defender)
+        private bool CanKaDealDamage(ClientCard attacker, ClientCard defender, int damage)
         {
-            // Negated Ka can still clear an attacker that neither Phoenix
-            // nor Muckraker beats. Reconsider those Links after combat.
             if (attacker.Id != CardId.KaDiabound || attacker.Attacked || !attacker.IsAttack()
                 || !defender.IsFaceup() || !defender.IsAttack() || defender.Id == 0
-                || defender.Attack < 1900 || defender.Attack >= attacker.Attack || defender.IsMonsterInvincible()) return false;
+                || attacker.Attack - defender.Attack < damage || defender.IsMonsterInvincible()) return false;
             int attackerPower = attacker.RealPower, defenderPower = defender.RealPower;
             try
             {
                 attacker.RealPower = attacker.GetAttackPower();
                 defender.RealPower = GetBattleTargetPower(defender);
-                return base.OnPreBattleBetween(attacker, defender) && attacker.RealPower > defender.RealPower;
+                return base.OnPreBattleBetween(attacker, defender) && attacker.RealPower - defender.RealPower >= damage;
             }
             finally
             {
                 attacker.RealPower = attackerPower;
                 defender.RealPower = defenderPower;
             }
+        }
+        private ClientCard KaFinishTarget(ClientCard ka, IEnumerable<ClientCard> defenders)
+        {
+            // Recheck the field after each set and on the actual battle offer.
+            // A Normal monster can give Ka the finish before Zorc needs a roll.
+            if (ka == null || ka.Id != CardId.KaDiabound || !ka.IsFaceup() || ka.Attacked || ka.Owner == 1
+                || _temporaryControl.Contains(ka) || !Used(CardId.KaDiabound, 1) || Bot.GetMonsterCount() != 2
+                || Duel.Player != 0 || Duel.Turn <= 1 || Enemy.LifePoints <= 0 || ka.Attack < Enemy.LifePoints
+                || Enemy.GetSpells().Any(ActiveSwords)) return null;
+            // GameAI orders attackers by current power. Ka must go first.
+            if (!Bot.GetMonsters().Any(c => c.Id == CardId.Zorc && c.IsFaceup() && c.IsAttack() && c.IsDisabled()
+                && c.Owner != 1 && !_temporaryControl.Contains(c) && c.Attack < ka.Attack)
+                || !Enemy.GetFaceupMonsters().Any(c => c.Id != 0 && c.IsAttack() && c.Attack > ka.Attack)) return null;
+            return defenders.FirstOrDefault(c => c.Controller == 1 && c.IsFaceup() && c.Attack >= 0
+                && c.HasType(CardType.Normal) && CanKaDealDamage(ka, c, Enemy.LifePoints));
         }
         private bool MuckrakerOpensSummon(List<ClientCard> pair, int lostAttack)
         {
@@ -1067,9 +1080,15 @@ namespace WindBot.Game.AI.Decks
                 && !Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled())
                 && !(HasHand(CardId.SpiralWave) && LiveWaveDiscard()))
             {
+                // Negated Ka can still clear an attacker that neither Phoenix
+                // nor Muckraker beats. Reconsider those Links after combat.
                 ClientCard defender = Enemy.GetMonsters().First();
-                pool.RemoveAll(c => KeepKaForBattle(c, defender));
+                if (defender.IsFaceup() && defender.Attack >= 1900)
+                    pool.RemoveAll(c => CanKaDealDamage(c, defender, 1));
             }
+            if ((id == CardId.Phoenix || id == CardId.Muckraker) && observed.Enemies >= 2 && pool.Count == 2
+                && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
+                && KaFinishTarget(pool.FirstOrDefault(c => c.Id == CardId.KaDiabound), Enemy.GetMonsters()) != null) return null;
             // With an open attack and no follow-up, Rage and Abomination
             // can use the same bodies in Main Phase 2 after they attack.
             bool keepDamage = (id == CardId.Rage || id == CardId.Abomination) && extra.Data != null
@@ -1138,9 +1157,19 @@ namespace WindBot.Game.AI.Decks
             foreach (ClientCard offered in Duel.MainPhase.SpecialSummonableCards)
             {
                 if (offered == Card || !ExtraIds.Contains(offered.Id) || _failedExtraSummons.Contains(offered.Id)) continue;
-                if (watch.ElapsedMilliseconds >= 25) break;
+                bool expired = watch.ElapsedMilliseconds >= 25;
+                if (expired)
+                {
+                    // A cold Phoenix score can use the whole search budget.
+                    // Compare the same two bodies once for the offered revival.
+                    // FindMaterialPlan checks this pair without enumerating subsets.
+                    if (Card.Id != CardId.Phoenix || observed.Fuel != 0 || observed.Enemies < 2
+                        || Bot.GetMonsterCount() != 2) break;
+                    if (offered.Id != CardId.Muckraker) continue;
+                }
                 MaterialPlan alternative = FindMaterialPlan(offered.Id, observed, watch);
                 if (alternative != null && alternative.Score > candidate.Score + 1) return false;
+                if (expired) break;
             }
             _pendingSummon = Card.Id;
             _materials.Clear();
@@ -1803,7 +1832,8 @@ namespace WindBot.Game.AI.Decks
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
             if (IsLetter(attacker)) return null;
-            BattlePhaseAction action = base.OnSelectAttackTarget(attacker, defenders);
+            ClientCard finish = BattleWindow ? KaFinishTarget(attacker, defenders) : null;
+            BattlePhaseAction action = finish != null ? AI.Attack(attacker, finish) : base.OnSelectAttackTarget(attacker, defenders);
             if (action != null && action.Action == BattlePhaseAction.BattleAction.Attack) _attackOrders.Add(attacker);
             return action;
         }

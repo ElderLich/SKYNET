@@ -6202,6 +6202,188 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture KaFinishField(int life, bool orders = true)
+    {
+        var f = DisabledZorcField();
+        var enemy = f.Duel.Fields[1];
+        enemy.LifePoints = life;
+        enemy.SpellZone[0] = null;
+        f.Move(enemy.SpellZone[5], CardLocation.Grave);
+        if (orders) f.Add(52503575, CardLocation.SpellZone, 1, 0); // Final Attack Orders
+        var skull = f.Add(32274490, CardLocation.MonsterZone, 1); // Skull Servant
+        Require(skull.Attack == 300 && enemy.GetMonsters().Single(c => c.Id == 7198399).Attack == 1600
+            && enemy.GetMonsters().Single(c => c.Id == 60242223).Attack == 2500
+            && enemy.GetSpells().Any(c => c.Id == 44947065)
+            && f.Bot.GetMonsters().Single(c => c.Id == Ka).Attack == 2200
+            && f.Bot.GetMonsters().Single(c => c.Id == Zorc).Attack == 1900, "Lost the public Burden values");
+        return f;
+    }
+
+    private static void KaFinishAttack(Fixture f, bool reverse, bool offerSkull, int expected)
+    {
+        f.Duel.Phase = DuelPhase.BattleStart;
+        f.AI.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        var ka = f.Bot.GetMonsters().Single(c => c.Id == Ka);
+        var zorc = f.Bot.GetMonsters().Single(c => c.Id == Zorc);
+        foreach (var attacker in reverse ? new[] { zorc, ka } : new[] { ka, zorc })
+        {
+            attacker.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(attacker);
+        }
+        f.Duel.BattlePhase = battle;
+        var command = f.AI.OnSelectBattleCmd(battle);
+        Require(command.Action == BattlePhaseAction.BattleAction.Attack && command.Index == (reverse ? 1 : 0),
+            "Failed to attack with Ka before the weaker Zorc");
+        var offers = f.Duel.Fields[1].GetMonsters().Where(c => offerSkull || c.Id != 32274490).ToArray();
+        if (reverse) Array.Reverse(offers);
+        Is(f.Select(HintMsg.AttackTarget, offers), offers.Single(c => c.Id == expected),
+            "Wrong attack target at " + f.Duel.Fields[1].LifePoints + " LP with Skull offered = " + offerSkull);
+        Require(f.Queued == 0, "A stale selector survived the target prompt");
+    }
+
+    private static void KaBattleFinish()
+    {
+        Run("Ka attacks Skull Servant for 1900 and retries against the actual legal defenders", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                KaFinishAttack(KaFinishField(1875), reverse, true, 32274490);
+                KaFinishAttack(KaFinishField(1875), reverse, false, 7198399);
+                KaFinishAttack(KaFinishField(2000), reverse, true, 7198399);
+            }
+        });
+        Run("The immediate Ka finish survives both sets and the last Link offer", () =>
+        {
+            foreach (int life in new[] { 1875, 1900 })
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = KaFinishField(life);
+                var ka = f.Bot.GetMonsters().Single(c => c.Id == Ka);
+                var zorc = f.Bot.GetMonsters().Single(c => c.Id == Zorc);
+                var skull = f.Duel.Fields[1].GetMonsters().Single(c => c.Id == 32274490);
+                var links = f.Bot.ExtraDeck.Where(c => c.Id == Muckraker || c.Id == Phoenix).ToArray();
+                Require(links.Any(c => c.Id == Muckraker) && links.Any(c => c.Id == Phoenix)
+                    && f.Bot.Hand.Any(c => c.Id == Sentence) && f.Bot.Hand.Any(c => c.Id == Camouflage),
+                    "Missing a competing Link or set");
+                ka.RealPower = 117;
+                skull.RealPower = 219;
+                for (int i = 0; i < 2; i++)
+                {
+                    var action = MuckrakerMenu(f, reverse, links, zorc);
+                    var sets = f.Duel.MainPhase.SpellSetableCards;
+                    Require(action.Action == MainPhaseAction.MainAction.SetSpell
+                        && action.Index >= 0 && action.Index < sets.Count && f.Bot.Hand.Contains(sets[action.Index]),
+                        "Lost the immediate attack before set " + (i + 1));
+                    f.Move(sets[action.Index], CardLocation.SpellZone);
+                }
+                Require(MuckrakerMenu(f, reverse, links, zorc).Action == MainPhaseAction.MainAction.ToBattlePhase
+                    && f.Bot.GetMonsters().Contains(ka) && f.Bot.GetMonsters().Contains(zorc) && f.Queued == 0,
+                    "Spent the pair before Ka could finish");
+                Require(ka.RealPower == 117 && skull.RealPower == 219, "A finish probe changed live battle power");
+                KaFinishAttack(f, reverse, true, 32274490);
+            }
+        });
+        Run("Denied battle, blocked Ka and insufficient damage keep the productive Link", () =>
+        {
+            foreach (string state in new[] { "2000 LP", "one short", "no battle", "Swords", "spent Ka",
+                "defending Ka", "defending Skull", "hidden defender", "less damage" })
+            {
+                int life = state == "2000 LP" ? 2000 : state == "one short" ? 1901 : 1875;
+                var f = KaFinishField(life, state != "defending Ka" && state != "defending Skull");
+                var ka = f.Bot.GetMonsters().Single(c => c.Id == Ka);
+                var zorc = f.Bot.GetMonsters().Single(c => c.Id == Zorc);
+                var enemy = f.Duel.Fields[1];
+                var skull = enemy.GetMonsters().Single(c => c.Id == 32274490);
+                if (state == "Swords") f.Add(Swords, CardLocation.SpellZone, 1);
+                if (state == "spent Ka") ka.Attacked = true;
+                if (state == "defending Ka") ka.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "defending Skull") skull.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "hidden defender")
+                    enemy.MonsterZone[skull.Sequence] = new ClientCard(0, CardLocation.MonsterZone,
+                        skull.Sequence, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+                if (state == "less damage") Set(ka, "Attack", 2100);
+                var links = f.Bot.ExtraDeck.Where(c => c.Id == Muckraker || c.Id == Phoenix).ToArray();
+                var action = MuckrakerMenu(f, false, links, zorc, state != "no battle");
+                int expected = state == "Swords" || state == "defending Ka" ? Phoenix : Muckraker;
+                Require(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index >= 0
+                    && action.Index < links.Length && links[action.Index].Id == expected,
+                    "Changed the existing Link choice with " + state);
+            }
+        });
+    }
+
+    private static void FiveMonsterRefresh()
+    {
+        Run("Muckraker takes Ka and disabled Zorc against five attackers and targets Zorc when offered", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                // Keep the search and use history, then populate the public field at decision 87.
+                var f = DisabledZorcField();
+                var enemy = f.Duel.Fields[1];
+                f.Bot.LifePoints = 8000;
+                enemy.LifePoints = 3800;
+                enemy.Graveyard.Clear();
+                Array.Clear(enemy.MonsterZone, 0, enemy.MonsterZone.Length);
+                int[] ids = { 20938824, 20938824, 39138610, 68059897, 95454996 };
+                int[] attacks = { 600, 600, 3300, 2300, 2300 };
+                for (int i = 0; i < ids.Length; i++)
+                    Set(f.Add(ids[i], CardLocation.MonsterZone, 1, i), "Attack", attacks[i]);
+                enemy.SpellZone[0] = null;
+                enemy.SpellZone[1] = null; // No Burden of the Mighty.
+                enemy.SpellZone[3] = new ClientCard(0, CardLocation.SpellZone, 3,
+                    (int)CardPosition.FaceDownDefence) { Controller = 1 };
+                enemy.SpellZone[5].Position = (int)CardPosition.FaceUp;
+                Require(enemy.SpellZone[5].Id == 68337209 && enemy.GetSpellCountWithoutField() == 1
+                    && enemy.GetFaceupMonsters().Count(c => c.IsAttack()) == 5, "Incorrect opposing field");
+
+                var zorc = f.Bot.GetMonsters().Single(c => c.Id == Zorc);
+                var ka = f.Bot.GetMonsters().Single(c => c.Id == Ka);
+                Array.Clear(f.Bot.MonsterZone, 0, f.Bot.MonsterZone.Length);
+                f.Bot.MonsterZone[1] = zorc;
+                zorc.Sequence = 1;
+                f.Bot.MonsterZone[2] = ka;
+                ka.Sequence = 2;
+                Set(zorc, "Attack", 1500);
+                Set(ka, "Attack", 2400);
+                var mastery = f.Add(Mastery, CardLocation.Removed);
+                f.Bot.Banished.Remove(mastery);
+                f.Bot.Banished.Insert(0, mastery);
+                f.Add(Rhino, CardLocation.Removed);
+                f.Add(Charity, CardLocation.Removed);
+                for (int i = 0; i < f.Bot.Banished.Count; i++)
+                {
+                    f.Bot.Banished[i].Sequence = i;
+                    f.Bot.Banished[i].Position = (int)CardPosition.FaceUp;
+                }
+                Require(f.Bot.Banished.Select(c => c.Id).SequenceEqual(new[] { Mastery, Wave, Malice, Rhino, Charity })
+                    && f.Bot.Hand.Select(c => c.Id).SequenceEqual(new[] { Sentence, Camouflage })
+                    && f.Bot.Graveyard.Count == 0 && zorc.IsDisabled() && zorc.IsAttack() && ka.IsAttack(),
+                    "Lost the empty graveyard, attack positions or available payments");
+
+                var phoenix = f.Bot.ExtraDeck.Single(c => c.Id == Phoenix);
+                var links = new[] { phoenix }.Concat(f.Bot.ExtraDeck.Where(c => c.Id == Muckraker)).ToArray();
+                var choice = MuckrakerMenu(f, reverse, links, zorc);
+                var offered = f.Duel.MainPhase.SpecialSummonableCards;
+                Require(offered.Count == 3 && choice.Action == MainPhaseAction.MainAction.SpSummon
+                    && choice.Index >= 0 && choice.Index < offered.Count && offered[choice.Index].Id == Muckraker,
+                    "Missed Muckraker against the five public attackers");
+                var muck = offered[choice.Index];
+                var pair = f.Select(HintMsg.LinkMaterial, 2, 2, reverse ? new[] { ka, zorc } : new[] { zorc, ka });
+                Require(pair.Contains(ka) && pair.Contains(zorc), "Wrong Link material instances");
+                foreach (var card in pair) f.Move(card, CardLocation.Grave);
+                Set(zorc, "Disabled", 0);
+                PlaceMuckraker(f, muck, 5);
+                Is(ChooseActivation(f, muck), muck, "Missed the offered revival");
+                f.Announce(muck, 0);
+                Is(f.Select(HintMsg.SpSummon, reverse ? new[] { zorc, ka } : new[] { ka, zorc }), zorc,
+                    "Chose spent-search Ka over Zorc");
+                Require(f.Bot.Hand.Count == 2 && f.Queued == 0, "Paid before resolving Muckraker");
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -6262,6 +6444,8 @@ internal static class DestinyBoardChecks
         if (!standard) CharityKaSearch();
         MasteryShieldControls();
         if (!standard) ZorcRefresh();
+        if (!standard) KaBattleFinish();
+        if (!standard) FiveMonsterRefresh();
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },
