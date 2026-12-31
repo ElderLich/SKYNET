@@ -1857,6 +1857,13 @@ namespace WindBot.Game.AI.Decks
                     : Prefer(cards, min, max, CardId.Tachyon, CardId.Sentry);
             if (hint == HintMsg.AddToHand)
             {
+                // A response can remove the last Dragon Xyz after the reveal.
+                // Keep Primal if Seyfert can recover Infinity instead.
+                if (target == CardId.Primal && SeventhTarget() == CardId.Infinity
+                    && !Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Xyz) && c.HasRace(CardRace.Dragon))
+                    && !(Grave(CardId.Seyfert) && Grave(CardId.Infinity) && CanBanishFromGrave()
+                        && !DefaultCheckWhetherCardIdIsNegated(CardId.Seyfert)))
+                    target = CardId.Infinity;
                 IList<ClientCard> result = Prefer(cards, min, max, target, CardId.Infinity, CardId.Seyfert, CardId.Lubellion, CardId.Cloud, CardId.Primal);
                 if (result != null)
                     _seventhKeep = result[0].Id;

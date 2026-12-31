@@ -2195,6 +2195,80 @@ internal static class TachyonChecks
         SeventhPayment(opening, false, true, Ash, Veiler);
     }
 
+    private static void SeventhAfterFusion(bool reverse, int normal = Cloud, bool wall = false,
+        bool disabled = false, bool otherXyz = false, bool spent = false)
+    {
+        Start(3, Seventh, Ash, Counter, normal, Spiral, Infinity);
+        var seventh = bot.Hand[0];
+        var payment = bot.Hand[1];
+        var pair = bot.Hand.Skip(4).ToList();
+        var boss = bot.ExtraDeck.First(c => c.Id == Tachyon);
+        if (spent)
+        {
+            Link(pair[1], Infinity * 16, true);
+            EndLink();
+        }
+        foreach (var card in pair)
+        {
+            Move(card, CardLocation.Overlay);
+            boss.RawOverlays.Add(card.RawId);
+        }
+        Summoned(boss, 0);
+        ai.OnSummoning();
+        Move(bot.Hand[3], CardLocation.Grave);
+        var enemy = duel.Fields[1];
+        enemy.MonsterZone[0] = Make(69884162, CardLocation.MonsterZone, 1);
+        if (otherXyz)
+        {
+            enemy.MonsterZone[1] = Make(Numeron, CardLocation.MonsterZone, 1);
+            enemy.MonsterZone[1].Sequence = 1;
+        }
+        if (wall)
+        {
+            enemy.SpellZone[1] = Make(30459350, CardLocation.SpellZone, 1);
+            if (disabled) Set(enemy.SpellZone[1], "Disabled", 1);
+        }
+        var menu = Menu();
+        Activate(menu, seventh, 0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Plan Seventh beside 107 after the normal summon");
+        Move(seventh, CardLocation.SpellZone);
+        Check(Pick(HintMsg.Confirm, CardLocation.Extra, Sentry, Tachyon) == Tachyon, "Reveal 107 before Super Polymerization");
+        Link(seventh, 0, false);
+        Link(Make(48130397, CardLocation.SpellZone, 1), 0, false);
+        duel.SolvingChainIndex = 2;
+        Move(boss, CardLocation.Grave);
+        boss.RawOverlays.Clear();
+        foreach (var card in pair) Move(card, CardLocation.Grave);
+        enemy.MonsterZone[0] = Make(22061412, CardLocation.MonsterZone, 1);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        var ids = new[] { Primal, Spiral, Lubellion, Infinity };
+        if (reverse) Array.Reverse(ids);
+        var offered = ids.Select(id => Make(id, CardLocation.Deck)).ToList();
+        var chosen = ai.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single();
+        bool recover = normal == Seyfert && (!wall || disabled);
+        bool pivot = !recover && !otherXyz && !spent;
+        Check(offered.Contains(chosen) && chosen.Id == (pivot ? Infinity : Primal),
+            pivot ? "Replace stranded Primal with Infinity after 107 leaves"
+            : "Keep Primal for Seyfert recovery, a surviving Dragon Xyz or a spent Infinity");
+        Move(chosen, CardLocation.Hand);
+        var hand = bot.Hand.ToList();
+        if (reverse) hand.Reverse();
+        Check(ai.OnSelectCard(hand, 1, 1, HintMsg.ToDeck, false).Single() == payment
+            && !ai.HaveSelectedCards(), "Keep the new search and Transmigration when returning a card");
+        Move(payment, CardLocation.Deck);
+        EndLink();
+        Move(seventh, CardLocation.Grave);
+        if (!pivot) return;
+        menu = Menu();
+        Activate(menu, chosen, Infinity * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Infinity on the cleared field");
+        Link(chosen, Infinity * 16, true);
+        Check(Pick(HintMsg.SpSummon, CardLocation.Deck, Primal, Spiral) == Spiral,
+            "Recruit the remaining Spiral after Super Polymerization");
+        EndLink();
+    }
+
     private static void SeventhInterruption()
     {
         Start(1, Seventh, Seventh, Destruction, Counter, Called);
@@ -2737,6 +2811,13 @@ internal static class TachyonChecks
         InterruptedStarterAndBystials();
         RegainedTargets();
         SeventhReturn();
+        SeventhAfterFusion(false, Seyfert);
+        SeventhAfterFusion(true, Seyfert, wall: true, disabled: true);
+        SeventhAfterFusion(false, otherXyz: true);
+        SeventhAfterFusion(false, spent: true);
+        SeventhAfterFusion(true);
+        SeventhAfterFusion(false);
+        SeventhAfterFusion(false, Seyfert, wall: true);
         SeventhInterruption();
         ThirdBystial(3, 0);
         ThirdBystial(2, Lubellion);
