@@ -4286,6 +4286,95 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture WaveWaiting()
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.Main1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Add(Sanctuary, CardLocation.SpellZone);
+        f.Add(Ka, CardLocation.MonsterZone, 0, 2);
+        f.Add(Doomdog, CardLocation.Grave);
+        f.Add(Ruler, CardLocation.Hand);
+        f.Add(Wave, CardLocation.SpellZone, 0, 0).Position = (int)CardPosition.FaceDownDefence;
+        f.Add(Sentence, CardLocation.SpellZone, 0, 2).Position = (int)CardPosition.FaceDownDefence;
+        return f;
+    }
+
+    private static void HoldWave()
+    {
+        const int terraforming = 73628505, wraitsoth = 71832012, birth = 69540484, duster = 18144506;
+        Run("Wave waits past a lone search or draw and answers Wraitsoth on the next chain", () =>
+        {
+            foreach (int id in new[] { terraforming, Pot })
+            {
+                var f = WaveWaiting();
+                var wave = f.Bot.SpellZone[0];
+                var menu = new[] { wave, f.Bot.SpellZone[2] };
+                var descriptions = new[] { Desc(Wave, 0), 0 };
+                var spell = f.Add(id, CardLocation.SpellZone, 1);
+                f.Chain(spell, -1);
+                Require(f.AI.OnSelectChain(menu, descriptions, new bool[2]) == -1 && f.Queued == 0,
+                    "Spent Wave without stopping the search or draw from " + id);
+                f.EndChain();
+                f.Move(spell, CardLocation.Grave);
+                var field = f.Add(wraitsoth, CardLocation.SpellZone, 1, 5);
+                f.Chain(field, -1);
+                Require(f.AI.OnSelectChain(menu, descriptions, new bool[2]) == 0 && f.Queued == 0,
+                    "Missed the later Field Spell after " + id);
+                wave.Position = (int)CardPosition.FaceUpAttack;
+                f.Announce(wave, 0);
+                f.EndChain(resolve: link =>
+                {
+                    if (link == 2) f.Move(field, CardLocation.Grave);
+                });
+                f.Move(wave, CardLocation.Grave);
+                f.Add(Ruler, CardLocation.Grave);
+                Require(!f.Activate(wave, 1) && f.Queued == 0, "The wipe did not spend the shared activation");
+                f.Duel.Player = 0;
+                f.Duel.Turn++;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                Require(f.Activate(wave, 1), "The hold leaked into a later turn");
+            }
+        });
+        Run("Wave still answers Birth, Duster and an additional visible card", () =>
+        {
+            foreach (string state in new[] { "Birth", "Duster", "monster", "active Birth", "unknown only" })
+            {
+                var f = WaveWaiting();
+                if (state == "monster") f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                if (state == "active Birth") f.Add(birth, CardLocation.SpellZone, 1);
+                if (state == "unknown only") UnknownBackrow(f);
+                int id = state == "Birth" ? birth : state == "Duster" ? duster : state == "monster" ? Pot : terraforming;
+                f.Chain(f.Add(id, CardLocation.SpellZone, 1), -1);
+                var wave = f.Bot.SpellZone[0];
+                Require(f.AI.OnSelectChain(new[] { wave }, new[] { Desc(Wave, 0) }, new bool[1])
+                    == (state == "unknown only" ? -1 : 0) && f.Queued == 0, "Incorrect Wave response under " + state);
+            }
+        });
+        Run("Wave can vacate the only reachable fourth message slot even above Terraforming", () =>
+        {
+            foreach (string state in new[] { "full", "free monster", "missing L", "early A" })
+            {
+                var f = CrowdedBoard(state == "early A" ? LetterA : 0);
+                f.EndChain();
+                f.Duel.Phase = DuelPhase.Main1;
+                f.AI.OnNewPhase();
+                f.Move(f.Bot.SpellZone[2], CardLocation.Grave);
+                var wave = f.Add(Wave, CardLocation.SpellZone);
+                wave.Position = (int)CardPosition.FaceDownDefence;
+                if (state == "free monster") f.Move(f.Bot.MonsterZone[1], CardLocation.Grave);
+                if (state == "missing L") f.Add(LetterL, CardLocation.Grave);
+                f.Chain(f.Add(terraforming, CardLocation.SpellZone, 1), -1);
+                Require(f.Activate(wave, 0) == (state == "full") && f.Queued == 0,
+                    "Misread the remaining natural letter slot with " + state);
+            }
+        });
+    }
+
     private static void ResolveSanctuary(Fixture f, ClientCard sanctuary)
     {
         f.Duel.RemoveCard(CardLocation.Hand, sanctuary, 0, sanctuary.Sequence);
@@ -5556,6 +5645,7 @@ internal static class DestinyBoardChecks
             WaveBesideBoard();
             SpentCherubini();
             EarlyShield();
+            HoldWave();
             CharityAccess();
             MuckrakerPayment();
             ShadowCamouflage();

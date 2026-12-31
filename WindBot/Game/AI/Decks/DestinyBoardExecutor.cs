@@ -77,6 +77,7 @@ namespace WindBot.Game.AI.Decks
             public const int Foolish = 81439173; // Foolish Burial
             public const int MagicCylinder = 62279055; // Magic Cylinder
             public const int Swords = 72302403; // Swords of Revealing Light
+            public const int Terraforming = 73628505; // Terraforming
         }
 
         private static readonly int[] Letters = { CardId.I, CardId.N, CardId.A, CardId.L };
@@ -611,7 +612,15 @@ namespace WindBot.Game.AI.Decks
             bool covered = c.Location == CardLocation.SpellZone && (c.IsSpell() || c.IsTrap())
                 && !c.HasType(CardType.Field | CardType.Continuous | CardType.Equip | CardType.Pendulum)
                 && Duel.CurrentChainInfo.Where((link, index) => link.RelatedCard == c && ShieldCounterPending(index)).Any();
-            if (!attackTrap && !covered) return true;
+            // Destroying either Spell leaves the search or draw intact.
+            // Keep checking the rest of the field for a lasting target.
+            ChainInfo first = Duel.CurrentChainInfo.Count == 1 ? Duel.CurrentChainInfo[0] : null;
+            bool searchOrDraw = first != null && Duel.SolvingChainIndex == 0 && !Duel.NegatedChainIndexList.Contains(1)
+                && first.ActivatePlayer == 1 && first.ActivateLocation == CardLocation.SpellZone && first.Targets.Count == 0
+                && first.RelatedCard == c && first.ActivateId == c.Id && c.Controller == 1
+                && c.Location == CardLocation.SpellZone && c.Type == (int)CardType.Spell
+                && (c.Id == CardId.Terraforming || c.Id == CardId.Pot);
+            if (!attackTrap && !covered && !searchOrDraw) return true;
             // Wave does not negate an attack Trap or improve Shield's counter.
             // Clearing our own slot can still place the final letter.
             return FreeBackrow == 0 && HasBoard && LetterCount == 3 && (!HasBackrow(CardId.Sanctuary) || FreeMonsters == 0)
