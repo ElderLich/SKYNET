@@ -4345,6 +4345,170 @@ internal static class GMXChecks
             "Select Selande's negate before Applied, window " + window);
     }
 
+    private enum SquadSweep
+    {
+        Live, Reverse, NoSpellNegate, SquadStopped, DaneenStopped, SquadRemoved, NoConversionOffer, NoComprexOffer,
+        NormalFree, SearchUnused, FusionSpent, ConversionSpent, NoSquad, NoSpare, NoComprex,
+        Omitted, FaceDown, Applied, Report, Smaller, Single, Later
+    }
+
+    private static ClientCard SquadOrFusion(Fixture f, params ClientCard[] cards)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (var card in cards)
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, card.Location == L.Hand ? 0 : 1));
+        }
+        var action = f.AI.OnSelectIdleCmd(menu);
+        return action.Action == Cmd.Activate ? menu.ActivableCards[action.Index] : null;
+    }
+
+    private static void PartnerBeforeSquad(SquadSweep window)
+    {
+        // Case 763. After the Normal Summon, both Selande and the
+        // search-spent Daneen have been banished. Only Daneen can still fuse.
+        var f = new Fixture(window == SquadSweep.Later ? 4 : 2);
+        f.Duel.Fields[1].LifePoints = 9200;
+        var threat = f.Enemy(6, 64211118);
+        f.Observe(threat, attack: window == SquadSweep.Smaller ? 7999 : 8000);
+        if (window != SquadSweep.Single)
+        {
+            f.Enemy(0, 96676583);
+            f.Enemy(1, 68059897);
+            f.Enemy(2, 21848500);
+            f.Enemy(3, 95454996);
+            f.Enemy(4, 69272449);
+        }
+        if (window != SquadSweep.NoSpellNegate) f.Enemy(0, 92422871, L.Grave);
+        f.Add(C.InfiniteImpermanence, L.Grave);
+        f.Add(C.AshBlossomJoyousSpring, L.Removed);
+        var selande = f.Add(C.Selande, L.Hand);
+        if (window == SquadSweep.NormalFree) f.Move(selande, L.MonsterZone);
+        else f.Normal(selande);
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 1);
+        if (window != SquadSweep.SearchUnused)
+        {
+            f.Resolve(daneen);
+            f.End();
+        }
+        if (window == SquadSweep.FusionSpent)
+        {
+            f.Resolve(daneen, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+        f.Move(daneen, L.Removed);
+        f.Move(selande, L.Removed);
+        // The native revival menu still shows the old field disable.
+        if (window == SquadSweep.Live) f.Disable(daneen);
+        if (window == SquadSweep.FaceDown) daneen.Position = (int)CardPosition.FaceDownDefence;
+        if (window == SquadSweep.ConversionSpent)
+        {
+            var spent = f.Add(C.Squad);
+            StopWithImperm(f, spent, 1);
+            f.Move(spent, L.Grave);
+        }
+        if (window == SquadSweep.NoComprex) f.Move(f.Extra(C.Comprex), L.Removed);
+        if (window == SquadSweep.Applied) f.Add(C.Applied, L.Hand);
+        if (window == SquadSweep.Report) f.Add(C.Report, L.Hand);
+        var raptor = window == SquadSweep.NoSpare ? null : f.Add(C.Raptor, L.Hand);
+        var squad = window == SquadSweep.NoSquad ? null : f.Add(C.Squad, L.Hand);
+        var partner = f.Add(C.Partner, L.Hand);
+        f.Resolve(partner);
+        if (window == SquadSweep.Live)
+            Check(f.Pick(HintMsg.SpSummon, squad, partner, raptor) == partner,
+                "Keep Partner's hand effect separate from the banished revival");
+        f.Move(partner, L.MonsterZone, 2);
+        f.End();
+        f.Resolve(partner, 1);
+        var offered = new[] { raptor, squad, selande, daneen }.Where(c => c != null &&
+            (c != daneen || window != SquadSweep.Omitted && window != SquadSweep.FaceDown)).ToArray();
+        if (window == SquadSweep.Reverse) Array.Reverse(offered);
+        bool sweep = window == SquadSweep.Live || window == SquadSweep.Reverse || window == SquadSweep.NoSpellNegate ||
+            window == SquadSweep.SquadStopped || window == SquadSweep.DaneenStopped || window == SquadSweep.SquadRemoved ||
+            window == SquadSweep.NoConversionOffer || window == SquadSweep.NoComprexOffer;
+        Check(f.Pick(HintMsg.SpSummon, offered) == (sweep ? daneen : selande),
+            "Revive the banished Daneen only with a live Squad sweep, window " + window);
+        if (!sweep) return;
+
+        // Isolate the follow-up from the revival assertion. A new field
+        // observation supersedes the disabled status of the banished copy.
+        f.Move(daneen, L.MonsterZone, 1);
+        daneen.Position = (int)CardPosition.FaceUpDefence;
+        using (var buffer = new MemoryStream())
+        using (var writer = new BinaryWriter(buffer))
+        {
+            writer.Write((int)Query.Status);
+            writer.Write(0);
+            buffer.Position = 0;
+            daneen.Update(new BinaryReader(buffer), f.Duel);
+        }
+        f.End();
+        Check(SquadOrFusion(f, daneen, squad) == squad, "Summon Squad before fusing, window " + window);
+        f.Resolve(squad);
+        f.Move(squad, L.MonsterZone, 3);
+        f.End();
+        if (window == SquadSweep.SquadStopped) f.Disable(squad);
+        if (window == SquadSweep.DaneenStopped) f.Disable(daneen);
+        var actions = window == SquadSweep.NoConversionOffer ? new[] { daneen } : new[] { squad, daneen };
+        if (window == SquadSweep.Reverse) Array.Reverse(actions);
+        var action = SquadOrFusion(f, actions);
+        if (window == SquadSweep.DaneenStopped)
+        {
+            Check(action == squad && f.Pick(HintMsg.Target, partner, squad) == squad,
+                "Convert Squad normally when Daneen is stopped");
+            return;
+        }
+        Check(action == daneen && !f.AI.HaveSelectedCards(), "Use the live Daneen ignition, window " + window);
+        f.Resolve(daneen, 1);
+        if (window == SquadSweep.SquadRemoved)
+        {
+            // After accepting Daneen, a higher link removes our excavation.
+            f.Resolve(f.Duel.Fields[1].MonsterZone[2]);
+            f.Move(squad, L.Removed);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+        }
+        var boss = f.Extra(C.Comprex);
+        var evolved = f.Extra(C.Evolved);
+        var fusions = new[] { evolved, f.Extra(C.Allos), f.Extra(C.Velox), boss }
+            .Where(c => c != boss || window != SquadSweep.NoComprexOffer).ToArray();
+        if (window == SquadSweep.Reverse) Array.Reverse(fusions);
+        bool fallback = window == SquadSweep.SquadStopped || window == SquadSweep.NoConversionOffer ||
+            window == SquadSweep.NoComprexOffer || window == SquadSweep.SquadRemoved;
+        var fusion = f.Pick(HintMsg.SpSummon, fusions);
+        Check(fusion == (fallback ? evolved : boss), "Choose a Fusion for the remaining excavation, window " + window);
+        if (fallback) return;
+        var materials = new[] { squad, raptor, partner, daneen }.ToList();
+        if (fusion == boss)
+        {
+            if (window == SquadSweep.Reverse) materials.Reverse();
+            for (int i = 0; i < 3; i++)
+                materials.Remove(f.Pick(HintMsg.FusionMaterial, materials.ToArray()));
+        }
+        Check(materials.Count == 1 && materials[0] == squad,
+            "Use Partner and two Dinosaurs, preserving Squad, window " + window);
+
+        // Independently exercise the conversion prompt on the expected board,
+        // even if the earlier Fusion choice failed on a predecessor.
+        f.Move(raptor, L.Grave);
+        f.Move(partner, L.Grave);
+        f.Move(daneen, L.Grave);
+        f.Move(boss, L.MonsterZone, 1);
+        f.End();
+        Check(f.Activate(squad, 1) && f.Pick(HintMsg.Target, threat, squad) == squad,
+            "Convert the saved Squad after summoning COMPREX, window " + window);
+        f.Resolve(squad, 1);
+        f.Target(squad);
+        f.Add(C.Raptor, L.Grave);
+        f.ChangeRace(squad);
+        f.End();
+        Check(f.AI.OnSelectEffectYn(boss, f.Desc(boss, 1)),
+            "Accept COMPREX's wipe after the Squad excavation, window " + window);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -4470,6 +4634,8 @@ internal static class GMXChecks
             SelandeAfterFailedConversion(window);
         foreach (SpellNegate window in Enum.GetValues(typeof(SpellNegate)))
             SelandeBeforeApplied(window);
+        foreach (SquadSweep window in Enum.GetValues(typeof(SquadSweep)))
+            PartnerBeforeSquad(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

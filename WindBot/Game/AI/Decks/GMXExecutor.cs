@@ -74,6 +74,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard usedComprex;
         private ClientCard allosWithoutAttack;
         private readonly HashSet<ClientCard> spentSpellNegates = new HashSet<ClientCard>();
+        private ClientCard squadForComprex;
         private ChainInfo fusionLink;
         private int fusionId;
         private readonly List<ClientCard> selectedMaterials = new List<ClientCard>();
@@ -102,6 +103,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Princess, PrincessEffect);
             AddExecutor(ExecutorType.Summon, CardId.Selande);
             AddExecutor(ExecutorType.Summon, CardId.Daneen, () => Ready() && CanPrepareComprex(false));
+            AddExecutor(ExecutorType.Activate, CardId.Daneen, FuseBeforeSquad);
             AddExecutor(ExecutorType.Activate, CardId.Squad, SquadEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, KnightUnderDroll);
             AddExecutor(ExecutorType.Summon, CardId.Raptor, () => RecruitedBeforeNormal() && Hand(CardId.Partner));
@@ -666,6 +668,45 @@ namespace WindBot.Game.AI.Decks
                     link.ActivateLocation == CardLocation.Grave && link.RelatedCard == card);
         }
 
+        private bool CanRecoverWithSquad()
+        {
+            // Daneen lost its search, but can still fuse. With a second
+            // Dinosaur in hand, Partner can be the GMX material and Squad
+            // can excavate after COMPREX arrives, without using a spell.
+            return Duel.Turn == 2 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                normalSpent && partnerActivated && daneenSearchUsed && !daneenFusionUsed && !squadConversionUsed &&
+                !appliedActivated && !reportActivated && !HaveBackrow(CardId.Applied) && !HaveBackrow(CardId.Report) &&
+                Enemy.GetMonsterCount() >= 2 && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack >= Bot.LifePoints) &&
+                Bot.HasInMonstersZone(CardId.Partner, faceUp: true) && Bot.Hand.Any(IsDinosaur) &&
+                Bot.HasInDeck(CardId.Daneen, CardId.Raptor, CardId.Misc) && Bot.HasInExtra(CardId.Comprex) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Comprex) && !DefaultCheckWhetherCardIdIsNegated(CardId.Daneen) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Squad);
+        }
+
+        private bool CanLeaveSquad(ClientCard daneen, ClientCard squad)
+        {
+            var bodies = Bot.GetFaceupMonsters();
+            return Bot.GetMonsterCount() == 3 && bodies.Contains(daneen) && IsDinosaur(daneen) &&
+                !DefaultCheckWhetherCardIsNegated(daneen) && bodies.Contains(squad) && !IsDinosaur(squad) &&
+                !DefaultCheckWhetherCardIsNegated(squad) && CanRecoverWithSquad();
+        }
+
+        private bool FuseBeforeSquad()
+        {
+            var menu = Duel.MainPhase;
+            if (Card.Location != CardLocation.MonsterZone || ActivateDescription != Util.GetStringId(CardId.Daneen, 1) ||
+                !IdleMain() || menu == null) return false;
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+            {
+                var squad = menu.ActivableCards[i];
+                if (!squad.IsCode(CardId.Squad) || menu.ActivableDescs[i] != Util.GetStringId(CardId.Squad, 1) ||
+                    !CanLeaveSquad(Card, squad)) continue;
+                squadForComprex = squad;
+                return true;
+            }
+            return false;
+        }
+
         private bool SquadEffect()
         {
             if (!Ready()) return false;
@@ -1224,6 +1265,7 @@ namespace WindBot.Game.AI.Decks
         {
             pendingSheepZones = 0;
             pendingTarget = TargetPrompt.None;
+            squadForComprex = null;
             fusionLink = null;
             fusionId = 0;
             selectedMaterials.Clear();
@@ -1460,6 +1502,8 @@ namespace WindBot.Game.AI.Decks
             // The Applied excavation happens before its Fusion hits the field.
             // COMPREX needs a later excavation to clear a board.
             bool sweep = source != CardId.Applied && CanPrepareComprex(source == CardId.Report);
+            if (source == CardId.Daneen && squadForComprex != null &&
+                CanLeaveSquad(Duel.GetCurrentSolvingChainInfo().RelatedCard, squadForComprex)) sweep = true;
             int primary = CardId.Allos;
             if (sweep) primary = CardId.Comprex;
             else if (interruption) primary = CardId.Velox;
@@ -1515,6 +1559,7 @@ namespace WindBot.Game.AI.Decks
                 else if (card.IsCode(CardId.Raptor)) cost = 2;
                 else if (card.IsCode(CardId.Daneen)) cost = 3;
             }
+            else if (card == squadForComprex && source == CardId.Daneen && fusionId == CardId.Comprex) cost = 30;
             else if (deck) cost = card.IsCode(CardId.Squad) ? 0 : 1;
             else if (card.IsExtraCard()) cost = Util.IsChainTarget(card) ? 3 : 30;
             // Spend the temporary Daneen before the permanent Oviraptor.
@@ -1733,6 +1778,13 @@ namespace WindBot.Game.AI.Decks
             {
                 if (RouteLink().ActivateLocation == CardLocation.Hand)
                     return Prefer(cards, min, max, CardId.Partner, CardId.Daneen, CardId.Selande, CardId.Raptor);
+                if (min == 1 && max == 1 && RouteLink().ActivateLocation == CardLocation.MonsterZone &&
+                    Bot.GetMonsterCount() == 1 && Hand(CardId.Squad) && CanRecoverWithSquad())
+                {
+                    var daneen = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Removed &&
+                        c.IsFaceup() && c.IsCode(CardId.Daneen));
+                    if (daneen != null) return new[] { daneen };
+                }
                 if (Field(CardId.Evolved) && !Field(CardId.Selande) && !Field(CardId.Sheep) && Grave(CardId.Daneen))
                 {
                     var spent = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Grave).ToList();
