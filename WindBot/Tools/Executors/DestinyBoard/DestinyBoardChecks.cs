@@ -7135,6 +7135,204 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture LastShieldWindow(string state)
+    {
+        var f = new Fixture();
+        var board = f.Add(Board, CardLocation.SpellZone, 0, 2);
+        int[] letters = { LetterI, LetterN, LetterA };
+        int[] slots = { 0, 4, 1 };
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.End;
+        for (int i = 0; i < (state == "early" ? 2 : 3); i++)
+        {
+            f.Duel.Turn = 5 + 2 * i;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            if (i == 2 && state == "Sentence placed A")
+            {
+                var sentence = f.Add(Sentence, CardLocation.SpellZone, 0, 3);
+                f.Chain(sentence, Desc(Sentence, 1));
+                f.Move(sentence, CardLocation.Grave);
+            }
+            else f.Chain(board, -1);
+            f.EndChain(resolve: link =>
+            {
+                var placed = f.Add(letters[i], CardLocation.SpellZone, 0, slots[i]);
+                f.AI.OnMove(placed, 0, (int)(i == 0 ? CardLocation.Hand : CardLocation.Deck), 0,
+                    (int)CardLocation.SpellZone);
+            });
+        }
+        f.Duel.Turn = state == "early" ? 8 : 10;
+        f.Duel.Player = 0;
+        f.Duel.Phase = DuelPhase.Main1;
+        f.Bot.LifePoints = state == "calm" ? 2500 : 1000;
+        f.Duel.Fields[1].LifePoints = 8000;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        if (state != "no cost") f.Add(Necrofear, CardLocation.Grave);
+        if (state == "grave") f.Add(LetterL, CardLocation.Grave);
+        if (state == "removed") f.Add(LetterL, CardLocation.Removed);
+        if (state == "disabled Board") Set(board, "Disabled", 1);
+        if (state == "our monster") f.Add(Tour, CardLocation.MonsterZone);
+        f.Add(41999284, CardLocation.MonsterZone, 1, 5); // Linkuriboh
+        if (state != "no lethal") f.Add(1508649, CardLocation.MonsterZone, 1, 1); // Altergeist Hexstia
+        f.Add(53936268, CardLocation.SpellZone, 1, 1); // Personal Spoofing
+        f.Add(68462976, CardLocation.SpellZone, 1, 5); // Secret Village
+        if (state == "Iron Wall") f.Add(30459350, CardLocation.SpellZone, 1);
+        if (state == "Decree") f.Add(51452091, CardLocation.SpellZone, 1);
+        foreach (int id in new[] { Shield, Sanctuary, Judgment, Charity, Charity, Charity,
+            state == "hand" ? LetterL : Sanctuary }) f.Add(id, CardLocation.Hand);
+        return f;
+    }
+
+    private static void ShieldForLastMessage()
+    {
+        Run("Shield protects a due fourth Message from lethal pressure on an empty monster field", () =>
+        {
+            foreach (bool reverse in new[] { true, false })
+            foreach (bool attack in new[] { false, true })
+            foreach (string state in new[] { "deck", "hand" })
+            {
+                var f = LastShieldWindow(state);
+                var main = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+                var sets = f.Bot.Hand.Where(c => c.Id != LetterL);
+                foreach (var card in reverse ? sets.Reverse() : sets)
+                {
+                    card.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = main.SpellSetableCards.Count;
+                    main.SpellSetableCards.Add(card);
+                }
+                f.Duel.MainPhase = main;
+                var action = f.AI.OnSelectIdleCmd(main);
+                var shield = f.Bot.Hand.Single(c => c.Id == Shield);
+                Require(action.Action == MainPhaseAction.MainAction.SetSpell
+                    && main.SpellSetableCards[action.Index] == shield && f.Queued == 0,
+                    "Missed the sole payable Shield with L in " + state);
+                f.Move(shield, CardLocation.SpellZone);
+                Require(f.Bot.SpellZone[3] == shield && f.Bot.SpellZone[2].Id == Board
+                    && f.Bot.SpellZone[0].Id == LetterI && f.Bot.SpellZone[4].Id == LetterN
+                    && f.Bot.SpellZone[1].Id == LetterA, "The set displaced a Board piece");
+                f.Duel.Turn++;
+                f.Duel.Player = 1;
+                f.Duel.Phase = DuelPhase.Draw;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                Require(f.AI.OnSelectChain(new[] { shield }, new[] { -1 }, new bool[1], 1) == 0
+                    && f.Bot.Banished.Count == 0 && f.Queued == 0, "Failed to expose Shield before a possible pass");
+                ResolveLastShield(f, shield, attack, reverse);
+            }
+        });
+        Run("Maintenance before Board preserves the final slot in both forced orders", () =>
+        {
+            foreach (bool reverse in new[] { true, false })
+            {
+                var f = LastShieldWindow("deck");
+                var shield = f.Bot.Hand.Single(c => c.Id == Shield);
+                f.Move(shield, CardLocation.SpellZone);
+                f.Duel.Turn++;
+                f.Duel.Player = 1;
+                f.Duel.Phase = DuelPhase.Draw;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                ResolveLastShield(f, shield, false, reverse);
+            }
+        });
+        Run("An offered Sentence that can send itself has priority over borrowing the final zone", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            foreach (bool macro in new[] { false, true })
+            foreach (string state in new[] { "deck", "hand" })
+            {
+                var f = LastShieldWindow(state);
+                f.Move(f.Bot.Hand.Last(c => c.Id == Sanctuary), CardLocation.Deck);
+                var sentence = f.Add(Sentence, CardLocation.Hand);
+                var shield = f.Bot.Hand.Single(c => c.Id == Shield);
+                if (macro) f.Add(30241314, CardLocation.SpellZone, 1, 0);
+                var main = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+                var sets = f.Bot.Hand.Where(c => c.Id != LetterL);
+                foreach (var card in reverse ? sets.Reverse() : sets)
+                {
+                    card.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = main.SpellSetableCards.Count;
+                    main.SpellSetableCards.Add(card);
+                }
+                f.Duel.MainPhase = main;
+                var action = f.AI.OnSelectIdleCmd(main);
+                Require(action.Action == MainPhaseAction.MainAction.SetSpell && f.Queued == 0
+                    && main.SpellSetableCards[action.Index] == (macro ? shield : sentence),
+                    macro ? "Sentence cannot pay through Macro Cosmos" : "Shield displaced the faster Sentence finish");
+            }
+        });
+        Run("Shield preserves the Message zones without a live, payable final rescue", () =>
+        {
+            foreach (string state in new[] { "early", "Sentence placed A", "grave", "removed", "disabled Board",
+                "calm", "our monster", "no lethal", "no cost", "Iron Wall", "Decree" })
+            {
+                var f = LastShieldWindow(state);
+                Require(!f.CanSet(f.Bot.Hand.Single(c => c.Id == Shield))
+                    && !f.CanSet(f.Bot.Hand.Single(c => c.Id == Judgment)) && f.Queued == 0,
+                    "Borrowed a Message zone under " + state);
+            }
+        });
+    }
+
+    private static void ResolveLastShield(Fixture f, ClientCard shield, bool attack, bool reverse)
+    {
+        // Continue after taking the offered bare flip on the opponent's Draw Phase.
+        shield.Position = (int)CardPosition.FaceUpAttack;
+        f.Chain(shield, 0);
+        f.EndChain();
+        var board = f.Bot.SpellZone[2];
+        var fuel = f.Bot.Graveyard.Single(c => c.Id == Necrofear);
+        if (attack)
+        {
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            f.Bot.UnderAttack = true;
+            f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[5];
+            Require(!f.AI.OnSelectEffectYn(shield, -1) && f.Queued == 0,
+                "Spent the sole revival target against Linkuriboh before the lethal hit");
+            f.Bot.LifePoints -= 300;
+            f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[1];
+            Require(f.AI.OnSelectEffectYn(shield, -1), "Missed Hexstia at 700 LP");
+            f.Announce(shield, 0);
+            Is(f.Select(HintMsg.Remove, fuel), fuel, "Lost the actual Hexstia payment");
+            f.Move(fuel, CardLocation.Removed);
+            f.EndChain();
+            f.Bot.UnderAttack = false;
+            f.Duel.Fields[1].BattlingMonster = null;
+        }
+        f.Duel.Phase = DuelPhase.End;
+        f.AI.OnNewPhase();
+        var pair = reverse ? new[] { shield, board } : new[] { board, shield };
+        var effects = pair.Select(c => c == shield ? Desc(Shield, 2) : Desc(Board, 0)).ToArray();
+        int picked = f.AI.OnSelectChain(pair, effects, new[] { true, true }, 32);
+        Require(picked == (reverse ? 0 : 1) && f.Queued == 0, "Board resolved into a full row before Shield left");
+        f.Announce(shield, 2);
+        f.EndChain(resolve: link => f.Move(shield, CardLocation.Grave));
+        Require(f.Bot.SpellZone[3] == null && f.Bot.Banished.Contains(fuel) == attack
+            && f.Bot.Graveyard.Contains(fuel) != attack, "Maintenance spent fuel or kept the last zone");
+        Require(f.AI.OnSelectChain(new[] { board }, new[] { Desc(Board, 0) }, new[] { true }, 32) == 0,
+            "Missed the subsequent mandatory Board offer");
+        f.Announce(board, 0);
+        f.EndChain(resolve: link =>
+        {
+            var letter = f.Bot.Hand.SingleOrDefault(c => c.Id == LetterL) ?? Card(LetterL, CardLocation.Deck);
+            Is(f.Select(Desc(Board, 1), letter), letter, "Lost the actual L offer");
+            if (letter.Location == CardLocation.Hand)
+            {
+                f.Move(letter, CardLocation.SpellZone);
+                letter.Position = (int)CardPosition.FaceUpAttack;
+            }
+            else
+            {
+                var placed = f.Add(LetterL, CardLocation.SpellZone);
+                f.AI.OnMove(placed, 0, (int)CardLocation.Deck, 0, (int)CardLocation.SpellZone);
+            }
+        });
+        Require(f.Bot.SpellZone.Take(5).All(c => c != null && c.IsFaceup())
+            && f.Bot.SpellZone.Take(5).Select(c => c.Id).SequenceEqual(new[] { LetterI, LetterA, Board, LetterL, LetterN })
+            && f.Queued == 0, "The fourth natural letter did not complete the row");
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -7202,6 +7400,7 @@ internal static class DestinyBoardChecks
         ShieldTrigger(standard);
         ShieldLethal(standard);
         ShieldProtocol(standard);
+        ShieldForLastMessage();
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },

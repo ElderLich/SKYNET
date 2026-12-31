@@ -115,6 +115,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.ShadowCamouflage, CamouflageEffect);
             AddExecutor(ExecutorType.Activate, CardId.Judgment, JudgmentEffect);
             AddExecutor(ExecutorType.Activate, CardId.Sentence, SentenceEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Shield, FreeLastShieldSlot);
             AddExecutor(ExecutorType.Activate, CardId.Board, BoardEffect);
             AddExecutor(ExecutorType.Activate, CardId.Shield, ShieldEffect);
             AddExecutor(ExecutorType.Activate, CardId.Banishment, SpiritEffect);
@@ -643,6 +644,34 @@ namespace WindBot.Game.AI.Decks
             int messages = Math.Max(0, 4 - LetterCount - space);
             return FreeBackrow > messages + (board ? 0 : 1);
         }
+        private bool LastMessageReady()
+        {
+            return HasBoard && LetterCount == 3 && Bot.GetMonsterCount() == 0
+                && Letters.Any(id => IsNaturallyDue(id) && !OnFieldLetter(id) && (HasHand(id) || Bot.HasInDeck(id)));
+        }
+        private bool CanSetLastShield()
+        {
+            // With no monsters, Shield will have to leave in the opponent's
+            // End Phase. Risk the last slot only to survive a lethal direct hit.
+            return FreeBackrow == 1 && LastMessageReady()
+                && Enemy.GetFaceupMonsters().Any(c => c.Id != 0 && c.IsAttack() && LethalDirectAttack(c))
+                && CanPayShield(false)
+                && !Duel.MainPhase.SpellSetableCards.Any(c => c.Id == CardId.Sentence && CanSetLastSentence(c));
+        }
+        private bool CanSetLastSentence(ClientCard sentence)
+        {
+            return FreeBackrow == 1 && LetterCount == 3 && CanAccelerate()
+                && !DefaultTrapWillBeNegated(sentence) && !DefaultCheckWhetherBotWillBeBanished(CardType.Trap, CardLocation.SpellZone);
+        }
+        private bool FreeLastShieldSlot()
+        {
+            // These are separate mandatory offers. Let Shield vacate its slot
+            // before Board checks for room, even if the opponent never attacked.
+            return Duel.Player == 1 && Duel.Phase == DuelPhase.End && Duel.CurrentChain.Count == 0
+                && Card.Location == CardLocation.SpellZone && Card.IsFaceup()
+                && ActivateDescription == Util.GetStringId(CardId.Shield, 2)
+                && FreeBackrow == 0 && LastMessageReady() && ShieldEffect();
+        }
         private bool CanSetOpeningWave()
         {
             // With Board alone, Wave can clear a surviving field next turn
@@ -864,10 +893,10 @@ namespace WindBot.Game.AI.Decks
             if (Bot.GetSpells().Any(c => c.Id == Card.Id)) return false;
             // Sentence sends itself as cost before placing the final message.
             if (Card.Id == CardId.Sentence)
-                return FreeBackrow > 1 || FreeBackrow == 1 && LetterCount == 3 && CanAccelerate()
-                    && !DefaultTrapWillBeNegated(Card) && !DefaultCheckWhetherBotWillBeBanished(CardType.Trap, CardLocation.SpellZone);
+                return FreeBackrow > 1 || CanSetLastSentence(Card);
             if (Card.Id == CardId.SpiralWave) return CanSetSupport() || CanSetOpeningWave();
             if (Card.Id == CardId.ShadowCamouflage) return CanSetSupport();
+            if (Card.Id == CardId.Shield && CanSetLastShield()) return true;
             if (Card.Id != CardId.Judgment && Card.Id != CardId.Shield) return false;
             if (HasHand(CardId.Board) || Bot.GetSpells().Any(c => c.Id == CardId.Board)) return CanSetSupport();
             return FreeBackrow > (HasBackrow(CardId.Sanctuary) ? 1 : Math.Max(1, 4 - LetterCount));
