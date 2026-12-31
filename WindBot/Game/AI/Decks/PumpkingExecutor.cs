@@ -658,6 +658,23 @@ namespace WindBot.Game.AI.Decks
                     && p.Calls == 0 && CanSupportStare(p));
         }
 
+        // With Forgotten covered, Stare can find the boost while Call is
+        // still face-up. Leave a card after the search and optional draw.
+        private static Step FortificationDraw(Position p)
+        {
+            if (p.Calls == 0 || (!p.Hand.Contains(Forgotten) && !p.ForgottenActive)
+                || !p.Rules.Draw || p.Spent(Use.Fortify) || !p.CanUse(Fort)
+                || !p.Field.Any(b => b.FaceUp && b.Zombie) || p.Deck.Count <= p.Calls + p.Draws)
+                return null;
+            if (p.CanActivate(Fort))
+                return SpellAction(p, Fort, Use.Fortify);
+            if (p.Backrow <= 0 || !p.Rules.Search || !p.Deck.Contains(Fort)
+                || !p.Hand.Contains(Stare) || !p.CanUse(Stare) || p.Spent(Use.StareHand)
+                || p.Deck.Count <= p.Calls + p.Draws + 1)
+                return null;
+            return new Step(Stare, Hand, Use.StareHand, Fort, DrawPile) { Pay = Stare, PayFrom = Hand };
+        }
+
         private static IEnumerable<Step> Expand(Position p)
         {
             if (p.Events != Use.None)
@@ -691,6 +708,12 @@ namespace WindBot.Game.AI.Decks
                     if (p.Field.Count == 0 && !p.Spent(Use.Fortify) && !p.Hand.Contains(Pumpkin) && !p.Available(Fort)
                         && p.Deck.Contains(Fort) && !p.Spent(Use.PumpkinHand))
                         yield return new Step(Stare, Hand, Use.StareHand, Fort, DrawPile) { Pay = Stare, PayFrom = Hand };
+                    else if (p.Calls > 0 && !p.Available(Fort))
+                    {
+                        Step draw = FortificationDraw(p);
+                        if (draw != null)
+                            yield return draw;
+                    }
                     if (!p.Available(Forgotten) && !p.ForgottenActive && p.Deck.Contains(Forgotten)
                         && (p.Spent(Use.PumpkinHand) || p.Hand.Contains(Pumpkin) || p.Has(Great)
                             || (!p.Rules.Banish && CanDefendWithForgotten(p))))
@@ -1782,7 +1805,19 @@ namespace WindBot.Game.AI.Decks
                 Position root;
                 _decision = Plan(menu, out root);
                 if (_decision == null && root != null && _menu == menu && !_disconnected)
+                {
                     _decision = RankTenFallback(root);
+                    // Great is registered ahead of Stare and Fortification.
+                    // Preserve the draw before returning the only face-up Call.
+                    if (_decision == null && root.Enemies == 0 && root.Rules.EnemyBackrow == 0
+                        && root.Calls == 1 && root.OrphanCalls() == 1
+                        && root.Rules.Offers.Any(o => o != null && o.Effect == Use.Bounce))
+                    {
+                        Step draw = FortificationDraw(root);
+                        if (draw != null && root.Rules.Offers.Any(draw.Matches))
+                            _decision = new Decision { First = draw };
+                    }
+                }
             }
             if (_decision == null)
             {
@@ -7824,6 +7859,12 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.Hand || IsCardEffectNegated())
                 return false;
 
+
+            if (HasForgotten() && (Bot.GetMonsterCount() > 0 || HasPumpkingInHand() || pumpkingHandEffectAttempted))
+            {
+                Step draw = FortificationDraw(Capture(null));
+                return draw != null && draw.Source == Stare;
+            }
 
             if ((HasPumpkingInHand() || pumpkingHandEffectAttempted || HasGreatPumpkingOnField())
                 && !HasForgotten() && Bot.HasInDeck(CardId.CallOfTheForgotten))

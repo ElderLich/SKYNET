@@ -857,6 +857,141 @@ internal static class PumpkingDeltaChecks
         Solve(1);
     }
 
+    // After Samuel revived Pumpking and Great found Vortex, the Call that
+    // revived Pumpking is still face-up. Forgotten is already in hand.
+    private static void HeldForgotten(int reply)
+    {
+        Start();
+        var stare = Put(Snake, H);
+        Put(Forgotten, H);
+        Put(CardId.GhostBelle, H);
+        Put(CardId.MaxxC, H);
+        var pumpkin = Put(Ghost, H);
+        AddLink(pumpkin);
+        var call = Put(Call, S);
+        Move(pumpkin, G);
+        Solve(1);
+        var samuel = Put(Samuel, M, 5);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Samuel));
+        samuel.RawOverlays.Add(Put(Changshi, CardLocation.Overlay).Id);
+        AddLink(samuel);
+        Move(pumpkin, M, 1);
+        Solve(1);
+        var great = Put(Great, M);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Great));
+        Move(pumpkin, CardLocation.Overlay);
+        great.RawOverlays.Add(pumpkin.Id);
+        great.RawOverlays.Add(Put(Army, CardLocation.Overlay).Id);
+        AddLink(great, 1);
+        Put(CardId.VortexOfTime, H);
+        Solve(1);
+
+        var menu = Menu();
+        if (reply == 0)
+            Offer(menu, great, 6, Great * 16 + 2);
+        Offer(menu, stare, 7, Snake * 16);
+        if (reply != 0)
+            Offer(menu, great, 6, Great * 16 + 2);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 7,
+            "with Forgotten held, use Stare before Great returns the face-up Call");
+        AddLink(stare);
+        Move(stare, G);
+        Check(CostObserved(), "pay Stare before the Fortification search");
+        if (reply != 0)
+        {
+            AddLink(Put(reply, G, 0, 1));
+            Solve(2);
+        }
+        if (reply == Ash)
+        {
+            Solve(1, true);
+            Check(stare.Location == G && !bot.HasInHand(Fortification) && bot.HasInHand(Forgotten),
+                "Ash stops the search without refunding Stare or consuming Forgotten");
+        }
+        else
+        {
+            duel.SolvingChainIndex = 1;
+            var choices = new[] { C(Call, D), C(Fortification, D) };
+            if (reply != 0)
+                Array.Reverse(choices);
+            Check(Select(HintMsg.AddToHand, 1, 1, choices).Single().Id == Fortification,
+                "search the offered Fortification with Forgotten held after response " + reply);
+            var fort = Put(Fortification, H);
+            Solve(1);
+            menu = Menu();
+            Offer(menu, great, 6, Great * 16 + 2);
+            Offer(menu, fort, 8, Fortification * 16);
+            action = ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 8,
+                "boost the Zombies while the face-up Call can still supply a draw");
+            Move(fort, S, 1);
+            AddLink(fort);
+            duel.SolvingChainIndex = 1;
+            Check(ai.OnSelectYesNo(Fortification * 16 + 3), "take the safe optional draw");
+            Put(CardId.GhostBelle, H);
+            Solve(1);
+            Move(fort, G);
+        }
+        menu = Menu();
+        Offer(menu, great, 6, Great * 16 + 2);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6,
+            "resume Great's bounce after the search branch");
+        AddLink(great, 2);
+        great.RawOverlays.Remove(Ghost);
+        Move(pumpkin, G);
+        Check(Select(HintMsg.ReturnToHand, 1, 2, samuel, call, great).Single() == call,
+            "return only the orphaned Call");
+    }
+
+    private static void FortificationGuards()
+    {
+        Start(Ghost);
+        Put(Snake, H);
+        Put(Forgotten, H);
+        var call = Put(Call, S);
+        call.Position = (int)CardPosition.FaceDown;
+        Check(!CanPlanActivation(Snake), "a Set Call cannot supply a Fortification draw");
+        call.Position = (int)CardPosition.FaceUp;
+        var fort = Put(Fortification, H);
+        Check(!CanPlanActivation(Snake), "keep Stare with Fortification already in hand");
+        Move(fort, S, 1);
+        AddLink(fort);
+        Solve(1);
+        Move(fort, G);
+        Check(!CanPlanActivation(Snake), "keep Stare after using Fortification this turn");
+        duel.Turn += 2;
+        ai.OnNewTurn();
+        Check(CanPlanActivation(Snake), "the Fortification search reopens on the next own turn");
+        Put(RaiOh, M, 0, 1);
+        Check(!CanPlanActivation(Snake), "respect the visible search lock");
+
+        Start(CardId.MaxxC);
+        Put(Snake, H);
+        Put(Forgotten, S, 5);
+        Put(Call, S);
+        Check(!CanPlanActivation(Snake), "a face-up Call alone cannot enable the Zombie boost");
+        Put(Ghost, M, 1);
+        Check(CanPlanActivation(Snake), "a face-up Forgotten also leaves Stare free to find Fortification");
+        for (int i = 1; i < 5; i++)
+            Put(i < 3 ? Call : CardId.InfiniteImpermanence, S, i).Position = (int)CardPosition.FaceDown;
+        Check(!CanPlanActivation(Snake), "save Stare without a zone for Fortification");
+
+        foreach (int remaining in new[] { 1, 2 })
+        {
+            Start(Ghost);
+            Put(Call, S);
+            Put(Call, S, 1).Position = (int)CardPosition.FaceDown;
+            AddLink(Put(Fortification, S, 2));
+            duel.SolvingChainIndex = 1;
+            while (bot.Deck.Count > remaining)
+                bot.Deck.RemoveAt(bot.Deck.Count - 1);
+            Check(ai.OnSelectYesNo(Fortification * 16 + 3) == (remaining > 1),
+                "count only face-up Calls and leave a card for the next draw with " + remaining + " left");
+        }
+    }
+
     private static void DeltaStarter(bool withPumpking)
     {
         Start();
@@ -2801,6 +2936,10 @@ internal static class PumpkingDeltaChecks
         GreatSearch(false, Cyclone, spareCalls: CardLocation.Removed);
         StareAfterGreat(false);
         StareAfterGreat(true);
+        HeldForgotten(0);
+        HeldForgotten(CardId.MaxxC);
+        HeldForgotten(Ash);
+        FortificationGuards();
         DeltaStarter(false);
         DeltaStarter(true);
         DeltaAfterEldlich(false);
