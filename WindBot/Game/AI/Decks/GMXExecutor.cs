@@ -52,6 +52,7 @@ namespace WindBot.Game.AI.Decks
             public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
             public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
             public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
+            public const int Baronne = 84815190; // Baronne de Fleur
             public const int BystialDruiswurm = 6637331; // Bystial Druiswurm
             public const int Fullmetal = 80870883; // Red-Eyes Black Fullmetal Dragon
             public const int MaxMetalmorph = 89812483; // Max Metalmorph
@@ -107,6 +108,13 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Partner, BringBackFourthDinosaur);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ImpermBeforeBattle);
             AddExecutor(ExecutorType.GoToBattlePhase, () => PreserveAttackers(false));
+            // Keep the Normal Summon for after COMPREX clears the board.
+            AddExecutor(ExecutorType.Activate, CardId.Daneen, () => IdleMain() && !daneenFusionUsed &&
+                Card.Location == CardLocation.MonsterZone && ActivateDescription == Util.GetStringId(CardId.Daneen, 1) &&
+                Ready() && CanFuseBeforeGraveReport());
+            AddExecutor(ExecutorType.Activate, CardId.Report, () => IdleMain() && Card.Location == CardLocation.Grave &&
+                ActivateDescription == Util.GetStringId(CardId.Report, 1) && Ready() && LiveComprexClear() &&
+                CanSweepWithGraveReport());
             AddExecutor(ExecutorType.Activate, CardId.Report, ReportForSecondAllos);
             AddExecutor(ExecutorType.Summon, CardId.Chairman, () => reportActivated && ChairmanFinishes(Card, 0));
             AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, DusterBeforeStarter);
@@ -963,6 +971,35 @@ namespace WindBot.Game.AI.Decks
                     link.ActivateLocation == CardLocation.Grave && link.RelatedCard == card);
         }
 
+        private bool CanSweepWithGraveReport()
+        {
+            // Chixiao may still be on the chain when Partner resolves.
+            // Report's Graveyard excavation triggers COMPREX even after Applied.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || normalSpent ||
+                !partnerActivated || !appliedActivated || reportActivated || !Grave(CardId.Report) ||
+                !CanBanishCards() || !DefaultCheckWhetherBotCanSearch() ||
+                !Bot.HasInDeck(CardId.Chairman, CardId.Partner, CardId.Selande, CardId.Squad, CardId.Report, CardId.Applied) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Report) || DefaultCheckWhetherCardIdIsNegated(CardId.Comprex) ||
+                Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true) ||
+                Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) || DefaultCheckWhetherNumber41IsActive() ||
+                Enemy.GetMonsterCount() < 3) return false;
+            var threats = Enemy.GetFaceupMonsters();
+            return threats.Any(c => c.IsAttack() && c.Attack >= Bot.LifePoints) &&
+                threats.Any(c => c.IsCode(CardId.Baronne) && spentSpellNegates.Contains(c)) &&
+                threats.Any(c => c.IsCode(CardId.Chixiao)) &&
+                (chixiaoSpent || Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 &&
+                    link.IsActivateCode(CardId.Chixiao) && link.ActivateLocation == CardLocation.MonsterZone &&
+                    link.ActivateDescription == Util.GetStringId(CardId.Chixiao, 1)));
+        }
+
+        private bool CanFuseBeforeGraveReport()
+        {
+            return Bot.GetMonsterCount() == 1 && Bot.GetFaceupMonsters().Any(c =>
+                c.IsCode(CardId.Daneen) && IsDinosaur(c) && !DefaultCheckWhetherCardIsNegated(c)) &&
+                Hand(CardId.Daneen) && Hand(CardId.Chairman) && Bot.HasInExtra(CardId.Comprex) &&
+                CanSweepWithGraveReport();
+        }
+
         private bool NeedReportSweep()
         {
             return Duel.Turn == 2 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
@@ -1690,11 +1727,12 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             var link = Duel.GetCurrentSolvingChainInfo();
-            // Number 38's spell negate is once per copy and costs no material.
-            // Its attack redirect is a separate effect.
-            if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.HopeHarbinger) &&
-                link.ActivateDescription == Util.GetStringId(CardId.HopeHarbinger, 0) &&
-                link.ActivateLocation == CardLocation.MonsterZone && Enemy.GetFaceupMonsters().Contains(link.RelatedCard))
+            // Track only this turn's observed negate, not Number 38's attack
+            // redirect or Baronne's destruction effect.
+            if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone &&
+                (link.IsActivateCode(CardId.HopeHarbinger) && link.ActivateDescription == Util.GetStringId(CardId.HopeHarbinger, 0) ||
+                 link.IsActivateCode(CardId.Baronne) && link.ActivateDescription == Util.GetStringId(CardId.Baronne, 1)) &&
+                Enemy.GetFaceupMonsters().Contains(link.RelatedCard))
                 spentSpellNegates.Add(link.RelatedCard);
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Misc) &&
                 link.ActivateLocation == CardLocation.Hand && !Duel.IsCurrentSolvingChainNegated() &&
@@ -2010,6 +2048,8 @@ namespace WindBot.Game.AI.Decks
             // COMPREX needs a later excavation to clear a board.
             bool sweep = source != CardId.Applied && CanPrepareComprex(source == CardId.Report);
             if (source == CardId.Report && CanFuseForSweep()) sweep = true;
+            if (source == CardId.Daneen && CanFuseBeforeGraveReport() && !Duel.IsCurrentSolvingChainNegated() &&
+                Duel.GetCurrentSolvingChainInfo().ActivateDescription == Util.GetStringId(CardId.Daneen, 1)) sweep = true;
             if (source == CardId.Daneen && squadForComprex != null &&
                 CanLeaveSquad(Duel.GetCurrentSolvingChainInfo().RelatedCard, squadForComprex)) sweep = true;
             finishWithSecondAllos = false;
@@ -2353,6 +2393,18 @@ namespace WindBot.Game.AI.Decks
             {
                 if (RouteLink().ActivateLocation == CardLocation.Hand)
                     return Prefer(cards, min, max, CardId.Partner, CardId.Daneen, CardId.Selande, CardId.Raptor);
+                // Blackout removed Partner and ALLOS before the revival.
+                // Keep the hand Dinosaur and revive a second one for COMPREX.
+                if (min == 1 && max == 1 && RouteLink().ActivateLocation == CardLocation.MonsterZone &&
+                    RouteLink().ActivateDescription == Util.GetStringId(CardId.Partner, 1) &&
+                    !Duel.IsCurrentSolvingChainNegated() && Bot.Graveyard.Contains(RouteLink().RelatedCard) &&
+                    Bot.GetMonsterCount() == 0 && !daneenFusionUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Daneen) &&
+                    Hand(CardId.Daneen) && Hand(CardId.Chairman) && Bot.HasInExtra(CardId.Comprex) && CanSweepWithGraveReport())
+                {
+                    var revived = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                        c.IsCode(CardId.Daneen) && Bot.Graveyard.Contains(c));
+                    if (revived != null) return new[] { revived };
+                }
                 if (min == 1 && max == 1 && RouteLink().ActivateLocation == CardLocation.MonsterZone &&
                     RouteLink().ActivateDescription == Util.GetStringId(CardId.Partner, 1) &&
                     partnerActivated && Field(CardId.Partner) && Bot.GetMonsterCount() == 3 && CanExtendComprex())

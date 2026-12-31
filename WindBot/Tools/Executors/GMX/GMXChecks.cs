@@ -5173,6 +5173,185 @@ internal static class GMXChecks
             "Choose the offered Normal Summon or Squad hand effect under Maxx C, window " + window);
     }
 
+    private enum BlackoutWindow
+    {
+        Live, Reverse, Exact, NoOffer, NoChairman, NoSpare, NoReport, NoComprex, Droll,
+        SkillDrain, Unspent, PriorTurn, Returned, Flipped, ChixiaoLive, Qixing, Chengying, TwoEnemies,
+        Safe, WrongLink, NoFusionOffer, LostReport, Ash
+    }
+
+    private static MainPhase BlackoutMenu(Fixture f, ClientCard starter, params ClientCard[] cards)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        if (starter != null) menu.SummonableCards.Add(starter);
+        foreach (var card in cards.Where(c => c != null))
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, card.Location == L.Hand ? 0 : 1));
+        }
+        return menu;
+    }
+
+    private static void PartnerAfterBlackout(BlackoutWindow window)
+    {
+        // #790. Baronne negated Raigeki. Applied summoned ALLOS, using
+        // Daneen's ATK boost. Partner's second effect is still resolving.
+        bool reverse = window == BlackoutWindow.Reverse;
+        var f = new Fixture(3);
+        f.Bot.LifePoints = window == BlackoutWindow.Exact ? 3000 : window == BlackoutWindow.Safe ? 3001 : 2700;
+        var baronne = f.Enemy(0, window == BlackoutWindow.Qixing ? C.Qixing :
+            window == BlackoutWindow.Chengying ? C.Chengying : 84815190);
+        var chixiao = f.Enemy(3, C.Chixiao);
+        if (window != BlackoutWindow.TwoEnemies) f.Enemy(1, 83755611);
+        var monk = f.Enemy(6, 32519092);
+        if (window == BlackoutWindow.SkillDrain) f.Enemy(0, 82732705, L.SpellZone);
+        if (window == BlackoutWindow.Droll) f.Droll();
+        if (window == BlackoutWindow.Unspent)
+        {
+            f.Resolve(baronne, 0);
+            f.End();
+        }
+        else if (baronne.IsCode(84815190))
+        {
+            var spell = f.Add(C.Raigeki, L.SpellZone);
+            f.Link(spell);
+            f.Resolve(baronne, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            f.End();
+            f.Move(spell, L.Grave);
+        }
+        if (window == BlackoutWindow.PriorTurn)
+        {
+            f.Turn(4, 1);
+            f.Turn(5, 0);
+        }
+        if (window == BlackoutWindow.Returned)
+        {
+            f.Move(baronne, L.Grave);
+            f.Move(baronne, L.MonsterZone);
+        }
+        if (window == BlackoutWindow.Flipped)
+        {
+            ChangePosition(f, baronne, CardPosition.FaceDownDefence);
+            ChangePosition(f, baronne, CardPosition.FaceUpAttack);
+        }
+        if (window == BlackoutWindow.NoComprex) f.Add(C.Comprex, L.Removed);
+        var report = window == BlackoutWindow.NoReport ? null : f.Add(C.Report, L.Grave);
+        var chairman = window == BlackoutWindow.NoChairman ? null : f.Add(C.Chairman, L.Hand);
+        var spare = window == BlackoutWindow.NoSpare ? null : f.Add(C.Daneen, L.Hand);
+        var old = f.Add(C.Daneen, L.Grave);
+        var previous = f.Add(C.Selande, L.Grave);
+        var misc = f.Add(C.Misc, L.Removed);
+        var raptor = f.Add(C.Raptor, L.Grave);
+        var squads = Enumerable.Range(0, 3).Select(i => f.Add(C.Squad, L.Grave)).ToArray();
+        var applied = f.Add(C.Applied, L.SpellZone);
+        f.Resolve(applied);
+        var daneen = f.Add(C.Daneen, L.Grave);
+        var selande = f.Add(C.Selande, L.Grave);
+        var allos = f.Add(C.Allos, L.MonsterZone, 2);
+        f.End();
+        f.Move(applied, L.Grave);
+        f.Resolve(daneen, 2);
+        f.Observe(allos, attack: 3400);
+        f.End();
+        var partner = f.Add(C.Partner, L.Hand);
+        f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 1);
+        partner.IsSpecialSummoned = true;
+        f.End();
+        f.Link(partner, 1);
+        if (window != BlackoutWindow.ChixiaoLive)
+        {
+            f.Link(chixiao, 1);
+            f.Target(partner);
+        }
+        var blackout = f.Enemy(4, 14821890, L.SpellZone);
+        f.Resolve(blackout);
+        f.Duel.CurrentChainInfo[f.Duel.SolvingChainIndex - 1] = new ChainInfo(blackout, 1, 0);
+        f.Target(monk, allos, partner);
+        f.Move(partner, L.Grave);
+        f.Move(allos, L.Grave);
+        f.Move(monk, L.Grave);
+        while (f.Duel.SolvingChainIndex > 1)
+        {
+            f.AI.OnChainSolved(f.Duel.SolvingChainIndex);
+            f.Duel.SolvingChainIndex--;
+        }
+        var offers = new[] { chairman, spare, selande, daneen, raptor, old, previous, misc }.Concat(squads)
+            .Where(c => c != null && (window != BlackoutWindow.NoOffer || c != daneen && c != old)).ToArray();
+        if (reverse) Array.Reverse(offers);
+        if (window == BlackoutWindow.WrongLink)
+        {
+            f.Duel.SolvingChainIndex = 2;
+            Check(f.AI.Executor.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false) == null,
+                "Leave Chixiao's link alone while Partner waits");
+            return;
+        }
+        bool sweep = window == BlackoutWindow.Live || reverse || window == BlackoutWindow.Exact ||
+            window == BlackoutWindow.NoFusionOffer || window == BlackoutWindow.LostReport || window == BlackoutWindow.Ash;
+        var chosen = f.Pick(HintMsg.SpSummon, offers);
+        Check((sweep ? chosen == daneen || chosen == old : chosen == selande || chosen == previous) && !f.AI.HaveSelectedCards(),
+            "Revive only an offered Graveyard Daneen for the Blackout recovery, window " + window);
+        if (!sweep) return;
+
+        // Test the expected follow-up independently even on the predecessor.
+        if (chosen == old) daneen = old;
+        f.Move(daneen, L.MonsterZone, 2);
+        daneen.IsSpecialSummoned = true;
+        daneen.Position = (int)CardPosition.FaceUpDefence;
+        f.End();
+        f.Move(blackout, L.Grave);
+        ClientCard starter = null;
+        if (window == BlackoutWindow.Ash) f.Ash(daneen);
+        else
+        {
+            f.Resolve(daneen);
+            var offer = f.Card(C.Selande);
+            Check(f.Pick(HintMsg.AddToHand, f.Card(C.Chairman), f.Card(C.Partner), offer) == offer,
+                "Save the Normal Summon for Selande, window " + window);
+            starter = f.Add(C.Selande, L.Hand);
+            f.End();
+        }
+        var menu = reverse ? BlackoutMenu(f, starter, daneen, chairman, report) :
+            BlackoutMenu(f, starter, report, chairman, daneen);
+        var action = f.AI.OnSelectIdleCmd(menu);
+        Check(action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == daneen && !f.AI.HaveSelectedCards(),
+            "Fuse before spending Report or the Normal Summon, window " + window);
+        f.Resolve(daneen, 1);
+        if (window == BlackoutWindow.LostReport) f.Move(report, L.Removed);
+        var boss = f.Extra(C.Comprex);
+        var evolved = f.Extra(C.Evolved);
+        var fusions = new[] { evolved, f.Extra(C.Allos), f.Extra(C.Velox), boss }
+            .Where(c => window != BlackoutWindow.NoFusionOffer || c != boss).ToArray();
+        if (reverse) Array.Reverse(fusions);
+        bool fallback = window == BlackoutWindow.NoFusionOffer || window == BlackoutWindow.LostReport;
+        var fusion = f.Pick(HintMsg.SpSummon, fusions);
+        Check(fusion == (fallback ? evolved : boss), "Recheck the excavation and Fusion offers, window " + window);
+        if (fallback) return;
+        var materials = new[] { starter, chairman, spare, daneen }.Where(c => c != null).ToList();
+        if (reverse) materials.Reverse();
+        if (fusion == boss)
+            for (int i = 0; i < 3; i++)
+                materials.Remove(f.Pick(HintMsg.FusionMaterial, materials.ToArray()));
+        Check(starter == null ? materials.Count == 0 : materials.Count == 1 && materials[0] == starter,
+            "Spend Chairman and both Daneens, window " + window);
+        foreach (var card in new[] { chairman, spare, daneen }) f.Move(card, L.Grave);
+        f.Move(boss, L.MonsterZone, 2);
+        f.End();
+        menu = BlackoutMenu(f, starter, report);
+        action = f.AI.OnSelectIdleCmd(menu);
+        Check(action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == report &&
+            !f.AI.HaveSelectedCards(), "Excavate before committing Selande, window " + window);
+        f.Resolve(report, 1);
+        f.Move(report, L.Removed);
+        f.End();
+        Check(f.AI.OnSelectEffectYn(boss, f.Desc(boss, 1)) && report.Location == L.Removed,
+            "Clear the opposing monsters after paying for Report, window " + window);
+    }
+
     private enum HandReportWindow
     {
         Live, Reverse, FirstPoint, LastPoint, AlreadyEnough, OneShort, NoBattle, NoSummon,
@@ -6364,6 +6543,8 @@ internal static class GMXChecks
         ReportBeforeSquad(ReportSweep.NoHit, C.Report);
         foreach (MaxxSquad window in Enum.GetValues(typeof(MaxxSquad)))
             SquadUnderMaxxC(window);
+        foreach (BlackoutWindow window in Enum.GetValues(typeof(BlackoutWindow)))
+            PartnerAfterBlackout(window);
         foreach (HandReportWindow window in Enum.GetValues(typeof(HandReportWindow)))
             HandReportFinish(window);
         foreach (EvolvedAttack window in Enum.GetValues(typeof(EvolvedAttack)))
