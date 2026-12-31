@@ -4210,6 +4210,126 @@ internal sealed class DarkTimeWizardChecks
         }
     }
 
+    private enum LastQueenWindow
+    {
+        Old, Gain, Open, Empty, Reversed, FirstPoint, Exact, NegatedRoar,
+        Enough, Short, NoKnight, NoKnightOffer, NoRocket, LostOffer, Main2, NoBattle, Roar, Waboku,
+        Defender, SetMonster, SetTrap, Swords, FishDown, BossDown, FishSpent, BossSpent,
+        FishDisabled, FishWeakened, BossWeakened, BossBoosted, SaveFish, SaveBoss
+    }
+
+    private static void CheckQueenFinish()
+    {
+        foreach (LastQueenWindow line in Enum.GetValues(typeof(LastQueenWindow)))
+            new DarkTimeWizardChecks().QueenAfterDarkMiss(line);
+    }
+
+    private void QueenAfterDarkMiss(LastQueenWindow line)
+    {
+        // taxOld2 #79-84, taxGain2 #82-87 and taxOpen2 #77-82. After Dark misses,
+        // Exceed releases Apollousa and revives Fisherman. Both hand effects are spent.
+        if (line != LastQueenWindow.Open)
+        {
+            Chain(Card(23434538, CardLocation.Hand, 1));
+            End();
+        }
+        if (line == LastQueenWindow.Roar || line == LastQueenWindow.Waboku || line == LastQueenWindow.NegatedRoar)
+        {
+            Chain(Card(line == LastQueenWindow.Waboku ? 12607053 : 36361633, CardLocation.SpellZone, 1));
+            End(line == LastQueenWindow.NegatedRoar);
+        }
+        var knight = line == LastQueenWindow.NoKnight ? null : Place(Knight, CardLocation.Hand);
+        var rocket = line == LastQueenWindow.NoRocket ? null : Place(Rocket, CardLocation.Hand, Bot.Hand.Count);
+        var last = Place(Magic, CardLocation.Hand, Bot.Hand.Count);
+        foreach (var card in Bot.Hand.Where(c => c.IsMonster()))
+        {
+            Chain(card, card.Id * 16);
+            End(true);
+        }
+        Covered(Dark, 2);
+        var boss = Place(Exceed, CardLocation.MonsterZone, 2);
+        SpecialSummon(boss);
+        var fish = Place(Fisherman, CardLocation.Grave);
+        Chain(boss, Exceed * 16);
+        Bot.Graveyard.Remove(fish);
+        fish.Location = CardLocation.MonsterZone;
+        fish.Sequence = 1;
+        Bot.MonsterZone[1] = fish;
+        SpecialSummon(fish);
+        End();
+        if (line != LastQueenWindow.Empty)
+            Place(68337209, CardLocation.SpellZone, 5, 1).Position = (int)CardPosition.FaceUp;
+        Enemy.LifePoints = line == LastQueenWindow.Enough ? 6000 : line == LastQueenWindow.FirstPoint ? 6001
+            : line == LastQueenWindow.Exact ? 7850 : line == LastQueenWindow.Short ? 7851
+            : line == LastQueenWindow.Gain ? 7400 : 6200;
+        if (line == LastQueenWindow.Defender) Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        if (line == LastQueenWindow.SetMonster) Place(0, CardLocation.MonsterZone, 0, 1);
+        if (line == LastQueenWindow.SetTrap) Place(0, CardLocation.SpellZone, 0, 1);
+        if (line == LastQueenWindow.Swords) Place(72302403, CardLocation.SpellZone, 0, 1);
+        if (line == LastQueenWindow.FishDown) fish.Position = (int)CardPosition.FaceUpDefence;
+        if (line == LastQueenWindow.BossDown) boss.Position = (int)CardPosition.FaceUpDefence;
+        if (line == LastQueenWindow.FishSpent) fish.Attacked = true;
+        if (line == LastQueenWindow.BossSpent) boss.Attacked = true;
+        if (line == LastQueenWindow.FishDisabled) Set(fish, "Disabled", 1);
+        if (line == LastQueenWindow.FishWeakened) Set(fish, "Attack", 100);
+        if (line == LastQueenWindow.BossWeakened) Set(boss, "Attack", 1500);
+        if (line == LastQueenWindow.BossBoosted) Set(boss, "Attack", 3800);
+        if (line == LastQueenWindow.Main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        var main = OpeningMenu(last);
+        main.CanBattlePhase = line != LastQueenWindow.Main2 && line != LastQueenWindow.NoBattle;
+        bool rescue = line == LastQueenWindow.SaveFish || line == LastQueenWindow.SaveBoss;
+        if (rescue)
+        {
+            OpposingTarget(4178474, line == LastQueenWindow.SaveBoss ? boss : fish);
+            Check(_ai.OnSelectChain(new[] { last }, new[] { Magic * 16 }, new[] { false }, 0) == 0,
+                "chain Last to Raigeki Break under " + line);
+        }
+        else
+        {
+            foreach (var card in Bot.ExtraDeck.Where(c => c.IsCode(Queen)))
+            {
+                card.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+                main.SpecialSummonableCards.Add(card);
+            }
+            var action = _ai.OnSelectIdleCmd(main);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == last,
+                "activate Last before contact after the Exceed revival under " + line);
+        }
+
+        Bot.Hand.Remove(last);
+        last.Location = CardLocation.SpellZone;
+        last.Sequence = 0;
+        Bot.SpellZone[0] = last;
+        Chain(last, Magic * 16);
+        _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        var queens = Bot.ExtraDeck.Where(c => c.IsCode(Queen)).ToArray();
+        Check(queens.Contains(Pick(HintMsg.SpSummon, queens)), "choose an offered Queen under " + line);
+        var offers = new[] { rocket, knight, fish, boss }.Where(c => c != null).ToList();
+        if (line == LastQueenWindow.NoKnightOffer) offers.Remove(knight);
+        if (line == LastQueenWindow.Reversed) offers.Reverse();
+        var first = Pick(HintMsg.FusionMaterial, offers.ToArray());
+        var expected = line == LastQueenWindow.SaveBoss ? boss
+            : line == LastQueenWindow.SaveFish || line == LastQueenWindow.FishDisabled || knight == null
+                || line == LastQueenWindow.NoKnightOffer ? fish : knight;
+        Check(first == expected && !_ai.HaveSelectedCards(), "choose the first offered Queen material under " + line);
+        offers.Remove(first);
+        if (line == LastQueenWindow.LostOffer) offers.Remove(rocket);
+        var second = Pick(HintMsg.FusionMaterial, offers.ToArray());
+        bool finish = line == LastQueenWindow.Old || line == LastQueenWindow.Gain || line == LastQueenWindow.Open
+            || line == LastQueenWindow.Empty || line == LastQueenWindow.Reversed || line == LastQueenWindow.FirstPoint
+            || line == LastQueenWindow.Exact || line == LastQueenWindow.NegatedRoar;
+        expected = finish ? rocket : first == knight ? fish
+            : line == LastQueenWindow.NoKnightOffer ? rocket : knight ?? rocket;
+        Check(second == expected && offers.Contains(second) && !_ai.HaveSelectedCards(),
+            "use the second offered Queen material and preserve lethal Fisherman under " + line);
+        End();
+    }
+
+
     private void ExceedAfterEscape(int partner, bool pressure = false, int otherGrave = 0)
     {
         var knight = Place(Knight, CardLocation.MonsterZone);
@@ -7351,6 +7471,7 @@ internal sealed class DarkTimeWizardChecks
         CheckFishermanRevival();
         CheckTaxFinish();
         CheckRocketFinish();
+        CheckQueenFinish();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

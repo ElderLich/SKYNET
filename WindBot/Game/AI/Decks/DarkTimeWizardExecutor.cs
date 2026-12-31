@@ -87,6 +87,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _returningFisherman;
         private ChainInfo _fusionLink;
         private int _fusionId;
+        private ClientCard _queenHandKnight;
 
         public DarkTimeWizardExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -276,6 +277,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             _fusionLink = null;
+            _queenHandKnight = null;
             base.OnChainEnd();
         }
 
@@ -507,9 +509,34 @@ namespace WindBot.Game.AI.Decks
                         .ThenByDescending(c => c.Location == CardLocation.Hand).Take(1));
                 }
             }
+            else if (min == 1 && max == 1 && KeepFishermanForAttack(own))
+            {
+                // Both prompts are independent. If the second hand offer
+                // disappears, the normal material priority applies again.
+                _queenHandKnight = own.FirstOrDefault(c => c.Location == CardLocation.Hand && c.IsCode(CardId.Knight));
+                choices.Add(_queenHandKnight ?? own.First(c => c.Location == CardLocation.Hand && c.IsCode(CardId.Rocket)));
+            }
             else
                 choices.AddRange(own.Where(QueenMaterial).OrderBy(MaterialCost));
             return choices.Count >= min ? choices.Take(Math.Min(max, Math.Max(1, min))).ToList() : null;
+        }
+
+        private bool KeepFishermanForAttack(IList<ClientCard> offered)
+        {
+            bool pickedKnight = _queenHandKnight != null && Bot.Hand.Contains(_queenHandKnight);
+            if (Duel.CurrentChain.Count != 1 || !_knightHandUsed || !_rocketUsed
+                || (!pickedKnight && !offered.Any(c => c.Location == CardLocation.Hand && c.IsCode(CardId.Knight)))
+                || !offered.Any(c => c.Location == CardLocation.Hand && c.IsCode(CardId.Rocket))
+                || !ClearForDirectAttacks()) return false;
+            var attackers = Bot.GetMonsters();
+            if (attackers.Count != 2 || !attackers.All(ReadyAtPrintedAttack)
+                || !attackers.Any(c => c.IsCode(CardId.Fisherman)) || !attackers.Any(c => c.IsCode(CardId.Exceed))) return false;
+
+            // Hand Knight and Rocket let Queen join both attackers. Spending
+            // Fisherman here would leave only Queen and Exceed for 6000.
+            int queen = NamedCard.Get(CardId.Queen).Attack;
+            return attackers.Any(c => c.IsCode(CardId.Exceed) && c.Attack + queen < Enemy.LifePoints)
+                && attackers.Sum(c => c.Attack) + queen >= Enemy.LifePoints;
         }
 
         private int MaterialCost(ClientCard card)
@@ -1484,6 +1511,7 @@ namespace WindBot.Game.AI.Decks
                             min, max, CardId.Exceed, CardId.Queen);
                         if (fusion == null) break;
                         _fusionLink = link;
+                        _queenHandKnight = null;
                         _fusionId = fusion[0].Id;
                         return fusion;
                     }
