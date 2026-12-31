@@ -1842,6 +1842,29 @@ namespace WindBot.Game.AI.Decks
             return Prefer(cards, min, max, CardId.Mirror, CardId.Apprentice, CardId.Coatl);
         }
 
+        private FusionLine GuardianOverKing(FusionLine king, IList<ClientCard> offered)
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null ||
+                !Duel.MainPhase.CanBattlePhase || Bot.LifePoints <= 0 || Bot.Deck.Count < 2 ||
+                !offered.Any(c => c.Controller == 0 && c.Id == CardId.Guardian) ||
+                _fieldEffects.Contains(CardId.Guardian) || DefaultCheckWhetherCardIdIsNegated(CardId.Guardian) ||
+                Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) ||
+                UnderMaxxC() || !DefaultCheckWhetherBotCanDraw() ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)) return king;
+
+            // Guardian can destroy one lethal attacker and battle over another.
+            // Polymerization in the graveyard protects it from targeting.
+            int kingAttack = NamedCard.Get(CardId.King).Attack;
+            int guardianAttack = NamedCard.Get(CardId.Guardian).Attack;
+            if (Enemy.GetFaceupMonsters().Count(c => c.IsAttack() && !c.IsMonsterDangerous() && !c.IsMonsterInvincible() &&
+                c.Attack >= Bot.LifePoints && c.Attack > kingAttack && c.Attack < guardianAttack) < 2) return king;
+
+            // Keep the original pair and add a distinct hand material for two draws.
+            var pool = king.Materials.Concat(Bot.Hand.Where(c => c.IsMonster())).Distinct().ToList();
+            return GuardianLines(pool, 1, CardId.Poly)
+                .FirstOrDefault(g => king.Materials.All(c => g.Materials.Contains(c))) ?? king;
+        }
+
         private IList<ClientCard> FusionPrompt(ChainInfo link, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
@@ -1855,6 +1878,8 @@ namespace WindBot.Game.AI.Decks
                     if (pair != null) line = new FusionLine(_accepted.Target, pair.ToArray());
                 }
                 if (line == null) line = PredictFusion(link.ActivateId, cards);
+                if (line != null && line.Result == CardId.King && link.IsActivateCode(CardId.Poly))
+                    line = GuardianOverKing(line, cards);
                 _materialLink = link;
                 _materials = line == null ? null : line.Materials.ToList();
                 _illusionChoice = line != null && line.Result == CardId.IllusionBeast;

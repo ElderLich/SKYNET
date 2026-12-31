@@ -2047,20 +2047,29 @@ internal static class ChimeraChecks
 
     private static void MirrorAgainstChixiao()
     {
-        foreach (string state in new[] { "disabled", "spent", "no cost", "live", "pair", "reset" })
+        foreach (string state in new[] { "disabled", "spent", "no cost", "live", "pair", "reset",
+            "two Chixiao", "healthy", "lost Ash" })
         foreach (bool reverse in new[] { false, true })
         {
             var copies = SwordsoulFollowup(true, reverse);
             var enemy = _duel.Fields[1];
-            // Summit failed to revive Taia. Its spell is still a public cost for Chixiao.
+            bool pressure = state == "two Chixiao" || state == "healthy" || state == "lost Ash";
             BanishFromGrave(enemy.Graveyard.Single());
             Send(copies[1]);
-            // The opponent drew and used Summit, keeping two cards before Ash.
-            if (state != "no cost") _duel.AddCard(CardLocation.Grave, Summit, 1, -1, (int)CardPosition.FaceUpAttack);
+            // Either Summit failed to revive Taia, or Blackout's token and the
+            // second Taia made another Chixiao. In both cases two cards remain before Ash.
+            if (pressure)
+            {
+                enemy.MonsterZone[1] = Card(Chixiao, CardLocation.MonsterZone, 1);
+                enemy.MonsterZone[1].Sequence = 1;
+                _duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+                _duel.AddCard(CardLocation.Grave, Taia, 1, -1, (int)CardPosition.FaceUpAttack);
+            }
+            else if (state != "no cost") _duel.AddCard(CardLocation.Grave, Summit, 1, -1, (int)CardPosition.FaceUpAttack);
             if (state == "pair") Send(_bot.Hand.Single(c => c.Id == Ash));
             _duel.Player = 0;
             _duel.Turn = 4;
-            _bot.LifePoints = 4200;
+            _bot.LifePoints = pressure && state != "healthy" ? 1400 : 4200;
             _ai.OnNewTurn();
             if (state == "spent" || state == "reset")
             {
@@ -2094,7 +2103,7 @@ internal static class ChimeraChecks
             else Check(Accept(mirror), "Take Mirror's quick effect before the next idle menu");
             Chain(mirror);
             Send(mirror);
-            if (state == "live" || state == "no cost")
+            if (state == "live" || state == "no cost" || pressure)
             {
                 var ash = enemy.Hand[0];
                 ash.SetId(Ash);
@@ -2114,16 +2123,16 @@ internal static class ChimeraChecks
             var options = new[] { Card(Gazelle), Card(Coatl), Card(Wing) };
             if (reverse) Array.Reverse(options);
             var picked = Pick(HintMsg.SpSummon, options);
-            bool risk = state == "live" || state == "reset" || state == "pair";
+            bool risk = state == "live" || state == "reset" || state == "pair" || pressure;
             Check(picked.Id == (risk ? Gazelle : Wing), "Choose Mirror's summon against Chixiao with " + state);
             Deploy(picked.Id, 0, false, picked);
             _ai.OnChainSolved(1);
             End();
             if (copies[0].IsFaceup()) Send(copies[0]);
-            if (state != "live" && state != "pair") continue;
+            if (state != "live" && state != "pair" && !pressure) continue;
             Check(Accept(picked), "Offer Gazelle's search before committing Polymerization");
             Chain(picked);
-            ChixiaoNegate(picked, enemy.Graveyard.Single(c => c.Id == Summit));
+            ChixiaoNegate(picked, enemy.Graveyard.Single(c => c.Id == (pressure ? Taia : Summit)));
             _duel.SolvingChainIndex = 1;
             _duel.NegatedChainIndexList.Add(1);
             _ai.OnChainSolved(1);
@@ -2136,23 +2145,62 @@ internal static class ChimeraChecks
                 "Use the held Polymerization after Chixiao negates Gazelle's search");
             PlayFromHand(poly);
             ChainDescription(poly, 0);
+            if (state == "lost Ash")
+            {
+                // Synthetic interruption. Mind Crush removes the third material
+                // after the spell is committed and before its Fusion prompt.
+                var trap = enemy.SpellZone[0];
+                trap.SetId(15800838);
+                trap.Position = (int)CardPosition.FaceUpAttack;
+                ChainDescription(trap, 0);
+                _duel.CurrentChainInfo.Last().Announces.Add(Ash);
+                _duel.SolvingChainIndex = 2;
+                Send(_bot.Hand.Single(c => c.Id == Ash));
+                _ai.OnChainSolved(2);
+            }
             _duel.SolvingChainIndex = 1;
-            var extra = _bot.ExtraDeck.Where(c => c.IsCode(King, Berfomet) || state == "live" && c.Id == Guardian).ToList();
+            var extra = _bot.ExtraDeck.Where(c => c.IsCode(King, Berfomet) ||
+                _bot.Hand.Any(h => h.Id == Ash) && c.Id == Guardian).ToList();
             if (reverse) extra.Reverse();
             var boss = Pick(HintMsg.SpSummon, extra.ToArray());
-            Check(extra.Contains(boss) && boss.Id == King, "Recover into King after the negated search with " + state);
+            int expected = state == "two Chixiao" ? Guardian : King;
+            Check(extra.Contains(boss) && boss.Id == expected, "Recover into " + Card(expected).Name + " with " + state);
             var materials = new List<ClientCard> { picked, _bot.Hand.Single(c => c.Id == Wing) };
+            if (boss.Id == Guardian) materials.Add(_bot.Hand.Single(c => c.Id == Ash));
             if (reverse) materials.Reverse();
             var remaining = materials.ToList();
             foreach (var card in materials)
                 Check(remaining.Remove(Pick(HintMsg.FusionMaterial, remaining.ToArray())), "Select each offered material once");
             foreach (var card in materials) Send(card);
             Deploy(boss.Id, 0, false, boss);
-            Resolve(false);
+            _ai.OnChainSolved(1);
+            End();
+            if (state == "lost Ash") EnemyToGrave(enemy.SpellZone[0], 15800838);
             Send(poly);
             Check(_bot.Graveyard.Contains(mirror) && materials.All(_bot.Graveyard.Contains) &&
-                (state != "live" || _bot.Hand.Any(c => c.Id == Ash)) && !_ai.HaveSelectedCards(),
-                "Keep any unspent Ash after paying the tribute and both Fusion materials");
+                (state != "live" && state != "healthy" || _bot.Hand.Any(c => c.Id == Ash)) && !_ai.HaveSelectedCards(),
+                "Keep any unspent Ash after paying the tribute and Fusion materials");
+            if (boss.Id != Guardian) continue;
+            Check(_bot.Graveyard.Contains(poly) && materials.Count(c => c.LastLocation == CardLocation.Hand) == 2 &&
+                Accept(boss), "Use Guardian's draw with Polymerization in the graveyard for targeting protection");
+            Chain(boss);
+            _duel.SolvingChainIndex = 1;
+            DrawMain(MaxxC, Imperm);
+            var targets = enemy.GetFaceupMonsters().Concat(enemy.GetSpells()).ToList();
+            if (reverse) targets.Reverse();
+            var destroyed = Pick(HintMsg.Destroy, targets.ToArray());
+            Check(destroyed.Id == Chixiao, "Destroy one Chixiao after two draws, leaving the unknown Set alone");
+            EnemyToGrave(destroyed, Chixiao);
+            Resolve(false);
+            _duel.Phase = DuelPhase.BattleStep;
+            _ai.OnNewPhase();
+            var battle = _duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+            battle.AttackableCards.Add(boss);
+            var defenders = enemy.GetFaceupMonsters().ToList();
+            if (reverse) defenders.Reverse();
+            Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack &&
+                Pick(HintMsg.AttackTarget, defenders.ToArray()).Id == Chixiao,
+                "Attack the remaining Chixiao with Guardian before it can threaten lethal");
         }
     }
 
