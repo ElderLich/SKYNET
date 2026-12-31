@@ -3490,6 +3490,130 @@ internal sealed class DarkTimeWizardChecks
             "the spent hand effect does not consume Knight's field search");
     }
 
+    private enum LostKnight { Live, Fresh, NoEnemy, NoDeployment, NoDragon, NoQueen, NoExceed, NoDice, NoSleepy, NoLast, BlockedSleepy, AntiSpell }
+
+    private void DarkAfterLostKnight(LostKnight line)
+    {
+        // S_758797529 #20-29. Knight revealed Panther but was banished before it could summon itself.
+        var panther = Place(Panther, CardLocation.Hand);
+        var wizard = Place(Wizard, CardLocation.Hand);
+        var deployment = line == LostKnight.NoDeployment ? null : Place(Deployment, CardLocation.Hand);
+        Place(24224830, CardLocation.Hand);
+        var dark = Place(Dark, CardLocation.Hand);
+        if (line != LostKnight.NoEnemy) Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        if (line != LostKnight.Fresh)
+        {
+            var knight = Place(Knight, CardLocation.Hand);
+            Chain(knight, Knight * 16);
+            Check(Pick(HintMsg.Confirm, panther, dark) == panther, "reveal Panther before Knight is banished");
+            Bot.Hand.Remove(knight);
+            knight.Location = CardLocation.Removed;
+            Bot.Banished.Add(knight);
+            _ai.OnMove(knight, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Removed);
+            End();
+        }
+        if (line == LostKnight.NoExceed || line == LostKnight.NoQueen)
+        {
+            int id = line == LostKnight.NoExceed ? Exceed : Queen;
+            foreach (var fusion in Bot.ExtraDeck.Where(c => c.Id == id).ToList()) Bot.ExtraDeck.Remove(fusion);
+        }
+        if (line == LostKnight.NoDragon) Place(RedEyes, CardLocation.Grave);
+        if (line == LostKnight.NoDice || line == LostKnight.NoLast || line == LostKnight.NoSleepy)
+        {
+            int id = line == LostKnight.NoDice ? Dice : line == LostKnight.NoLast ? Magic : Sleepy;
+            while (Bot.HasInDeck(id)) Place(id, CardLocation.Grave);
+        }
+        if (line == LostKnight.BlockedSleepy)
+        {
+            Chain(Card(65681983, CardLocation.SpellZone, 1)); // Crossout Designator
+            _duel.SolvingChainIndex = 1;
+            var banished = Card(Sleepy, CardLocation.Removed, 1);
+            Enemy.Banished.Add(banished);
+            _ai.OnMove(banished, 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
+            End();
+        }
+        Bot.Hand.Remove(dark);
+        dark.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = dark;
+        Chain(dark, Dark * 16);
+        if (line == LostKnight.AntiSpell) Chain(Place(AntiSpell, CardLocation.SpellZone, 0, 1));
+        _duel.SolvingChainIndex = 1;
+        var offers = new List<ClientCard>();
+        foreach (int id in new[] { Robber, Box, Magic, Dice, Sleepy, Panther, Fisherman, Rocket, Knight, Jinzo })
+            for (int i = 0; i < Bot.GetCardCountInDeck(id); i++) offers.Add(Card(id));
+        bool direct = line == LostKnight.NoQueen || line == LostKnight.NoDice
+            || line == LostKnight.NoSleepy || line == LostKnight.BlockedSleepy;
+        int expected = line == LostKnight.Fresh || line == LostKnight.NoEnemy ? Knight
+            : line == LostKnight.Live ? Sleepy : direct ? Magic : Rocket;
+        Check(Pick(HintMsg.AddToHand, offers.ToArray()).Id == expected,
+            "select a live starter from Dark after the hand summon under " + line);
+        End();
+        if (line != LostKnight.Live && line != LostKnight.NoEnemy && line != LostKnight.NoSleepy) return;
+        Bot.SpellZone[0] = null;
+        dark.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(dark);
+        var added = Place(expected, CardLocation.Hand);
+        var main = line == LostKnight.Live ? OpeningMenu(deployment, added) : OpeningMenu(deployment);
+        main.SummonableCards.Add(wizard);
+        main.SummonableCards.Add(panther);
+        panther.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+        var action = _ai.OnSelectIdleCmd(main);
+        if (line == LostKnight.NoEnemy)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index] == panther,
+                "preserve the empty-board Panther normal with the searched Knight still in hand");
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == (direct ? deployment : added),
+            direct ? "deploy Red-Eyes with Last and Panther in hand" : "play Sleepy before Deployment or normal Wizard");
+        if (direct) return;
+
+        Bot.Hand.Remove(added);
+        added.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = added;
+        Chain(added, Sleepy * 16);
+        _duel.SolvingChainIndex = 1;
+        var numbers = new[] { 1, 4, 3, 2, 1 };
+        Check(numbers[_ai.OnAnnounceNumber(numbers)] == 3, "use three Sheep while preserving a zone for Deployment");
+        var tribute = Token(0, Sheep);
+        var first = Token(2, Sheep + 1);
+        var second = Token(3, Sheep + 2);
+        Check(_ai.OnSelectYesNo(Sleepy * 16 + 2) && Pick(HintMsg.SpSummon, Card(Panther)).Id == Panther,
+            "summon Panther from the deck despite another copy in hand");
+        var field = Place(Panther, CardLocation.MonsterZone, 4);
+        SpecialSummon(field);
+        End();
+        Bot.SpellZone[0] = null;
+        added.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(added);
+        Check(_ai.OnSelectEffectYn(field, Panther * 16), "start Panther with the field search still available");
+        Chain(field, Panther * 16);
+        Check(Pick(HintMsg.Release, wizard, panther, tribute, first, second) == tribute, "release one Sheep for Knight");
+        Bot.MonsterZone[0] = null;
+        Check(_ai.OnSelectOption(new[] { Panther * 16 + 3, Panther * 16 + 2 }) == 1, "choose Panther's summon");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, Card(Rocket), Card(Fisherman), Card(Knight)).Id == Knight, "recruit the next Knight");
+        var recruited = Place(Knight, CardLocation.MonsterZone);
+        SpecialSummon(recruited);
+        End();
+        Chain(recruited, Knight * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        var pair = _ai.OnSelectCard(new[] { Card(Robber), Card(Box), Card(Magic), Card(Dice) }, 1, 2, HintMsg.AddToHand, false);
+        Check(pair.Count == 2 && pair.Any(c => c.Id == Magic) && pair.Any(c => c.Id == Dice),
+            "take Last and Dice after Dark has searched Sleepy");
+        var last = Place(Magic, CardLocation.Hand);
+        var dice = Place(Dice, CardLocation.Hand);
+        Check(Pick(HintMsg.Discard, Bot.Hand.ToArray()) == dice, "discard Dice without losing either Fusion card");
+        Bot.Hand.Remove(dice);
+        dice.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(dice);
+        End();
+        OpeningMenu().SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        SupplyRedEyes(deployment, last);
+        Check(Bot.MonsterZone[2] == first && Bot.MonsterZone[3] == second && Bot.HasInExtra(Queen),
+            "keep two Sheep for Queen after Deployment supplies Red-Eyes");
+    }
+
     private ClientCard FishermanRemoval(bool negated)
     {
         var fisherman = Place(Fisherman, CardLocation.MonsterZone, 3);
@@ -3984,6 +4108,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().ContactAfterDisabledKnight(line);
         foreach (HandKnightRoll line in Enum.GetValues(typeof(HandKnightRoll)))
             new DarkTimeWizardChecks().RollAfterHandKnight(line);
+        foreach (LostKnight line in Enum.GetValues(typeof(LostKnight)))
+            new DarkTimeWizardChecks().DarkAfterLostKnight(line);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);

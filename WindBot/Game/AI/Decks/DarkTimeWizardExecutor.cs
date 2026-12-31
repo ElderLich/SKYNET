@@ -923,11 +923,26 @@ namespace WindBot.Game.AI.Decks
             if (!_searched || !Field(CardId.Knight) || !Bot.HasInExtra(CardId.Exceed)) return false;
             if (Bot.Hand.Concat(Bot.GetMonsters()).Any(c => c.CurrentCode == CardId.RedEyes && !c.IsCode(CardId.Knight)))
                 return true;
+            return CanDeployForLast();
+        }
+
+        private bool CanDeployForLast()
+        {
             // Deployment can reveal Exceed to summon the named material from the Deck.
             return !_deploymentUsed && Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
                 && FreeMainZones() > 0 && Bot.GetSpellCountWithoutField() < 5 && Bot.HasInDeck(CardId.RedEyes)
                 && !ActiveSpellLock() && !DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic)
                 && Bot.Hand.Any(c => c.IsCode(CardId.Deployment) && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
+        private bool SleepyCanRecruitKnight()
+        {
+            // Three Sheep and Panther leave the fifth zone for Deployment.
+            return !Hand(CardId.Sleepy) && !Hand(CardId.Knight)
+                && Bot.HasInExtra(CardId.Queen) && DefaultCheckWhetherBotCanSearch()
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Sleepy)
+                && new[] { CardId.Panther, CardId.Knight, CardId.Dice }
+                    .All(id => Bot.HasInDeck(id) && !DefaultCheckWhetherCardIdIsNegated(id));
         }
 
         private bool KnightRevealedLast()
@@ -1111,6 +1126,25 @@ namespace WindBot.Game.AI.Decks
                             return Prefer(cards, min, max, CardId.Sleepy);
                         if (QueenAfterRoll())
                             return Prefer(cards, min, max, CardId.Fisherman, CardId.Rocket, CardId.Box);
+                        // The hand summon failed. Recruit Knight through Sleepy to
+                        // find Last, or take Last directly for the Joey in hand.
+                        if (_knightHandUsed && !_knightSearch && Bot.GetMonsterCount() == 0 && Enemy.GetMonsterCount() > 0
+                            && Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2))
+                        {
+                            if (Bot.Hand.Any(MentionsDark) && !Bot.HasInHandOrInSpellZone(CardId.LastTimeMagic)
+                                && Bot.HasInExtra(CardId.Exceed) && CanDeployForLast()
+                                && cards.Any(c => c.IsCode(CardId.LastTimeMagic)))
+                            {
+                                if (SleepyCanRecruitKnight() && cards.Any(c => c.IsCode(CardId.Sleepy)))
+                                    return Prefer(cards, min, max, CardId.Sleepy);
+                                return Prefer(cards, min, max, CardId.LastTimeMagic);
+                            }
+                            if (!_rocketUsed && !Hand(CardId.Rocket) && cards.Any(c => c.IsCode(CardId.Rocket))
+                                && !DefaultCheckWhetherCardIdIsNegated(CardId.Rocket)
+                                && !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Deck)
+                                && Bot.HasInDeck(CardId.Dark, CardId.Sleepy, CardId.LastTimeMagic, CardId.Robber, CardId.Box, CardId.Dice))
+                                return Prefer(cards, min, max, CardId.Rocket);
+                        }
                         // Panther may already have released one Sheep in response
                         // to a threat above Dark. Two still suffice for Queen.
                         bool recruited = Field(CardId.Panther) && Grave(CardId.Sleepy) && SheepCount() == 2
