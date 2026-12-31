@@ -2444,6 +2444,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.DoomkingBalerdroch, DoomkingBalerdrochActivate);
 
 
+            AddExecutor(ExecutorType.Activate, CardId.TheUndyingLegion, AttachBeforeSamuelRecruit);
             RegisterMain(ExecutorType.Activate, CardId.OfficiatorOfDoomSamuel, OfficiatorOfDoomSamuelActivate);
             RegisterMain(ExecutorType.Activate, CardId.Varudras, VarudrasActivate);
             RegisterMain(ExecutorType.Activate, CardId.EvolzarLars, EvolzarLarsActivate);
@@ -10006,6 +10007,24 @@ namespace WindBot.Game.AI.Decks
                     : "ACCEPT Wollow at reactive/late window"
                 : "HOLD Wollow: preserve Quick Effect for meaningful timing");
             return shouldActivate;
+        }
+
+        private bool AttachBeforeSamuelRecruit()
+        {
+            // Samuel would let Fenrir trigger before Pumpking can fetch Stare.
+            // Consider the earlier attach only on an actual Legion offer.
+            if (_disconnected || Card == null || Card.Controller != 0 || Duel.Player != 1
+                || Duel.CurrentChain.Count != 0 || Duel.SolvingChainIndex != 0
+                || Card.Location != Monster || Enemy.GetMonsterCount() != 1)
+                return false;
+            var fenrir = Enemy.GetFaceupMonsters().FirstOrDefault(c =>
+                c.IsCode((int)Floodgate.KashtiraFenrir) && c.IsAttack() && !c.IsDisabled());
+            if (fenrir == null || GetUndyingOpenStateFieldTarget() != fenrir)
+                return false;
+            InterruptPlan plan = BuildSamuelOpponentPlan();
+            return plan != null && plan.Mode == InterruptMode.SamuelPreemptSnakehair
+                && plan.FollowUpTarget == fenrir && plan.SamuelReviveTarget.IsCode(Pumpkin)
+                && TheUndyingLegionActivate();
         }
 
         private bool TheUndyingLegionActivate()

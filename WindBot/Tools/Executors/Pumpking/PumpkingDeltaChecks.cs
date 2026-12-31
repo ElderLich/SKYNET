@@ -1646,6 +1646,61 @@ internal static class PumpkingDeltaChecks
             "Reverie clears the guard on leaving hand and retains Impermanence");
     }
 
+    private enum FenrirWindow
+    {
+        First, Reversed, SingleXyz, ExtraMaterial, NoLegionOffer, DisabledLegion, Direct
+    }
+
+    private static void LegionBeforeRecruit(FenrirWindow window)
+    {
+        Start();
+        duel.Player = 1;
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var samuel = Put(Samuel, M, 0);
+        samuel.Position = (int)CardPosition.FaceUpDefence;
+        samuel.RawOverlays.Add(Changshi);
+        var legion = Put(Legion, M, 1);
+        if (window != FenrirWindow.NoLegionOffer)
+            legion.RawOverlays.Add(Great);
+        if (window == FenrirWindow.ExtraMaterial)
+            legion.RawOverlays.Add(Hubrow);
+        if (window != FenrirWindow.SingleXyz)
+            legion.RawOverlays.Add(Army);
+        if (window == FenrirWindow.DisabledLegion)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(legion, 1);
+        var varudras = Put(CardId.Varudras, M, 2);
+        varudras.RawOverlays.AddRange(new[] { Eldlich, CardId.EldlichTheMadGoldenLord });
+        var call = Put(Call, S, 1);
+        call.Position = (int)CardPosition.FaceDown;
+        Put(Forgotten, S, 5);
+        Put(Ghost, G);
+        if (window == FenrirWindow.Direct)
+            Put(CardId.DoomkingBalerdroch, G);
+        var fenrir = Put(32909498, M, 2, 1);
+        ai.OnMove(fenrir, 1, (int)H, 1, (int)M);
+        var offers = new List<ClientCard> { samuel, call };
+        if (window != FenrirWindow.NoLegionOffer)
+            offers.Insert(window == FenrirWindow.Reversed ? 0 : 1, legion);
+        var descs = offers.Select(c => c == call ? 0 : c.Id * 16 + (c == legion ? 1 : 0)).ToList();
+        int choice = ai.OnSelectChain(offers, descs, offers.Select(c => false).ToList(), 128);
+        if (window == FenrirWindow.NoLegionOffer || window == FenrirWindow.DisabledLegion
+            || window == FenrirWindow.Direct)
+        {
+            Check(choice == offers.IndexOf(samuel), "preserve Samuel's own answer in " + window);
+            return;
+        }
+        Check(choice == offers.IndexOf(legion), "attach Fenrir before Samuel needs Pumpking to fetch Stare");
+        AddLink(legion, 1);
+        var costs = legion.RawOverlays.Select(id => C(id, CardLocation.Overlay)).ToArray();
+        foreach (var card in Select(HintMsg.RemoveXyz, costs.Length, costs.Length, costs))
+            Move(card, G);
+        legion.RawOverlays.Clear();
+        Check(Select(HintMsg.XyzMaterial, 1, 1, fenrir).Single() == fenrir,
+            "attach the live attack-position Fenrir in " + window);
+    }
+
     private enum DeltaLine
     {
         Opening, Reordered, Crow, Belle
@@ -3855,6 +3910,8 @@ internal static class PumpkingDeltaChecks
         foreach (EarlyHubrow early in Enum.GetValues(typeof(EarlyHubrow)))
             if (early != EarlyHubrow.None)
                 RecoveryAfterStrike(StrikeRecovery.Live, early: early);
+        foreach (FenrirWindow window in Enum.GetValues(typeof(FenrirWindow)))
+            LegionBeforeRecruit(window);
         foreach (DeltaLine line in Enum.GetValues(typeof(DeltaLine)))
             DeltaWithoutNormal(line);
         DeltaStarter(false);
