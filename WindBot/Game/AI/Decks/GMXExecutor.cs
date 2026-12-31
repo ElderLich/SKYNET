@@ -62,6 +62,7 @@ namespace WindBot.Game.AI.Decks
         private bool daneenFusionUsed;
         private bool raptorSearchUsed;
         private bool squadConversionUsed;
+        private bool chairmanRecycleUsed;
         private bool appliedActivated;
         private bool reportActivated;
         private bool partnerActivated;
@@ -705,6 +706,31 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanReviveChairman(ClientCard chairman)
+        {
+            // Daneen has spent both effects. Partner can instead bring back
+            // Chairman to remove a lethal attacker before the Battle Phase.
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Partner) ||
+                link.ActivateLocation != CardLocation.MonsterZone || Duel.IsCurrentSolvingChainNegated() ||
+                link.ActivateDescription != Util.GetStringId(CardId.Partner, 1) ||
+                !Bot.GetFaceupMonsters().Contains(link.RelatedCard) || DefaultCheckWhetherCardIsNegated(link.RelatedCard) ||
+                Duel.Player != 0 || Duel.Turn != 2 || Duel.Phase != DuelPhase.Main1 ||
+                !normalSpent || !miscBanishUsed || !appliedActivated || !squadConversionUsed ||
+                !daneenSearchUsed || !daneenFusionUsed || !partnerActivated || chairmanRecycleUsed ||
+                reportActivated || !Hand(CardId.Report) || Bot.GetMonsterCount() != 3 ||
+                !Bot.HasInMonstersZone(CardId.Evolved, faceUp: true) || !Bot.HasInMonstersZone(CardId.Allos, faceUp: true) ||
+                DefaultCheckWhetherCardIsNegated(chairman) || DefaultCheckWhetherNumber41IsActive() ||
+                Enemy.HasInSpellZone(_CardId.SkillDrain, true, true))
+                return false;
+            // Do not count the copy leaving the Graveyard among its two targets.
+            if (!Bot.Graveyard.Contains(chairman) ||
+                Bot.Graveyard.Count(c => c != chairman && CanRecycle(c)) < 2) return false;
+            int best = Bot.GetFaceupMonsters().Max(c => c.Attack);
+            return Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack >= Bot.LifePoints &&
+                c.Attack > best && !PendingRemoval(c));
+        }
+
         private bool CanRecycle(ClientCard card)
         {
             // VELOX can trigger both Chairman and Evolved. Returning the
@@ -1129,6 +1155,16 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (!Field(CardId.Wolf))
             {
+                // After Partner revives Chairman, spend the two used effects
+                // on I:P in Main 2. Keep both Fusions and the set Report.
+                if (Duel.Player == 0 && Duel.Phase == DuelPhase.Main2 && partnerActivated && chairmanRecycleUsed &&
+                    daneenFusionUsed && !reportActivated && Bot.GetMonsterCount() == 4 &&
+                    Bot.HasInMonstersZone(CardId.Evolved, faceUp: true) && Bot.HasInMonstersZone(CardId.Allos, faceUp: true) &&
+                    Bot.GetSpells().Any(c => c.IsCode(CardId.Report) && c.IsFacedown()) &&
+                    !DefaultCheckWhetherCardIdIsNegated(CardId.Masquerena) &&
+                    !DefaultCheckWhetherCardIdIsNegated(CardId.LittleKnight) &&
+                    !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) && LinkPair(CardId.Partner, CardId.Chairman))
+                    return true;
                 // After a stopped recruitment, keep ALLOS and the hand
                 // Dinosaur for Report. VELOX can bring Evolved back.
                 if (recoveredWithDaneen && appliedActivated && selandeSearchUsed && !reportActivated &&
@@ -1362,6 +1398,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (card.IsCode(CardId.Daneen) && card.Location == CardLocation.MonsterZone) daneenFieldUsed = true;
                 if (card.IsCode(CardId.Applied)) appliedActivated = true;
+                if (card.IsCode(CardId.Chairman) && card.Location == CardLocation.MonsterZone) chairmanRecycleUsed = true;
                 if (card.IsCode(CardId.Report)) reportActivated = true;
                 if (card.IsCode(CardId.Partner) && card.Location == CardLocation.Hand) partnerActivated = true;
                 if (card.IsCode(CardId.Velox)) veloxUsed = true;
@@ -1394,7 +1431,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             normalSpent = daneenFieldUsed = daneenSearchUsed = daneenFusionUsed = raptorSearchUsed = false;
-            squadConversionUsed = appliedActivated = reportActivated = partnerActivated = false;
+            squadConversionUsed = chairmanRecycleUsed = appliedActivated = reportActivated = partnerActivated = false;
             selandeSearchUsed = veloxUsed = miscBanishUsed = savedNormalWithMisc = recoveredWithDaneen = false;
             directAttackBlocked = false;
             usedComprex = null;
@@ -1948,6 +1985,9 @@ namespace WindBot.Game.AI.Decks
                 if (Field(CardId.Evolved) && !Field(CardId.Selande) && !Field(CardId.Sheep) && Grave(CardId.Daneen))
                 {
                     var spent = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Grave).ToList();
+                    var chairman = spent.FirstOrDefault(c => c.IsCode(CardId.Chairman));
+                    if (min == 1 && max == 1 && chairman != null && CanReviveChairman(chairman))
+                        return new[] { chairman };
                     var revived = Prefer(spent, min, max, CardId.Daneen);
                     if (revived != null) return revived;
                 }

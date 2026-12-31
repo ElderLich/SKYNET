@@ -5086,6 +5086,194 @@ internal static class GMXChecks
             "Choose the offered Normal Summon or Squad hand effect under Maxx C, window " + window);
     }
 
+    private enum ChairmanRevival
+    {
+        Live, Reordered, Exact, ThreatLeaves, HandOnly, OneTarget, Spent, Called, SkillDrain, NoAttacker,
+        Defence, Nonlethal, Matched, NoReport, ReportSpent, SearchUnused, FusionUnused, PartnerUnused, Main2, Later,
+        Negated, Disabled, NotSolving, WrongEffect, PriorTurn, NoKnight, NegatedChairman, ReportGone, LostTarget
+    }
+
+    private static void ChairmanAfterPartner(ChairmanRevival window)
+    {
+        // Case 928. Selande was banished, Dig failed, and Applied made
+        // ALLOS with Chairman. Partner can revive the spent Daneen or the
+        // exact Chairman in the Graveyard while a second copy is in hand.
+        var f = new Fixture(window == ChairmanRevival.Later ? 4 : 2);
+        if (window == ChairmanRevival.PriorTurn)
+        {
+            f.Turn(1, 1);
+            var prior = f.Add(C.Chairman);
+            f.Resolve(prior, 1);
+            f.End();
+            f.Move(prior, L.Deck);
+            f.Turn(2, 0);
+        }
+        f.Bot.LifePoints = 7200;
+        f.Duel.Fields[1].LifePoints = 8700;
+        var smaller = f.Enemy(2, 21848500);
+        var threat = f.Enemy(6, 64211118);
+        f.Observe(threat, attack: window == ChairmanRevival.Exact ? 7200 :
+            window == ChairmanRevival.Nonlethal ? 7199 : 8000);
+        if (window == ChairmanRevival.Defence) threat.Position = (int)CardPosition.FaceUpDefence;
+        if (window == ChairmanRevival.NoAttacker)
+        {
+            f.Move(smaller, L.Grave);
+            f.Move(threat, L.Grave);
+        }
+        var hand = f.Add(C.Chairman, L.Hand);
+        var partner = f.Add(C.Partner, L.Hand);
+        var selande = f.Add(C.Selande, L.Hand);
+        f.Normal(selande, 2);
+        f.Move(selande, L.Removed);
+        f.Add(C.Dig, L.Grave);
+        var applied = f.Add(C.Applied, L.SpellZone, 2);
+        f.Resolve(applied);
+        var chairman = f.Add(C.Chairman, L.Grave);
+        var paid = f.Add(C.Misc, L.Grave);
+        var allos = f.Add(C.Allos, L.MonsterZone, 2);
+        f.End();
+        f.Move(applied, L.Grave);
+        var squad = f.Add(C.Squad, L.MonsterZone, 1);
+        f.Resolve(squad, 1);
+        f.Target(squad);
+        var misc = f.Add(C.Misc, L.Grave);
+        f.ChangeRace(squad);
+        f.End();
+        f.Resolve(paid, 1);
+        f.Move(paid, L.Removed);
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 3);
+        f.End();
+        if (window != ChairmanRevival.SearchUnused)
+        {
+            f.Resolve(daneen);
+            f.Add(C.Partner, L.Hand);
+            f.End();
+        }
+        if (window != ChairmanRevival.FusionUnused) f.Resolve(daneen, 1);
+        f.Move(squad, L.Grave);
+        f.Move(daneen, L.Grave);
+        var evolved = f.Add(C.Evolved, L.MonsterZone, 1);
+        if (window != ChairmanRevival.FusionUnused) f.End();
+        f.Observe(allos, attack: window == ChairmanRevival.Matched ? 8000 : 3400);
+        f.Observe(evolved, attack: 2800);
+        if (window != ChairmanRevival.NoReport) f.Add(C.Report, L.Hand);
+        if (window == ChairmanRevival.ReportSpent)
+        {
+            var report = f.Add(C.Report, L.SpellZone);
+            f.Resolve(report);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+            f.Move(report, L.Grave);
+        }
+        if (window == ChairmanRevival.Exact || window == ChairmanRevival.OneTarget)
+        {
+            // Applied itself is a recyclable GMX card. Remove it as well
+            // as Misc to leave just two bodies, or Daneen alone.
+            f.Move(applied, L.Removed);
+            f.Move(misc, L.Deck);
+            if (window == ChairmanRevival.OneTarget) f.Move(squad, L.Deck);
+        }
+        if (window == ChairmanRevival.Spent)
+        {
+            var previous = f.Add(C.Chairman, L.MonsterZone, 3);
+            f.Resolve(previous, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+            f.Move(previous, L.Deck);
+        }
+        if (window == ChairmanRevival.Called)
+        {
+            var previous = f.Add(C.Chairman, L.Grave);
+            var called = f.Enemy(0, C.CalledByTheGrave, L.SpellZone);
+            f.Resolve(called);
+            f.Target(previous);
+            f.Move(previous, L.Removed);
+            f.End();
+            f.Move(called, L.Grave);
+        }
+        if (window == ChairmanRevival.SkillDrain) f.Enemy(3, 82732705, L.SpellZone);
+        if (window == ChairmanRevival.Main2) f.Duel.Phase = DuelPhase.Main2;
+        if (window != ChairmanRevival.PartnerUnused) f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 3);
+        partner.IsSpecialSummoned = true;
+        if (window != ChairmanRevival.PartnerUnused) f.End();
+        if (window == ChairmanRevival.Disabled) f.Disable(partner);
+        if (window == ChairmanRevival.NotSolving) f.Link(partner, 1);
+        else f.Resolve(partner, window == ChairmanRevival.WrongEffect ? 0 : 1);
+        if (window == ChairmanRevival.Negated) f.Duel.NegatedChainIndexList.Add(1);
+        var choices = new[] { hand, daneen, squad, misc, chairman, paid, selande }
+            .Where(c => c.Location != L.Deck && (c != chairman || window != ChairmanRevival.HandOnly)).ToArray();
+        if (window == ChairmanRevival.Reordered) Array.Reverse(choices);
+        bool revive = window == ChairmanRevival.Live || window == ChairmanRevival.Reordered ||
+            window == ChairmanRevival.Exact || window == ChairmanRevival.ThreatLeaves ||
+            window == ChairmanRevival.PriorTurn || window == ChairmanRevival.NoKnight ||
+            window == ChairmanRevival.NegatedChairman || window == ChairmanRevival.ReportGone ||
+            window == ChairmanRevival.LostTarget;
+        if (window == ChairmanRevival.NotSolving)
+        {
+            Check(f.AI.Executor.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false) == null,
+                "Partner does not own another selection while the chain is still forming");
+            return;
+        }
+        Check(f.Pick(HintMsg.SpSummon, choices) == (revive ? chairman : daneen),
+            "Partner revives the Graveyard Chairman over spent Daneen only for a live removal, window " + window);
+        if (!revive) return;
+
+        // Isolate the follow-up from the revival assertion on older executors.
+        f.Move(chairman, L.MonsterZone, 0);
+        chairman.IsSpecialSummoned = true;
+        chairman.Position = (int)CardPosition.FaceUpDefence;
+        f.End();
+        Check(f.AI.OnSelectEffectYn(chairman, f.Desc(chairman, 1)),
+            "Use the revived Chairman's on-summon effect, window " + window);
+        var costs = new[] { misc, applied, squad, daneen }.Where(c => c.Location == L.Grave).ToArray();
+        if (window == ChairmanRevival.Reordered) Array.Reverse(costs);
+        var pair = f.AI.OnSelectCard(costs, 2, 2, HintMsg.ToDeck, false);
+        Check(pair.Contains(squad) && pair.Contains(daneen),
+            "Recycle spent Squad and Daneen after Chairman leaves the Graveyard, window " + window);
+        f.Link(chairman, 1);
+        f.Target(squad, daneen);
+        if (window == ChairmanRevival.ThreatLeaves) f.Move(threat, L.Grave);
+        f.Duel.SolvingChainIndex = 1;
+        if (window == ChairmanRevival.NegatedChairman)
+            f.Duel.NegatedChainIndexList.Add(1);
+        else if (window == ChairmanRevival.LostTarget)
+        {
+            f.Move(squad, L.Removed);
+            f.Move(daneen, L.Removed);
+        }
+        else
+        {
+            f.Move(squad, L.Deck);
+            f.Move(daneen, L.Deck);
+            var attackers = new[] { smaller, threat }.Where(c => c.Location == L.MonsterZone).ToArray();
+            if (window == ChairmanRevival.Reordered) Array.Reverse(attackers);
+            Check(f.AI.OnSelectYesNo(f.Desc(chairman, 2)) &&
+                f.Pick(HintMsg.Destroy, attackers) == (window == ChairmanRevival.ThreatLeaves ? smaller : threat),
+                "Destroy the strongest attacker still offered at resolution, window " + window);
+            if (threat.Location == L.MonsterZone) f.Move(threat, L.Grave);
+        }
+        f.End();
+        var set = f.Bot.Hand.Single(c => c.IsCode(C.Report));
+        f.Move(set, window == ChairmanRevival.ReportGone ? L.Grave : L.SpellZone);
+        set.Position = (int)CardPosition.FaceDownDefence;
+        Check(ChooseExtra(f, C.Masquerena) == 0, "Preserve the attackers in Main 1, window " + window);
+        if (smaller.Location == L.MonsterZone) f.Move(smaller, L.Grave);
+        f.Duel.Phase = DuelPhase.Main2;
+        f.AI.OnNewPhase();
+        if (window == ChairmanRevival.NoKnight) f.Move(f.Extra(C.LittleKnight), L.Grave);
+        int link = window == ChairmanRevival.NoKnight ? ChooseExtra(f, C.Masquerena) :
+            ChooseExtra(f, C.LittleKnight, C.Masquerena);
+        bool keep = window == ChairmanRevival.NoKnight || window == ChairmanRevival.ReportGone;
+        Check(link == (keep ? 0 : C.Masquerena), "I:P after Chairman with both Fusions and Report, window " + window);
+        if (keep) return;
+        var available = new[] { allos, evolved, chairman, partner };
+        if (window == ChairmanRevival.Reordered) Array.Reverse(available);
+        var materials = f.AI.OnSelectCard(available, 2, 2, HintMsg.LinkMaterial, false);
+        Check(link == C.Masquerena && materials.Count == 2 && materials.Contains(chairman) && materials.Contains(partner),
+            "Keep ALLOS and Evolved when making I:P, window " + window);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -5227,6 +5415,8 @@ internal static class GMXChecks
         ReportBeforeSquad(ReportSweep.NoHit, C.Report);
         foreach (MaxxSquad window in Enum.GetValues(typeof(MaxxSquad)))
             SquadUnderMaxxC(window);
+        foreach (ChairmanRevival window in Enum.GetValues(typeof(ChairmanRevival)))
+            ChairmanAfterPartner(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
