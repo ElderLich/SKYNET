@@ -1326,7 +1326,7 @@ namespace WindBot.Game.AI.Decks
                 // spell. Attaching from hand would spend both resources.
                 if (Bot.HasInExtra(CardId.Merrymaker) && ProtectMerryFromMagia() && !Bot.Graveyard.Any(LiveAttachment)
                     && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
-                    && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.IsCode(CardId.Booty, CardId.Watch)))
+                    && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.IsCode(CardId.Booty, CardId.Watch, CardId.Tally)))
                 {
                     var offered = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand && LiveAttachment(c)).ToList();
                     var pick = Prefer(offered, 1, 1, CardId.Captain, CardId.Brothers, CardId.Rockey);

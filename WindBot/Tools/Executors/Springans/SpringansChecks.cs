@@ -1694,6 +1694,63 @@ internal static class SpringansChecks
             "Choose " + NamedCard.Get(expected).Name + " as the offered discard, " + scenario);
     }
 
+    private static void KeepTallyAgainstMagia(string scenario)
+    {
+        // Watch replaced the negated field. After paying Brothers we can
+        // still use Tally if Champion is stopped, or search Regulus instead.
+        Start(2, Id.Golgonda, Id.Tally, Id.Fraktall, Id.Watch, Id.Brothers, Id.InfiniteImpermanence);
+        ClientCard magia = Opponent(Id.Magia, 0);
+        Opponent(Id.Sifr, 1);
+        Opponent(Id.Tyrant, 2);
+        Opponent(89604813, 3, true);
+        LeaveHand(Id.Fraktall, CardLocation.Grave);
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.Grave);
+        LeaveHand(Id.Golgonda, CardLocation.Grave);
+        LeaveHand(Id.Watch, CardLocation.Grave);
+        ClientCard field = DeckCard(Id.Golgonda);
+        duel.AddCard(CardLocation.SpellZone, field, 0, 5, (int)CardPosition.FaceUpAttack, field.Id);
+        if (scenario == "spent" || scenario == "reset")
+            ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
+        if (scenario == "reset")
+        {
+            ai.OnPlayerHint(1, (int)PlayerHintType.DescRemove, Id.Magia * 16 + 3);
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(magia, 1, null);
+        MainPhase menu = Menu();
+        Normal(menu, Id.Brothers);
+        OfferHandEffect(menu, Id.Tally, Id.Tally * 16);
+        OfferEffect(menu, field, Id.Golgonda * 16);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == field,
+            "Commit to the payable replacement field with Tally in hand, " + scenario);
+        if (scenario != "early") BeginLink(field, Id.Golgonda * 16);
+        var offers = bot.Hand.Where(c => scenario != "unoffered" || c.Id == Id.Tally).ToList();
+        if (scenario == "reversed") offers.Reverse();
+        bool keep = scenario != "spent" && scenario != "unoffered" && scenario != "disabled";
+        ClientCard selected = ai.OnSelectCard(offers, 1, 1, HintMsg.Discard, false).Single();
+        Check(offers.Contains(selected) && selected.Id == (keep ? Id.Brothers : Id.Tally) && !ai.HaveSelectedCards(),
+            (keep ? "Keep Tally and pay Brothers for the Magia attachment" : "Keep the original Tally payment") + ", " + scenario);
+        if (!keep) return;
+        LeaveHand(Id.Brothers, CardLocation.Grave);
+        if (scenario == "early") BeginLink(field, Id.Golgonda * 16);
+        if (scenario == "interrupted")
+        {
+            duel.NegatedChainIndexList.Add(1);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            Check(bot.HasInHand(Id.Tally) && bot.HasInGraveyard(Id.Brothers) && !ai.HaveSelectedCards(),
+                "Keep the paid cost and no stale selection after interruption");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(bot.ExtraDeck.Where(c => c.Id == Id.Merrymaker || c.Id == Id.GungHo).ToList(),
+            1, 1, HintMsg.SpSummon, false).Single().Id == Id.Merrymaker, "Keep Gung-Ho for Brothers and Kitt");
+    }
+
     private static void MagiaWindow(string scenario, int material = Id.Captain)
     {
         const int magiaId = 12381100, monsterHint = magiaId * 16 + 3;
@@ -3355,6 +3412,8 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "spent", "disabled", "partner", "banished", "spare", "unoffered",
             "Necrovalley", "no Champion", "Veiler", "reversed", "reset", "removed" })
             CaptainUnderChampion(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "early", "spent", "disabled", "unoffered", "interrupted", "reset" })
+            KeepTallyAgainstMagia(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
