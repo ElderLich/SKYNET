@@ -403,7 +403,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _pendingSource;
         private Move _pendingMove;
         private int _drawUses, _summons, _specials, _lastTurn;
-        private bool _normalUsed, _modelReady, _wipe, _reservedTop;
+        private bool _normalUsed, _modelReady, _wipe, _reservedTop, _irisfilBoost;
         private bool _stockMoon;
         private readonly HashSet<ClientCard> _cityUsed = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _betsDrawn = new HashSet<ClientCard>();
@@ -2983,15 +2983,36 @@ namespace WindBot.Game.AI.Decks
             return CanAttack && !RankSevenOnly && Overlay(Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Irisfil)));
         }
 
+        private bool KeepHowlingForBattle(ClientCard howling)
+        {
+            if (!_stockMoon || !_irisfilBoost || !CanAttack || _wipe || DamagePrevented ||
+                !Duel.MainPhase.CanBattlePhase || howling == null || !howling.IsAttack() || howling.Attacked ||
+                Card.Data == null || Enemy.GetMonsterCount() != 2)
+                return false;
+
+            var attackers = Enemy.GetFaceupMonsters().Where(c => c.IsAttack()).ToList();
+            var beasts = attackers.FirstOrDefault(c => c.IsCode(CardId.SacredBeasts) && !DefaultCheckWhetherCardIsNegated(c));
+            var smaller = attackers.FirstOrDefault(c => c.IsCode(CardId.DenkoSekka, CardId.LightningRodLord));
+            if (beasts == null || smaller == null)
+                return false;
+
+            // Irisfil boosts Rank 8 Xyz monsters during battle. Protected
+            // Bets ignores that boost but can already clear the smaller body.
+            int armorPower = Card.Data.Attack + Card.Data.Level * 100;
+            return armorPower < beasts.Attack && beasts.Attack < howling.Attack + howling.Rank * 100 &&
+                Bot.MonsterZone.Skip(5).Any(c => c != null && c.IsFaceup() && c.IsCode(CardId.NoMoreBets) &&
+                    !DefaultCheckWhetherCardIsNegated(c) && c.IsAttack() && !c.Attacked && c.Attack > smaller.Attack);
+        }
+
         private bool SummonFullArmor()
         {
-            // Dropping from 5300 to 4800 during battle is worthwhile only
-            // when the destruction will clear a blocker.
+            var howling = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.PhotonHowling));
+            if (KeepHowlingForBattle(howling))
+                return false;
             bool stack = Duel.Phase == DuelPhase.Main2 && Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Zeus));
             bool remove = (Duel.Phase == DuelPhase.Main2 || UrgentRemoval()) &&
                 DestroyTarget(Enemy.GetMonsters().Concat(Enemy.GetSpells())) != null;
-            return !RankSevenOnly && (stack || remove) &&
-                Overlay(Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.PhotonHowling)));
+            return !RankSevenOnly && (stack || remove) && Overlay(howling);
         }
 
         private bool SummonAntimatter()
@@ -3884,7 +3905,7 @@ namespace WindBot.Game.AI.Decks
                 _reservedTop = false;
             _lastTurn = Duel.Turn;
             _drawUses = _summons = _specials = 0;
-            _normalUsed = _wipe = false;
+            _normalUsed = _wipe = _irisfilBoost = false;
             _fallenActivated = false;
             _setThisTurn.Clear();
             _cityUsed.Clear();
@@ -4049,6 +4070,9 @@ namespace WindBot.Game.AI.Decks
             }
             if (link.ActivateLocation == CardLocation.MonsterZone)
             {
+                if (link.IsActivateCode(CardId.Irisfil) && link.ActivateDescription == Util.GetStringId(CardId.Irisfil, 1) &&
+                    !DefaultCheckWhetherCardIsNegated(link.RelatedCard))
+                    _irisfilBoost = true;
                 if ((link.IsActivateCode(CardId.Carol) && link.ActivateDescription == Util.GetStringId(CardId.Carol, 2)) ||
                     (link.IsActivateCode(CardId.Lapi) && link.ActivateDescription == Util.GetStringId(CardId.Lapi, 1)))
                     _lightXyzOnly = true;

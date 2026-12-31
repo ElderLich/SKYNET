@@ -1129,6 +1129,108 @@ internal static class RaiseMoonChecks
         Check("ZEUS uses the material-rich base", Pick(HintMsg.XyzMaterial, other, armor) == armor);
     }
 
+    private static void HowlingBeforeArmor()
+    {
+        const int beasts = 7894706, denko = 13974207, rod = 40672993;
+        foreach (string state in new[] { "Denko", "Rod", "no boost", "negated", "disabled", "opponent", "reset",
+            "Waboku", "no battle", "Main2", "no Bets", "unprotected", "Bets defense", "Bets spent",
+            "Howling defense", "Howling spent", "Howling tie", "Armor wins", "Armor tie", "Bets tie",
+            "third attacker", "other monster", "wipe",
+            "Beasts defense", "Beasts disabled", "Denko defense" })
+        {
+            Start();
+            duel.Turn = 10;
+            bot.LifePoints = 1200;
+            enemy.LifePoints = 7000;
+            var boss = EnemyFieldCard(beasts, CardLocation.MonsterZone, 2);
+            var small = EnemyFieldCard(state == "Rod" ? rod : state == "other monster" ? Carol : denko,
+                CardLocation.MonsterZone, 1);
+            if (state == "third attacker")
+                EnemyFieldCard(BlueEyes, CardLocation.MonsterZone, 3);
+            if (state == "Beasts defense")
+                boss.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "Beasts disabled")
+                Disable(boss);
+            if (state == "Denko defense")
+                small.Position = (int)CardPosition.FaceUpDefence;
+            Monster(Carol, 0);
+            var iris = Monster(Iris, 1);
+            bot.ExtraDeck.Remove(Extra(Iris));
+            if (state != "no boost")
+            {
+                Link(state == "opponent" ? Card(Iris, CardLocation.MonsterZone, 1) : iris, 1);
+                if (state == "disabled")
+                    Disable(iris);
+                Finish(state == "negated");
+            }
+            if (state == "reset")
+            {
+                NextTurn();
+                NextTurn();
+            }
+            if (state == "wipe")
+            {
+                Link(Card(Beast, CardLocation.MonsterZone), 1);
+                Finish();
+            }
+            if (state == "Waboku")
+            {
+                Link(Card(12607053, CardLocation.SpellZone, 1), null);
+                Finish();
+            }
+
+            var photon = Monster(Photon, 1);
+            bot.ExtraDeck.Remove(Extra(Photon));
+            photon.RawOverlays.AddRange(new[] { Iris, Number76, Carol, Carol });
+            var bets = state == "no Bets" ? null : Monster(Bets, state == "unprotected" ? 2 : 5);
+            if (state == "Bets defense")
+                bets.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "Howling defense")
+                photon.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "Bets spent")
+                bets.Attacked = true;
+            photon.Attacked = state == "Howling spent";
+            var attack = typeof(ClientCard).GetProperty("Attack");
+            if (state == "Howling tie")
+                attack.SetValue(photon, 4200, null);
+            if (state == "Armor wins" || state == "Armor tie")
+                attack.SetValue(boss, state == "Armor wins" ? 4799 : 4800, null);
+            if (state == "Bets tie")
+                attack.SetValue(small, bets.Attack, null);
+
+            // The Main Phase still shows 4500. Irisfil's resolved effect
+            // raises Howling to 5300 in battle, but Full Armor to only 4800.
+            if (state == "Main2")
+                duel.Phase = DuelPhase.Main2;
+            var main = Idle();
+            main.CanBattlePhase = state != "no battle" && state != "Main2";
+            main.SpecialSummonableCards.Add(Extra(Armor));
+            var action = ai.OnSelectIdleCmd(main);
+            bool battle = state == "Denko" || state == "Rod";
+            Check("Howling before Full Armor " + state, battle ?
+                action.Action == MainPhaseAction.MainAction.ToBattlePhase && !ai.HaveSelectedCards() :
+                action.Action == MainPhaseAction.MainAction.SpSummon && Pick(HintMsg.XyzMaterial, photon) == photon);
+            if (!battle)
+                continue;
+
+            duel.Phase = DuelPhase.BattleStep;
+            ai.OnNewPhase();
+            attack.SetValue(photon, 5300, null);
+            var menu = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+            menu.AttackableCards.Add(photon);
+            bets.ActionIndex[1] = 1;
+            menu.AttackableCards.Add(bets);
+            var lead = ai.OnSelectBattleCmd(menu);
+            Check("Bets clears " + state, lead.Action == BattlePhaseAction.BattleAction.Attack &&
+                lead.Index == 1 && Pick(HintMsg.AttackTarget, boss, small) == small);
+            enemy.MonsterZone[small.Sequence] = null;
+            menu.AttackableCards.Remove(bets);
+            var finish = ai.OnSelectBattleCmd(menu);
+            Check("Howling beats Beasts after " + state, finish.Action == BattlePhaseAction.BattleAction.Attack &&
+                finish.Index == 0 && Pick(HintMsg.AttackTarget, boss) == boss);
+        }
+    }
+
     private static void ZeusRecovery()
     {
         // c90448279 distinguishes the free destruction trigger (2) from the
@@ -5013,6 +5115,7 @@ internal static class RaiseMoonChecks
         CieloRecovery();
         CostAndTarget();
         PhotonLine();
+        HowlingBeforeArmor();
         ZeusRecovery();
         FallenLine();
         FallenSetTiming();
