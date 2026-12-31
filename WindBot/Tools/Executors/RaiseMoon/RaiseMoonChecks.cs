@@ -4706,6 +4706,75 @@ internal static class RaiseMoonChecks
         Check("The conservative branch commits only the available pair", pair.Contains(one) && pair.Contains(two));
     }
 
+    private static void JackpotBattleForZeus()
+    {
+        const int quetz = 29053656, abyss = 9753964, pater = 27572350, nova = 30698243;
+        foreach (string state in new[] { "spent", "negated", "revival", "other Abyss", "no Pater use",
+            "Abyss gone", "attack", "equal", "lower", "no ZEUS", "disabled sweep", "spent sweep",
+            "Hunter", "spent return", "next turn", "second main", "no attack position" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Start();
+            duel.Turn = 2;
+            var target = Monster(quetz, 5, 1);
+            target.Position = (int)(state == "attack" ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence);
+            Configure(target, Query.Attack, 14200);
+            if (state == "equal" || state == "lower")
+                Configure(target, Query.Defence, state == "equal" ? 1400 : 1399);
+            var wipe = Monster(nova, 0, 1);
+            var dragon = Monster(abyss, 1, 1);
+            var dis = Monster(pater, 2, 1);
+            Monster(70902743, 3, 1);
+            if (state != "no Pater use")
+            {
+                Link(Card(Lapi, CardLocation.Hand), 0);
+                Link(dis, 1);
+                Finish();
+            }
+            Link(Card(City, CardLocation.SpellZone), null);
+            Link(dragon, state == "other Abyss" ? 1 : 0);
+            Finish();
+            if (state != "revival")
+                Link(Card(Cielo, CardLocation.Hand), 1);
+            Link(target, state == "revival" ? 0 : 1);
+            Finish(state == "negated");
+            if (state == "Abyss gone")
+                enemy.MonsterZone[1] = null;
+            if (state == "Hunter")
+                Monster(4130270, 4, 1);
+            if (state == "no ZEUS")
+                bot.ExtraDeck.Remove(Extra(Zeus));
+            if (state == "disabled sweep")
+                Disable(wipe);
+            if (state == "spent sweep")
+            {
+                Link(wipe, 0);
+                Finish(true);
+            }
+            if (state == "spent return")
+            {
+                Link(Card(Jackpot, CardLocation.MonsterZone), 1);
+                Finish(true);
+            }
+            if (state == "next turn")
+            {
+                NextTurn();
+                NextTurn();
+            }
+            if (state == "second main")
+                duel.Phase = DuelPhase.Main2;
+            var positions = new System.Collections.Generic.List<CardPosition> { CardPosition.FaceUpDefence };
+            if (state != "no attack position")
+                positions.Insert(reverse ? 0 : 1, CardPosition.FaceUpAttack);
+            bool attack = state == "spent" || state == "negated" || state == "Abyss gone" || state == "lower";
+            string label = state + " reverse=" + reverse;
+            Check("Battle the spent defender for ZEUS " + label,
+                ai.OnSelectPosition(Jackpot, positions) ==
+                    (attack ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence));
+            Check("Do not preselect an attack or a summon " + label, !ai.HaveSelectedCards());
+        }
+    }
+
     private static void SqueezeAfterDeployment()
     {
         const int squeeze = 47605577, melody = 48800175, rota = 32807846, trade = 38120068;
@@ -6212,6 +6281,7 @@ internal static class RaiseMoonChecks
         ReserveJackpotReturn();
         CompetingSwordDraws();
         PlannerIsolation();
+        JackpotBattleForZeus();
         SqueezeAfterDeployment();
         DelayedChoices();
         BeastBattleForecast();

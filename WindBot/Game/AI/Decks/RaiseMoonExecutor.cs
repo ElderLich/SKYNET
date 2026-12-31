@@ -62,6 +62,8 @@ namespace WindBot.Game.AI.Decks
             public const int Antimatter = 92517928; // Galaxy-Eyes Antimatter Dragon
             public const int OneDayOfPeace = 33782437; // One Day of Peace
             public const int Waboku = 12607053; // Waboku
+            public const int Quetzalcoatl = 29053656; // Crimson Dragon Quetzalcoatl
+            public const int Abyss = 9753964; // Hot Red Dragon Archfiend Abyss
             public const int Hypernova = 30698243; // Red Hypernova Dragon
             public const int Destorbim = 94641726; // Storm-Bane Dragon Destorbim
             public const int RedDragon = 70902743; // Red Dragon Archfiend
@@ -149,6 +151,7 @@ namespace WindBot.Game.AI.Decks
         private int _resonanceUntil;
         private readonly HashSet<ClientCard> _spentHypernova = new HashSet<ClientCard>();
         private bool _usedDragite, _usedBaronne, _usedDisPater;
+        private bool _usedAbyss, _usedQuetzalcoatl;
         private readonly HashSet<ClientCard> _spentBaronnes = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _spentInfinities = new HashSet<ClientCard>();
         private readonly Dictionary<ClientCard, int> _beastsUses = new Dictionary<ClientCard, int>();
@@ -4013,6 +4016,22 @@ namespace WindBot.Game.AI.Decks
             return direct < Enemy.LifePoints && direct + link.RelatedCard.Data.Attack >= Enemy.LifePoints;
         }
 
+        private bool JackpotBattleForZeus()
+        {
+            // After the monster negate, Quetzalcoatl's ATK can still be
+            // enormous in Defense Position. Return the live sweep, then
+            // battle the defender with a material left for ZEUS.
+            if (!_stockMoon || !CanAttack || _wipe || RankSevenOnly || DrawPenalty || !_usedQuetzalcoatl ||
+                (_drawUses & Bit(CardId.Jackpot)) != 0 || !Bot.HasInExtra(CardId.Zeus) ||
+                Bot.HasInMonstersZone(CardId.Zeus) || !LiveHypernova() || FieldReturnsBlocked)
+                return false;
+
+            var threats = Enemy.GetFaceupMonsters();
+            return threats.Any(c => c.IsCode(CardId.Quetzalcoatl) && c.IsDefense() && c.Defense < 1400) &&
+                !threats.Any(c => ReadyDisPater(c) || c.IsCode(CardId.Abyss) && !_usedAbyss && !c.IsDisabled()) &&
+                !OtherJackpotNegate(threats.Where(c => !c.IsCode(CardId.Quetzalcoatl, CardId.Abyss)));
+        }
+
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
             bool attack = CanAttack || cardId == CardId.Sharna && DrawPhaseSharnaWins();
@@ -4021,7 +4040,7 @@ namespace WindBot.Game.AI.Decks
             if (cardId == CardId.WhitePhantomBeast || cardId == CardId.PhotonHowling || cardId == CardId.FullArmor)
                 attack = true;
             if (cardId == CardId.Jackpot && Enemy.GetMonsterCount() > 0 && LadderDamage() < Enemy.LifePoints)
-                attack = false;
+                attack = JackpotBattleForZeus();
             CardPosition preferred = attack ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence;
             return positions.Contains(preferred) ? preferred : base.OnSelectPosition(cardId, positions);
         }
@@ -4188,6 +4207,7 @@ namespace WindBot.Game.AI.Decks
             _usedXyz.Clear();
             _showdownsUsed.Clear();
             _usedBaronne = _usedDragite = _usedDisPater = false;
+            _usedAbyss = _usedQuetzalcoatl = false;
             _spentHypernova.Clear();
             _spentInfinities.Clear();
             _beastsUses.Clear();
@@ -4286,6 +4306,11 @@ namespace WindBot.Game.AI.Decks
                 {
                     if (BeastsDisable(answer) && _beastsUses.ContainsKey(answer.RelatedCard))
                         ++_beastsUses[answer.RelatedCard];
+                    if (answer.IsActivateCode(CardId.Abyss) && answer.ActivateDescription == Util.GetStringId(CardId.Abyss, 0))
+                        _usedAbyss = true;
+                    if (answer.IsActivateCode(CardId.Quetzalcoatl) &&
+                        answer.ActivateDescription == Util.GetStringId(CardId.Quetzalcoatl, 1))
+                        _usedQuetzalcoatl = true;
                     // Both responses share a use, including a negated one.
                     // The separate revival ignition has no description.
                     if (answer.IsActivateCode(CardId.DisPater) &&
