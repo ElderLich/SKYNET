@@ -64,6 +64,7 @@ namespace WindBot.Game.AI.Decks
             public const int Waboku = 12607053; // Waboku
             public const int Quetzalcoatl = 29053656; // Crimson Dragon Quetzalcoatl
             public const int Abyss = 9753964; // Hot Red Dragon Archfiend Abyss
+            public const int RedZone = 50056656; // Red Zone
             public const int Hypernova = 30698243; // Red Hypernova Dragon
             public const int Destorbim = 94641726; // Storm-Bane Dragon Destorbim
             public const int RedDragon = 70902743; // Red Dragon Archfiend
@@ -151,7 +152,7 @@ namespace WindBot.Game.AI.Decks
         private int _resonanceUntil;
         private readonly HashSet<ClientCard> _spentHypernova = new HashSet<ClientCard>();
         private bool _usedDragite, _usedBaronne, _usedDisPater;
-        private bool _usedAbyss, _usedQuetzalcoatl;
+        private bool _usedAbyss, _usedQuetzalcoatl, _usedRedZone;
         private readonly HashSet<ClientCard> _spentBaronnes = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _spentInfinities = new HashSet<ClientCard>();
         private readonly Dictionary<ClientCard, int> _beastsUses = new Dictionary<ClientCard, int>();
@@ -168,6 +169,7 @@ namespace WindBot.Game.AI.Decks
             // spend the two cards needed at the start of the Battle Phase.
             AddExecutor(ExecutorType.GoToBattlePhase, TakeShowdownWin);
             AddExecutor(ExecutorType.Repos, ExpansionCardId.Showdown, FaceShowdownForWin);
+            AddExecutor(ExecutorType.SpSummon, CardId.Jackpot, JackpotBeforeCieloDraw);
             AddExecutor(ExecutorType.Activate, TryMoonPlan);
             AddExecutor(ExecutorType.Summon, TryMoonPlan);
             AddExecutor(ExecutorType.SpSummon, TryMoonPlan);
@@ -2433,12 +2435,50 @@ namespace WindBot.Game.AI.Decks
             return DrawWindow() && !SaveForOpponent;
         }
 
+        private bool ProtectCieloPair()
+        {
+            // A face-up Red Zone can destroy one of the two materials in
+            // response to Cielo. The Xyz Summon itself starts no chain.
+            if (!_stockMoon || _usedRedZone || HasJackpot || !JackpotBattleForZeus() ||
+                !Enemy.GetSpells().Any(c => c.IsFaceup() && c.IsCode(CardId.RedZone) && !c.IsDisabled()) ||
+                !Enemy.GetFaceupMonsters().Any(c => c.CurrentCode == CardId.RedDragon) ||
+                !Bot.ExtraDeck.Any(c => c.IsCode(CardId.Jackpot) && !DefaultCheckWhetherCardIsNegated(c)))
+                return false;
+            var pair = LevelSevens();
+            return pair.Count == 2 && pair.Any(c => c.IsCode(CardId.Cielo)) && pair.Any(c => c.IsCode(CardId.Carol));
+        }
+
+        private bool JackpotBeforeCieloDraw()
+        {
+            // Recheck the new idle offer independently. A missing summon
+            // leaves the planner free to take the draw or another action.
+            if (!IdleWindow() || !Duel.MainPhase.CanBattlePhase || !OfferedNow() || Card.Location != CardLocation.Extra ||
+                Card.Controller != 0 || !Bot.ExtraDeck.Contains(Card) || !Usable(Card) || !ProtectCieloPair() ||
+                (_drawUses & Bit(CardId.Cielo)) != 0)
+                return false;
+            MainPhase main = Duel.MainPhase;
+            for (int i = 0; i < main.ActivableCards.Count; ++i)
+            {
+                ClientCard draw = main.ActivableCards[i];
+                if (draw.IsCode(CardId.Cielo) && draw.Controller == 0 && draw.Location == CardLocation.MonsterZone &&
+                    draw.IsFaceup() && !draw.IsDisabled() && LevelSevens().Contains(draw) &&
+                    main.ActivableDescs[i] == Util.GetStringId(CardId.Cielo, 2))
+                    return UseSevens(2);
+            }
+            return false;
+        }
+
         private bool CieloEffect()
         {
             if (!Ready())
                 return false;
             if (OnField())
+            {
+                if (Effect(2) && !IdleWindow() && Card.Controller == 0 && Card.IsFaceup() &&
+                    Bot.GetFaceupMonsters().Contains(Card) && ProtectCieloPair())
+                    return false;
                 return DrawWindow();
+            }
             if (Card.Location != CardLocation.Hand || StopHandSummons())
                 return false;
             if (Effect(1) && Bot.HasInHand(CardId.City) &&
@@ -4021,8 +4061,9 @@ namespace WindBot.Game.AI.Decks
             // After the monster negate, Quetzalcoatl's ATK can still be
             // enormous in Defense Position. Return the live sweep, then
             // battle the defender with a material left for ZEUS.
-            if (!_stockMoon || !CanAttack || _wipe || RankSevenOnly || DrawPenalty || !_usedQuetzalcoatl ||
-                (_drawUses & Bit(CardId.Jackpot)) != 0 || !Bot.HasInExtra(CardId.Zeus) ||
+            if (!_stockMoon || !CanAttack || !OpenChain || _wipe || RankSevenOnly || DrawPenalty || !_usedQuetzalcoatl ||
+                (_drawUses & Bit(CardId.Jackpot)) != 0 ||
+                !Bot.ExtraDeck.Any(c => c.IsCode(CardId.Zeus) && !DefaultCheckWhetherCardIsNegated(c)) ||
                 Bot.HasInMonstersZone(CardId.Zeus) || !LiveHypernova() || FieldReturnsBlocked)
                 return false;
 
@@ -4207,7 +4248,7 @@ namespace WindBot.Game.AI.Decks
             _usedXyz.Clear();
             _showdownsUsed.Clear();
             _usedBaronne = _usedDragite = _usedDisPater = false;
-            _usedAbyss = _usedQuetzalcoatl = false;
+            _usedAbyss = _usedQuetzalcoatl = _usedRedZone = false;
             _spentHypernova.Clear();
             _spentInfinities.Clear();
             _beastsUses.Clear();
@@ -4300,6 +4341,9 @@ namespace WindBot.Game.AI.Decks
             if (chainIndex > 0 && chainIndex <= Duel.CurrentChainInfo.Count)
             {
                 ChainInfo answer = Duel.CurrentChainInfo[chainIndex - 1];
+                if (answer.ActivatePlayer == 1 && answer.ActivateLocation == CardLocation.SpellZone &&
+                    answer.IsActivateCode(CardId.RedZone) && answer.ActivateDescription == Util.GetStringId(CardId.RedZone, 0))
+                    _usedRedZone = true;
                 if (_fallenActivated && NegatedFallenActivation(chainIndex, answer))
                     _fallenActivated = false;
                 if (answer.ActivatePlayer == 1 && answer.ActivateLocation == CardLocation.MonsterZone)

@@ -4706,6 +4706,106 @@ internal static class RaiseMoonChecks
         Check("The conservative branch commits only the available pair", pair.Contains(one) && pair.Contains(two));
     }
 
+    private static void JackpotBeforeCieloDraw()
+    {
+        const int quetz = 29053656, zone = 50056656, nova = 30698243, rda = 70902743;
+        foreach (bool reverse in new[] { false, true })
+        foreach (string state in new[] { "live", "flip", "spent", "activation negated", "Set", "own", "disabled",
+            "no Archfiend", "no ZEUS", "no JACKPOT", "no Carol", "extra body", "attack", "quick response",
+            "missing offer", "no battle", "sweep gone", "Zone gone", "pair gone", "draw gone", "Cielo disabled" })
+        {
+            Start();
+            duel.Turn = 2;
+            var target = Monster(quetz, 5, 1);
+            target.Position = (int)(state == "attack" ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence);
+            Configure(target, Query.Attack, 14200);
+            Monster(nova, 0, 1);
+            if (state != "no Archfiend")
+                Monster(rda, 1, 1);
+            var carol = Monster(state == "no Carol" ? Lapi : Carol, 0);
+            Link(Card(Cielo, CardLocation.Hand), 1);
+            Link(target, 1);
+            Finish();
+            var trap = Card(zone, CardLocation.SpellZone, state == "own" ? 0 : 1);
+            duel.Fields[trap.Controller].SpellZone[0] = trap;
+            if (state == "flip" || state == "spent" || state == "activation negated")
+            {
+                Link(Card(Cielo, CardLocation.Hand), 1);
+                Link(trap, state == "flip" ? (int?)null : 0);
+                Finish(state == "activation negated");
+            }
+            if (state == "Set")
+                trap.Position = (int)CardPosition.FaceDownDefence;
+            if (state == "disabled")
+                Disable(trap);
+            if (state == "no ZEUS")
+                bot.ExtraDeck.Remove(Extra(Zeus));
+            if (state == "no JACKPOT")
+                while (bot.HasInExtra(Jackpot))
+                    bot.ExtraDeck.Remove(Extra(Jackpot));
+            if (state == "extra body")
+                Monster(Sharna, 2);
+            var cielo = Monster(Cielo, 1);
+            if (state == "quick response")
+            {
+                Link(Card(Sharna, CardLocation.Hand), 2);
+                Link(trap, 0);
+                duel.ChainTargets.Add(cielo);
+            }
+            string label = state + " reverse=" + reverse;
+            bool defer = new[] { "live", "flip", "missing offer", "no battle", "sweep gone", "Zone gone",
+                "pair gone", "draw gone", "Cielo disabled" }.Contains(state);
+            Check("Preserve the Cielo pair before Red Zone " + label,
+                ai.OnSelectChain(new[] { cielo }, new[] { Desc(Cielo, 2) }, new[] { false }, 32896) == (defer ? -1 : 0));
+            Check("Do not queue a future material " + label, !ai.HaveSelectedCards());
+            if (!defer)
+                continue;
+            if (state == "live")
+            {
+                Link(Card(Lights, CardLocation.SpellZone), 0, true);
+                Check("Direct summon from Lights has no Xyz trigger " + label,
+                    ai.OnSelectPosition(Jackpot, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence }) ==
+                        CardPosition.FaceUpDefence);
+                Finish();
+            }
+            if (state == "sweep gone")
+                enemy.MonsterZone[0] = null;
+            if (state == "Zone gone")
+                enemy.SpellZone[0] = null;
+            if (state == "pair gone")
+                bot.MonsterZone[0] = null;
+            var main = Idle();
+            main.CanBattlePhase = state != "no battle";
+            if (state == "Cielo disabled")
+                Disable(cielo);
+            if (state != "draw gone")
+                Activate(main, cielo, Desc(Cielo, 2));
+            if (state != "pair gone")
+            {
+                foreach (int id in reverse ? new[] { Jackpot, Bets } : new[] { Bets, Jackpot })
+                {
+                    if (state == "missing offer" && id == Jackpot)
+                        continue;
+                    var boss = Extra(id);
+                    boss.ActionIndex[1] = main.SpecialSummonableCards.Count;
+                    main.SpecialSummonableCards.Add(boss);
+                }
+            }
+            MainPhaseAction action = ai.OnSelectIdleCmd(main);
+            bool beforeDraw = (ai.LastDecisionSource ?? "").Contains("JackpotBeforeCieloDraw");
+            if (state == "live" || state == "flip")
+            {
+                Check("Take the new JACKPOT offer " + label, beforeDraw && action.Action == MainPhaseAction.MainAction.SpSummon &&
+                    action.Index == (reverse ? 0 : 1));
+                var pair = ai.OnSelectCard(new[] { cielo, carol }, 2, 2, HintMsg.XyzMaterial, false);
+                Check("Only the two real materials " + label, pair.Count == 2 && pair.Contains(cielo) && pair.Contains(carol));
+            }
+            else
+                Check("Release a stale conversion " + label, !beforeDraw &&
+                    (action.Action != MainPhaseAction.MainAction.SpSummon || action.Index < main.SpecialSummonableCards.Count));
+        }
+    }
+
     private static void JackpotBattleForZeus()
     {
         const int quetz = 29053656, abyss = 9753964, pater = 27572350, nova = 30698243;
@@ -6281,6 +6381,7 @@ internal static class RaiseMoonChecks
         ReserveJackpotReturn();
         CompetingSwordDraws();
         PlannerIsolation();
+        JackpotBeforeCieloDraw();
         JackpotBattleForZeus();
         SqueezeAfterDeployment();
         DelayedChoices();
