@@ -1232,6 +1232,42 @@ namespace WindBot.Game.AI.Decks
             }
             return result;
         }
+        private bool MasteryPaymentRemains(IList<ClientCard> cards, IList<ClientCard> discarded)
+        {
+            // Sanctuary and draw Spells are offered before Mastery. Count
+            // the net gain from a live Pot, never the identities of its draws.
+            bool needsSanctuary = !HasBackrow(CardId.Sanctuary);
+            foreach (ClientCard c in cards)
+            {
+                if (discarded.Contains(c) || IsBoardPiece(c) || c.Id == CardId.Mastery || c.Id == CardId.Charity) continue;
+                if (c.Id == CardId.Sanctuary && needsSanctuary)
+                {
+                    needsSanctuary = false;
+                    continue;
+                }
+                if (c.Id != CardId.Pot || Bot.Deck.Count >= 2 && !DefaultSpellWillBeNegated(c)) return true;
+            }
+            return false;
+        }
+        private void KeepMasteryForBoard(IList<ClientCard> cards, List<ClientCard> pair)
+        {
+            // Keep the sole route to Board only if another offered card can
+            // pay for Mastery. Its GY effect can recycle a late letter next turn.
+            int index = pair.FindIndex(c => c.Id == CardId.Mastery);
+            if (index < 0 || HasHand(CardId.Board) || Bot.Hand.Any(c => c.Id == CardId.Mastery && !pair.Contains(c))
+                || Bot.GetSpells().Any(c => c.Id == CardId.Board || c.Id == CardId.Mastery)
+                || DefaultSpellMustSetFirst() || Used(CardId.Mastery, 1) || !DefaultCheckWhetherBotCanDraw()
+                || GraveLocked() || DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)
+                || resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.ImperialIronWall && !c.IsDisabled())) return;
+            ClientCard late = cards.Where(c => (c.Id == CardId.L || c.Id == CardId.A) && !pair.Contains(c)
+                && !IsNaturallyDue(c.Id) && !DefaultCheckWhetherBotWillBeBanished(c))
+                .OrderByDescending(c => c.Id == CardId.L).FirstOrDefault();
+            if (late == null) return;
+            var revised = new List<ClientCard>(pair);
+            revised[index] = late;
+            if (MasteryPaymentRemains(cards, revised) && BoardAccessibleAfterDiscard(revised)) pair[index] = late;
+        }
         private IList<ClientCard> SelectDiscards(IList<ClientCard> cards, int min, int max, bool cancelable)
         {
             int count = Math.Max(1, min);
@@ -1252,6 +1288,7 @@ namespace WindBot.Game.AI.Decks
                     if (score < bestScore) { best = batch; bestScore = score; }
                 }
             }
+            if (best != null && count == 2 && PromptSource() == CardId.Charity) KeepMasteryForBoard(cards, best);
             return Pick(cards, best ?? cards.OrderBy(DiscardScore).Take(count).ToList(), min, max, cancelable, false);
         }
         private double SearchScore(ClientCard c)

@@ -4286,6 +4286,347 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void ResolveSanctuary(Fixture f, ClientCard sanctuary)
+    {
+        f.Duel.RemoveCard(CardLocation.Hand, sanctuary, 0, sanctuary.Sequence);
+        f.Duel.AddCard(CardLocation.SpellZone, sanctuary, 0, 5, (int)CardPosition.FaceUpAttack, sanctuary.RawId);
+        f.AI.OnMove(sanctuary, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        f.Chain(sanctuary, -1);
+        f.EndChain();
+    }
+
+    private static void CharityAccess()
+    {
+        Run("Charity keeps the only Mastery on the second draw without changing the cheaper first pair", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                var first = f.Add(Charity, CardLocation.SpellZone);
+                var zorc = f.Add(Zorc, CardLocation.Hand);
+                var second = f.Add(Charity, CardLocation.Hand);
+                var letter = f.Add(LetterA, CardLocation.Hand);
+                var sanctuary = f.Add(Sanctuary, CardLocation.Hand);
+                var ruler = f.Add(Ruler, CardLocation.Hand);
+                var mastery = f.Add(Mastery, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                var offered = new[] { zorc, second, letter, sanctuary, ruler, mastery, ka };
+                if (reverse) Array.Reverse(offered);
+                f.Chain(first, -1, true);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                Require(chosen.Contains(zorc) && chosen.Contains(ruler), "Displaced the cheaper Zorc and Ruler pair");
+                foreach (var card in chosen) f.Move(card, CardLocation.Grave);
+                f.EndChain();
+                f.Move(first, CardLocation.Grave);
+
+                Is(ChooseActivation(f, mastery, second), second, "Skipped the second draw");
+                f.Move(second, CardLocation.SpellZone);
+                second.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(second, -1, true);
+                var pot = f.Add(Pot, CardLocation.Hand);
+                var third = f.Add(Charity, CardLocation.Hand);
+                var otherPot = f.Add(Pot, CardLocation.Hand);
+                offered = new[] { sanctuary, pot, third, mastery, letter, ka, otherPot };
+                if (reverse) Array.Reverse(offered);
+                chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                Require(chosen.Contains(letter) && chosen.Contains(ka), "Lost the only Board search or a draw Spell");
+                foreach (var card in chosen) f.Move(card, CardLocation.Grave);
+                f.EndChain();
+                f.Move(second, CardLocation.Grave);
+                Require(f.Bot.Hand.Contains(mastery) && f.Bot.Hand.Contains(sanctuary) && f.Queued == 0,
+                    "Mastery lost its payment or inherited a stale selector");
+            }
+        });
+        Run("With two late letters Charity spends L and Mastery can recover it on a later turn", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                var charity = f.Add(Charity, CardLocation.SpellZone);
+                var mastery = f.Add(Mastery, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                var a = f.Add(LetterA, CardLocation.Hand);
+                var last = f.Add(LetterL, CardLocation.Hand);
+                var payment = f.Add(Tour, CardLocation.Hand);
+                var offered = new[] { mastery, a, ka, last, payment };
+                if (reverse) Array.Reverse(offered);
+                f.Chain(charity, -1, true);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                Require(chosen.Contains(last) && chosen.Contains(ka), "Did not save the earlier A");
+                foreach (var card in chosen) f.Move(card, CardLocation.Grave);
+                f.EndChain();
+                f.Move(charity, CardLocation.Grave);
+                var board = Card(Board, CardLocation.Deck);
+                Is(ChooseActivation(f, mastery), mastery, "Retained Mastery had no usable search");
+                f.Move(mastery, CardLocation.SpellZone);
+                mastery.Position = (int)CardPosition.FaceUpAttack;
+                f.Announce(mastery, 0);
+                Is(f.Select(HintMsg.Discard, a, payment), payment, "Mastery spent the other letter");
+                f.Move(payment, CardLocation.Grave);
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.AddToHand, ka, board), board, "Retained Mastery missed Board");
+                    f.Move(board, CardLocation.Hand);
+                });
+                f.Move(mastery, CardLocation.Grave);
+                Require(f.CanSet(board), "Board could not be set after the search");
+                f.Move(board, CardLocation.SpellZone);
+                f.Duel.Turn = 3;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                Require(f.Activate(mastery, 1), "Mastery failed to recycle on a later turn");
+                f.Move(mastery, CardLocation.Removed);
+                f.EndChain(resolve: link =>
+                {
+                    var recycled = f.Select(HintMsg.ToDeck, 1, 2, a, last);
+                    Require(recycled.Contains(last) && f.Queued == 0, "Mastery did not return the discarded L");
+                });
+            }
+        });
+        Run("Charity keeps I and N and requires a remaining payment and an accessible Board", () =>
+        {
+            foreach (string state in new[] { "I", "N", "no payment", "letters only", "no Board", "Board in hand",
+                "Board set", "Mastery set", "no Mastery", "Mistake", "GY Board", "ordinary" })
+            {
+                var f = new Fixture();
+                var charity = f.Add(Charity, CardLocation.SpellZone);
+                var letter = f.Add(state == "I" ? LetterI : state == "N" ? LetterN : LetterL, CardLocation.Hand);
+                var other = f.Add(state == "no Mastery" ? Tour : Mastery, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                if (state != "no payment") f.Add(state == "letters only" ? LetterI : Pot, CardLocation.Hand);
+                if (state == "Board in hand") f.Add(Board, CardLocation.Hand);
+                if (state == "Board set" || state == "Mastery set")
+                    f.Add(state == "Board set" ? Board : Mastery, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+                if (state == "no Board")
+                    foreach (int id in MainDeck.Where(code => code == Board)) f.Add(id, CardLocation.Removed);
+                if (state == "Mistake" || state == "GY Board") f.Add(59305593, CardLocation.SpellZone, 1);
+                if (state == "GY Board") f.Add(Board, CardLocation.Grave);
+                f.Chain(charity, -1, true);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, f.Bot.Hand.ToArray());
+                bool live = state == "ordinary" || state == "GY Board";
+                Require(chosen.Contains(ka) && chosen.Contains(live ? letter : other) && f.Queued == 0,
+                    "Incorrect Mastery or late-letter decision with " + state);
+            }
+        });
+        Run("Charity cannot rely on locked or spent Mastery to retrieve the late letter", () =>
+        {
+            foreach (string state in new[] { "Necrovalley", "Macro", "Iron Wall", "Lancea", "set first", "Droll",
+                "spent search", "spent draw" })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 3;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                var letter = f.Add(LetterA, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                var pot = f.Add(Pot, CardLocation.Hand);
+                if (state == "Necrovalley") f.Add(47355498, CardLocation.SpellZone, 1, 5);
+                if (state == "Macro") f.Add(30241314, CardLocation.SpellZone, 1);
+                if (state == "Iron Wall") f.Add(30459350, CardLocation.SpellZone, 1);
+                if (state == "set first") f.Add(58921041, CardLocation.SpellZone, 1);
+                if (state == "Lancea")
+                {
+                    var lancea = f.Add(34267821, CardLocation.Hand, 1);
+                    f.Announce(lancea, 1);
+                    f.Move(lancea, CardLocation.Grave);
+                    f.EndChain();
+                }
+                if (state == "Droll")
+                {
+                    // Defensive callback only. A resolved draw lock normally prevents a new Charity.
+                    f.Chain(f.Add(94145021, CardLocation.Grave, 1), Desc(94145021, 0), true);
+                    f.EndChain();
+                }
+                if (state == "spent search")
+                {
+                    var prior = f.Add(Mastery, CardLocation.SpellZone);
+                    var cost = f.Add(Zorc, CardLocation.Hand);
+                    Require(f.Activate(prior, 0), "Could not spend the previous Mastery");
+                    f.Move(cost, CardLocation.Grave);
+                    f.EndChain(true);
+                    f.Move(prior, CardLocation.Grave);
+                }
+                if (state == "spent draw")
+                {
+                    var prior = f.Add(Mastery, CardLocation.Grave);
+                    Require(f.Activate(prior, 1), "Could not spend the previous recycle");
+                    f.Move(prior, CardLocation.Removed);
+                    f.EndChain(true);
+                }
+                var mastery = f.Add(Mastery, CardLocation.Hand);
+                f.Chain(f.Add(Charity, CardLocation.SpellZone), -1, true);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, letter, pot, mastery, ka);
+                Require(chosen.Contains(mastery) && chosen.Contains(ka) && f.Queued == 0,
+                    "Charity stranded A with " + state);
+            }
+        });
+        Run("Sanctuary activates before Mastery and cannot be its only remaining payment", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            foreach (bool spare in new[] { false, true })
+            {
+                var f = new Fixture();
+                var charity = f.Add(Charity, CardLocation.SpellZone);
+                var mastery = f.Add(Mastery, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                var letter = f.Add(LetterA, CardLocation.Hand);
+                var sanctuary = f.Add(Sanctuary, CardLocation.Hand);
+                var guide = spare ? f.Add(Tour, CardLocation.Hand) : null;
+                var offered = f.Bot.Hand.ToArray();
+                if (reverse) Array.Reverse(offered);
+                f.Chain(charity, -1, true);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                Require(chosen.Contains(ka) && chosen.Contains(spare ? letter : mastery),
+                    "Miscounted payment after the field activation with spare=" + spare);
+                foreach (var card in chosen) f.Move(card, CardLocation.Grave);
+                f.EndChain();
+                f.Move(charity, CardLocation.Grave);
+                if (!spare)
+                {
+                    Require(f.Bot.Hand.Contains(letter) && f.Bot.Hand.Contains(sanctuary) && f.Queued == 0,
+                        "Stranded A with no other payment");
+                    continue;
+                }
+                Is(ChooseActivation(f, mastery, sanctuary), sanctuary, "Sanctuary did not take priority");
+                ResolveSanctuary(f, sanctuary);
+                Is(ChooseActivation(f, mastery), mastery, "Could not activate after the field Spell");
+                f.Move(mastery, CardLocation.SpellZone);
+                mastery.Position = (int)CardPosition.FaceUpAttack;
+                f.Announce(mastery, 0);
+                Is(f.Select(HintMsg.Discard, guide), guide, "The remaining payment disappeared");
+            }
+        });
+        Run("An otherwise unusable sole payment cannot strand a late letter", () =>
+        {
+            foreach (string state in new[] { "Charity", "unoffered", "active Sanctuary" })
+            {
+                var f = new Fixture();
+                f.Chain(f.Add(Charity, CardLocation.SpellZone), -1, true);
+                var mastery = f.Add(Mastery, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                var letter = f.Add(LetterL, CardLocation.Hand);
+                var other = f.Add(state == "Charity" ? Charity : state == "unoffered" ? Tour : Sanctuary, CardLocation.Hand);
+                if (state == "active Sanctuary") f.Add(Sanctuary, CardLocation.SpellZone);
+                var offered = state == "unoffered" ? new[] { mastery, ka, letter } : f.Bot.Hand.ToArray();
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                if (state == "active Sanctuary")
+                    Require(chosen.Contains(other) && chosen.Contains(letter),
+                        "Missed the expendable field copy while Ka remains available as payment");
+                else Require(chosen.Contains(mastery) && chosen.Contains(ka), "Assumed a payment from " + state);
+            }
+        });
+        Run("When both Masteries would leave, Charity can retain exactly one live search", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Chain(f.Add(Charity, CardLocation.SpellZone), -1, true);
+                var offered = new[] { Mastery, Mastery, LetterA, Ka, Tour }.Select(id => f.Add(id, CardLocation.Hand)).ToArray();
+                if (reverse) Array.Reverse(offered);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                Require(chosen.Count(c => c.Id == Mastery) == 1 && chosen.Any(c => c.Id == LetterA),
+                    "Both copies were discarded even though a payment remained");
+            }
+        });
+        Run("Duplicate Mastery keeps Board and one Tour Guide for the Ruler line", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                var first = f.Add(Charity, CardLocation.SpellZone);
+                var offered = new[] { Ruler, Tour, Mastery, Necrofear, Charity, Tour, Sanctuary }
+                    .Select(id => f.Add(id, CardLocation.Hand)).ToArray();
+                var ruler = offered[0];
+                var guide = offered[1];
+                var mastery = offered[2];
+                var original = offered[3];
+                var second = offered[4];
+                var otherGuide = offered[5];
+                var sanctuary = offered[6];
+                if (reverse) Array.Reverse(offered);
+                f.Chain(first, -1, true);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                Require(chosen.Contains(ruler) && chosen.Contains(original), "Lost the two Fiends on the first Charity");
+                foreach (var card in chosen) f.Move(card, CardLocation.Grave);
+                f.EndChain();
+                f.Move(first, CardLocation.Grave);
+
+                Is(ChooseActivation(f, mastery, sanctuary, second), second, "Skipped the second Charity");
+                f.Move(second, CardLocation.SpellZone);
+                second.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(second, -1, true);
+                var board = f.Add(Board, CardLocation.Hand);
+                var malice = f.Add(Malice, CardLocation.Hand);
+                var duplicate = f.Add(Mastery, CardLocation.Hand);
+                offered = new[] { sanctuary, board, guide, mastery, malice, duplicate, otherGuide };
+                if (reverse) Array.Reverse(offered);
+                chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                Require(chosen.Count(c => c.Id == Mastery) == 1 && chosen.Contains(malice),
+                    "Charity changed the spare Mastery and Malice pair");
+                foreach (var card in chosen) f.Move(card, CardLocation.Grave);
+                f.EndChain();
+                f.Move(second, CardLocation.Grave);
+
+                var retained = f.Bot.Hand.Single(c => c.Id == Mastery);
+                Is(ChooseActivation(f, retained, sanctuary), sanctuary, "Skipped Sanctuary before Mastery");
+                ResolveSanctuary(f, sanctuary);
+                Is(ChooseActivation(f, retained), retained, "Lost the retained Mastery");
+                f.Move(retained, CardLocation.SpellZone);
+                retained.Position = (int)CardPosition.FaceUpAttack;
+                f.Announce(retained, 0);
+                var payment = f.Select(HintMsg.Discard, board, guide, otherGuide);
+                Require(payment.Id == Tour, "Spent Board instead of a duplicate Tour Guide");
+                f.Move(payment, CardLocation.Grave);
+                f.EndChain(resolve: link =>
+                {
+                    var found = f.Select(HintMsg.AddToHand, Card(Board, CardLocation.Deck), Card(Ka, CardLocation.Deck),
+                        ruler, Card(Zorc, CardLocation.Deck), original, Card(Ruler, CardLocation.Deck));
+                    Require(found.Id == Ruler, "Mastery missed Ruler with three available Fiends");
+                    f.Move(found, CardLocation.Hand);
+                });
+                f.Move(retained, CardLocation.Grave);
+                Require(f.Bot.Hand.Contains(board) && f.Bot.Hand.Count(c => c.Id == Tour) == 1 && f.Queued == 0,
+                    "Mastery lost Board or the remaining normal summon");
+            }
+        });
+        Run("Drawing a second Mastery keeps a spare copy expendable even without Board", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Chain(f.Add(Charity, CardLocation.SpellZone), -1, true);
+                var offered = new[] { Mastery, Mastery, LetterA, Malice, Pot }
+                    .Select(id => f.Add(id, CardLocation.Hand)).ToArray();
+                if (reverse) Array.Reverse(offered);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                Require(chosen.Count(c => c.Id == Mastery) == 1 && chosen.Any(c => c.Id == Malice),
+                    "Sacrificed a late letter despite an extra Mastery");
+            }
+        });
+        Run("Keeping Mastery for Board does not change Zorc's single discard", () =>
+        {
+            var f = new Fixture();
+            var zorc = f.Add(Zorc, CardLocation.Hand);
+            var mastery = f.Add(Mastery, CardLocation.Hand);
+            var letter = f.Add(LetterL, CardLocation.Hand);
+            var guide = f.Add(Tour, CardLocation.Hand);
+            Require(f.Activate(zorc, 0), "Zorc declined a payable search");
+            Is(f.Select(HintMsg.Discard, letter, guide, mastery), mastery, "Charity logic leaked into Zorc");
+        });
+        Run("A live Ka and Wave pair still takes priority over Mastery", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Chain(f.Add(Charity, CardLocation.SpellZone), -1, true);
+                var offered = new[] { Mastery, Ka, LetterL, Wave, Pot }.Select(id => f.Add(id, CardLocation.Hand)).ToArray();
+                if (reverse) Array.Reverse(offered);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                Require(chosen.Any(c => c.Id == Ka) && chosen.Any(c => c.Id == Wave), "Split the live revival pair");
+            }
+        });
+    }
+
     private static void BoardAfterBattle()
     {
         Run("Board stays in hand before combat and is still set after the field is cleared", () =>
@@ -4435,6 +4776,7 @@ internal static class DestinyBoardChecks
             WaveBesideBoard();
             SpentCherubini();
             EarlyShield();
+            CharityAccess();
             ShadowCamouflage();
             WaveResolution();
             BanishmentResponses();
