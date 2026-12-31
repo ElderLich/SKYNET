@@ -2984,6 +2984,285 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void VeilerForQuetzalcoatl()
+    {
+        const int veil = 97268402, quetz = 29053656, blade = 3294539, zalen = 4891376;
+        foreach (string state in new[] { "fresh sweep", "no revival", "spent negate", "return Blade",
+            "return Zalen", "two Veilers", "their Waboku", "short", "other lethal", "attacking Nova",
+            "Pater lethal", "still Defense", "Blade Defense", "disabled", "hidden body", "unprotected",
+            "extra defender", "no Bets", "attack Bets", "Main2", "Peace", "own turn" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(state == "two Veilers" ? new[] { Lapi, Kulshe, veil, veil } : new[] { Lapi, Kulshe, veil });
+            duel.Turn = 2;
+            if (state != "own turn")
+                NextTurn();
+            if (state == "Main2")
+                duel.Phase = DuelPhase.Main2;
+            if (state == "Peace" || state == "their Waboku")
+            {
+                Link(Card(state == "Peace" ? 33782437 : 12607053, CardLocation.SpellZone, 1), null, true);
+                if (state == "Peace")
+                {
+                    ai.OnDraw(0);
+                    ai.OnDraw(1);
+                }
+                Finish();
+            }
+            int emz = reverse ? 5 : 6;
+            if (state != "no Bets")
+            {
+                var bets = Monster(Bets, state == "unprotected" ? 0 : emz);
+                bets.Position = (int)(state == "attack Bets" ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence);
+            }
+            if (state == "extra defender")
+                Monster(Carol, 3).Position = (int)CardPosition.FaceUpDefence;
+            var first = Monster(zalen, 0, 1);
+            var second = state == "hidden body" ? EnemyFieldCard(0, CardLocation.MonsterZone, 3) : Monster(blade, 3, 1);
+            var dragon = Monster(quetz, emz, 1);
+            Configure(first, Query.BaseAttack, 2800);
+            if (state != "hidden body")
+                Configure(second, Query.BaseAttack, 2400);
+            Configure(dragon, Query.BaseAttack, 0);
+            Configure(dragon, Query.Attack, state == "hidden body" ? 2800 : 5200);
+            dragon.Position = (int)CardPosition.FaceUpDefence;
+            EnemyFieldCard(45675980, CardLocation.SpellZone, 1);
+            EnemyFieldCard(98173209, CardLocation.SpellZone, 2);
+            var zone = EnemyFieldCard(50056656, CardLocation.SpellZone, 3);
+            bot.LifePoints = state == "short" ? 8001 : state == "other lethal" ? 2800 : 8000;
+            if (state == "spent negate")
+            {
+                Link(Card(Kulshe, CardLocation.Hand), 2);
+                Link(dragon, 1);
+                Finish(true);
+            }
+            if (state == "Pater lethal")
+            {
+                var pater = Monster(27572350, 1, 1);
+                Configure(pater, Query.BaseAttack, 3500);
+                Configure(dragon, Query.Attack, 8700);
+                bot.LifePoints = 6300;
+            }
+            if (state == "Blade Defense")
+                second.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "disabled")
+            {
+                Disable(dragon);
+                Configure(dragon, Query.Attack, 0);
+            }
+            var offers = bot.Hand.Where(c => c.IsCode(veil)).ToArray();
+            if (reverse)
+                Array.Reverse(offers);
+            var descs = offers.Select(c => Desc(veil, 0)).ToArray();
+            string label = state + " reverse=" + reverse;
+            if (state == "fresh sweep" || state == "attacking Nova")
+            {
+                var nova = Card(Hypernova, CardLocation.Removed, 1);
+                enemy.Banished.Add(nova);
+                Link(zone, 1, true);
+                duel.CurrentChainInfo.Last().Targets.Add(nova);
+                enemy.Banished.Remove(nova);
+                nova.Location = CardLocation.MonsterZone;
+                nova.Sequence = 2;
+                enemy.MonsterZone[2] = nova;
+                ai.OnMove(nova, 1, (int)CardLocation.Removed, 1, (int)CardLocation.MonsterZone);
+                Finish();
+                Configure(nova, Query.BaseAttack, 4500);
+                Configure(nova, Query.Attack, 8500);
+                Configure(dragon, Query.Attack, 9700);
+                if (state == "fresh sweep")
+                {
+                    Link(nova, 0);
+                    Check("Do not target the pending sweep " + label,
+                        ai.OnSelectChain(offers, descs, new bool[offers.Length], 0) == -1 && !ai.HaveSelectedCards());
+                    enemy.MonsterZone[2] = null;
+                    nova.Location = CardLocation.Removed;
+                    enemy.Banished.Add(nova);
+                    ai.OnMove(nova, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+                    Finish();
+                    Configure(dragon, Query.Attack, 5200);
+                    Check("Wait for a visible attack position " + label,
+                        ai.OnSelectChain(offers, descs, new bool[offers.Length], 1081344) == -1 &&
+                        !ai.HaveSelectedCards());
+                }
+            }
+            if (state != "still Defense")
+                dragon.Position = (int)CardPosition.FaceUpAttack;
+
+            // Blade can clear the defender first. Zalen and Quetzalcoatl
+            // then have exactly 8000. Zalen attacking first leaves 400 LP.
+            bool act = state == "fresh sweep" || state == "no revival" || state == "spent negate" ||
+                state == "return Blade" || state == "return Zalen" || state == "two Veilers" || state == "their Waboku";
+            int choice = ai.OnSelectChain(offers, descs, new bool[offers.Length], reverse ? 4 : 2048);
+            Check("Stop the lethal attack order through Bets " + label, act ?
+                choice >= 0 && choice < offers.Length && ai.HaveSelectedCards() : choice == -1 && !ai.HaveSelectedCards());
+            if (!act)
+                continue;
+            var paid = offers[choice];
+            Link(paid, 0);
+            Move(paid, CardLocation.Grave);
+            var targets = reverse ? new[] { dragon, second, first } : new[] { first, second, dragon };
+            Check("Target the exact attacking Quetzalcoatl " + label,
+                Pick(HintMsg.Disable, targets) == dragon && !ai.HaveSelectedCards() && !dragon.IsDisabled());
+            duel.CurrentChainInfo[0].Targets.Add(dragon);
+            duel.ChainTargets.Add(dragon);
+            if (state == "return Blade" || state == "return Zalen")
+            {
+                Link(dragon, 1);
+                var returned = state == "return Blade" ? second : first;
+                enemy.MonsterZone[returned.Sequence] = null;
+                returned.Location = CardLocation.Extra;
+                enemy.ExtraDeck.Add(returned);
+                ai.OnMove(returned, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Extra);
+                Configure(dragon, Query.Attack, returned == first ? 2400 : 2800);
+                duel.NegatedChainIndexList.Add(1);
+            }
+            else
+            {
+                Disable(dragon);
+                Configure(dragon, Query.Attack, 0);
+            }
+            Finish();
+            Check("One real cost survives either response " + label, bot.Graveyard.Contains(paid) &&
+                bot.Hand.Count(c => c.IsCode(veil)) == offers.Length - 1 && !ai.HaveSelectedCards());
+            if (state == "two Veilers")
+            {
+                var spare = bot.Hand.Single(c => c.IsCode(veil));
+                Check("Preserve the other Veiler after a successful disable " + label,
+                    ai.OnSelectChain(new[] { spare }, new[] { Desc(veil, 0) }, new bool[1], 4) == -1 &&
+                    !ai.HaveSelectedCards());
+            }
+        }
+    }
+
+    private static void QuetzFollowups()
+    {
+        const int veil = 97268402, quetz = 29053656, blade = 3294539, zalen = 4891376;
+        const int redZone = 50056656, pater = 27572350;
+        foreach (string state in new[] { "Zone live", "Zone flipped", "Zone destruction", "Zone disabled",
+            "Zone no Nova", "Zone revival", "Zone revival negated", "Zone previous turn",
+            "Pater live", "Pater disabled", "Pater their banished", "Pater negate used",
+            "Pater destroy used", "Pater ignition only", "Pater direct lethal" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            bool withPater = state.StartsWith("Pater");
+            bool ourBanished = withPater && state != "Pater their banished";
+            Open(ourBanished ? new[] { veil, veil } : new[] { veil });
+            if (ourBanished)
+                Move(bot.Hand.Last(), CardLocation.Removed);
+            duel.Turn = 2;
+            if (state != "Zone previous turn")
+                NextTurn();
+            int emz = reverse ? 5 : 6;
+            var first = Monster(withPater ? pater : zalen, 0, 1);
+            var second = Monster(blade, 3, 1);
+            var dragon = Monster(quetz, emz, 1);
+            Configure(first, Query.BaseAttack, withPater ? 3500 : 2800);
+            Configure(second, Query.BaseAttack, 2400);
+            Configure(dragon, Query.BaseAttack, 0);
+            dragon.Position = (int)CardPosition.FaceUpDefence;
+            if (!withPater)
+            {
+                var zone = EnemyFieldCard(redZone, CardLocation.SpellZone, 3);
+                var nova = Card(Hypernova, CardLocation.Removed, 1);
+                if (state != "Zone no Nova")
+                    enemy.Banished.Add(nova);
+                if (state == "Zone disabled")
+                    Disable(zone);
+                if (state == "Zone flipped")
+                {
+                    Link(zone, null, true);
+                    Finish();
+                }
+                if (state == "Zone destruction")
+                {
+                    // RDA enables the separate destruction effect. It can
+                    // itself be targeted and leaves before this Veiler offer.
+                    var rda = Monster(RedDragon, 2, 1);
+                    Link(Card(Lights, CardLocation.SpellZone), 0);
+                    Link(zone, 0, true);
+                    duel.CurrentChainInfo.Last().Targets.Add(rda);
+                    enemy.MonsterZone[2] = null;
+                    rda.Location = CardLocation.Grave;
+                    enemy.Graveyard.Add(rda);
+                    ai.OnMove(rda, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+                    Finish();
+                }
+                if (state == "Zone revival" || state == "Zone revival negated" || state == "Zone previous turn")
+                {
+                    Link(zone, 1, true);
+                    duel.CurrentChainInfo.Last().Targets.Add(nova);
+                    if (state == "Zone revival negated")
+                        Finish(true);
+                    else
+                    {
+                        enemy.Banished.Remove(nova);
+                        nova.Location = CardLocation.MonsterZone;
+                        nova.Sequence = 2;
+                        enemy.MonsterZone[2] = nova;
+                        ai.OnMove(nova, 1, (int)CardLocation.Removed, 1, (int)CardLocation.MonsterZone);
+                        Finish();
+                        Link(nova, 0, true);
+                        enemy.MonsterZone[2] = null;
+                        nova.Location = CardLocation.Removed;
+                        enemy.Banished.Add(nova);
+                        ai.OnMove(nova, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+                        Finish();
+                    }
+                }
+                if (state == "Zone previous turn")
+                    NextTurn();
+            }
+            else
+            {
+                var theirs = Card(RedDragon, CardLocation.Removed, 1);
+                enemy.Banished.Add(theirs);
+                if (state == "Pater disabled" || state == "Pater direct lethal")
+                    Disable(first);
+                if (state == "Pater direct lethal")
+                    bot.LifePoints = 3500;
+                if (state == "Pater ignition only")
+                {
+                    Link(first, null, true);
+                    duel.CurrentChainInfo.Last().Targets.Add(theirs);
+                    Finish(true);
+                }
+                if (state == "Pater negate used" || state == "Pater destroy used")
+                {
+                    bool negate = state == "Pater negate used";
+                    Link(Card(Lapi, CardLocation.Hand), 0);
+                    Link(first, negate ? 0 : 1, true);
+                    duel.CurrentChainInfo.Last().Targets.Add(negate ? bot.Banished.Single() : theirs);
+                    // Both replies spend the same use even if negated.
+                    Finish(true);
+                }
+            }
+
+            Monster(Bets, emz).Position = (int)CardPosition.FaceUpDefence;
+            Configure(dragon, Query.Attack, withPater ? 5900 : 5200);
+            dragon.Position = (int)CardPosition.FaceUpAttack;
+            ai.OnPosChange(dragon, (int)CardPosition.FaceUpDefence, dragon.Position);
+            var paid = bot.Hand.Single();
+            bool act = state == "Zone disabled" || state == "Zone no Nova" || state == "Zone revival" ||
+                state == "Zone revival negated" || state == "Pater disabled" || state == "Pater their banished" ||
+                state == "Pater negate used" || state == "Pater destroy used";
+            string label = state + " reverse=" + reverse;
+            int choice = ai.OnSelectChain(new[] { paid }, new[] { Desc(veil, 0) }, new bool[1], reverse ? 4 : 2048);
+            Check("Veiler respects visible responses " + label, choice == (act ? 0 : -1) &&
+                ai.HaveSelectedCards() == act);
+            if (!act)
+                continue;
+            Link(paid, 0);
+            Move(paid, CardLocation.Grave);
+            var targets = new[] { dragon, second, first }.Where(c => !c.IsDisabled()).ToArray();
+            if (reverse)
+                Array.Reverse(targets);
+            Check("Only the live boost is selected " + label,
+                Pick(HintMsg.Disable, targets) == dragon && !ai.HaveSelectedCards());
+            Finish();
+        }
+    }
+
     private static void VeilerForLights()
     {
         const int veiler = 97268402, denko = 13974207, united = 56747793;
@@ -6577,6 +6856,8 @@ internal static class RaiseMoonChecks
         VeilerAboveCalled();
         VeilerForFallen();
         VeilerForLights();
+        VeilerForQuetzalcoatl();
+        QuetzFollowups();
         VeilerForLightsAboveCalled();
         MindDrainShield();
         MindDrainHandLimit();

@@ -152,7 +152,7 @@ namespace WindBot.Game.AI.Decks
         private int _resonanceUntil;
         private readonly HashSet<ClientCard> _spentHypernova = new HashSet<ClientCard>();
         private bool _usedDragite, _usedBaronne, _usedDisPater;
-        private bool _usedAbyss, _usedQuetzalcoatl, _usedRedZone;
+        private bool _usedAbyss, _usedQuetzalcoatl, _usedRedZone, _usedZoneRevival;
         private readonly HashSet<ClientCard> _spentBaronnes = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _spentInfinities = new HashSet<ClientCard>();
         private readonly Dictionary<ClientCard, int> _beastsUses = new Dictionary<ClientCard, int>();
@@ -3501,16 +3501,65 @@ namespace WindBot.Game.AI.Decks
             return denko;
         }
 
+        private ClientCard VeilerTargetForQuetzalcoatl()
+        {
+            if (!_stockMoon || OwnTurn || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.SolvingChainIndex != 0 || AI.SelectingEffectYn || Card.Controller != 0 ||
+                Card.Location != CardLocation.Hand || !Bot.Hand.Contains(Card) || !Effect(0) ||
+                !Ready() || HandEffectsLocked || Duel.Turn <= _peaceUntil ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand) ||
+                Bot.GetMonsterCount() != 1 || !ProtectedBets || Enemy.GetMonsterCount() != 3)
+                return null;
+
+            ClientCard bets = Bot.MonsterZone.Skip(5).FirstOrDefault(c => c != null);
+            if (bets == null || !bets.IsDefense() || DefaultCheckWhetherCardIsNegated(bets))
+                return null;
+            var attackers = Enemy.GetFaceupMonsters();
+            if (attackers.Count != 3 || attackers.Any(c => !c.IsAttack() || c.Data == null ||
+                !c.HasType(CardType.Synchro) || !c.HasRace(CardRace.Dragon)))
+                return null;
+            ClientCard dragon = attackers.FirstOrDefault(c => c.IsCode(CardId.Quetzalcoatl));
+            if (dragon == null || dragon.BaseAttack != 0 || DefaultCheckWhetherCardIsNegated(dragon) ||
+                BlocksTargeting(dragon) || dragon.IsShouldNotBeMonsterTarget())
+                return null;
+
+            // A live Red Zone can bring Hypernova back over Veiler.
+            // Destruction and revival have separate once-per-turn limits.
+            if (!_usedZoneRevival && Enemy.GetSpells().Any(c => c.IsFaceup() && c.IsCode(CardId.RedZone) && !c.IsDisabled()) &&
+                Enemy.Banished.Any(c => c.IsFaceup() && c.IsCode(CardId.Hypernova)))
+                return null;
+            if (Bot.Banished.Count != 0 && attackers.Any(ReadyDisPater))
+                return null;
+
+            // Both partners can defeat Bets. Using the weaker attacker first
+            // leaves Quetzalcoatl and the stronger partner for direct damage.
+            var partners = attackers.Where(c => c != dragon).ToList();
+            if (partners.Any(c => c.Attack <= bets.Defense || c.IsCode(CardId.Quetzalcoatl)))
+                return null;
+            int direct = partners.Max(c => c.Attack);
+            if (direct >= Bot.LifePoints || (long)dragon.Attack + direct < Bot.LifePoints)
+                return null;
+
+            // The boost is continuous, independent of the negate's use.
+            // If Quetzalcoatl answers, it must first return another Dragon
+            // Synchro. Check either possible remaining attacker.
+            int[] bases = partners.Select(c => c.BaseAttack > 0 ? c.BaseAttack : c.Data.Attack).ToArray();
+            if (bases.Any(value => value <= 0) || bases.Sum(value => (long)value) != dragon.Attack ||
+                !_usedQuetzalcoatl && bases.Max() >= Bot.LifePoints)
+                return null;
+            return dragon;
+        }
+
         private bool VeilerEffect()
         {
             if (OpenChain)
             {
                 if (VeilerForFallen())
                     return true;
-                ClientCard denko = VeilerTargetForLights(null);
-                if (denko == null)
+                ClientCard threat = VeilerTargetForLights(null) ?? VeilerTargetForQuetzalcoatl();
+                if (threat == null)
                     return false;
-                AI.SelectCard(denko);
+                AI.SelectCard(threat);
                 return true;
             }
             if (!OpponentLink || !Ready() || (ProtectedBets && IsSearch() && !_continuousSqueeze))
@@ -4297,7 +4346,7 @@ namespace WindBot.Game.AI.Decks
             _usedXyz.Clear();
             _showdownsUsed.Clear();
             _usedBaronne = _usedDragite = _usedDisPater = false;
-            _usedAbyss = _usedQuetzalcoatl = _usedRedZone = false;
+            _usedAbyss = _usedQuetzalcoatl = _usedRedZone = _usedZoneRevival = false;
             _spentHypernova.Clear();
             _spentInfinities.Clear();
             _beastsUses.Clear();
@@ -4391,8 +4440,13 @@ namespace WindBot.Game.AI.Decks
             {
                 ChainInfo answer = Duel.CurrentChainInfo[chainIndex - 1];
                 if (answer.ActivatePlayer == 1 && answer.ActivateLocation == CardLocation.SpellZone &&
-                    answer.IsActivateCode(CardId.RedZone) && answer.ActivateDescription == Util.GetStringId(CardId.RedZone, 0))
-                    _usedRedZone = true;
+                    answer.IsActivateCode(CardId.RedZone))
+                {
+                    if (answer.ActivateDescription == Util.GetStringId(CardId.RedZone, 0))
+                        _usedRedZone = true;
+                    if (answer.ActivateDescription == Util.GetStringId(CardId.RedZone, 1))
+                        _usedZoneRevival = true;
+                }
                 if (_fallenActivated && NegatedFallenActivation(chainIndex, answer))
                     _fallenActivated = false;
                 if (answer.ActivatePlayer == 1 && answer.ActivateLocation == CardLocation.MonsterZone)
