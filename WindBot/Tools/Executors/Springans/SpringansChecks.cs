@@ -2496,13 +2496,43 @@ internal static class SpringansChecks
         ClientCard captain = DeckCard(Id.Captain);
         Check(ai.OnSelectCard(new[] { captain }, 1, 1, HintMsg.SpSummon, false).Single() == captain,
             "Keep Captain's summon on Gung-Ho's own link");
-        duel.AddCard(CardLocation.MonsterZone, captain, 0, 1, captain.Position, captain.Id);
+        var positions = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+        if (scenario == "reversed") Array.Reverse(positions);
+        CardPosition position = ai.OnSelectPosition(Id.Captain, positions);
+        Check(position == CardPosition.FaceUpDefence && !ai.HaveSelectedPosition(),
+            "Defend Captain summoned by Gung-Ho on the opponent's turn, " + scenario);
+        duel.AddCard(CardLocation.MonsterZone, captain, 0, 1, (int)position, captain.Id);
         ai.OnChainSolved(2);
         duel.SolvingChainIndex = 1;
         Check(duel.CurrentChainInfo[0].Targets.Single() == target && !ai.HaveSelectedCards(),
             "Preserve the field target after resolving Gung-Ho");
         ai.OnChainSolved(1);
         FinishChain();
+    }
+
+    private static void CaptainPosition(string scenario)
+    {
+        Start(2);
+        if (scenario != "own turn") OpposingMain();
+        ClientCard gung = ExtraGrave(Id.GungHo);
+        BeginLink(gung, Id.GungHo * 16);
+        duel.SolvingChainIndex = 1;
+        var positions = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+        if (scenario == "forced") positions = new[] { CardPosition.FaceUpAttack };
+        if (scenario == "queued") ai.SelectPosition(CardPosition.FaceUpAttack);
+        if (scenario == "reset")
+        {
+            Check(ai.OnSelectPosition(Id.Captain, positions) == CardPosition.FaceUpDefence,
+                "Gung-Ho can defend Captain before the turn changes");
+            ai.OnChainSolved(1);
+            FinishChain();
+            duel.Player = 0;
+            duel.Turn++;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        Check(ai.OnSelectPosition(Id.Captain, positions) == CardPosition.FaceUpAttack && !ai.HaveSelectedPosition(),
+            "Keep Captain's attack choice, " + scenario);
     }
 
     private static void GolgondaWithoutChampion(string scenario)
@@ -3701,6 +3731,8 @@ internal static class SpringansChecks
             GolgondaAfterZexal(scenario);
         foreach (string scenario in new[] { "pending", "disabled", "spent", "live Sifr", "stock", "reversed", "reset" })
             ShieldGolgonda(scenario);
+        foreach (string scenario in new[] { "own turn", "forced", "queued", "reset" })
+            CaptainPosition(scenario);
         foreach (string scenario in new[] { "no trap", "unknown", "spent", "disabled", "defense", "full",
             "Necrovalley", "unoffered", "own turn", "lethal", "stock", "reversed", "attack", "reset" })
             GolgondaWithoutChampion(scenario);

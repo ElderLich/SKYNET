@@ -2151,6 +2151,21 @@ namespace WindBot.Game.AI.Decks
             return hammerForShuraig != null || fuel >= 2 && (Util.IsChainTarget(Card) || Duel.Phase == DuelPhase.End);
         }
 
+        public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
+        {
+            // On the opponent's turn Captain can block in defense and still
+            // use its Quick Effect. Keep our own attack follow-up unchanged.
+            if (Duel.Player == 1 && cardId == CardId.Captain && !AI.HaveSelectedPosition()
+                && positions.Contains(CardPosition.FaceUpDefence))
+            {
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                if (link != null && link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.Grave
+                    && link.IsActivateCode(CardId.GungHo) && link.ActivateDescription == Util.GetStringId(CardId.GungHo, 0))
+                    return CardPosition.FaceUpDefence;
+            }
+            return base.OnSelectPosition(cardId, positions);
+        }
+
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
             if (player == 0 && location == CardLocation.SpellZone)
