@@ -992,6 +992,96 @@ internal static class PumpkingDeltaChecks
         }
     }
 
+    private enum RaiOhWindow
+    {
+        MammothDrawn, BothOffered, Defence, Missing, Disabled, Removed, NegatedMammoth,
+        NegatedStare, SpentStare, NextTurn, NewTarget
+    }
+
+    // Rai-Oh can negate a subsequent Xyz Summon, but not a recruit inside
+    // Pumpking's resolving link. The recruited Zombie targets on a new chain.
+    private static void RecruitAgainstRaiOh(RaiOhWindow window, bool reverse = false)
+    {
+        const int mammoth = CardId.GreatMammothOfTheNetherworld;
+        Start();
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        var blocker = window == RaiOhWindow.Missing ? null : C(RaiOh, M, 1, window == RaiOhWindow.Disabled);
+        enemy.MonsterZone[0] = blocker;
+        if (window == RaiOhWindow.Defence)
+            blocker.Position = (int)CardPosition.FaceUpDefence;
+        if (window == RaiOhWindow.SpentStare || window == RaiOhWindow.NextTurn)
+        {
+            var earlier = Put(Snake, M, 2);
+            AddLink(earlier, 1);
+            AddLink(Put(40605147, S, 0, 1)); // Solemn Strike
+            enemy.LifePoints -= 1500;
+            Move(earlier, G);
+            Solve(2);
+            Solve(1, true);
+            if (window == RaiOhWindow.NextTurn)
+            {
+                duel.Turn += 2;
+                ai.OnNewTurn();
+            }
+        }
+        if (window == RaiOhWindow.NegatedStare || window == RaiOhWindow.NegatedMammoth)
+        {
+            var names = (List<int>)typeof(DefaultExecutor)
+                .GetField("crossoutDesignatorIdList", Hidden).GetValue(ai.Executor);
+            names.Add(window == RaiOhWindow.NegatedStare ? Snake : mammoth);
+        }
+        bool both = window == RaiOhWindow.BothOffered || window == RaiOhWindow.NegatedMammoth;
+        Put(both ? Ash : mammoth, H);
+        Put(CardId.GhostBelle, H);
+        Put(CardId.GhostBelle, H);
+        Put(Ash, H);
+        Put(CardId.MaxxC, G);
+        var pumpkin = Put(Ghost, G);
+        var call = Put(Call, S);
+        AddLink(call);
+        Move(pumpkin, M);
+        call.AddCardTarget(pumpkin);
+        Solve(1);
+        Check(ai.OnSelectEffectYn(pumpkin, Ghost * 16 + 1), "accept Pumpking's recruit in " + window);
+        AddLink(pumpkin, 1);
+        if (window == RaiOhWindow.Removed)
+        {
+            AddLink(Put(19230407, S, 0, 1)); // Offerings to the Doomed
+            Move(blocker, G);
+            Solve(2);
+        }
+        duel.SolvingChainIndex = 1;
+        var options = new[] { Changshi, Snake, mammoth, Army, Hubrow, Reverie }
+            .Where(id => bot.HasInDeck(id)).Select(id => C(id, D)).ToArray();
+        if (reverse)
+            Array.Reverse(options);
+        int expected = window == RaiOhWindow.BothOffered ? mammoth
+            : window == RaiOhWindow.MammothDrawn || window == RaiOhWindow.NegatedMammoth
+                || window == RaiOhWindow.NextTurn || window == RaiOhWindow.NewTarget ? Snake : Changshi;
+        Check(Select(HintMsg.SpSummon, 1, 1, options).Single().Id == expected,
+            "recruit " + NamedCard.Get(expected).Name + " against Rai-Oh in " + window);
+        var recruit = Put(expected, M, 1);
+        Solve(1);
+        if (expected == Changshi)
+            return;
+
+        var other = Put(CardId.DarkMagician, M, 1, 1);
+        if (window == RaiOhWindow.NewTarget)
+            Move(blocker, G);
+        int effect = expected == Snake ? 1 : 0;
+        Check(ai.OnSelectEffectYn(recruit, expected * 16 + effect), "take the live recruit trigger in " + window);
+        AddLink(recruit, effect);
+        var targets = enemy.GetMonsters().ToList();
+        if (expected == mammoth)
+            targets.AddRange(new[] { pumpkin, call, recruit });
+        if (!reverse)
+            targets.Reverse();
+        int hint = expected == Snake ? HintMsg.Disable : HintMsg.Destroy;
+        Check(Select(hint, 1, 1, targets.ToArray()).Single() == (window == RaiOhWindow.NewTarget ? other : blocker),
+            "use the current offered target for the recruited Zombie in " + window);
+    }
+
     private static void DeltaStarter(bool withPumpking)
     {
         Start();
@@ -2940,6 +3030,10 @@ internal static class PumpkingDeltaChecks
         HeldForgotten(CardId.MaxxC);
         HeldForgotten(Ash);
         FortificationGuards();
+        foreach (RaiOhWindow window in Enum.GetValues(typeof(RaiOhWindow)))
+            RecruitAgainstRaiOh(window);
+        RecruitAgainstRaiOh(RaiOhWindow.MammothDrawn, true);
+        RecruitAgainstRaiOh(RaiOhWindow.BothOffered, true);
         DeltaStarter(false);
         DeltaStarter(true);
         DeltaAfterEldlich(false);

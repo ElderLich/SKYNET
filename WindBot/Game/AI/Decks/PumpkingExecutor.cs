@@ -5092,6 +5092,37 @@ namespace WindBot.Game.AI.Decks
             return 0;
         }
 
+        private bool IsLiveRaiOh(ClientCard card)
+        {
+            return Duel.Player == 0 && IsLiveEnemyMonster(card) && card.IsCode(_CardId.ThunderKingRaiOh)
+                && !DefaultCheckWhetherCardIsNegated(card) && !card.IsShouldNotBeTarget()
+                && !card.IsShouldNotBeMonsterTarget() && !HasPendingTarget(card, Forgotten, Spell);
+        }
+
+        // Rai-Oh can negate the next Xyz Summon. Answer it with a summon
+        // inside Pumpking's chain, then recheck the field for the trigger.
+        private ClientCard RecruitAgainstRaiOh(IList<ClientCard> cards)
+        {
+            var blockers = Enemy.GetFaceupMonsters().Where(IsLiveRaiOh).ToList();
+            if (blockers.Count == 0 || DefaultCheckWhetherNumber41IsActive()
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true))
+                return null;
+
+            var recruits = cards.Where(c => c.Controller == 0 && c.Location == DrawPile
+                && !DefaultCheckWhetherCardIsNegated(c));
+            if ((_used & Use.SkullBreak) == 0 && blockers.Any(CanMammothDestroyTarget)
+                && (Bot.GetFaceupMonsters().Any(c => IsZombie(c) && !c.IsCode(Mammoth))
+                    || Bot.GetSpells().Any(c => c.IsFaceup() && c.IsCode(Haunted))))
+            {
+                ClientCard mammoth = recruits.FirstOrDefault(c => c.IsCode(Mammoth));
+                if (mammoth != null)
+                    return mammoth;
+            }
+            return (_used & Use.HairDisable) == 0 && blockers.Any(c => c.IsAttack())
+                ? recruits.FirstOrDefault(c => c.IsCode(Stare)) : null;
+        }
+
         private IList<ClientCard> SelectPumpkingDeckSummonTarget(
             IList<ClientCard> cards,
             int min,
@@ -7915,6 +7946,7 @@ namespace WindBot.Game.AI.Decks
                 .ThenByDescending(c => Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1
                     && link.ActivateLocation == Monster && link.RelatedCard == c))
                 .ThenBy(c => HasPendingTarget(c, Forgotten, Spell))
+                .ThenByDescending(IsLiveRaiOh)
                 .ThenByDescending(c => c.HasType(CardType.Effect) && !enemyMonstersActivatedThisTurn.Contains(c))
                 .ThenByDescending(c => c == pendingSnakehairDisableTarget)
                 .FirstOrDefault();
@@ -8945,7 +8977,8 @@ namespace WindBot.Game.AI.Decks
                 pendingMammothDestroyTarget = null;
             }
 
-            ClientCard target = GetMammothPreemptTarget();
+            ClientCard target = Enemy.GetFaceupMonsters().FirstOrDefault(c => IsLiveRaiOh(c)
+                && CanMammothDestroyTarget(c)) ?? GetMammothPreemptTarget();
             if (target == null)
             {
                 DebugRoute("HOLD Mammoth: no destructible meaningful target");
@@ -10495,7 +10528,16 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.Discard || hint == HintMsg.ToGrave)
                         return SelectPumpkingDiscard(cards, min, max);
                     if (hint == HintMsg.SpSummon)
+                    {
+                        if (Duel.Player == 0 && chain.ActivatePlayer == 0 && chain.ActivateLocation == Monster
+                            && min == 1 && max == 1 && !Duel.IsCurrentSolvingChainNegated())
+                        {
+                            ClientCard recruit = RecruitAgainstRaiOh(cards);
+                            if (recruit != null)
+                                return new[] { recruit };
+                        }
                         return SelectPumpkingDeckSummonTarget(cards, min, max);
+                    }
                     break;
 
                 case CardId.StareOfTheSnakeHair:
