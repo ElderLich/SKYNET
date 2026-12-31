@@ -3675,6 +3675,58 @@ internal static class GMXChecks
             "Partner revives " + expected.Name + " with the available Report materials, window " + window);
     }
 
+    private enum AfterMasquerena
+    {
+        Live, Reverse, NoLink, ActiveRaptor, NoSpare, NoReport, NoDeckMaterial,
+        LowLife, FaceDown, Omitted, NoDolkka
+    }
+
+    private static void AllosAfterMasquerena(AfterMasquerena window)
+    {
+        // Case 816, prompt 75. Partner already revived Daneen for I:P.
+        // The Graveyard Oviraptor is distinct from the disabled field copy.
+        var f = new Fixture();
+        f.Bot.LifePoints = window == AfterMasquerena.LowLife ? 2000 : 5200;
+        var raptor = f.Add(C.Raptor, L.Hand);
+        f.Normal(raptor, 2);
+        if (window != AfterMasquerena.ActiveRaptor) f.Disable(raptor);
+        var allos = f.Add(C.Allos, L.MonsterZone, 1);
+        f.Add(C.Evolved, L.MonsterZone, 3);
+        if (window != AfterMasquerena.NoLink) f.Add(C.Masquerena, L.MonsterZone, 6);
+        if (window != AfterMasquerena.NoReport) f.Add(C.Report, L.Hand);
+        if (window != AfterMasquerena.NoSpare) f.Add(C.Daneen, L.Hand);
+        f.Add(C.AshBlossomJoyousSpring, L.Hand);
+        var selande = f.Add(C.Selande, L.Grave);
+        var other = f.Add(C.Raptor, L.Grave);
+        var squad = f.Add(C.Squad, L.Grave);
+        var partner = f.Add(C.Partner, L.Grave);
+        var daneen = f.Add(C.Daneen, L.Grave);
+        var misc = f.Add(C.Misc, L.Removed);
+        if (window == AfterMasquerena.NoDeckMaterial)
+        {
+            f.Add(C.Chairman, L.Hand);
+            foreach (int id in new[] { C.Selande, C.Squad, C.Partner, C.Chairman })
+                for (int copies = f.Bot.GetCardCountInDeck(id); copies > 0; copies--) f.Add(id, L.Removed);
+        }
+        if (window == AfterMasquerena.NoDolkka)
+            for (int i = 0; i < 2; i++) f.Add(C.Dolkka, L.Removed);
+        if (window == AfterMasquerena.FaceDown) misc.Position = (int)CardPosition.FaceDownDefence;
+        var offered = new[] { daneen, partner, squad, other, selande, misc }
+            .Where(c => c.IsFaceup() && (c != misc || window != AfterMasquerena.Omitted)).ToArray();
+        if (window == AfterMasquerena.Reverse) Array.Reverse(offered);
+        bool overlay = window == AfterMasquerena.Live || window == AfterMasquerena.Reverse;
+        bool activate = f.Activate(allos, 1);
+        var target = f.Pick(HintMsg.SpSummon, offered);
+        Check(activate && target == (overlay ? misc : selande), "ALLOS after I:P, window " + window);
+        if (window != AfterMasquerena.Live) return;
+        // Exercise the overlay independently, even when comparing a policy that chose Selande.
+        f.Resolve(allos, 1);
+        f.Target(misc);
+        f.Move(misc, L.MonsterZone, 0);
+        f.End();
+        OverlayDolkka(f, raptor, misc);
+    }
+
     private enum EmptyHandFusion
     {
         Live, Reverse, Equal, Stronger, Defense, Lethal, OneShort, LowLife, NoHit, NoVelox,
@@ -4137,6 +4189,8 @@ internal static class GMXChecks
             WolfBeforeDolkka(window);
         foreach (PartnerRevival window in Enum.GetValues(typeof(PartnerRevival)))
             PartnerAfterClear(window);
+        foreach (AfterMasquerena window in Enum.GetValues(typeof(AfterMasquerena)))
+            AllosAfterMasquerena(window);
         foreach (EmptyHandFusion window in Enum.GetValues(typeof(EmptyHandFusion)))
             DaneenAfterReincarnation(window);
         foreach (SpareMisc window in Enum.GetValues(typeof(SpareMisc)))

@@ -532,9 +532,9 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetFaceupMonsters().Any(c => c.Level == 4 && c.HasRace(CardRace.Dinosaur));
         }
 
-        private bool CanCompleteDolkkaPair()
+        private bool CanCompleteDolkkaPair(int turn = 2)
         {
-            return Duel.Player == 0 && Duel.Turn == 2 &&
+            return Duel.Player == 0 && Duel.Turn == turn &&
                 Bot.HasInMonstersZone(CardId.Allos, faceUp: true) && !Field(CardId.Wolf) &&
                 !Field(CardId.Dolkka) && Bot.HasInExtra(CardId.Dolkka) &&
                 Bot.GetFaceupMonsters().Count(c => c.Level == 4 && c.HasRace(CardRace.Dinosaur)) == 1;
@@ -544,6 +544,18 @@ namespace WindBot.Game.AI.Decks
         {
             return CanCompleteDolkkaPair() && Bot.HasInMonstersZone(CardId.Evolved, faceUp: true) &&
                 HaveBackrow(CardId.Report);
+        }
+
+        private bool CanPairAfterMasquerena()
+        {
+            // I:P is already established. Turn the disabled Oviraptor into
+            // Dolkka without spending either Fusion or Report's hand material.
+            return Duel.Phase == DuelPhase.Main1 && CanCompleteDolkkaPair(1) && Bot.GetMonsterCount() == 4 &&
+                Bot.HasInMonstersZone(CardId.Masquerena, faceUp: true) && Bot.HasInMonstersZone(CardId.Evolved, faceUp: true) &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Raptor) && c.IsDisabled() &&
+                    c.Level == 4 && c.HasRace(CardRace.Dinosaur)) &&
+                !reportActivated && Bot.Hand.Any(IsDinosaur) && CanSetUpVelox(false) &&
+                Bot.HasInDeck(CardId.Selande, CardId.Squad, CardId.Partner, CardId.Chairman);
         }
 
         private static bool IsBanishedMisc(ClientCard c)
@@ -717,7 +729,7 @@ namespace WindBot.Game.AI.Decks
             }
             // Keep both Fusions for Report while the banished Misc completes
             // the Rank 4 pair without needing Wolf.
-            if (min <= 1 && max == 1 && Duel.Phase == DuelPhase.Main2 && CanPairWithAllos())
+            if (min <= 1 && max == 1 && (Duel.Phase == DuelPhase.Main2 && CanPairWithAllos() || CanPairAfterMasquerena()))
             {
                 var misc = cards.FirstOrDefault(IsBanishedMisc);
                 if (misc != null) return new[] { misc };
