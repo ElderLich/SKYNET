@@ -503,6 +503,62 @@ internal sealed class DarkTimeWizardChecks
             _ai.OnSelectBattleDirectAttack(), "Knight chooses lethal direct damage when offered");
     }
 
+    private enum KnightDirect
+    {
+        Normal, Boosted, Defence, Lethal, OneShort, Mixed, DisabledPhantom, CoveredPhantom,
+        Unknown, DisabledKnight, OtherAttacker, ZeroAttack, Backrow, Pain, NoOffer
+    }
+
+    private void DirectAgainstPhantom(KnightDirect line)
+    {
+        // directLow and directDiag. The host asks description 31 after a defender was chosen.
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var attacker = Place(line == KnightDirect.OtherAttacker ? Fisherman : Knight, CardLocation.MonsterZone, 1);
+        bool ordinary = line == KnightDirect.Lethal || line == KnightDirect.OneShort;
+        var defender = Place(ordinary ? Wizard : line == KnightDirect.Unknown ? 0 : 80453041,
+            CardLocation.MonsterZone, 2, 1);
+        if (line == KnightDirect.Boosted) Set(attacker, "Attack", 5300);
+        if (line == KnightDirect.ZeroAttack) Set(attacker, "Attack", 0);
+        if (line == KnightDirect.DisabledKnight) Set(attacker, "Disabled", 1);
+        if (line == KnightDirect.DisabledPhantom) Set(defender, "Disabled", 1);
+        if (line == KnightDirect.CoveredPhantom) defender.Position = (int)CardPosition.FaceDownDefence;
+        if (line == KnightDirect.Defence) defender.Position = (int)CardPosition.FaceUpDefence;
+        if (line == KnightDirect.Mixed) Place(Wizard, CardLocation.MonsterZone, 1, 1);
+        if (line == KnightDirect.Backrow) Place(0, CardLocation.SpellZone, 2, 1);
+        if (line == KnightDirect.Pain) Place(65261141, CardLocation.SpellZone, 2, 1);
+        if (line == KnightDirect.NoOffer)
+        {
+            // With no direct prompt, the normal mandatory target selection still applies.
+            Check(_ai.Executor.OnSelectAttackTarget(attacker, new[] { defender }) != null
+                && !attacker.CanDirectAttack && !_ai.Executor.OnSelectBattleDirectAttack(attacker, false)
+                && Pick(HintMsg.AttackTarget, defender) == defender, "keep the offered defender without direct permission");
+            return;
+        }
+
+        if (ordinary)
+        {
+            attacker.CanDirectAttack = true;
+            Enemy.LifePoints = line == KnightDirect.Lethal ? 1700 : 1701;
+            Check(_ai.Executor.OnSelectAttackTarget(attacker, new[] { defender }) != null
+                && _ai.OnSelectBattleDirectAttack() == (line == KnightDirect.Lethal),
+                "preserve Knight's direct lethal boundary against an ordinary target at " + Enemy.LifePoints);
+            return;
+        }
+        if (line == KnightDirect.Normal || line == KnightDirect.Boosted)
+        {
+            Place(Panther, CardLocation.MonsterZone, 2).Attacked = true;
+            Place(Rocket, CardLocation.MonsterZone, 3);
+            Covered(Magic, 1);
+            Covered(Magic, 2);
+            Covered(Box, 3);
+        }
+        _ai.Attack(attacker, defender);
+        bool accept = line == KnightDirect.Normal || line == KnightDirect.Boosted || line == KnightDirect.Defence;
+        Check(_ai.OnSelectBattleDirectAttack() == accept && attacker.CanDirectAttack,
+            "answer the late direct prompt with a pending defender at " + attacker.Attack + " ATK under " + line);
+    }
+
     private void PreserveDark()
     {
         var knight = Place(Knight, CardLocation.Hand);
@@ -5977,6 +6033,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().PantherUnderPain(line);
         foreach (ContactFinish line in Enum.GetValues(typeof(ContactFinish)))
             new DarkTimeWizardChecks().KeepPantherAndFisherman(line);
+        foreach (KnightDirect line in Enum.GetValues(typeof(KnightDirect)))
+            new DarkTimeWizardChecks().DirectAgainstPhantom(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

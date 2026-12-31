@@ -1135,6 +1135,18 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectYesNo(desc);
         }
 
+        public override bool OnSelectBattleDirectAttack(ClientCard attacker, bool preselectedAnswer)
+        {
+            // The direct option can arrive after choosing a defender. Phantom
+            // survives battle and prevents damage, even against a boosted Knight.
+            if (Duel.Player == 0 && InBattle() && attacker != null && attacker.Controller == 0
+                && attacker.Location == CardLocation.MonsterZone && attacker.IsFaceup() && attacker.IsAttack()
+                && attacker.IsCode(CardId.Knight) && attacker.CanDirectAttack && attacker.Attack > 0
+                && !DefaultCheckWhetherCardIsNegated(attacker) && Enemy.GetSpellCount() == 0
+                && Enemy.GetMonsterCount() == 1 && Enemy.GetFaceupMonsters().Any(ActivePhantom)) return true;
+            return base.OnSelectBattleDirectAttack(attacker, preselectedAnswer);
+        }
+
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
             if (attacker.IsCode(CardId.Knight) && attacker.CanDirectAttack && attacker.Attack >= Enemy.LifePoints)
