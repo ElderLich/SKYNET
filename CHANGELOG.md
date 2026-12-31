@@ -8,6 +8,7 @@
 
 ### 31 December 2026
 
+- **WindBot** · [Yummy](WindBot/Guides/DeckReference.md#yummy) uses known DEF after Cooky flips monsters face-down to order attacks and can set Assist and Surprise under Maxx “C” without giving away extra draws.
 - **WindBot** · [Raise Moon](WindBot/Guides/DeckReference.md#raisemoon) can draw with Cielo before Red Hypernova Dragon clears both Level 7 monsters. It also checks whether Red Zone can bring the attacker back before using Effect Veiler.
 
 ### 30 December 2026

@@ -254,6 +254,12 @@ executor commits its materials. Six stock openings have native evidence.
 The two Solfachord branches require a separate package. Going second
 against the Crimson King remains weak. Keep the existing Solo level.
 
+After Cooky★Yummy Way turns two opposing monsters face-down,
+Yummy can use their previously visible DEF to clear them with smaller
+attackers and save the largest direct hit for last. It checks which attackers can still attack after
+each battle. Under Maxx “C”, a spare Marshmao can let Yummy keep both
+Assist and Surprise ready without another Special Summon.
+
 ### Kairyu-Shin
 
 Use `Deck=Kairyu-Shin` to launch Umi Control. `Deck=Umi` remains a launch alias.
