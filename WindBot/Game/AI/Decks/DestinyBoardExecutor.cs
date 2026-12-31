@@ -78,6 +78,8 @@ namespace WindBot.Game.AI.Decks
             public const int MagicCylinder = 62279055; // Magic Cylinder
             public const int Swords = 72302403; // Swords of Revealing Light
             public const int Terraforming = 73628505; // Terraforming
+            public const int AltergeistProtocol = 27541563; // Altergeist Protocol
+            public const int Hexstia = 1508649; // Altergeist Hexstia
             public const int GhostrickMansion = 99795159; // Ghostrick Mansion
         }
 
@@ -309,6 +311,17 @@ namespace WindBot.Game.AI.Decks
                 && !TrapSuppressed() && !GraveLocked() && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
                 && !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.ImperialIronWall && !c.IsDisabled());
         }
+        private bool ProtocolProtectsHexstia()
+        {
+            // Check the destruction link being answered. An unresolved
+            // Protocol activation has no continuous protection yet.
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            return link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Hexstia)
+                && link.ActivateLocation == CardLocation.MonsterZone
+                && link.ActivateDescription == Util.GetStringId(CardId.Hexstia, 0)
+                && Enemy.GetSpells().Any(c => c.IsFaceup() && c.Id == CardId.AltergeistProtocol && !c.IsDisabled()
+                    && !Duel.CurrentChainInfo.Any(p => p.RelatedCard == c));
+        }
         private bool ShieldEffect()
         {
             // SelectEffectYn can omit the attack trigger's description. Check
@@ -326,7 +339,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.IsFacedown()) return (HasBoard || Bot.UnderAttack || Duel.LastChainPlayer == 1 || PrepareShield()) && Accept(-1);
             int effect = EffectIndex(Card.Id, ActivateDescription);
             if (effect == 2) return Accept(-1); // Mandatory End Phase maintenance.
-            if (effect == 1) return Duel.LastChainPlayer == 1 && Accept(-1);
+            if (effect == 1) return Duel.LastChainPlayer == 1 && !ProtocolProtectsHexstia() && Accept(-1);
             if (effect == 0)
             {
                 ClientCard attacker = Enemy.BattlingMonster;

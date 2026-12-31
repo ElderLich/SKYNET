@@ -6986,6 +6986,155 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void ShieldProtocol(bool standard)
+    {
+        const int protocol = 27541563, hexstia = 1508649, faker = 42790071, typhoon = 5318639;
+        Run("Shield keeps the Level 8 when Protocol makes Hexstia impossible to negate", () =>
+        {
+            foreach (string state in new[] { "active", "absent", "set", "disabled", "ours", "higher spell" })
+            {
+                var f = ShieldOpening();
+                f.Duel.Turn = 5;
+                f.Bot.LifePoints = 6000;
+                f.Duel.Fields[1].LifePoints = 4000;
+                f.AI.OnNewTurn();
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                var shield = f.Bot.SpellZone[0];
+                var guide = f.Add(Tour, CardLocation.Grave);
+                var revive = f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+                var attacker = f.Add(faker, CardLocation.MonsterZone, 1, 1);
+                var hex = f.Add(hexstia, CardLocation.MonsterZone, 1, 5);
+                Set(hex, "Attack", 2700);
+                if (state == "set") UnknownBackrow(f);
+                else if (state != "absent")
+                {
+                    var trap = f.Add(protocol, CardLocation.SpellZone, state == "ours" ? 0 : 1, 3);
+                    if (state == "disabled") Set(trap, "Disabled", 1);
+                }
+                var board = state == "higher spell" ? f.Add(Board, CardLocation.SpellZone) : null;
+                Require(f.AI.OnSelectChain(new[] { shield }, new[] { 0 }, new bool[1], 8) == 0,
+                    "Lost the Battle Start flip with " + state);
+                shield.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(shield, 0);
+                f.EndChain();
+                f.Bot.UnderAttack = true;
+                f.Duel.Fields[1].BattlingMonster = attacker;
+                Require(f.AI.OnSelectEffectYn(shield, -1), "Lost the offered direct attack response");
+                f.Announce(shield, 0);
+                Is(f.Select(HintMsg.Remove, revive, guide), guide, "Shield lost the cheap attack payment");
+                f.Move(guide, CardLocation.Removed);
+                f.Move(attacker, CardLocation.Grave);
+                Set(hex, "Attack", 1500);
+                f.Announce(hex, 0);
+                if (board != null)
+                {
+                    // A distinct higher destruction link can still be stopped.
+                    f.AppendChain(f.Add(typhoon, CardLocation.SpellZone, 1), 0);
+                    f.Target(board);
+                }
+                int reply = f.AI.OnSelectChain(new[] { shield }, new[] { Desc(Shield, 1) }, new bool[1], 0);
+                Require(reply == (state == "active" ? -1 : 0) && f.Queued == 0,
+                    "Wrong destruction counter with Protocol " + state);
+                Require(f.Bot.Banished.Single() == guide && f.Bot.Graveyard.Single() == revive,
+                    "Changed a payment before the actual removal prompt");
+                if (reply == 0)
+                {
+                    f.Announce(shield, 1);
+                    Is(f.Select(HintMsg.Remove, revive), revive, "Lost the payable counter with " + state);
+                }
+            }
+        });
+        Run("Protocol protects neither unrelated removal nor a Hexstia chain after it leaves", () =>
+        {
+            var f = ShieldOpening();
+            var shield = f.Bot.SpellZone[0];
+            shield.Position = (int)CardPosition.FaceUpAttack;
+            var trap = f.Add(protocol, CardLocation.SpellZone, 1, 3);
+            var hex = f.Add(hexstia, CardLocation.MonsterZone, 1, 5);
+            var guide = f.Add(Tour, CardLocation.Grave);
+            var revive = f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+            // Decline one protected chain. A new chain should still be payable.
+            var first = f.Add(Board, CardLocation.SpellZone);
+            var linked = f.Add(faker, CardLocation.MonsterZone, 1, 1);
+            f.Chain(first, 0);
+            f.Move(linked, CardLocation.Grave);
+            f.Announce(hex, 0);
+            Require(f.AI.OnSelectChain(new[] { shield }, new[] { Desc(Shield, 1) }, new bool[1]) == -1
+                && f.Queued == 0, "Paid for a protected negate above Board");
+            f.EndChain(resolve: link =>
+            {
+                if (link != 2) return;
+                f.Duel.NegatedChainIndexList.Add(1);
+                f.Move(first, CardLocation.Grave);
+            });
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewPhase();
+            var duster = f.Add(18144506, CardLocation.SpellZone, 1);
+            f.Chain(duster, 0);
+            Require(f.AI.OnSelectChain(new[] { shield }, new[] { Desc(Shield, 1) }, new bool[1]) == 0,
+                "Protocol blocked an unrelated Harpie's Feather Duster counter");
+            f.Announce(shield, 1);
+            Is(f.Select(HintMsg.Remove, guide, revive), guide, "Lost payment for unrelated removal");
+            f.Move(guide, CardLocation.Removed);
+            f.EndChain(resolve: link =>
+            {
+                if (link == 2) f.Duel.NegatedChainIndexList.Add(1);
+            });
+            f.Move(duster, CardLocation.Grave);
+            f.Duel.Turn++;
+            f.Duel.Player = 0;
+            f.Duel.Phase = DuelPhase.Draw;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var spoof = f.Add(53936268, CardLocation.SpellZone, 1, 4);
+            f.Chain(spoof, Desc(spoof.Id, 0));
+            f.Move(trap, CardLocation.Deck);
+            f.EndChain();
+            var material = f.Add(faker, CardLocation.MonsterZone, 1, 1);
+            f.Chain(f.Add(Board, CardLocation.SpellZone), 0);
+            f.Move(material, CardLocation.Grave);
+            f.Announce(hex, 0);
+            Require(f.AI.OnSelectChain(new[] { shield }, new[] { Desc(Shield, 1) }, new bool[1]) == 0
+                && f.Queued == 0, "Applied departed Protocol or a stale turn limit to a fresh chain");
+            f.Announce(shield, 1);
+            Is(f.Select(HintMsg.Remove, revive), revive, "Lost the remaining unprotected payment");
+        });
+        Run("A Protocol flip still on the same chain cannot protect Hexstia yet", () =>
+        {
+            var f = ShieldOpening();
+            var shield = f.Bot.SpellZone[0];
+            shield.Position = (int)CardPosition.FaceUpAttack;
+            var revive = f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+            var hex = f.Add(hexstia, CardLocation.MonsterZone, 1, 5);
+            var material = f.Add(faker, CardLocation.MonsterZone, 1, 1);
+            f.Chain(f.Add(protocol, CardLocation.SpellZone, 1, 3), Desc(protocol, 0));
+            f.AppendChain(f.Add(Board, CardLocation.SpellZone), 0);
+            f.Move(material, CardLocation.Grave);
+            f.Announce(hex, 0);
+            Require(f.AI.OnSelectChain(new[] { shield }, new[] { Desc(Shield, 1) }, new bool[1]) == 0
+                && f.Queued == 0, "Credited unresolved Protocol with continuous protection");
+            f.Announce(shield, 1);
+            Is(f.Select(HintMsg.Remove, revive), revive, "Lost the payment before Protocol resolved");
+        });
+        Run("An independent resolved Protocol protects Hexstia during another Protocol flip", () =>
+        {
+            var f = ShieldOpening();
+            var shield = f.Bot.SpellZone[0];
+            shield.Position = (int)CardPosition.FaceUpAttack;
+            f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+            var hex = f.Add(hexstia, CardLocation.MonsterZone, 1, 5);
+            var linked = f.Add(faker, CardLocation.MonsterZone, 1, 1);
+            f.Add(protocol, CardLocation.SpellZone, 1, 2);
+            f.Chain(f.Add(protocol, CardLocation.SpellZone, 1, 3), Desc(protocol, 0));
+            f.AppendChain(f.Add(Board, CardLocation.SpellZone), 0);
+            f.Move(linked, CardLocation.Grave);
+            f.Announce(hex, 0);
+            Require(f.AI.OnSelectChain(new[] { shield }, new[] { Desc(Shield, 1) }, new bool[1]) == -1
+                && f.Queued == 0, "Ignored an already resolved Protocol");
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -7052,6 +7201,7 @@ internal static class DestinyBoardChecks
         ShieldForDirectAttack(standard);
         ShieldTrigger(standard);
         ShieldLethal(standard);
+        ShieldProtocol(standard);
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },
