@@ -2041,6 +2041,64 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void BaronneRevival()
+    {
+        const int Baronne = 84815190;
+        foreach (string state in new[] { "destroy", "disabled", "unknown", "Crossout", "revive", "reset" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            var copies = SwordsoulFollowup(true, reverse);
+            var enemy = _duel.Fields[1];
+            if (state == "Crossout" || state == "reset")
+            {
+                CrossoutCalled();
+                EnemyToGrave(enemy.SpellZone[4], 65681983);
+                End();
+                while (state == "reset" && _duel.Turn < 5)
+                {
+                    ++_duel.Turn;
+                    _duel.Player = _duel.Turn % 2;
+                    _ai.OnNewTurn();
+                }
+            }
+
+            _duel.Phase = state == "destroy" ? DuelPhase.Main1 : DuelPhase.Standby;
+            _ai.OnNewPhase();
+            _duel.AddCard(CardLocation.MonsterZone, Baronne, 1, 1, (int)CardPosition.FaceUpAttack);
+            var baronne = enemy.MonsterZone[1];
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(baronne, 1, null);
+            _duel.AddCard(CardLocation.Grave, MoYe, 1, -1, (int)CardPosition.FaceUpAttack);
+            var other = enemy.Graveyard.Last();
+            _duel.AddCard(CardLocation.Grave, MoYe, 1, -1, (int)CardPosition.FaceUpAttack);
+            var target = enemy.Graveyard.Last();
+            if (state == "unknown") ChainDescription(baronne, -1);
+            else Chain(baronne, state == "destroy" ? 0 : 2);
+            RecordTarget(state == "destroy" ? copies[0] : target);
+            int reply = _ai.OnSelectChain(copies, new int[2], new bool[2]);
+            if (state != "revive" && state != "reset")
+            {
+                Check(reply == -1 && !_ai.HaveSelectedCards(), "Hold Called against Baronne with " + state);
+                continue;
+            }
+
+            Check(reply >= 0 && reply < copies.Length, "Chain Called to Baronne's Standby revival with " + state);
+            ActivateCalled(copies[reply], target, reverse);
+            _duel.SolvingChainIndex = 2;
+            BanishFromGrave(target);
+            _ai.OnChainSolved(2);
+            _duel.SolvingChainIndex = 1;
+            _duel.RemoveCard(CardLocation.MonsterZone, baronne, 1, baronne.Sequence);
+            _duel.AddCard(CardLocation.Extra, baronne, 1, -1, (int)CardPosition.FaceDownDefence, 0);
+            _ai.OnMove(baronne, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Extra);
+            _ai.OnChainSolved(1);
+            End();
+            Send(copies[reply]);
+            Check(enemy.Banished.Contains(target) && enemy.Graveyard.Contains(other) &&
+                copies[1 - reply].IsFacedown() && !_ai.HaveSelectedCards(),
+                "Leave the other Mo Ye and spare Called after Baronne returns to the Extra Deck");
+        }
+    }
+
     private static void SummitRevival()
     {
         foreach (string state in new[] { "level", "disabled", "Crossout", "Taia", "reset" })
@@ -2646,8 +2704,8 @@ internal static class ChimeraChecks
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
             TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
-            DusterFollowup, LongyuanDiscard, SecondTaia, SummitRevival, MirrorAgainstChixiao, MoYeShuffle, BaxiaRevival,
-            MoYeAshPriority, DracoNormal, DracoRecovery
+            DusterFollowup, LongyuanDiscard, SecondTaia, SummitRevival, BaronneRevival, MirrorAgainstChixiao, MoYeShuffle,
+            BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
         })
         {
             try { test(); }

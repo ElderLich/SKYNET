@@ -57,6 +57,7 @@ namespace WindBot.Game.AI.Decks
             public const int Longyuan = 93490856; // Swordsoul Strategist Longyuan
             public const int SacredSummit = 93850690; // Swordsoul Sacred Summit
             public const int Baxia = 83755611; // Baxia, Brightness of the Yang Zing
+            public const int Baronne = 84815190; // Baronne de Fleur
             public const int Draco = 5041348; // Draco Berserker of the Tenyi
         }
 
@@ -206,12 +207,17 @@ namespace WindBot.Game.AI.Decks
                     return MatchingGraveMonster(link);
                 }
 
-                // Summit and Baxia both need the exact monster they targeted.
-                // Baxia can still destroy its other target.
+                // Remove the exact revival target. Baronne can still return to
+                // the Extra Deck and Baxia can still destroy its other target.
                 if (link.IsActivateCode(CardId.SacredSummit))
                 {
                     if (link.ActivateLocation != CardLocation.SpellZone ||
                         link.ActivateDescription != Util.GetStringId(CardId.SacredSummit, 0) || link.Targets.Count != 1) return null;
+                }
+                else if (link.IsActivateCode(CardId.Baronne))
+                {
+                    if (Duel.Phase != DuelPhase.Standby || link.ActivateLocation != CardLocation.MonsterZone ||
+                        link.ActivateDescription != Util.GetStringId(CardId.Baronne, 2) || link.Targets.Count != 1) return null;
                 }
                 else if (!link.IsActivateCode(CardId.Baxia) ||
                     link.ActivateLocation != CardLocation.MonsterZone || link.ActivateDescription != Util.GetStringId(CardId.Baxia, 1) ||
