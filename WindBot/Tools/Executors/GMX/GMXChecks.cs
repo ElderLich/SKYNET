@@ -5752,6 +5752,66 @@ internal static class GMXChecks
         WarriorTie, WarriorAlone, WarriorSpent, WarriorDisabled
     }
 
+    private enum ReportBurn
+    {
+        Live, Reverse, Exact, Above, Defense, Disabled, Absent, Spent, Reset, Pending, NoEquip, Comprex
+    }
+
+    private static void WaitForFullmetal(ReportBurn window)
+    {
+        // The previous turn's negate stopped Daneen. A fresh Fullmetal can
+        // now burn for 3000 before either set Report can use ALLOS.
+        var f = new Fixture(5, 1);
+        var boss = f.Add(window == ReportBurn.Comprex ? C.Comprex : C.Allos);
+        f.Observe(boss, attack: boss.Data.Attack + 400);
+        if (window == ReportBurn.Defense) boss.Position = (int)CardPosition.FaceUpDefence;
+        var left = f.Add(C.Report, L.SpellZone, 1);
+        var right = f.Add(C.Report, L.SpellZone, 2);
+        left.Position = right.Position = (int)CardPosition.FaceDownDefence;
+        f.Enemy(0, C.BystialDruiswurm);
+        var dragon = f.Enemy(2, C.Fullmetal);
+        if (window == ReportBurn.Absent) f.Move(dragon, L.Grave);
+        else if (window != ReportBurn.NoEquip)
+        {
+            f.Enemy(1, C.MaxMetalmorph, L.SpellZone).SetEquipTarget(dragon);
+            f.Observe(dragon, disabled: window == ReportBurn.Disabled, attack: 3800);
+        }
+        f.Bot.LifePoints = window == ReportBurn.Exact ? 3000 : window == ReportBurn.Above ? 3001 :
+            window == ReportBurn.Comprex ? 3500 : 2500;
+        if (window == ReportBurn.Spent || window == ReportBurn.Pending || window == ReportBurn.Reset)
+        {
+            var maxx = f.Enemy(0, 23434538, L.Hand);
+            f.Link(maxx);
+            f.Move(maxx, L.Grave);
+            var ash = f.Add(C.AshBlossomJoyousSpring, L.Hand);
+            f.Link(ash);
+            f.Move(ash, L.Grave);
+            if (window == ReportBurn.Pending) f.Link(dragon, 1);
+            else
+            {
+                f.Resolve(dragon, 1);
+                f.Duel.NegatedChainIndexList.Add(2);
+                f.AI.OnChainSolved(3);
+                f.Duel.SolvingChainIndex = 2;
+                f.AI.OnChainSolved(2);
+                f.Duel.SolvingChainIndex = 1;
+                f.End();
+                if (window == ReportBurn.Reset)
+                {
+                    f.Turn(6, 0);
+                    f.Turn(7, 1);
+                }
+            }
+        }
+        f.Duel.Phase = DuelPhase.Draw;
+        var offers = window == ReportBurn.Reverse ? new[] { left, right } : new[] { right, left };
+        int use = f.AI.OnSelectChain(offers, offers.Select(c => f.Desc(c, 0)).ToArray(), new[] { false, false }, 0);
+        bool wait = window == ReportBurn.Live || window == ReportBurn.Reverse || window == ReportBurn.Exact ||
+            window == ReportBurn.Reset || window == ReportBurn.NoEquip || window == ReportBurn.Comprex;
+        Check((wait ? use == -1 : use == 0) && !f.AI.HaveSelectedCards(),
+            "Wait on Report only when a fresh Fullmetal can burn for lethal, window " + window);
+    }
+
     private static void RefuseFullmetalBurn(FullmetalBurn window)
     {
         var f = new Fixture(5, 1);
@@ -7182,6 +7242,8 @@ internal static class GMXChecks
             DefendAfterStardust(window);
         foreach (MetalCover window in Enum.GetValues(typeof(MetalCover)))
             CoverAfterFullmetal(window);
+        foreach (ReportBurn window in Enum.GetValues(typeof(ReportBurn)))
+            WaitForFullmetal(window);
         foreach (FullmetalBurn window in Enum.GetValues(typeof(FullmetalBurn)))
             RefuseFullmetalBurn(window);
         foreach (HandReportWindow window in Enum.GetValues(typeof(HandReportWindow)))

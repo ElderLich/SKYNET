@@ -1468,6 +1468,16 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave) return DefaultCheckWhetherBotCanSearch();
             if (Card.Location == CardLocation.SpellZone && Card.IsFacedown() && !reportActivated && IdleMain() &&
                 !DefaultCheckWhetherSpellActivateWillBeNegated(Card) && CoverPartnerWithReport()) return true;
+            // A fresh Fullmetal can negate Report before the Fusion removes
+            // our attacker. The burn uses base ATK, not Daneen's bonus.
+            if (Duel.Player == 1 && !fullmetalSpent && Card.Location == CardLocation.SpellZone &&
+                Bot.GetFaceupMonsters().Any(c => c.IsAttack() && c.Data != null &&
+                    (c.BaseAttack > 0 ? c.BaseAttack : c.Data.Attack) >= Bot.LifePoints) &&
+                Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Fullmetal) && !DefaultCheckWhetherCardIsNegated(c)) &&
+                !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) &&
+                !Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Fullmetal) &&
+                    link.ActivateLocation == CardLocation.MonsterZone &&
+                    link.ActivateDescription == Util.GetStringId(CardId.Fullmetal, 1))) return false;
             if (DefaultOnBecomeTarget()) return true;
             if (miscBanishUsed && raptorSearchUsed && Bot.GetMonsterCount() == 2 && Hand(CardId.Misc) &&
                 Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Raptor) && c.IsAttack() && !c.Attacked &&
