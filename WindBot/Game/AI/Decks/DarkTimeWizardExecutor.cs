@@ -139,6 +139,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Panther, () => _rolledPanther && Ready() && RecoverKnightWithPanther());
             AddExecutor(ExecutorType.Summon, CardId.Rocket, NormalRocketBeforeWizard);
             AddExecutor(ExecutorType.Summon, CardId.Panther, PantherBeforeWizard);
+            AddExecutor(ExecutorType.MonsterSet, CardId.Wizard, SetWizardAgainstGuardian);
             AddExecutor(ExecutorType.Summon, CardId.Wizard, () => !Field(CardId.Wizard) && Observe().TryWizard(true));
             AddExecutor(ExecutorType.Activate, CardId.Dark, UseDark);
             AddExecutor(ExecutorType.Activate, CardId.Instant, () => Ready() && Bot.HasInExtra(CardId.Tomorrow)
@@ -1139,6 +1140,29 @@ namespace WindBot.Game.AI.Decks
                 && Observe().TryTomorrow(true);
         }
 
+        private bool SetWizardAgainstGuardian()
+        {
+            // With no other play to draw Guardian's negate, keep Wizard as a blocker.
+            var main = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.CurrentChain.Count != 0
+                || _normalUsed || _guardianNegateUsed || Bot.GetFieldCount() != 0
+                || Card.Controller != 0 || Card.Location != CardLocation.Hand || !Bot.Hand.Contains(Card)
+                || main.SummonableCards.Count != 1 || main.SummonableCards[0] != Card
+                || main.MonsterSetableCards.Count != 1 || main.MonsterSetableCards[0] != Card
+                || main.ActivableCards.Count != 0 || main.SpecialSummonableCards.Count != 0
+                || main.SpellSetableCards.Count != 0 || main.ReposableCards.Count != 0) return false;
+
+            return EnemyHasFaceupLo() && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack > Card.Attack
+                && c.IsCode((int)Enums.Floodgate.SkullGuardianProtectorOfTheVoicelessVoice)
+                && !DefaultCheckWhetherCardIsNegated(c)) && Observe().TryWizard(true);
+        }
+
+        private bool EnemyHasFaceupLo(ClientCard except = null)
+        {
+            return Enemy.MonsterZone.Concat(Enemy.SpellZone).Any(lo => lo != null && lo != except
+                && lo.IsFaceup() && lo.CurrentCode == _CardId.LoThePrayersOfTheVoicelessVoice);
+        }
+
         private bool BarrierProtects(ClientCard ritual)
         {
             return ritual.HasType(CardType.Ritual) && ritual.HasAttribute(CardAttribute.Light) && BarrierWithLo(ritual);
@@ -1148,8 +1172,7 @@ namespace WindBot.Game.AI.Decks
         {
             return Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled()
                     && c.IsCode(_CardId.BarrierOfTheVoicelessVoice))
-                && Enemy.MonsterZone.Concat(Enemy.SpellZone).Any(lo => lo != null && lo != ritual
-                    && lo.IsFaceup() && lo.CurrentCode == _CardId.LoThePrayersOfTheVoicelessVoice);
+                && EnemyHasFaceupLo(ritual);
         }
 
         private IList<ClientCard> RocketBattleTarget(IList<ClientCard> reducible, ClientCard threat)

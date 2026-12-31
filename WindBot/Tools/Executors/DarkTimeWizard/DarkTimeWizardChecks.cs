@@ -150,6 +150,104 @@ internal sealed class DarkTimeWizardChecks
         Check(!_ai.OnSelectEffectYn(wizard, Wizard * 16), "negated Wizard declines activation");
     }
 
+    private enum WizardGuardian
+    {
+        Fresh, Reversed, SearchOnly, Spent, NextTurn, NoLo, LoSpell, NoBarrier, Disabled, Defence,
+        NoSet, OtherNormal, OtherSet, Backrow, OwnBody, Main2, JustSafe, Unsafe, Alone, EqualAttack
+    }
+
+    private void WizardIntoGuardian(WizardGuardian line)
+    {
+        // d21 #108. Wizard is the only normal summon or monster set. Red-Eyes has no tribute.
+        const int guardian = 10774240;
+        _duel.Turn = 4;
+        _duel.Phase = line == WizardGuardian.Main2 ? DuelPhase.Main2 : DuelPhase.Main1;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Bot.LifePoints = line == WizardGuardian.Unsafe ? 250 : line == WizardGuardian.JustSafe ? 251 : 6900;
+        Enemy.LifePoints = 7600;
+        if (line != WizardGuardian.Reversed && line != WizardGuardian.Alone) Place(RedEyes, CardLocation.Hand);
+        var wizard = Place(Wizard, CardLocation.Hand, Bot.Hand.Count);
+        if (line == WizardGuardian.Reversed) Place(RedEyes, CardLocation.Hand, 1);
+        var lo = Place(25801745, CardLocation.MonsterZone, 1, 1);
+        lo.Position = (int)CardPosition.FaceUpDefence;
+        var boss = Place(guardian, CardLocation.MonsterZone, line == WizardGuardian.Reversed ? 3 : 2, 1);
+        Place(4810828, CardLocation.MonsterZone, line == WizardGuardian.Reversed ? 2 : 3, 1);
+        Place(39114494, CardLocation.SpellZone, 1, 1);
+        if (line != WizardGuardian.NoBarrier) Place(98477480, CardLocation.SpellZone, 2, 1);
+        Set(boss, "Attack", 4100);
+        if (line == WizardGuardian.Disabled)
+        {
+            Set(boss, "Disabled", 1);
+            Set(boss, "Attack", 2050);
+        }
+        if (line == WizardGuardian.EqualAttack) Set(boss, "Attack", wizard.Attack);
+        if (line == WizardGuardian.Defence) boss.Position = (int)CardPosition.FaceUpDefence;
+        if (line == WizardGuardian.NoLo) Move958(lo, CardLocation.Grave);
+        if (line == WizardGuardian.LoSpell)
+        {
+            Move958(lo, CardLocation.SpellZone, 3);
+            lo.Position = (int)CardPosition.FaceUpAttack;
+        }
+        if (line == WizardGuardian.SearchOnly)
+        {
+            Chain(boss, guardian * 16);
+            End();
+        }
+        if (line == WizardGuardian.Spent || line == WizardGuardian.NextTurn)
+        {
+            var duster = Place(Duster, CardLocation.Hand, Bot.Hand.Count);
+            var first = RocketMenu(new[] { duster }, wizard);
+            var choice = _ai.OnSelectIdleCmd(first);
+            Check(choice.Action == MainPhaseAction.MainAction.Activate && first.ActivableCards[choice.Index] == duster,
+                "try Duster before committing Wizard");
+            Move958(duster, CardLocation.SpellZone, 2);
+            duster.Position = (int)CardPosition.FaceUpAttack;
+            Chain(duster);
+            Chain(boss, guardian * 16 + 1);
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+            Move958(duster, CardLocation.Grave);
+            if (line == WizardGuardian.NextTurn)
+            {
+                _duel.Turn += 2;
+                _ai.OnNewTurn();
+                _ai.OnNewPhase();
+            }
+        }
+        if (line == WizardGuardian.OtherSet) Place(Box, CardLocation.Hand, Bot.Hand.Count);
+        if (line == WizardGuardian.Backrow) Covered(Box, 3);
+        if (line == WizardGuardian.OwnBody) Place(Rocket, CardLocation.MonsterZone, 1);
+        var normals = line == WizardGuardian.OtherNormal
+            ? new[] { Place(14558127, CardLocation.Hand, Bot.Hand.Count), wizard } : new[] { wizard };
+        var main = RocketMenu(new ClientCard[0], normals);
+        main.CanBattlePhase = _duel.Phase == DuelPhase.Main1;
+        if (line == WizardGuardian.NoSet) main.MonsterSetableCards.Clear();
+        var action = _ai.OnSelectIdleCmd(main);
+        bool cover = line == WizardGuardian.Fresh || line == WizardGuardian.Reversed || line == WizardGuardian.SearchOnly
+            || line == WizardGuardian.NextTurn || line == WizardGuardian.LoSpell || line == WizardGuardian.NoBarrier
+            || line == WizardGuardian.JustSafe || line == WizardGuardian.Alone;
+        Check(!_ai.HaveSelectedCards() && !_ai.HaveSelectedPosition()
+            && (cover ? action.Action == MainPhaseAction.MainAction.SetMonster && main.MonsterSetableCards[action.Index] == wizard
+                : line == WizardGuardian.Unsafe ? action.Action == MainPhaseAction.MainAction.ToEndPhase
+                : action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index] == wizard),
+            "d21 #108 set Wizard only against a live Guardian without another play under " + line);
+        if (line == WizardGuardian.Fresh)
+        {
+            Move958(wizard, CardLocation.MonsterZone, 2);
+            wizard.Position = (int)CardPosition.FaceDownDefence;
+            Check(_ai.OnSelectIdleCmd(RocketMenu(new ClientCard[0])).Action == MainPhaseAction.MainAction.ToEndPhase
+                && Bot.Hand.Single().IsCode(RedEyes) && !_ai.HaveSelectedCards(), "end behind the set Wizard with Red-Eyes in hand");
+        }
+        if (line != WizardGuardian.Spent) return;
+        Move958(wizard, CardLocation.MonsterZone, 2);
+        NormalSummon(wizard);
+        main = RocketMenu(new[] { wizard });
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == wizard
+            && !_ai.HaveSelectedCards(), "take Wizard's ignition after Guardian spent its negate on Duster");
+    }
+
     private void DeploymentLine()
     {
         var deployment = Place(Deployment, CardLocation.Hand);
@@ -9228,6 +9326,8 @@ internal sealed class DarkTimeWizardChecks
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null),
             "all deck printings resolve in the selected database");
         new DarkTimeWizardChecks().OriginalWizard();
+        foreach (WizardGuardian line in Enum.GetValues(typeof(WizardGuardian)))
+            new DarkTimeWizardChecks().WizardIntoGuardian(line);
         new DarkTimeWizardChecks().DeploymentLine();
         new DarkTimeWizardChecks().TomorrowRisk();
         foreach (StoppedRocket line in Enum.GetValues(typeof(StoppedRocket)))
