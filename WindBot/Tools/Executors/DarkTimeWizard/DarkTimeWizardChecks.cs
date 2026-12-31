@@ -5020,6 +5020,73 @@ internal sealed class DarkTimeWizardChecks
             "keep Fisherman through the remaining sets and end before the forced attack");
     }
 
+    private enum PhantomAttack
+    {
+        Native, Reversed, PreferAttack, PreferDefence, DefenceTie,
+        NoPain, DisabledPain, CoveredPain, Optional, OnlyAttack, OnlyDefence,
+        DisabledAttack, DisabledDefence, BothAttack, HigherDefence, AttackTie, Piercing, NoPreference
+    }
+
+    private void AttackUnderPain(PhantomAttack line)
+    {
+        // twin43 #32. Hint 549 identifies the two copies by their opposing monster slots.
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var fisherman = Place(Fisherman, CardLocation.MonsterZone, 2);
+        Set(fisherman, "Attack", 6450);
+        Set(fisherman, "Defense", 6200);
+        Covered(Box, 1);
+        Covered(Box, 2);
+        Covered(24224830, 3);
+        Place(Dice, CardLocation.Grave);
+        Place(Dice, CardLocation.Grave, 1);
+        var defence = Place(80453041, CardLocation.MonsterZone, 1, 1);
+        var attack = Place(80453041, CardLocation.MonsterZone, 2, 1);
+        if (line != PhantomAttack.BothAttack) defence.Position = (int)CardPosition.FaceUpDefence;
+        if (line == PhantomAttack.DisabledAttack) Set(attack, "Disabled", 1);
+        if (line == PhantomAttack.DisabledDefence) Set(defence, "Disabled", 1);
+        if (line == PhantomAttack.DefenceTie) Set(defence, "Defense", fisherman.Attack);
+        if (line == PhantomAttack.HigherDefence) Set(defence, "Defense", fisherman.Attack + 1);
+        if (line == PhantomAttack.AttackTie) Set(attack, "Attack", fisherman.Attack);
+        if (line != PhantomAttack.NoPain)
+        {
+            var pain = Place(65261141, CardLocation.SpellZone, 2, 1);
+            pain.Position = (int)(line == PhantomAttack.CoveredPain ? CardPosition.FaceDown : CardPosition.FaceUp);
+            if (line == PhantomAttack.DisabledPain) Set(pain, "Disabled", 1);
+        }
+
+        if (line == PhantomAttack.Piercing)
+        {
+            Place(61127349, CardLocation.SpellZone, 0, 1).SetEquipTarget(fisherman); // Big Bang Shot
+            Set(fisherman, "Attack", 6850);
+        }
+        var offered = line == PhantomAttack.Reversed ? new[] { attack, defence } : new[] { defence, attack };
+        if (line == PhantomAttack.OnlyAttack) offered = new[] { attack };
+        if (line == PhantomAttack.OnlyDefence) offered = new[] { defence };
+        if (line == PhantomAttack.NoPreference)
+        {
+            Check(_ai.Executor.OnSelectLegalAttackTarget(fisherman, null, offered, false) == null,
+                "do not replace a missing preferred defender under Pain");
+            return;
+        }
+        if (line == PhantomAttack.Native)
+        {
+            var battle = _duel.BattlePhase = new BattlePhase();
+            battle.AttackableCards.Add(fisherman);
+            var action = _ai.OnSelectBattleCmd(battle);
+            Check(action.Action == BattlePhaseAction.BattleAction.Attack && action.Index == 0,
+                "declare the required attack with Fisherman before the legal target prompt");
+        }
+        else
+            _ai.Attack(fisherman, line == PhantomAttack.PreferDefence ? defence : attack);
+
+        var picked = _ai.OnSelectCard(offered, 1, 1, HintMsg.AttackTarget, line == PhantomAttack.Optional);
+        bool safe = line == PhantomAttack.Native || line == PhantomAttack.Reversed || line == PhantomAttack.PreferAttack
+            || line == PhantomAttack.PreferDefence || line == PhantomAttack.DefenceTie || line == PhantomAttack.OnlyDefence;
+        Check(picked.Count == 1 && picked[0] == (safe ? defence : attack),
+            "respect the legal Phantom offer and choose slot " + (safe ? 1 : 2) + " under " + line);
+    }
+
     private void BattleFishermanTarget(bool knight, bool reverse)
     {
         // double37 #124 and double36 #106. Exceed and Rocket are active.
@@ -5660,6 +5727,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().DiceBesideRocket(true);
         foreach (DicePressure line in Enum.GetValues(typeof(DicePressure)))
             new DarkTimeWizardChecks().DiceUnderPain(line);
+        foreach (PhantomAttack line in Enum.GetValues(typeof(PhantomAttack)))
+            new DarkTimeWizardChecks().AttackUnderPain(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

@@ -746,16 +746,26 @@ namespace WindBot.Game.AI.Decks
             }
         }
 
+        private bool EnemyPain()
+        {
+            return Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.NightmarePain));
+        }
+
+        private static bool ActivePhantom(ClientCard card)
+        {
+            return card != null && card.Controller == 1 && card.Location == CardLocation.MonsterZone
+                && card.IsFaceup() && !card.IsDisabled() && card.IsCode(CardId.PhantomOfYubel);
+        }
+
         private ClientCard ForcedPhantom()
         {
-            if (!Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.NightmarePain)))
-                return null;
+            if (!EnemyPain()) return null;
 
             // Pain restricts attacks to face-up Yubel monsters, even on a mixed field.
             var defenders = Enemy.GetFaceupMonsters().Where(c => c.HasSetcode(0x1a5)).ToList();
             if (defenders.Count != 1) return null;
             ClientCard phantom = defenders[0];
-            return phantom.IsCode(CardId.PhantomOfYubel) && phantom.IsAttack() && !phantom.IsDisabled() ? phantom : null;
+            return ActivePhantom(phantom) && phantom.IsAttack() ? phantom : null;
         }
 
         private bool ForcedFishermanAttack()
@@ -1112,6 +1122,22 @@ namespace WindBot.Game.AI.Decks
             if (attacker.IsCode(CardId.Knight) && attacker.CanDirectAttack && attacker.Attack >= Enemy.LifePoints)
                 return AI.Attack(attacker, null);
             return base.OnSelectAttackTarget(attacker, defenders);
+        }
+
+        public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker,
+            ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
+        {
+            // Neither Phantom dies. Our unequipped Dark Time Wizard attackers
+            // do not pierce, so the defense target avoids Pain's reflected damage.
+            if (Duel.Player != 0 || !InBattle() || cancelable || legalTargets.Count != 2
+                || attacker == null || attacker.Controller != 0 || attacker.Location != CardLocation.MonsterZone
+                || !attacker.IsFaceup() || !attacker.IsAttack() || !MentionsDark(attacker) || attacker.EquipCards.Count != 0
+                || !ActivePhantom(preferred) || !legalTargets.Contains(preferred) || !preferred.IsAttack()
+                || preferred.Attack >= attacker.Attack || !EnemyPain()) return null;
+
+            var safe = legalTargets.FirstOrDefault(c => c != preferred && ActivePhantom(c)
+                && c.IsDefense() && c.Defense <= attacker.Attack);
+            return safe == null ? null : new[] { safe };
         }
 
         private int[] Recruits()
