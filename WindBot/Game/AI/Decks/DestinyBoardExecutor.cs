@@ -1035,6 +1035,10 @@ namespace WindBot.Game.AI.Decks
                 && !Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled())
                 && pool.Any(c => c.Id == CardId.KaDiabound && c.IsAttack() && !c.Attacked && c.Attack > 0);
             if (id == CardId.Goddess) pool.AddRange(Enemy.GetMonsters().Where(c => c.IsFaceup() && c.Id != 0));
+            // With two bodies a Link-2 has just one possible pair. Check it
+            // directly, including every restriction used when comparing subsets.
+            if (pool.Count == 2 && LinkRating(id) == 2)
+                return ConsiderMaterials(extra, observed, pool, keepDamage, clearSwords, null);
             // At most 14 public field monsters, 16383 subsets. One deadline starts
             // before enumeration; no persistent worker/queue can outlive the offer.
             MaterialPlan best = null;
@@ -1043,29 +1047,35 @@ namespace WindBot.Game.AI.Decks
             {
                 var chosen = new List<ClientCard>();
                 for (int i = 0; i < pool.Count; i++) if ((mask & (1 << i)) != 0) chosen.Add(pool[i]);
-                if (!SuitableMaterials(id, chosen)) continue;
-                if (chosen.Count(c => c.Controller == 0) == 0) continue;
-                if (keepDamage && chosen.Where(c => c.IsAttack() && !c.Attacked)
-                    .Sum(c => Math.Max(0, c.Attack)) > extra.Data.Attack) continue;
-                if (!HasExtraDestination(id, chosen)) continue;
-                if (id == CardId.Muckraker && KeepSpentMuckrakerPair(extra, chosen)) continue;
-                if (id == CardId.Rage && !Bot.GetMonsters().Any(c => !chosen.Contains(c) && !IsLetter(c) && IsFiend(c))) continue;
-                if (id == CardId.Muckraker && !Bot.Graveyard.Concat(chosen).Any(c => c.Id != CardId.Muckraker && IsFiend(c)
-                    && (c.Id != CardId.Necrofear || c.ProcCompleted != 0))) continue;
-                // A speculative backrow probe is not worth our live recovery boss.
-                // Visible active backrow or an expendable pair still permits Phoenix.
-                if (id == CardId.Phoenix && chosen.Any(c => c.Id == CardId.Ruler && !c.IsDisabled())
-                    && !Used(CardId.Ruler, 1) && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.Id != 0 && c.Attack > 0)
-                    && !Enemy.GetSpells().Any(c => c.IsFaceup() && c.Id != 0 && !c.IsDisabled())) continue;
-                double score = SummonValue(id, observed, chosen) - chosen.Sum(c => MaterialCost(c));
-                if (clearSwords && chosen.Any(c => c.Id == CardId.KaDiabound && !_temporaryControl.Contains(c))
-                    && chosen.Any(_temporaryControl.Contains)) score += 200;
-                // Preserve the imminent Board win and don't turn all our attackers
-                // into a weaker body just because an Extra Deck summon is legal.
-                if (observed.Board && observed.Letters >= 2) score -= 20;
-                if (best == null || score > best.Score) best = new MaterialPlan(id, chosen, score);
+                best = ConsiderMaterials(extra, observed, chosen, keepDamage, clearSwords, best);
             }
-            return best != null && best.Score > 0 ? best : null;
+            return best;
+        }
+        private MaterialPlan ConsiderMaterials(ClientCard extra, Observation observed, List<ClientCard> chosen,
+            bool keepDamage, bool clearSwords, MaterialPlan best)
+        {
+            int id = extra.Id;
+            if (!SuitableMaterials(id, chosen)) return best;
+            if (chosen.Count(c => c.Controller == 0) == 0) return best;
+            if (keepDamage && chosen.Where(c => c.IsAttack() && !c.Attacked)
+                .Sum(c => Math.Max(0, c.Attack)) > extra.Data.Attack) return best;
+            if (!HasExtraDestination(id, chosen)) return best;
+            if (id == CardId.Muckraker && KeepSpentMuckrakerPair(extra, chosen)) return best;
+            if (id == CardId.Rage && !Bot.GetMonsters().Any(c => !chosen.Contains(c) && !IsLetter(c) && IsFiend(c))) return best;
+            if (id == CardId.Muckraker && !Bot.Graveyard.Concat(chosen).Any(c => c.Id != CardId.Muckraker && IsFiend(c)
+                && (c.Id != CardId.Necrofear || c.ProcCompleted != 0))) return best;
+            // A speculative backrow probe is not worth our live recovery boss.
+            // Visible active backrow or an expendable pair still permits Phoenix.
+            if (id == CardId.Phoenix && chosen.Any(c => c.Id == CardId.Ruler && !c.IsDisabled())
+                && !Used(CardId.Ruler, 1) && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.Id != 0 && c.Attack > 0)
+                && !Enemy.GetSpells().Any(c => c.IsFaceup() && c.Id != 0 && !c.IsDisabled())) return best;
+            double score = SummonValue(id, observed, chosen) - chosen.Sum(c => MaterialCost(c));
+            if (clearSwords && chosen.Any(c => c.Id == CardId.KaDiabound && !_temporaryControl.Contains(c))
+                && chosen.Any(_temporaryControl.Contains)) score += 200;
+            // Preserve the imminent Board win and don't turn all our attackers
+            // into a weaker body just because an Extra Deck summon is legal.
+            if (observed.Board && observed.Letters >= 2) score -= 20;
+            return score > 0 && (best == null || score > best.Score) ? new MaterialPlan(id, chosen, score) : best;
         }
         private bool ExtraSummon()
         {
@@ -1082,9 +1092,9 @@ namespace WindBot.Game.AI.Decks
             foreach (ClientCard offered in Duel.MainPhase.SpecialSummonableCards)
             {
                 if (offered == Card || !ExtraIds.Contains(offered.Id) || _failedExtraSummons.Contains(offered.Id)) continue;
+                if (watch.ElapsedMilliseconds >= 25) break;
                 MaterialPlan alternative = FindMaterialPlan(offered.Id, observed, watch);
                 if (alternative != null && alternative.Score > candidate.Score + 1) return false;
-                if (watch.ElapsedMilliseconds >= 25) break;
             }
             _pendingSummon = Card.Id;
             _materials.Clear();

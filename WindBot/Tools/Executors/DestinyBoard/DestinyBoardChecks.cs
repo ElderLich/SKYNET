@@ -5465,6 +5465,60 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void FixedPairDeadline()
+    {
+        // Run after the ordinary dispatcher checks. Stop the clock at the
+        // deadline so host speed cannot affect which masks are admitted.
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < 25) System.Threading.Thread.Sleep(1);
+        watch.Stop();
+        var capture = ExecutorClass.GetMethod("Capture", Flags);
+        var find = ExecutorClass.GetMethod("FindMaterialPlan", Flags);
+        Func<Fixture, int, object> plan = (f, id) =>
+            find.Invoke(f.Executor, new object[] { id, capture.Invoke(f.Executor, null), watch });
+
+        Run("An expired clock still permits the only useful Phoenix pair beside a message", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                MessageMonster(f.Add(LetterI, CardLocation.MonsterZone));
+                f.Add(Board, CardLocation.SpellZone);
+                var first = f.Add(reverse ? Doomdog : Tour, CardLocation.MonsterZone);
+                var second = f.Add(reverse ? Tour : Doomdog, CardLocation.MonsterZone);
+                f.Add(Pot, CardLocation.SpellZone, 1);
+                f.Add(Rhino, CardLocation.Hand);
+                var result = plan(f, Phoenix);
+                Require(result != null, "Lost the sole Phoenix pair on entry");
+                var cards = (IList<ClientCard>)result.GetType().GetField("Cards", Flags).GetValue(result);
+                Require(cards.Count == 2 && cards.Contains(first) && cards.Contains(second) && f.Queued == 0,
+                    "The fixed pair consumed the letter or queued an unrequested selection");
+                Require(plan(f, Cherubini) != null && plan(f, Darius) == null,
+                    "The available Level 3 pair should bypass enumeration only for the Link summon");
+            }
+        });
+        Run("The fixed pair respects the search deadline, legality, value and Ruler protection", () =>
+        {
+            foreach (string state in new[] { "three bodies", "same name", "no backrow", "no discard",
+                "blocked zone", "protected Ruler", "visible floodgate" })
+            {
+                var f = new Fixture();
+                bool ruler = state == "protected Ruler" || state == "visible floodgate";
+                f.Add(Tour, CardLocation.MonsterZone);
+                f.Add(ruler ? Ruler : state == "same name" ? Tour : Doomdog, CardLocation.MonsterZone);
+                if (state == "three bodies") f.Add(Rhino, CardLocation.MonsterZone);
+                if (state == "blocked zone")
+                    f.Add(Darius, CardLocation.MonsterZone, 0, 5).Position = (int)CardPosition.FaceDownDefence;
+                if (state != "no discard") f.Add(Rhino, CardLocation.Hand);
+                if (ruler) f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                if (state == "visible floodgate") f.Add(30241314, CardLocation.SpellZone, 1);
+                else if (state != "no backrow") UnknownBackrow(f);
+                Require((plan(f, Phoenix) != null) == (state == "visible floodgate"),
+                    "Unexpected expired Phoenix decision with " + state);
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -5520,6 +5574,7 @@ internal static class DestinyBoardChecks
             SpentMuckraker();
             ZorcDiscard();
         }
+        FixedPairDeadline();
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },
