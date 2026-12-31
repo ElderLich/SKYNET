@@ -1992,6 +1992,76 @@ internal static class PumpkingDeltaChecks
             valley ? "hold Delta under Necrovalley" : "recover Delta on the next turn after an opposing retrieval");
     }
 
+    private enum SpiritWindow
+    {
+        Fresh, Reverse, Last, Disabled, Varudras, Mortal, Forced
+    }
+
+    private static void AfterSpiritReplay(SpiritWindow window)
+    {
+        Start();
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        var legion = Put(Legion, M, 0);
+        var other = window == SpiritWindow.Last ? null : Put(window == SpiritWindow.Varudras
+            ? CardId.Varudras : CardId.EldlichTheMadGoldenLord, M, 2);
+        if (window == SpiritWindow.Varudras)
+            other.RawOverlays.AddRange(new[] { Eldlich, CardId.EldlichTheMadGoldenLord });
+        bool replay = window == SpiritWindow.Fresh || window == SpiritWindow.Reverse || window == SpiritWindow.Last;
+        var lord = replay ? Put(Eldlich, M, 4) : null;
+        if (replay)
+        {
+            var start = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+            foreach (var card in new[] { legion, other, lord }.Where(c => c != null))
+            {
+                card.ActionIndex[1] = start.AttackableCards.Count;
+                card.CanDirectAttack = true;
+                start.AttackableCards.Add(card);
+            }
+            var first = ai.OnSelectBattleCmd(start);
+            Check(first.Action == BattlePhaseAction.BattleAction.Attack && first.Index == lord.ActionIndex[1],
+                "start with the offered direct Lord attack");
+            bot.BattlingMonster = lord;
+        }
+        var spirit = Put(90829280, M, 2, 1);
+        if (replay)
+        {
+            Check(ai.OnSelectBattleReplay() && Select(HintMsg.AttackTarget, 1, 1, spirit).Single() == spirit,
+                "keep the first replay separate from the next battle command");
+            bot.BattlingMonster = null;
+            lord.Attacked = true;
+            lord.CanDirectAttack = false;
+        }
+        if (window == SpiritWindow.Disabled)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(spirit, 1);
+        var mortal = window == SpiritWindow.Mortal ? Put(15025844, M, 3, 1) : null;
+        var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = window != SpiritWindow.Forced };
+        var offered = window == SpiritWindow.Last ? new[] { legion }
+            : window == SpiritWindow.Reverse ? new[] { other, legion } : new[] { legion, other };
+        foreach (var card in offered)
+        {
+            card.ActionIndex[1] = battle.AttackableCards.Count;
+            card.CanDirectAttack = false;
+            battle.AttackableCards.Add(card);
+        }
+        var action = ai.OnSelectBattleCmd(battle);
+        if (replay)
+        {
+            Check(action.Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+                "skip fresh attacks into lone live Spirit after replay");
+            return;
+        }
+        Check(action.Action == BattlePhaseAction.BattleAction.Attack
+            && offered.Any(c => c.ActionIndex[1] == action.Index), "keep the attack in " + window);
+        if (window == SpiritWindow.Varudras)
+            Check(action.Index == other.ActionIndex[1], "keep Varudras's damage-step destruction");
+        if (mortal != null)
+            Check(Select(HintMsg.AttackTarget, 1, 1, spirit, mortal).Single() == mortal,
+                "keep a damage-dealing target when offered beside Spirit");
+    }
+
     private static void BattleOrder()
     {
         Start();
@@ -4178,6 +4248,8 @@ internal static class PumpkingDeltaChecks
         DirectAttackCall(Necrovalley, 0);
         DirectAttackCall(Necrovalley, 1, true);
         BattleOrder();
+        foreach (SpiritWindow window in Enum.GetValues(typeof(SpiritWindow)))
+            AfterSpiritReplay(window);
         Console.WriteLine(ok+" assertions passed");
     }
 }

@@ -11483,6 +11483,18 @@ namespace WindBot.Game.AI.Decks
         {
             if (Enemy.LifePoints <= 0)
                 return null;
+            // Only a new Battle command reaches this hook. The replay itself
+            // uses OnSelectAttackTarget. Neither of these attackers can gain
+            // damage or a destruction trigger from battling a live Spirit.
+            var menu = Duel.BattlePhase;
+            if (Duel.Player == 0 && Bot.BattlingMonster == null && Duel.CurrentChain.Count == 0
+                && menu != null && menu.CanMainPhaseTwo && attackers.Count != 0
+                && attackers.Count == menu.AttackableCards.Count && defenders.Count == 1
+                && defenders[0].IsFaceup() && defenders[0].IsAttack() && defenders[0].IsCode(90829280)
+                && !defenders[0].IsDisabled() && !IsCardEffectNegated(defenders[0])
+                && attackers.All(c => menu.AttackableCards.Contains(c) && c.IsCode(Legion, Mad)
+                    && !c.CanDirectAttack && c.EquipCards.Count == 0))
+                return AI.ToMainPhase2();
             foreach (var attacker in attackers.Where(c => !c.Attacked && c.Attack > 0
                 && CanAttackAfterUni(c)).OrderByDescending(c => c.Attack))
             {
