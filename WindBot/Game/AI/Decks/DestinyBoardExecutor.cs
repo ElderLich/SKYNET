@@ -1032,6 +1032,29 @@ namespace WindBot.Game.AI.Decks
                 || Bot.GetMonsters().Any(c => c.Id == (int)Enums.Floodgate.Jinzo && c.IsFaceup() && !c.IsDisabled())) return false;
             return !MuckrakerOpensSummon(pair, lostAttack);
         }
+        private bool KeepOpeningRage(List<ClientCard> pair)
+        {
+            // Rage can destroy Ruler to negate the opponent's next Special
+            // Summoned monster and trigger Ruler's recovery and control change.
+            if (Duel.Player != 0 || Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1 || Enemy.GetFieldCount() != 0
+                || Bot.GetMonsterCount() != 2 || !pair.Any(c => c.Id == CardId.Rage) || !pair.Any(c => c.Id == CardId.Ruler)
+                || Used(CardId.Rage, 0) || !CanReturnRuler() || SkillDrainActive()
+                || pair.Any(c => c.Owner == 1 || _temporaryControl.Contains(c) || DefaultCheckWhetherCardIsNegated(c)
+                    || DefaultCheckWhetherBotWillBeBanished(c))) return false;
+
+            // Muckraker would bring back the same Ruler. Its discard cannot
+            // recycle Wave while Board needs all four remaining message zones.
+            ClientCard board = Bot.GetSpells().Concat(Bot.Hand).FirstOrDefault(c => c.Id == CardId.Board);
+            ClientCard camo = Bot.Hand.FirstOrDefault(c => c.Id == CardId.ShadowCamouflage);
+            if (board == null || camo == null || HasHand(CardId.Sanctuary) || CanSetSupport()
+                || Bot.GetSpells().Any(c => c != board || !c.IsFacedown())
+                || !Used(CardId.KaDiabound, 1) || !Used(CardId.SpiralWave, 0)
+                || !Bot.Banished.Any(c => c.Id == CardId.SpiralWave && RecyclableTrap(c))) return false;
+            double cost = DiscardScore(camo);
+            return !Bot.Hand.Any(c => c != camo && DiscardScore(c) <= cost)
+                && !Bot.Graveyard.Any(c => (c.Id == CardId.Malice || c.Id == CardId.Banishment) && !Used(c.Id, 1))
+                && !MuckrakerOpensSummon(pair, 0);
+        }
         private bool CanRefreshZorc(Observation observed, List<ClientCard> pair, double materialCost)
         {
             // The Link materials will reach the empty Fiend pool before
@@ -1123,7 +1146,7 @@ namespace WindBot.Game.AI.Decks
             if (keepDamage && chosen.Where(c => c.IsAttack() && !c.Attacked)
                 .Sum(c => Math.Max(0, c.Attack)) > extra.Data.Attack) return best;
             if (!HasExtraDestination(id, chosen)) return best;
-            if (id == CardId.Muckraker && KeepSpentMuckrakerPair(extra, chosen)) return best;
+            if (id == CardId.Muckraker && (KeepSpentMuckrakerPair(extra, chosen) || KeepOpeningRage(chosen))) return best;
             if (id == CardId.Rage && !Bot.GetMonsters().Any(c => !chosen.Contains(c) && !IsLetter(c) && IsFiend(c))) return best;
             if (id == CardId.Muckraker && !Bot.Graveyard.Concat(chosen).Any(c => c.Id != CardId.Muckraker && IsFiend(c)
                 && (c.Id != CardId.Necrofear || c.ProcCompleted != 0))) return best;

@@ -6384,6 +6384,229 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture OpeningRage(bool spendSearch = true, bool spendWave = true, bool spendRhino = true)
+    {
+        var f = new Fixture();
+        f.Bot.LifePoints = f.Duel.Fields[1].LifePoints = 8000;
+        f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        f.Add(Pot, CardLocation.Grave);
+        var ka = f.Add(Ka, CardLocation.Grave);
+        var wave = f.Add(Wave, CardLocation.Grave);
+        f.Add(Charity, CardLocation.Grave);
+        if (spendWave)
+        {
+            StartWave(f, wave, ka);
+            f.EndChain(resolve: link => f.Move(ka, CardLocation.MonsterZone));
+        }
+        else
+        {
+            f.Move(wave, CardLocation.Removed);
+            f.Move(ka, CardLocation.MonsterZone);
+        }
+        if (spendSearch)
+        {
+            Require(f.Activate(ka, 1), "Could not spend the Ka search");
+            f.EndChain(resolve: link =>
+            {
+                var camo = Card(Camouflage, CardLocation.Deck);
+                Is(f.Select(HintMsg.AddToHand, camo), camo, "Ka lost Camouflage");
+                f.Move(camo, CardLocation.Hand);
+            });
+        }
+        else f.Add(Camouflage, CardLocation.Hand);
+        var rhino = f.Add(Rhino, CardLocation.Grave);
+        f.Add(Mastery, CardLocation.Grave);
+        if (spendRhino)
+        {
+            Require(f.Activate(rhino, 0), "Could not spend the earlier Rhino");
+            f.EndChain();
+        }
+        f.Add(Reborn, CardLocation.Grave);
+        var guide = f.Add(Tour, CardLocation.Hand);
+        Require(GuideCommand(f, false, true).Action == MainPhaseAction.MainAction.Summon, "Missed Tour Guide");
+        f.Move(guide, CardLocation.MonsterZone);
+        f.Move(guide, CardLocation.Grave);
+        f.Add(Doomdog, CardLocation.Grave);
+        var malice = f.Add(Malice, CardLocation.Grave);
+        f.Move(ka, CardLocation.Grave);
+        f.Move(f.Bot.ExtraDeck.First(c => c.Id == Cherubini), CardLocation.Grave);
+        f.Add(Ruler, CardLocation.MonsterZone, 0, 0);
+        var rage = f.Bot.ExtraDeck.Single(c => c.Id == Rage);
+        PlaceMuckraker(f, rage, 5); // Same Extra Deck to EMZ callbacks for either Link.
+        Require(f.Activate(malice, 1), "Malice missed the Level 8 material");
+        f.EndChain(resolve: link => f.Move(malice, CardLocation.Hand));
+        foreach (int id in new[] { Tour, Board, Mastery, Ka }) f.Add(id, CardLocation.Hand);
+        Require(f.Bot.Graveyard.Count == 9 && f.Bot.Hand.Count == 6 && f.Queued == 0,
+            "Incorrect state before the next Link offer");
+        return f;
+    }
+
+    private static MainPhaseAction OpeningLinkMenu(Fixture f, bool reverse)
+    {
+        var main = new MainPhase { CanEndPhase = true };
+        var order = new[] { LittleKnight, Abomination, Phoenix, Dharc, Muckraker };
+        var links = f.Bot.ExtraDeck.Where(c => order.Contains(c.Id)
+            && (c.Id != Abomination || f.Bot.GetMonsters().Any(m => m.HasType(CardType.Link))))
+            .OrderBy(c => Array.IndexOf(order, c.Id)).ToArray();
+        var sets = f.Bot.Hand.Where(c => c.Id == Board || c.Id == Mastery || c.Id == Camouflage || c.Id == Shield).ToArray();
+        if (reverse)
+        {
+            Array.Reverse(links);
+            Array.Reverse(sets);
+        }
+        foreach (var link in links)
+        {
+            link.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+            main.SpecialSummonableCards.Add(link);
+        }
+        foreach (var trap in sets)
+        {
+            trap.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = main.SpellSetableCards.Count;
+            main.SpellSetableCards.Add(trap);
+        }
+        main.ActivableCards.Add(f.Bot.Hand.Single(c => c.Id == Ka));
+        main.ActivableDescs.Add(Desc(Ka, 0));
+        main.ActivableIndexes.Add(0);
+        f.Duel.MainPhase = main;
+        return f.AI.OnSelectIdleCmd(main);
+    }
+
+    private static void KeepOpeningRage()
+    {
+        Run("Keep Rage and Ruler through Board's set and the following Link offer", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = OpeningRage();
+                var ruler = f.Bot.MonsterZone[0];
+                var rage = f.Bot.MonsterZone[5];
+                var board = f.Bot.Hand.Single(c => c.Id == Board);
+                var action = OpeningLinkMenu(f, reverse);
+                var main = f.Duel.MainPhase;
+                Require(main.SpecialSummonableCards.Count == 6 && main.SpecialSummonableCards.Count(c => c.Id == Muckraker) == 2
+                    && action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == board,
+                    "Spent the live Rage pair before setting Board");
+                f.Move(board, CardLocation.SpellZone);
+                Require(OpeningLinkMenu(f, reverse).Action == MainPhaseAction.MainAction.ToEndPhase
+                    && f.Bot.GetSpellCountWithoutField() == 1 && f.Bot.Hand.Any(c => c.Id == Camouflage)
+                    && f.Bot.MonsterZone[5] == rage && f.Bot.MonsterZone[0] == ruler && f.Queued == 0,
+                    "Spent the pair or occupied a reserved message zone after setting Board");
+
+                f.Duel.Turn = 2;
+                f.Duel.Player = 1;
+                f.Duel.Phase = DuelPhase.Draw;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                Require(f.AI.OnSelectChain(new[] { board }, new[] { -1 }, new bool[1]) == 0, "Board failed to flip");
+                board.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(board, -1);
+                f.EndChain();
+                f.Duel.Phase = DuelPhase.Main1;
+                f.AI.OnNewPhase();
+                var cyber = f.Add(70095154, CardLocation.MonsterZone, 1);
+                Require(f.AI.OnSelectChain(new[] { rage }, new[] { Desc(Rage, 0) }, new bool[1]) == 0,
+                    "Rage missed the opposing Special Summon");
+                f.Announce(rage, 0);
+                f.Target(cyber); // The script targets the only eligible opposing monster automatically.
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.Destroy, reverse ? new[] { ruler, rage } : new[] { rage, ruler }), ruler,
+                        "Rage failed to destroy Ruler on resolution");
+                    f.Move(ruler, CardLocation.Grave);
+                    Set(cyber, "Disabled", 1);
+                });
+                Require(f.Activate(ruler, 1), "Destroyed Ruler did not trigger");
+                f.EndChain(resolve: link =>
+                {
+                    f.Move(ruler, CardLocation.Hand);
+                    Is(f.Select(HintMsg.Control, cyber), cyber, "Ruler missed Cyber Dragon");
+                    f.Duel.RemoveCard(CardLocation.MonsterZone, cyber, 1, cyber.Sequence);
+                    f.Duel.AddCard(CardLocation.MonsterZone, cyber, 0, 0, cyber.Position, cyber.RawId);
+                    f.AI.OnMove(cyber, 1, (int)CardLocation.MonsterZone, 0, (int)CardLocation.MonsterZone);
+                    Require(f.AI.OnSelectYesNo(Desc(Ruler, 2)), "Declined the offered half-ATK damage");
+                });
+                Require(f.Bot.Hand.Contains(ruler) && f.Bot.MonsterZone[0] == cyber && f.Bot.MonsterZone[5] == rage
+                    && f.Bot.GetSpells().Contains(board) && f.Queued == 0, "Lost Board or the defensive exchange");
+            }
+        });
+        Run("An unavailable Rage exchange or a productive discard keeps Muckraker available", () =>
+        {
+            foreach (string state in new[] { "disabled Rage", "disabled Ruler", "spent Rage", "spent recovery",
+                "no Board", "Sanctuary", "live search", "unspent Wave", "hidden Wave", "no Camouflage",
+                "cheaper Rhino", "Spirit recovery" })
+            {
+                var f = OpeningRage(state != "live search", state != "unspent Wave", state != "cheaper Rhino");
+                var rage = f.Bot.MonsterZone[5];
+                if (state == "disabled Rage") Set(rage, "Disabled", 1);
+                if (state == "disabled Ruler") Set(f.Bot.MonsterZone[0], "Disabled", 1);
+                if (state == "spent Rage" || state == "spent recovery")
+                {
+                    var earlier = f.Add(60242223, CardLocation.MonsterZone, 1);
+                    if (state == "spent Rage")
+                    {
+                        Require(f.Activate(rage, 0), "Could not spend the earlier Rage activation");
+                        f.Target(earlier);
+                    }
+                    else Require(f.Activate(f.Add(Ruler, CardLocation.Grave), 1), "Could not spend the earlier recovery");
+                    f.EndChain(true);
+                    f.Move(earlier, CardLocation.Removed);
+                }
+                if (state == "no Board") f.Move(f.Bot.Hand.Single(c => c.Id == Board), CardLocation.Deck);
+                if (state == "Sanctuary") f.Add(Sanctuary, CardLocation.SpellZone);
+                if (state == "hidden Wave") f.Bot.Banished.Single().Position = (int)CardPosition.FaceDownDefence;
+                if (state == "no Camouflage") f.Move(f.Bot.Hand.Single(c => c.Id == Camouflage), CardLocation.Deck);
+                if (state == "cheaper Rhino") f.Add(Rhino, CardLocation.Hand);
+                if (state == "Spirit recovery") f.Add(Banishment, CardLocation.Grave);
+                var action = OpeningLinkMenu(f, false);
+                Require(action.Action == MainPhaseAction.MainAction.SpSummon
+                    && f.Duel.MainPhase.SpecialSummonableCards[action.Index].Id == Muckraker,
+                    "Lost the offered Muckraker with " + state);
+            }
+        });
+        Run("Banishment beside Ruler still leads to Muckraker and a Camouflage set", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Bot.LifePoints = f.Duel.Fields[1].LifePoints = 8000;
+                f.Add(Pot, CardLocation.Grave);
+                var zorc = f.Add(Zorc, CardLocation.Grave);
+                var rhino = f.Add(Rhino, CardLocation.Grave);
+                var old = f.Add(Ruler, CardLocation.Grave);
+                var ruler = f.Add(Ruler, CardLocation.MonsterZone, 0, 0);
+                var spirit = f.Add(Banishment, CardLocation.MonsterZone, 0, 2);
+                var shield = f.Add(Shield, CardLocation.Hand);
+                var ka = f.Add(Ka, CardLocation.Hand);
+                var camo = f.Add(Camouflage, CardLocation.Hand);
+                var action = OpeningLinkMenu(f, reverse);
+                Require(action.Action == MainPhaseAction.MainAction.SpSummon, "Skipped the Banishment Link");
+                var muck = f.Duel.MainPhase.SpecialSummonableCards[action.Index];
+                Require(muck.Id == Muckraker, "Wrong Link beside Banishment");
+                var pair = f.Select(HintMsg.LinkMaterial, 2, 2, reverse ? new[] { spirit, ruler } : new[] { ruler, spirit });
+                foreach (var card in pair) f.Move(card, CardLocation.Grave);
+                PlaceMuckraker(f, muck, 5);
+                Is(ChooseActivation(f, ka, muck), muck, "Missed the available revival");
+                f.Announce(muck, 0);
+                var targets = new[] { spirit, ruler, old, rhino, zorc };
+                if (reverse) Array.Reverse(targets);
+                var target = f.Select(HintMsg.SpSummon, targets);
+                Require(target.Id == Ruler, "Missed both offered Rulers");
+                f.Target(target);
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.Discard, shield, ka, camo), shield, "Lost Camouflage on the observed payment offer");
+                    f.Move(shield, CardLocation.Grave);
+                    f.Move(target, CardLocation.MonsterZone);
+                });
+                Require(f.CanSet(camo), "Missed the Camouflage set");
+                f.Move(camo, CardLocation.SpellZone);
+                Require(GuideCommand(f, false, false, ka).Action == MainPhaseAction.MainAction.ToEndPhase
+                    && f.Bot.GetMonsters().Contains(target) && f.Bot.GetMonsters().Contains(muck)
+                    && f.Bot.GetSpells().Contains(camo) && f.Queued == 0, "Lost the Banishment opening");
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -6446,6 +6669,7 @@ internal static class DestinyBoardChecks
         if (!standard) ZorcRefresh();
         if (!standard) KaBattleFinish();
         if (!standard) FiveMonsterRefresh();
+        if (!standard) KeepOpeningRage();
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },
