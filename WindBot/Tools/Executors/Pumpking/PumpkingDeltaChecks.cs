@@ -1201,11 +1201,18 @@ internal static class PumpkingDeltaChecks
         Spent, Negated, NoBattle, Enough, MissedGrave
     }
 
-    // Hubrow's mill after Strike negated Samuel. Eldlich spent a fresh Set
-    // Call. Recover Army with a live Call, or Reverie with a spare discard.
-    private static void RecoveryAfterStrike(StrikeRecovery state, LostCall loss = LostCall.SetOnly)
+    private enum EarlyHubrow
+    {
+        None, Horn, Warning, NoSet, FaceupFirst, SpentLord, NegatedLord, NoAngel
+    }
+
+    // Hubrow can mill before Lord (Horn or Warning) or after Lord made
+    // Angel (Strike). Only recover Army when a live Call will remain.
+    private static void RecoveryAfterStrike(StrikeRecovery state, LostCall loss = LostCall.SetOnly,
+        EarlyHubrow early = EarlyHubrow.None)
     {
         Start();
+        bool beforeLord = early != EarlyHubrow.None;
         duel.Turn = 2;
         ai.OnNewTurn();
         if (state == StrikeRecovery.SpentArmy || state == StrikeRecovery.NextTurn)
@@ -1225,11 +1232,22 @@ internal static class PumpkingDeltaChecks
         var menu = Menu();
         Offer(menu, pumpkin, 0, Ghost * 16);
         Check(ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
-            "commit Pumpking's hand effect before the Strike recovery");
+            "commit Pumpking's hand effect before the Samuel recovery");
         AddLink(pumpkin);
-        var liveCall = bot.SpellZone[2] ?? Put(Call, S, 2);
+        var liveCall = bot.SpellZone[2] ?? Put(Call, S, early == EarlyHubrow.FaceupFirst ? 0 : 2);
         Move(pumpkin, G);
         Solve(1);
+        if (early == EarlyHubrow.Horn)
+        {
+            // Earlier resolutions still matter at decision 67. Samuel's
+            // grave effect returned the detached Changshi to the Deck.
+            AddLink(C(Ghost, M), 1);
+            Solve(1);
+            AddLink(C(Changshi, M));
+            Solve(1);
+            AddLink(C(Snake, H));
+            Solve(1);
+        }
         if (loss == LostCall.Spent)
         {
             // Prior negated hand attempt before Reverie returned to the Deck.
@@ -1246,19 +1264,36 @@ internal static class PumpkingDeltaChecks
         Put(Samuel, G);
         Put(Fortification, G);
         AddLink(Put(Forgotten, S, 5));
-        var spentCall = Put(Call, S, 0);
-        spentCall.Position = (int)CardPosition.FaceDown;
-        Put(Call, S, 1).Position = (int)CardPosition.FaceDown;
+        var spentCall = early == EarlyHubrow.NoSet ? null : Put(Call, S, early == EarlyHubrow.FaceupFirst ? 2 : 0);
+        if (spentCall != null)
+        {
+            spentCall.Position = (int)CardPosition.FaceDown;
+            Put(Call, S, 1).Position = (int)CardPosition.FaceDown;
+        }
         Solve(1);
+        if (early == EarlyHubrow.Horn)
+        {
+            AddLink(C(Fortification, S));
+            Solve(1);
+        }
         var lord = Put(Eldlich, G);
-        AddLink(lord, 1);
-        Move(spentCall, G);
-        Move(lord, H);
-        Move(lord, M);
-        Solve(1);
-        Move(lord, state == StrikeRecovery.NoLord ? CardLocation.Removed : G);
-        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == CardId.FallenAngelOfTheGoldenLand));
-        if (state != StrikeRecovery.NoAngel)
+        if (!beforeLord || early == EarlyHubrow.SpentLord)
+        {
+            AddLink(lord, 1);
+            Move(spentCall, G);
+            if (beforeLord)
+                Solve(1, true);
+            else
+            {
+                Move(lord, H);
+                Move(lord, M);
+                Solve(1);
+                Move(lord, state == StrikeRecovery.NoLord ? CardLocation.Removed : G);
+            }
+        }
+        if (!beforeLord || early == EarlyHubrow.NoAngel)
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == CardId.FallenAngelOfTheGoldenLand));
+        if (!beforeLord && state != StrikeRecovery.NoAngel)
             Put(CardId.FallenAngelOfTheGoldenLand, M);
         if (state == StrikeRecovery.NoMad || state == StrikeRecovery.NoMary)
         {
@@ -1285,17 +1320,19 @@ internal static class PumpkingDeltaChecks
             Put(CardId.VortexOfTime, S, 0).Position = (int)CardPosition.FaceDown;
         if (state == StrikeRecovery.NoArmy)
             Put(Army, CardLocation.Removed);
-        if (state == StrikeRecovery.NegatedArmy || loss == LostCall.Negated)
+        if (state == StrikeRecovery.NegatedArmy || loss == LostCall.Negated || early == EarlyHubrow.NegatedLord)
             ((List<int>)typeof(DefaultExecutor).GetField("crossoutDesignatorIdList", Hidden).GetValue(ai.Executor))
-                .Add(loss == LostCall.Negated ? Reverie : Army);
+                .Add(early == EarlyHubrow.NegatedLord ? Eldlich : loss == LostCall.Negated ? Reverie : Army);
         enemy.LifePoints = state == StrikeRecovery.Enough || loss == LostCall.Enough ? 6300 : state == StrikeRecovery.LastPoint ? 8700
             : state == StrikeRecovery.TooFar ? 8701 : 6500;
+        if (beforeLord)
+            enemy.LifePoints = early == EarlyHubrow.Warning ? 6000 : 8000;
 
         Menu().CanBattlePhase = state != StrikeRecovery.NoBattle && loss != LostCall.NoBattle;
-        var hubrow = Put(Hubrow, M, 2);
+        var hubrow = Put(Hubrow, M, beforeLord ? 0 : 2);
         duel.LastSummonPlayer = 0;
         ai.OnSummoning();
-        Check(ai.OnSelectEffectYn(hubrow, Hubrow * 16 + 1), "take Hubrow's summon trigger after Strike");
+        Check(ai.OnSelectEffectYn(hubrow, Hubrow * 16 + 1), "take Hubrow's summon trigger after Samuel");
         AddLink(hubrow, 1);
         ClientCard response = null;
         if (typhoon || loss == LostCall.Continuous)
@@ -1318,9 +1355,11 @@ internal static class PumpkingDeltaChecks
             Array.Reverse(offers);
         bool lethal = state == StrikeRecovery.Live || state == StrikeRecovery.Reverse
             || state == StrikeRecovery.LastPoint || state == StrikeRecovery.LastZone || state == StrikeRecovery.NextTurn;
+        if (beforeLord)
+            lethal = early == EarlyHubrow.Horn;
         var sent = Select(HintMsg.ToGrave, 1, 1, offers).Single();
         Check(sent.Id == (lethal ? Army : Reverie), "Hubrow sends " + (lethal ? "Army" : "Reverie")
-            + " after Strike in " + state);
+            + (beforeLord ? " before Eldlich in " + early : " after Strike in " + state));
         if (state == StrikeRecovery.SetCallsOnly)
             ReverieAfterStrike(loss, response);
         if (!lethal)
@@ -1334,14 +1373,55 @@ internal static class PumpkingDeltaChecks
             "Hubrow returns the offered Army over Pumpking, Stare and Eldlich");
         Move(army, H);
         Solve(1);
-        Check(CanPlanActivation(Army) && spentCall.Location == G && bot.Hand.Contains(army)
+        Check(CanPlanActivation(Army) && spentCall.Location == (beforeLord ? S : G) && bot.Hand.Contains(army)
             && bot.Hand.Count(c => c.IsCode(CardId.GhostBelle)) == 2 && !ai.HaveSelectedCards(),
             "Army can summon from hand without a discard or a Set that would occupy Mary's zone");
+        if (beforeLord)
+        {
+            Check(CanPlanActivation(Eldlich) && spentCall.IsFacedown() && liveCall.IsFaceup(),
+                "recovering Army preserves Eldlich and both Call positions before the Angel summon");
+            LordAfterHorn(army, lord, liveCall);
+        }
         if (state == StrikeRecovery.Reverse)
         {
             Move(liveCall, CardLocation.Removed);
             Check(!CanPlanActivation(Army), "reconsider the hand summon if the only face-up Call disappears");
         }
+    }
+
+    private static void LordAfterHorn(ClientCard army, ClientCard lord, ClientCard liveCall)
+    {
+        // Replay the observed hand summon at 62. At 67 every offered
+        // Extra Deck monster would consume both of the current bodies.
+        AddLink(army);
+        Move(army, M, 2);
+        ObserveSpecialSummon(army);
+        Solve(1);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        var ids = new[] { CardId.FlyingMary, Great, CardId.WollowFounderOfTheDrudgeDragons,
+            CardId.DhampirVampireSheridan };
+        foreach (var card in ids.SelectMany(id => bot.ExtraDeck.Where(c => c.Id == id)))
+        {
+            card.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        Offer(menu, lord, 0, Eldlich * 16 + 1);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            "activate Eldlich before committing Army and Hubrow to an Extra Deck summon after Horn");
+        var payment = Select(HintMsg.ToGrave, 1, 1, bot.SpellZone.Where(c => c != null).ToArray()).Single();
+        Check(payment.IsCode(Call) && payment.IsFacedown(), "pay a Set Call and keep the live Call after Horn");
+        Move(payment, G);
+        AddLink(lord, 1);
+        duel.SolvingChainIndex = 1;
+        Move(lord, H);
+        var choices = new[] { lord }.Concat(bot.Hand.Where(c => c != lord)).ToArray();
+        Check(Select(HintMsg.SpSummon, 1, 1, choices).Single() == lord && liveCall.Location == S,
+            "summon Eldlich over either Belle for Angel while keeping Army as an attacker");
+        Move(lord, M, 1);
+        ObserveSpecialSummon(lord);
+        Solve(1);
     }
 
     private static void ReverieAfterStrike(LostCall loss, ClientCard response)
@@ -3344,6 +3424,9 @@ internal static class PumpkingDeltaChecks
             else
                 RecoveryAfterStrike(state);
         }
+        foreach (EarlyHubrow early in Enum.GetValues(typeof(EarlyHubrow)))
+            if (early != EarlyHubrow.None)
+                RecoveryAfterStrike(StrikeRecovery.Live, early: early);
         DeltaStarter(false);
         DeltaStarter(true);
         DeltaAfterEldlich(false);

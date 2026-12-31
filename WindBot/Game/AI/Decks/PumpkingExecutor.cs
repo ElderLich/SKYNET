@@ -1580,6 +1580,21 @@ namespace WindBot.Game.AI.Decks
                 if (p.Has(Mad) && p.Has(Lord)) value += 310;
                 if (p.Has(DeltaToken) && (p.Grave.Contains(Lord) || p.Has(Lord))) value += 130;
             }
+            else if (p.Rules.Battle && p.Enemies == 0 && p.Rules.EnemyBackrow == 0
+                && p.Active(Mary) && p.CanUse(Mary) && !p.Spent(Use.MaryRevive) && p.Backrow > 0
+                && p.Grave.Contains(Lord) && p.CanSpecial(Lord, Grave))
+            {
+                // A Zombie lock can close Rank 10 while Mary still has
+                // lethal. Keep the line through Angel's trigger and revival.
+                int army = p.Field.FirstOrDefault(b => b.Id == Army && b.Attack && b.Zombie).Power;
+                int mad = p.Field.FirstOrDefault(b => b.Id == Mad && b.Attack && b.Zombie).Power;
+                if (p.Field.Count == 2 && (p.Events & Use.AngelRecruit) != 0 && p.CanUse(Angel)
+                    && p.Extra.Contains(Mad) && p.CanSpecial(Mad, Extra))
+                    mad = p.Rules.Printed[Mad].Power;
+                if (army > 0 && mad > 0 && army + mad < p.Rules.EnemyLife
+                    && army + mad + p.Rules.Printed[Lord].Power >= p.Rules.EnemyLife)
+                    value += 100;
+            }
             if (p.Field.Count(b => b.Level == 6) >= 2) value += 72;
             return value;
         }
@@ -1888,9 +1903,7 @@ namespace WindBot.Game.AI.Decks
                     eldlichHandCostPromptCompleted = false;
                     break;
                 case Use.LordGrave:
-                    pendingEldlichGraveFieldCost = Bot.GetSpells().FirstOrDefault(c => c.IsCode(m.Pay)
-                        && (m.PayZone < 0 || c.Sequence == m.PayZone && GetEldlichGraveFieldCostScore(c) < int.MaxValue)
-                        && (m.Pay != Haunted || c.IsFacedown() || IsUnlinkedFaceupCall(c)));
+                    pendingEldlichGraveFieldCost = PlannedLordCost(m);
                     if (pendingEldlichGraveFieldCost == null)
                         return false;
                     break;
@@ -3461,6 +3474,13 @@ namespace WindBot.Game.AI.Decks
                 && MatchesCard(card, spentDeltaFieldInstance);
         }
 
+        private ClientCard PlannedLordCost(Step m)
+        {
+            return Bot.GetSpells().FirstOrDefault(c => c.IsCode(m.Pay)
+                && (m.PayZone < 0 || c.Sequence == m.PayZone && GetEldlichGraveFieldCostScore(c) < int.MaxValue)
+                && (m.Pay != Haunted || c.IsFacedown() || IsUnlinkedFaceupCall(c)));
+        }
+
         private int GetEldlichGraveFieldCostScore(ClientCard card)
         {
             if (card == null
@@ -4871,6 +4891,24 @@ namespace WindBot.Game.AI.Decks
                 return false;
 
             Position p = Capture(null);
+            if (p.Field.Count == 1 && attacker == Army && p.Active(Hubrow) && p.OrphanCalls() > 0 && p.SetCalls > 0)
+            {
+                // Hubrow can resolve before Lord. Only count Army if the exact
+                // payment keeps a face-up Call through the Angel summon.
+                Step lord = LordChoices(p).FirstOrDefault(m => m.Effect == Use.LordGrave && m.Pay == Haunted);
+                if (lord == null || PlannedLordCost(lord)?.IsFacedown() != true)
+                    return false;
+
+                Position afterLord = Resolve(p, lord);
+                // Spend normally estimates an unlinked face-up copy first.
+                afterLord.Calls = p.Calls;
+                afterLord.SetCalls = p.SetCalls - 1;
+                Step fusion = ExtraChoices(afterLord).FirstOrDefault(m => m.Source == Angel);
+                if (fusion == null)
+                    return false;
+                p = Resolve(afterLord, fusion);
+            }
+
             Use summon = attacker == Army ? Use.ArmySummon : Use.ReverieHand;
             if (p.Field.Count != 2 || p.Rules.Banish || p.Rules.NoGrave || p.Rules.Drain
                 || p.Spent(summon | Use.MaryRevive | Use.AngelRecruit)
