@@ -275,17 +275,39 @@ namespace WindBot.Game.AI.Decks
         }
         private bool PrepareShield()
         {
-            // The negate must chain directly to destruction. Flipping Shield
-            // for the first time in that chain is already too late.
-            return Card.Location == CardLocation.SpellZone && Duel.Player == 1 && Duel.CurrentChain.Count == 0
-                && (Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby)
-                && Bot.GetMonsters().Any(c => c.IsFaceup() && LevelEightFiend(c) && !_temporaryControl.Contains(c))
-                && Bot.Graveyard.Any(c => c.IsMonster() && (IsFiend(c) || c.HasRace(CardRace.Zombie)))
+            if (Card.Location != CardLocation.SpellZone || Duel.Player != 1 || Duel.CurrentChain.Count != 0) return false;
+            // Shield must be face-up before destruction or attack declaration.
+            // The phase can still be BattleStart after the first attack.
+            const int battleStart = 0x8, attackDeclaration = 0x1000;
+            bool beforeAttack = Duel.Phase == DuelPhase.BattleStart && CurrentTiming != -1
+                && (CurrentTiming & battleStart) != 0 && (CurrentTiming & attackDeclaration) == 0
+                && !Bot.UnderAttack && Enemy.BattlingMonster == null && Bot.GetMonsterCount() == 0
+                && Enemy.GetFaceupMonsters().Any(c => c.Id != 0 && c.IsAttack() && c.Attack > 0);
+            bool beforeRemoval = (Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby)
+                && Bot.GetMonsters().Any(c => c.IsFaceup() && LevelEightFiend(c) && !_temporaryControl.Contains(c));
+            return (beforeRemoval || beforeAttack) && CanPayShield(beforeAttack);
+        }
+        private bool CanPayShield(bool cheapOnly)
+        {
+            return Bot.Graveyard.Any(c => c.IsMonster() && (IsFiend(c) || c.HasRace(CardRace.Zombie))
+                    && (!cheapOnly || BanishCost(c) <= 5))
                 && !TrapSuppressed() && !GraveLocked() && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
                 && !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.ImperialIronWall && !c.IsDisabled());
         }
         private bool ShieldEffect()
         {
+            // SelectEffectYn can omit the attack trigger's description. Check
+            // the actual declaration and the remaining payment on every attack.
+            if (AI.SelectingEffectYn && ActivateDescription == -1)
+            {
+                ClientCard direct = Enemy.BattlingMonster;
+                return Card.Controller == 0 && Card.Location == CardLocation.SpellZone && Card.IsFaceup()
+                    && Duel.Player == 1 && BattleWindow && Duel.CurrentChain.Count == 0 && Bot.UnderAttack
+                    && Bot.BattlingMonster == null && Bot.GetMonsterCount() == 0
+                    && direct != null && direct.Controller == 1 && direct.Location == CardLocation.MonsterZone
+                    && direct.IsFaceup() && direct.Id != 0 && direct.IsAttack() && direct.Attack > 0
+                    && CanPayShield(true) && Accept(0);
+            }
             if (Card.IsFacedown()) return (HasBoard || Bot.UnderAttack || Duel.LastChainPlayer == 1 || PrepareShield()) && Accept(-1);
             int effect = EffectIndex(Card.Id, ActivateDescription);
             if (effect == 2) return Accept(-1); // Mandatory End Phase maintenance.

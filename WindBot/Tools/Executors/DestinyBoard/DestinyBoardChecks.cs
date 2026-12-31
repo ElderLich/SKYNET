@@ -6607,6 +6607,234 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void ShieldForDirectAttack(bool standard)
+    {
+        Run("Shield flips at Battle Start and pays Tour Guide on the subsequent direct attack", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = ShieldOpening();
+                f.Duel.Turn = 3;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                var shield = f.Bot.SpellZone[0];
+                var elf = f.Add(69140098, CardLocation.MonsterZone, 1); // Gemini Elf
+                f.Add(68462976, CardLocation.SpellZone, 1, 5); // Secret Village
+                var revive = f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+                var guide = f.Add(Tour, CardLocation.Grave);
+                foreach (int id in new[] { Charity, LetterI, Judgment }) f.Add(id, CardLocation.Hand);
+                var choices = new[] { shield };
+                var flip = new[] { -1 };
+                var optional = new bool[1];
+                foreach (int timing in new[] { 2162688, 1, 2, 4 })
+                {
+                    f.Duel.Phase = timing == 4 ? DuelPhase.Main1 : timing == 2 ? DuelPhase.Standby : DuelPhase.Draw;
+                    f.AI.OnNewPhase();
+                    Require(f.AI.OnSelectChain(choices, flip, optional, timing) == -1,
+                        "Exposed Shield before combat at timing " + timing);
+                }
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                Require(elf.IsAttack() && elf.Attack == 1900 && f.Bot.GetMonsterCount() == 0
+                    && f.AI.OnSelectChain(choices, flip, optional, 8) == 0, "Missed the opening Battle Start offer");
+                shield.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(shield, -1);
+                f.EndChain();
+                Require(f.Queued == 0 && f.Bot.Graveyard.Contains(guide) && f.Bot.Graveyard.Contains(revive),
+                    "The initial flip prematurely selected a banish cost");
+
+                // The native host stays in BattleStart for the attack declaration.
+                f.Duel.Fields[1].BattlingMonster = elf;
+                f.Bot.UnderAttack = true;
+                Require(f.AI.OnSelectChain(choices, new[] { Desc(Shield, 0) }, optional, 4096) == 0,
+                    "The face-up Shield missed the declaration");
+                Is(f.Select(HintMsg.Remove, reverse ? new[] { guide, revive } : new[] { revive, guide }), guide,
+                    "Spent the Level 8 instead of Tour Guide");
+                f.Move(guide, CardLocation.Removed);
+                f.Announce(shield, 0);
+                f.EndChain();
+                Require(f.Bot.Banished.Contains(guide) && f.Bot.Graveyard.Contains(revive) && f.Queued == 0,
+                    "The attack payment lost the revival target");
+            }
+        });
+        Run("Only an exposed attack with an expendable cost opens the additional Shield window", () =>
+        {
+            foreach (string state in new[] { "Guide", "Dog", "Rhino", "no fuel", "only Level 8", "only Spirit",
+                "wrong fuel", "no attacker", "defense", "hidden", "zero", "own body", "our turn", "Main",
+                "Battle Step", "unknown timing", "no hint", "declaration", "mixed timing", "battling",
+                "own chain", "Necrovalley",
+                "Iron Wall", "disabled Wall", "Lancea", "Decree", "Jinzo" })
+            {
+                var f = ShieldOpening();
+                f.Duel.Phase = state == "Main" ? DuelPhase.Main1 :
+                    state == "Battle Step" ? DuelPhase.BattleStep : DuelPhase.BattleStart;
+                if (state == "our turn")
+                {
+                    f.Duel.Player = 0;
+                    f.Duel.Turn++;
+                    f.AI.OnNewTurn();
+                }
+                f.AI.OnNewPhase();
+                var shield = f.Bot.SpellZone[0];
+                if (state != "no fuel")
+                {
+                    int cost = state == "Dog" ? Doomdog : state == "Rhino" ? Rhino : state == "only Spirit" ? Malice
+                        : state == "only Level 8" ? (standard ? Ruler : Ka) : state == "wrong fuel" ? Cherubini : Tour;
+                    f.Add(cost, CardLocation.Grave);
+                }
+                if (state == "hidden")
+                    f.Duel.Fields[1].MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0,
+                        (int)CardPosition.FaceDownDefence) { Controller = 1 };
+                else if (state != "no attacker")
+                {
+                    var foe = f.Add(69140098, CardLocation.MonsterZone, 1);
+                    if (state == "defense") foe.Position = (int)CardPosition.FaceUpDefence;
+                    if (state == "zero") Set(foe, "Attack", 0);
+                    if (state == "battling") f.Duel.Fields[1].BattlingMonster = foe;
+                }
+                if (state == "own body") f.Add(Rhino, CardLocation.MonsterZone);
+                if (state == "own chain") f.Chain(f.Add(Shield, CardLocation.SpellZone), -1);
+                if (state == "Necrovalley") f.Add(47355498, CardLocation.SpellZone, 1, 5);
+                if (state == "Iron Wall" || state == "disabled Wall")
+                    Set(f.Add(30459350, CardLocation.SpellZone, 1), "Disabled", state == "Iron Wall" ? 0 : 1);
+                if (state == "Decree") f.Add(51452091, CardLocation.SpellZone, 1);
+                if (state == "Jinzo") f.Add(77585513, CardLocation.MonsterZone, 1);
+                if (state == "Lancea")
+                {
+                    var lancea = f.Add(34267821, CardLocation.Hand);
+                    f.Announce(lancea, 1);
+                    f.Move(lancea, CardLocation.Grave);
+                    f.EndChain();
+                }
+                int timing = state == "unknown timing" ? -1 : state == "no hint" ? 0 :
+                    state == "declaration" ? 4096 : state == "mixed timing" ? 4104 : 8;
+                bool early = state == "Guide" || state == "Dog" || state == "Rhino" || state == "disabled Wall";
+                Require(f.AI.OnSelectChain(new[] { shield }, new[] { -1 }, new bool[1], timing) == (early ? 0 : -1)
+                    && f.Queued == 0, "Unexpected Battle Start Shield choice with " + state);
+            }
+        });
+    }
+
+    private static void ShieldTrigger(bool standard)
+    {
+        Run("Shield answers the direct attack trigger and keeps the Level 8 for revival", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            foreach (bool spare in new[] { false, true })
+            {
+                var f = ShieldOpening();
+                f.Duel.Turn = 3;
+                f.AI.OnNewTurn();
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                var shield = f.Bot.SpellZone[0];
+                var elf = f.Add(69140098, CardLocation.MonsterZone, 1);
+                var mystic = f.Add(15025844, CardLocation.MonsterZone, 1);
+                f.Add(68462976, CardLocation.SpellZone, 1, 5);
+                var revive = f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+                var guide = f.Add(Tour, CardLocation.Grave);
+                var rhino = spare ? f.Add(Rhino, CardLocation.Grave) : null;
+                Require(f.AI.OnSelectChain(new[] { shield }, new[] { -1 }, new bool[1], 8) == 0,
+                    "Missed the opening flip against two attackers");
+                shield.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(shield, -1);
+                f.EndChain();
+                foreach (var attacker in new[] { mystic, elf })
+                {
+                    f.Duel.Fields[1].BattlingMonster = attacker;
+                    f.Bot.UnderAttack = true;
+                    // GameBehavior maps the generic 221 and 0 trigger descriptions to -1.
+                    var payment = attacker == mystic ? guide : rhino;
+                    Require(f.AI.OnSelectEffectYn(shield, -1) == (payment != null),
+                        "Wrong direct attack decision against " + attacker.Attack + " ATK");
+                    if (payment != null)
+                    {
+                        var offered = f.Bot.Graveyard.ToArray();
+                        if (reverse) Array.Reverse(offered);
+                        Is(f.Select(HintMsg.Remove, offered), payment, "Shield lost the cheaper payment");
+                        f.Move(payment, CardLocation.Removed);
+                        f.Announce(shield, 0);
+                        f.EndChain();
+                    }
+                    f.Duel.Fields[1].BattlingMonster = null;
+                    f.Bot.UnderAttack = false;
+                }
+                Require(f.Bot.Banished.Contains(guide) && (!spare || f.Bot.Banished.Contains(rhino))
+                    && f.Bot.Graveyard.Single() == revive && f.Queued == 0, "Paid the Level 8 on a later attack");
+            }
+        });
+        Run("An unnamed Shield response needs a real direct attack and payable cost", () =>
+        {
+            foreach (string state in new[] { "Golem", "Dog", "no attack", "missing attacker", "unknown", "zero",
+                "defense", "set Shield", "departed", "our turn", "Main", "our monster", "no cost", "only Level 8", "Iron Wall", "Decree",
+                "pending chain", "other description", "ordinary chain prompt" })
+            {
+                var f = ShieldOpening();
+                if (state == "our turn") f.Duel.Player = 0;
+                f.Duel.Phase = state == "Main" ? DuelPhase.Main1 : DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                var shield = f.Bot.SpellZone[0];
+                shield.Position = (int)CardPosition.FaceUpAttack;
+                var foe = f.Add(state == "Golem" ? 83104731 : 69140098, CardLocation.MonsterZone, 1);
+                if (state == "defense") foe.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "zero") Set(foe, "Attack", 0);
+                if (state == "unknown")
+                {
+                    foe = new ClientCard(0, CardLocation.MonsterZone, 0, (int)CardPosition.FaceUpAttack) { Controller = 1 };
+                    Set(foe, "Attack", 1900);
+                    f.Duel.Fields[1].MonsterZone[0] = foe;
+                }
+                if (state == "set Shield") shield.Position = (int)CardPosition.FaceDownDefence;
+                if (state == "departed") f.Move(foe, CardLocation.Grave);
+                f.Bot.UnderAttack = state != "no attack";
+                if (state != "missing attacker") f.Duel.Fields[1].BattlingMonster = foe;
+                if (state == "our monster") f.Bot.BattlingMonster = f.Add(Rhino, CardLocation.MonsterZone);
+                if (state != "no cost")
+                    f.Add(state == "only Level 8" ? (standard ? Ruler : Ka) : state == "Dog" ? Doomdog : Tour,
+                        CardLocation.Grave);
+                if (state == "Iron Wall") f.Add(30459350, CardLocation.SpellZone, 1);
+                if (state == "Decree") f.Add(51452091, CardLocation.SpellZone, 1);
+                if (state == "pending chain") f.Chain(f.Add(Shield, CardLocation.SpellZone, 1), -1);
+                bool accepted = state == "ordinary chain prompt"
+                    ? f.AI.OnSelectChain(new[] { shield }, new[] { -1 }, new bool[1], 4096) == 0
+                    : f.AI.OnSelectEffectYn(shield, state == "other description" ? Desc(Shield, 4) : -1);
+                Require(accepted == (state == "Golem" || state == "Dog") && f.Queued == 0,
+                    "Unexpected unnamed Shield response with " + state);
+            }
+        });
+        Run("Explicit Shield attack, destruction and maintenance effects retain their own rules", () =>
+        {
+            var f = ShieldOpening();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            var shield = f.Bot.SpellZone[0];
+            shield.Position = (int)CardPosition.FaceUpAttack;
+            var target = f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+            f.Bot.UnderAttack = true;
+            f.Duel.Fields[1].BattlingMonster = f.Add(Warwolf, CardLocation.MonsterZone, 1);
+            Require(!f.AI.OnSelectEffectYn(shield, -1) && f.AI.OnSelectEffectYn(shield, Desc(Shield, 0)),
+                "The generic trigger changed the explicit attack response");
+            Is(f.Select(HintMsg.Remove, target), target, "Missed the sole offered named cost");
+            f.Move(target, CardLocation.Removed);
+            f.Announce(shield, 0);
+            f.EndChain();
+            f.Bot.UnderAttack = false;
+            f.Duel.Fields[1].BattlingMonster = null;
+            f.Duel.Phase = DuelPhase.Main2;
+            f.AI.OnNewPhase();
+            var guide = f.Add(Tour, CardLocation.Grave);
+            f.Chain(f.Add(18144506, CardLocation.SpellZone, 1), -1);
+            Require(f.AI.OnSelectEffectYn(shield, Desc(Shield, 1)), "Lost the named destruction response");
+            Is(f.Select(HintMsg.Remove, guide), guide, "Missed the counter payment");
+            f.Move(guide, CardLocation.Removed);
+            f.Announce(shield, 1);
+            f.EndChain();
+            f.Duel.Phase = DuelPhase.End;
+            f.AI.OnNewPhase();
+            Require(f.AI.OnSelectEffectYn(shield, Desc(Shield, 2)) && f.Queued == 0, "Lost Shield maintenance");
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -6670,6 +6898,8 @@ internal static class DestinyBoardChecks
         if (!standard) KaBattleFinish();
         if (!standard) FiveMonsterRefresh();
         if (!standard) KeepOpeningRage();
+        ShieldForDirectAttack(standard);
+        ShieldTrigger(standard);
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },
