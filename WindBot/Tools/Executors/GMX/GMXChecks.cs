@@ -4078,6 +4078,134 @@ internal static class GMXChecks
         f.Search(C.Partner, C.Chairman, C.Squad, C.Partner);
     }
 
+    private enum SpentAppliedSearch
+    {
+        Left, Right, Center, Outer, Chairman, GraveSelande, HandDaneen, ReportHeld, ReportMissing
+    }
+
+    private static void EvolvedAfterApplied(SpentAppliedSearch window)
+    {
+        // Case 120. The disabled Selande is still a Link material, but
+        // Partner is stranded if Sheep cannot point to the existing ALLOS.
+        var f = new Fixture();
+        f.Bot.LifePoints = 6800;
+        f.Add(C.Dig, L.Hand);
+        f.Add(C.Dig, L.Hand);
+        var selande = f.Add(C.Selande, L.Hand);
+        f.Normal(selande, window == SpentAppliedSearch.Center ? 0 : 2);
+        StopWithImperm(f, selande, 0);
+        var applied = f.Add(C.Applied, L.SpellZone);
+        f.Resolve(applied);
+        f.Add(C.Raptor, L.Grave);
+        f.Add(C.Partner, L.Grave);
+        int zone = window == SpentAppliedSearch.Right ? 3 : window == SpentAppliedSearch.Center ? 2 :
+            window == SpentAppliedSearch.Outer ? 4 : 1;
+        f.Add(C.Allos, L.MonsterZone, zone);
+        f.End();
+        f.Move(applied, L.Grave);
+        f.Add(C.Misc, L.Removed);
+        f.Add(window == SpentAppliedSearch.Chairman ? C.Chairman :
+            window == SpentAppliedSearch.GraveSelande ? C.Selande : C.Raptor, L.Grave);
+        f.Add(C.Squad, L.Grave);
+        var daneen = f.Add(C.Daneen, L.Grave);
+        var evolved = f.Add(C.Evolved, L.MonsterZone, zone == 3 ? 1 : 3);
+        if (window == SpentAppliedSearch.HandDaneen) f.Add(C.Daneen, L.Hand);
+        if (window == SpentAppliedSearch.ReportHeld) f.Add(C.Report, L.Hand);
+        if (window == SpentAppliedSearch.ReportMissing)
+            for (int i = 0; i < 3; i++) f.Add(C.Report, L.Grave);
+        f.Link(evolved);
+        f.Resolve(daneen, 2);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        var report = f.Card(C.Report);
+        var partner = f.Card(C.Partner);
+        var offered = new[] { report, f.Card(C.Applied), f.Card(C.Squad), partner }
+            .Where(c => c != report || window != SpentAppliedSearch.ReportMissing).ToArray();
+        if (window == SpentAppliedSearch.Right) Array.Reverse(offered);
+        bool needReport = window == SpentAppliedSearch.Left || window == SpentAppliedSearch.Right;
+        Check(f.Pick(HintMsg.AddToHand, offered) == (needReport ? report : partner),
+            "Evolved searches with Applied spent and ALLOS in zone " + zone + ", window " + window);
+    }
+
+    private enum FailedConversion
+    {
+        Stopped, Reverse, Converted, Unused, NoAllos, Spare, NoEvolved, NoDaneen, Disabled, FusionSpent, Later
+    }
+
+    private static void SelandeAfterFailedConversion(FailedConversion window)
+    {
+        // Case 040. After Squad's race change failed, another Squad
+        // cannot supply Evolved's second Dinosaur this turn.
+        var f = new Fixture(window == FailedConversion.Later ? 3 : 1);
+        f.Bot.LifePoints = 5200;
+        f.Add(C.Report, L.Hand);
+        f.Add(C.Partner, L.Hand);
+        var applied = f.Add(C.Applied, L.SpellZone);
+        f.Resolve(applied);
+        f.Add(C.Daneen, L.Grave);
+        f.Add(C.Selande, L.Grave);
+        var allos = f.Add(C.Allos, L.MonsterZone, 2);
+        f.End();
+        f.Move(applied, L.Grave);
+        var squad = f.Add(C.Squad, L.Hand);
+        f.Resolve(squad);
+        f.Move(squad, L.MonsterZone, 1);
+        f.End();
+        if (window == FailedConversion.Converted)
+        {
+            f.Resolve(squad, 1);
+            f.Target(squad);
+            f.ChangeRace(squad);
+            f.Add(C.Raptor, L.Grave);
+            f.End();
+        }
+        else if (window == FailedConversion.Unused) f.Disable(squad);
+        else StopWithImperm(f, squad, 1);
+        var misc = f.Add(C.Misc, L.Grave);
+        f.Resolve(misc, 1);
+        f.Move(misc, L.Removed);
+        var original = f.Add(C.Daneen, L.MonsterZone, 3);
+        f.End();
+        f.Resolve(original);
+        var selande = f.Add(C.Selande, L.Hand);
+        f.End();
+        if (window == FailedConversion.Disabled) f.Disable(original);
+        if (window == FailedConversion.FusionSpent)
+        {
+            f.Resolve(original, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+        if (window == FailedConversion.NoAllos) f.Move(allos, L.Grave);
+        if (window == FailedConversion.Spare) f.Add(C.Raptor, L.Hand);
+        if (window == FailedConversion.NoDaneen) f.Add(C.Daneen, L.Grave);
+        if (window == FailedConversion.NoEvolved)
+            for (int i = 0; i < 2; i++) f.Add(C.Evolved, L.Removed);
+        f.Normal(selande);
+        f.Resolve(selande);
+        var recruit = f.Card(C.Daneen);
+        var alternative = f.Card(C.Squad);
+        var offered = new[] { recruit, f.Card(C.Chairman), alternative }
+            .Where(c => c != recruit || window != FailedConversion.NoDaneen).ToArray();
+        if (window == FailedConversion.Reverse) Array.Reverse(offered);
+        bool pair = window == FailedConversion.Stopped || window == FailedConversion.Reverse;
+        Check(f.Pick(HintMsg.SpSummon, offered) == (pair ? recruit : alternative),
+            "Choose Selande's recruit after Squad, window " + window);
+        if (window != FailedConversion.Stopped) return;
+
+        // Isolate the material decision from the prior recruitment decision.
+        var fresh = f.Add(C.Daneen, L.MonsterZone, 4);
+        f.End();
+        bool activate = f.Activate(original, 1);
+        f.Resolve(original, 1);
+        var fusion = f.Pick(HintMsg.SpSummon, f.Extra(C.Allos), f.Extra(C.Velox), f.Extra(C.Evolved));
+        Check(activate && fusion.IsCode(C.Evolved), "Fuse into Evolved with a second Daneen available");
+        var first = f.Pick(HintMsg.FusionMaterial, allos, original, fresh);
+        var second = f.Pick(HintMsg.FusionMaterial, allos, first == original ? fresh : original);
+        Check(first == original && second == fresh || first == fresh && second == original,
+            "Use the two distinct field Daneens and preserve ALLOS");
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -4197,6 +4325,10 @@ internal static class GMXChecks
             MiscBeforeNormal(window);
         foreach (LateRaptor window in Enum.GetValues(typeof(LateRaptor)))
             AllosAfterReincarnation(window);
+        foreach (SpentAppliedSearch window in Enum.GetValues(typeof(SpentAppliedSearch)))
+            EvolvedAfterApplied(window);
+        foreach (FailedConversion window in Enum.GetValues(typeof(FailedConversion)))
+            SelandeAfterFailedConversion(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

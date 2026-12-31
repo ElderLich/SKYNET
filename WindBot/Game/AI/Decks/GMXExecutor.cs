@@ -60,6 +60,7 @@ namespace WindBot.Game.AI.Decks
         private bool daneenSearchUsed;
         private bool daneenFusionUsed;
         private bool raptorSearchUsed;
+        private bool squadConversionUsed;
         private bool appliedActivated;
         private bool reportActivated;
         private bool partnerActivated;
@@ -578,12 +579,17 @@ namespace WindBot.Game.AI.Decks
                 !DefaultCheckWhetherCardIsNegated(c) && blocker.GetDefensePower() >= c.Attack);
         }
 
+        private bool HasPartnerFollowUp()
+        {
+            return Hand(CardId.Daneen) || Grave(CardId.Selande) || Grave(CardId.Chairman);
+        }
+
         private bool PartnerEffect()
         {
             if (!Ready()) return false;
             if (Card.Location != CardLocation.Hand) return true;
-            return !ReserveZoneForAllos() && (Hand(CardId.Daneen) || Grave(CardId.Selande) ||
-                Grave(CardId.Chairman) || !Field(CardId.Allos) || Duel.Phase == DuelPhase.Main2 && CanExtendDolkka());
+            return !ReserveZoneForAllos() && (HasPartnerFollowUp() || !Field(CardId.Allos) ||
+                Duel.Phase == DuelPhase.Main2 && CanExtendDolkka());
         }
 
         private bool NormalMiscForDolkka()
@@ -659,6 +665,18 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.MonsterZone)
                 pendingTarget = TargetPrompt.Squad;
             return true;
+        }
+
+        private bool NeedSecondDaneen()
+        {
+            // A second Squad cannot repeat a spent conversion. A second
+            // Daneen supplies the missing Dinosaur without consuming ALLOS.
+            if (Duel.Player != 0 || Duel.Turn != 1 || !squadConversionUsed || daneenFusionUsed ||
+                !Bot.HasInExtra(CardId.Evolved) || Bot.Hand.Any(IsDinosaur)) return false;
+            var bodies = Bot.GetFaceupMonsters();
+            return bodies.Any(c => c.IsCode(CardId.Squad) && !IsDinosaur(c)) &&
+                bodies.Count(IsDinosaur) == 2 && bodies.Any(c => c.IsCode(CardId.Allos) && IsDinosaur(c)) &&
+                bodies.Any(c => c.IsCode(CardId.Daneen) && IsDinosaur(c) && !DefaultCheckWhetherCardIsNegated(c));
         }
 
         private bool CanRebuildWithDaneen()
@@ -1159,7 +1177,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             normalSpent = daneenFieldUsed = daneenSearchUsed = daneenFusionUsed = raptorSearchUsed = false;
-            appliedActivated = reportActivated = partnerActivated = false;
+            squadConversionUsed = appliedActivated = reportActivated = partnerActivated = false;
             selandeSearchUsed = veloxUsed = miscBanishUsed = savedNormalWithMisc = recoveredWithDaneen = false;
             directAttackBlocked = false;
             usedComprex = null;
@@ -1199,6 +1217,9 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Raptor) &&
                 link.ActivateDescription == Util.GetStringId(CardId.Raptor, 0)))
                 raptorSearchUsed = true;
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Squad) &&
+                link.ActivateDescription == Util.GetStringId(CardId.Squad, 1)))
+                squadConversionUsed = true;
             // Daneen's search and Fusion Summon have independent limits.
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Daneen) &&
                 link.ActivateDescription == Util.GetStringId(CardId.Daneen, 0)))
@@ -1591,8 +1612,16 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.Disable) return Threat(cards.Where(CanDisable).ToList(), min, max);
                 if (hint == HintMsg.SpSummon)
+                {
+                    if (min <= 1 && max == 1 && NeedSecondDaneen())
+                    {
+                        var daneen = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck &&
+                            c.IsCode(CardId.Daneen));
+                        if (daneen != null) return new[] { daneen };
+                    }
                     return Prefer(cards, min, max, Field(CardId.Daneen) ? CardId.Squad : CardId.Daneen,
                         CardId.Squad, CardId.Chairman);
+                }
             }
             if (source == CardId.Daneen && hint == HintMsg.AddToHand)
             {
@@ -1627,7 +1656,15 @@ namespace WindBot.Game.AI.Decks
                 }
                 if (source == CardId.Evolved && Field(CardId.Allos) && Field(CardId.Selande)
                     && !partnerActivated && !Hand(CardId.Partner) && Bot.HasInExtra(CardId.Sheep))
+                {
+                    // Neither diagonal of a Sheep in the Extra Monster Zone
+                    // reaches zone 1 or 3. Keep Report if Partner would stall.
+                    if (Duel.Player == 0 && Duel.Turn == 1 && appliedActivated && Bot.GetMonsterCount() == 3 &&
+                        !HaveBackrow(CardId.Report) && !HasPartnerFollowUp() &&
+                        Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Allos) && (c.Sequence == 1 || c.Sequence == 3)))
+                        return Prefer(cards, min, max, CardId.Report, CardId.Partner);
                     return Prefer(cards, min, max, CardId.Partner, CardId.Report);
+                }
                 return Prefer(cards, min, max, HaveBackrow(CardId.Report) ? CardId.Partner : CardId.Report,
                     CardId.Partner, CardId.Applied, CardId.Report);
             }
