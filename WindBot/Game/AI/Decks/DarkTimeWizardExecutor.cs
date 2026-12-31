@@ -58,7 +58,9 @@ namespace WindBot.Game.AI.Decks
         private bool _searched;
         private bool _returnDark;
         private bool _flipped;
+        private bool _knightHandUsed;
         private bool _knightSearch;
+        private bool _rolledPanther;
         private bool _rocketUsed;
         private bool _robberSetUsed;
         private bool _deploymentUsed;
@@ -105,6 +107,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Tomorrow, () => Ready() && Observe().TryTomorrow(false));
             AddExecutor(ExecutorType.Activate, CardId.Deployment, () => Ready() && Bot.HasInExtra(CardId.Tomorrow)
                 && Live(CardId.Wizard) && !Field(CardId.Wizard) && Observe().TryWizard(true));
+            AddExecutor(ExecutorType.Summon, CardId.Panther, () => _rolledPanther && Ready() && RecoverKnightWithPanther());
             AddExecutor(ExecutorType.Summon, CardId.Wizard, () => !Field(CardId.Wizard) && Observe().TryWizard(true));
             AddExecutor(ExecutorType.Activate, CardId.Dark, UseDark);
             AddExecutor(ExecutorType.Activate, CardId.Instant, () => Ready() && Bot.HasInExtra(CardId.Tomorrow)
@@ -183,7 +186,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             _searched = _returnDark = _flipped = _knightSearch = _rocketUsed = _robberSetUsed = _deploymentUsed = false;
-            _fishermanUsed = _normalUsed = false;
+            _knightHandUsed = _rolledPanther = _fishermanUsed = _normalUsed = false;
             _returningFisherman = null;
             _fusionLink = null;
         }
@@ -198,6 +201,8 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChaining(player, card);
             if (player != 0 || card == null) return;
+            if (card.IsCode(CardId.Knight) && card.Location == CardLocation.Hand)
+                _knightHandUsed = true;
             if (card.IsCode(CardId.Knight) && card.Location == CardLocation.MonsterZone)
                 _knightSearch = true;
             if (card.IsCode(CardId.Rocket) && card.Location == CardLocation.Hand)
@@ -961,20 +966,40 @@ namespace WindBot.Game.AI.Decks
                 CardId.Sleepy, CardId.LastTimeMagic, CardId.Dice));
         }
 
+        private bool RecoverKnightWithPanther()
+        {
+            // Even a negated hand effect spends Knight's self-summon. Panther
+            // can still recruit another copy for its separate field search.
+            return _knightHandUsed && !_knightSearch && !_normalUsed && Duel.Player == 0
+                && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && FreeMainZones() >= 2 && !Field(CardId.Panther)
+                && Bot.Hand.Any(c => c.IsMonster() && !c.IsCode(CardId.Panther))
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Panther)
+                && Searchable(CardId.Knight) && !DefaultCheckWhetherCardIdIsNegated(CardId.Knight)
+                && Bot.HasInDeck(CardId.Dark, CardId.Sleepy, CardId.LastTimeMagic, CardId.Robber, CardId.Box, CardId.Dice);
+        }
+
         private int[] DiceSearchOrder(IList<ClientCard> cards)
         {
+            if (!Hand(CardId.Panther) && RecoverKnightWithPanther()
+                && cards.Any(c => c.Controller == 0 && c.IsCode(CardId.Panther)))
+            {
+                _rolledPanther = true;
+                return new[] { CardId.Panther };
+            }
             // After a normal summon, Knight can still reveal the spare Last
             // or recovered Sleepy and summon itself. Panther would stay in hand.
-            if (_normalUsed && Duel.Player == 0 && !_knightSearch && !Hand(CardId.Knight)
+            if (_normalUsed && Duel.Player == 0 && !_knightHandUsed && !_knightSearch && !Hand(CardId.Knight)
                 && (QueenWithSpareLast() || Field(CardId.Rocket)) && FreeMainZones() > 0 && CanReveal()
                 && DefaultCheckWhetherBotCanSearch() && !DefaultCheckWhetherCardIdIsNegated(CardId.Knight)
                 && cards.Any(c => c.Controller == 0 && c.IsCode(CardId.Knight)))
                 return new[] { CardId.Knight };
-            if (QueenWithSpareLast() && CanRollPanther())
+            bool canNormalPanther = !_knightHandUsed || (!_normalUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Panther));
+            if (canNormalPanther && QueenWithSpareLast() && CanRollPanther())
                 return new[] { CardId.Panther, CardId.Knight, CardId.Rocket, CardId.Fisherman };
-            if (Field(CardId.Rocket) && !_knightSearch && !Hand(CardId.Panther) && !Field(CardId.Panther))
+            if (canNormalPanther && Field(CardId.Rocket) && !_knightSearch && !Hand(CardId.Panther) && !Field(CardId.Panther))
                 return new[] { CardId.Panther, CardId.Knight, CardId.Fisherman, CardId.RedEyes, CardId.Jinzo, CardId.Rocket };
-            if (!_knightSearch && !Hand(CardId.Knight) && CanReveal())
+            if (!_knightHandUsed && !_knightSearch && !Hand(CardId.Knight) && CanReveal())
                 return new[] { CardId.Knight, CardId.Rocket, CardId.Panther, CardId.Fisherman, CardId.RedEyes, CardId.Jinzo };
             if (Hand(CardId.LastTimeMagic) && Bot.Hand.Concat(Bot.GetMonsters()).Any(MentionsDark)
                 && !Hand(CardId.RedEyes) && !Field(CardId.RedEyes) && Bot.HasInExtra(CardId.Exceed))
@@ -993,7 +1018,12 @@ namespace WindBot.Game.AI.Decks
                     ChainInfo link = Duel.GetCurrentSolvingChainInfo();
                     if (link == null) break;
                     if (hint == HintMsg.AddToHand && link.ActivateLocation == CardLocation.Grave)
-                        return Prefer(cards, min, max, DiceSearchOrder(cards));
+                    {
+                        int[] order = DiceSearchOrder(cards);
+                        if (_knightHandUsed)
+                            order = order.OrderBy(id => id == CardId.Knight).ToArray();
+                        return Prefer(cards, min, max, order);
+                    }
                     if (link.ActivateLocation != CardLocation.Hand && link.ActivateLocation != CardLocation.SpellZone) break;
                     if (hint == HintMsg.SpSummon)
                     {

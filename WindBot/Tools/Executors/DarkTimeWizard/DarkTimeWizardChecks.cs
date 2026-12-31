@@ -3375,6 +3375,121 @@ internal sealed class DarkTimeWizardChecks
         _ai.CleanSelectMaterials();
     }
 
+    private enum HandKnightRoll { Empty, DisabledQueen, Fresh, NextTurn, NoFodder, NormalSpent, NoPanther, RocketLive }
+
+    private void RollAfterHandKnight(HandKnightRoll line)
+    {
+        // S_758797530 #28-62. Knight's hand ignition failed, then Last used it with Rocket for Queen.
+        var knight = Place(Knight, CardLocation.Hand);
+        var rocket = Place(Rocket, CardLocation.Hand);
+        var magic = Place(Magic, CardLocation.Hand);
+        if (line != HandKnightRoll.Fresh)
+        {
+            Chain(knight, Knight * 16);
+            Check(Pick(HintMsg.Confirm, magic, rocket) == rocket, "reveal Rocket before the hand summon fails");
+            End(true);
+        }
+        if (line != HandKnightRoll.RocketLive)
+        {
+            Chain(rocket, Rocket * 16);
+            Place(Robber, CardLocation.Grave);
+            Bot.Hand.Remove(rocket);
+            rocket.Location = CardLocation.MonsterZone;
+            Bot.MonsterZone[0] = rocket;
+            SpecialSummon(rocket);
+            End();
+        }
+        Bot.Hand.Remove(magic);
+        magic.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = magic;
+        Chain(magic, Magic * 16);
+        Bot.MonsterZone[0] = null;
+        Bot.Hand.Remove(rocket);
+        Bot.Hand.Remove(knight);
+        rocket.Location = knight.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(rocket);
+        Bot.Graveyard.Add(knight);
+        var queen = Place(Queen, CardLocation.MonsterZone);
+        SpecialSummon(queen);
+        End();
+        Bot.SpellZone[0] = null;
+        magic.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(magic);
+        Set(queen, "Disabled", 1);
+        if (line != HandKnightRoll.DisabledQueen)
+        {
+            Bot.MonsterZone[0] = null;
+            queen.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(queen);
+            _ai.OnMove(queen, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        }
+        var jinzo = line == HandKnightRoll.NoFodder ? null : Place(Jinzo, CardLocation.Hand);
+        var wizard = line == HandKnightRoll.NoFodder ? null : Place(Wizard, CardLocation.Hand);
+        if (line == HandKnightRoll.NormalSpent || line == HandKnightRoll.NextTurn)
+        {
+            var used = Place(Wizard, CardLocation.MonsterZone);
+            NormalSummon(used);
+            Bot.MonsterZone[0] = null;
+            used.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(used);
+            _ai.OnMove(used, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        }
+        if (line == HandKnightRoll.NextTurn)
+        {
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        if (line == HandKnightRoll.NoPanther || line == HandKnightRoll.RocketLive)
+            while (Bot.HasInDeck(Panther)) Place(Panther, CardLocation.Grave);
+        Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        if (line == HandKnightRoll.DisabledQueen) Place(BlueEyes, CardLocation.MonsterZone, 1, 1);
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16 + 1), "offer the spent Last roll under " + line);
+        BanishMagic(magic);
+        _duel.SolvingChainIndex = 1;
+        var offers = new List<ClientCard>();
+        foreach (int id in new[] { Panther, Fisherman, Rocket, Knight, RedEyes, Jinzo })
+            for (int i = 0; i < Bot.GetCardCountInDeck(id); i++) offers.Add(Card(id));
+        bool extend = line == HandKnightRoll.Empty || line == HandKnightRoll.DisabledQueen;
+        bool fresh = line == HandKnightRoll.Fresh || line == HandKnightRoll.NextTurn;
+        int expected = extend ? Panther : fresh ? Knight : line == HandKnightRoll.RocketLive ? Rocket : Fisherman;
+        Check(Pick(HintMsg.AddToHand, offers.ToArray()).Id == expected,
+            "respect the hand summon, remaining normal and live tributes after Last under " + line);
+        End();
+        if (!extend) return;
+
+        var panther = Place(Panther, CardLocation.Hand);
+        var main = OpeningMenu();
+        main.SummonableCards.Add(wizard);
+        main.SummonableCards.Add(panther);
+        panther.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index] == panther,
+            "normal summon the searched Panther before risking Wizard under " + line);
+        Bot.Hand.Remove(panther);
+        panther.Location = CardLocation.MonsterZone;
+        panther.Sequence = 1;
+        Bot.MonsterZone[1] = panther;
+        NormalSummon(panther);
+        Check(_ai.OnSelectEffectYn(panther, Panther * 16), "use Panther after the normal summon");
+        Chain(panther, Panther * 16);
+        var costs = line == HandKnightRoll.DisabledQueen ? new[] { queen, jinzo, wizard } : new[] { jinzo, wizard };
+        Check(Pick(HintMsg.Release, costs) == wizard, "release the hand Wizard for Panther");
+        Bot.Hand.Remove(wizard);
+        wizard.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(wizard);
+        Check(_ai.OnSelectOption(new[] { Panther * 16 + 3, Panther * 16 + 2 }) == 1,
+            "choose the summon mode after paying Panther's tribute");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, Card(Fisherman), jinzo, Card(Rocket), Card(Knight)).Id == Knight,
+            "recruit a fresh Knight from deck while its field effect is live");
+        var recruited = Place(Knight, CardLocation.MonsterZone, 2);
+        SpecialSummon(recruited);
+        End();
+        Check(_ai.OnSelectEffectYn(recruited, Knight * 16 + 1),
+            "the spent hand effect does not consume Knight's field search");
+    }
+
     private ClientCard FishermanRemoval(bool negated)
     {
         var fisherman = Place(Fisherman, CardLocation.MonsterZone, 3);
@@ -3867,6 +3982,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().DarkUnderShifter(line);
         foreach (PantherContact line in Enum.GetValues(typeof(PantherContact)))
             new DarkTimeWizardChecks().ContactAfterDisabledKnight(line);
+        foreach (HandKnightRoll line in Enum.GetValues(typeof(HandKnightRoll)))
+            new DarkTimeWizardChecks().RollAfterHandKnight(line);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);
