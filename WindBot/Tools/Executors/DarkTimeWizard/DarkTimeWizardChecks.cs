@@ -6340,6 +6340,154 @@ internal sealed class DarkTimeWizardChecks
             "preserve the Dark return while setting all available defenses");
     }
 
+    private enum RocketMiss
+    {
+        Low, Ash, High, SpareLast, OtherNormal, NoQueen, NoExceed, EnemyBody, MaxxC, NextTurn,
+        NegatedQueen, MissingFisherman
+    }
+
+    private void FishermanAfterMiss(RocketMiss line)
+    {
+        // Rocket sent Last. Only the high roll supplies Panther for the usual normal summon.
+        _duel.Turn = 1;
+        var rocket = Place(Rocket, CardLocation.Hand);
+        var fish = Place(Fisherman, CardLocation.Hand, 1);
+        Place(Duster, CardLocation.Hand, 2);
+        Place(10045474, CardLocation.Hand, 3);
+        var lastSlot = Place(line == RocketMiss.SpareLast ? Magic : line == RocketMiss.OtherNormal ? 14558127 : 10045474,
+            CardLocation.Hand, 4);
+        var main = line == RocketMiss.SpareLast ? OpeningMenu(lastSlot, rocket) : OpeningMenu(rocket);
+        main.SummonableCards.Add(fish);
+        main.SummonableCards.Add(rocket);
+        if (line == RocketMiss.OtherNormal) main.SummonableCards.Add(lastSlot);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == rocket,
+            "use Rocket before the normal summon under " + line);
+        Chain(rocket, Rocket * 16);
+        Check(Pick(HintMsg.ToGrave, Card(Robber), Card(Magic), Card(Box)).IsCode(Magic),
+            "pay Last from the Deck with Fisherman in hand");
+        var magic = Place(Magic, CardLocation.Grave);
+        if (line == RocketMiss.MaxxC) Chain(Card(23434538, CardLocation.Grave, 1));
+        Move958(rocket, CardLocation.MonsterZone);
+        SpecialSummon(rocket);
+        End();
+        Check(_ai.OnSelectEffectYn(magic, Magic * 16 + 1), "try the paid Last before using Fisherman");
+        BanishMagic(magic);
+        if (line == RocketMiss.Ash)
+        {
+            Chain(Card(14558127, CardLocation.Grave, 1));
+            _duel.NegatedChainIndexList.Add(1);
+        }
+        if (line == RocketMiss.EnemyBody)
+        {
+            var orochi = Card(71197066, CardLocation.Hand, 1);
+            Chain(orochi, orochi.Id * 16);
+            Move958(orochi, CardLocation.MonsterZone);
+        }
+        if (line == RocketMiss.High)
+        {
+            _duel.SolvingChainIndex = 1;
+            Check(Pick(HintMsg.AddToHand, Card(Knight), Card(Panther), Card(Fisherman)).IsCode(Panther),
+                "a hit still finds Panther with Fisherman in hand");
+        }
+        End();
+        if (line == RocketMiss.NextTurn)
+        {
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        if (line == RocketMiss.NoQueen || line == RocketMiss.NoExceed)
+            foreach (var fusion in Bot.ExtraDeck.Where(c => c.IsCode(line == RocketMiss.NoQueen ? Queen : Exceed)).ToList())
+                Bot.ExtraDeck.Remove(fusion);
+        main = line == RocketMiss.SpareLast ? OpeningMenu(lastSlot) : OpeningMenu();
+        main.CanBattlePhase = line == RocketMiss.NextTurn;
+        main.SummonableCards.Add(fish);
+        main.MonsterSetableCards.Add(fish);
+        if (line == RocketMiss.OtherNormal) main.SummonableCards.Add(lastSlot);
+        if (line == RocketMiss.High)
+        {
+            var panther = Place(Panther, CardLocation.Hand, Bot.Hand.Count);
+            panther.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+            main.SummonableCards.Add(panther);
+            action = _ai.OnSelectIdleCmd(main);
+            Check(action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index] == panther,
+                "Panther still takes the normal on a hit");
+            return;
+        }
+        action = _ai.OnSelectIdleCmd(main);
+        bool recover = line == RocketMiss.Low || line == RocketMiss.Ash || line == RocketMiss.NegatedQueen
+            || line == RocketMiss.MissingFisherman;
+        Check(Bot.Banished.Contains(magic) && !_ai.HaveSelectedCards()
+            && (recover ? action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index] == fish
+                : line == RocketMiss.SpareLast ? action.Action == MainPhaseAction.MainAction.Activate
+                    && main.ActivableCards[action.Index] == lastSlot : action.Action == MainPhaseAction.MainAction.SetSpell),
+            "normal Fisherman only for a live first-turn Last recovery under " + line);
+        if (!recover) return;
+
+        Move958(fish, CardLocation.MonsterZone, 1);
+        NormalSummon(fish);
+        main = OpeningMenu();
+        var queen = Bot.ExtraDeck.First(c => c.IsCode(Queen));
+        main.SpecialSummonableCards.Add(queen);
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon
+            && Pick(HintMsg.FusionMaterial, rocket, fish) == fish && Pick(HintMsg.FusionMaterial, rocket) == rocket,
+            "use the normal Fisherman and spent Rocket for contact Queen");
+        _ai.CleanSelectMaterials();
+        Move958(fish, CardLocation.Grave);
+        Move958(rocket, CardLocation.Grave);
+        Move958(queen, CardLocation.MonsterZone);
+        SpecialSummon(queen);
+        Check(_ai.OnSelectEffectYn(queen, Queen * 16), "use Queen to recover the paid Last");
+        Chain(queen, Queen * 16);
+        if (line == RocketMiss.NegatedQueen)
+        {
+            Chain(Card(10045474, CardLocation.SpellZone, 1));
+            _duel.CurrentChainInfo.Last().Targets.Add(queen);
+            _duel.ChainTargets.Add(queen);
+            _duel.NegatedChainIndexList.Add(1);
+            Set(queen, "Disabled", 1);
+            End();
+            main = OpeningMenu();
+            action = _ai.OnSelectIdleCmd(main);
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index].IsCode(10045474)
+                && Bot.Banished.Contains(magic) && Bot.Graveyard.Contains(fish) && !_ai.HaveSelectedCards(),
+                "negated Queen leaves Last banished and only the available defense to set");
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        var offers = line == RocketMiss.MissingFisherman ? new[] { rocket, magic }
+            : line == RocketMiss.Ash ? new[] { fish, magic, rocket } : new[] { rocket, magic, fish };
+        var pair = _ai.OnSelectCard(offers, 1, 2, HintMsg.AddToHand, false);
+        Check(pair.Count == 2 && pair.Contains(magic) && pair.Contains(line == RocketMiss.MissingFisherman ? rocket : fish),
+            "recover banished Last and the offered Fisherman before Rocket under " + line);
+        foreach (var card in pair) Move958(card, CardLocation.Hand);
+        End();
+        if (line == RocketMiss.MissingFisherman) return;
+        main = OpeningMenu();
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == magic
+            && Bot.Hand.Contains(fish) && Bot.Graveyard.Contains(rocket), "set Last and keep Fisherman live in hand");
+        Move958(magic, CardLocation.SpellZone);
+        _duel.Turn++;
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var foe = Place(69247929, CardLocation.MonsterZone, 0, 1);
+        Check(_ai.OnSelectChain(new[] { magic }, new[] { Magic * 16 }, new bool[1]) == 0,
+            "use the recovered Last in the opposing Battle Phase");
+        magic.Position = (int)CardPosition.FaceUpAttack;
+        Chain(magic, Magic * 16);
+        _duel.SolvingChainIndex = 1;
+        var exceed = Bot.ExtraDeck.First(c => c.IsCode(Exceed));
+        Check(Pick(HintMsg.SpSummon, Bot.ExtraDeck.First(c => c.IsCode(Queen)), exceed) == exceed
+            && Pick(HintMsg.FusionMaterial, fish, queen, foe) == foe
+            && Pick(HintMsg.FusionMaterial, queen, fish) == fish && !_ai.HaveSelectedCards(),
+            "make Exceed with the opposing monster and recovered Fisherman, preserving Queen");
+        End();
+    }
+
     private void NegateContactWithSauravis(ClientCard sauravis, ClientCard queen)
     {
         // The two Sheep have already left. The summon attempt has no success callback.
@@ -8617,6 +8765,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.NoCalled);
         new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.CalledNotOffered);
         new DarkTimeWizardChecks().RocketOpening(RollOutcome.High, RocketLine.Sauravis);
+        foreach (RocketMiss line in Enum.GetValues(typeof(RocketMiss)))
+            new DarkTimeWizardChecks().FishermanAfterMiss(line);
         new DarkTimeWizardChecks().FishermanContactRoll(true);
         new DarkTimeWizardChecks().FishermanContactRoll(false);
         foreach (NormalRoll line in Enum.GetValues(typeof(NormalRoll)))

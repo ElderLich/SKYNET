@@ -473,9 +473,33 @@ namespace WindBot.Game.AI.Decks
                 && !ActiveSpellLock() && !DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic);
         }
 
+        private bool OpeningLastRecovery()
+        {
+            // A missed or stopped roll still leaves Last face-up in banishment.
+            // Queen can recover it and Fisherman for the opponent's turn.
+            if (Duel.Player != 0 || Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1
+                || !_rocketUsed || !_lastGraveUsed || Bot.GetMonsterCount() != 1 || EnemyBoard()
+                || !Bot.HasInExtra(CardId.Exceed) || ActiveSpellLock()
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Exceed)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic)) return false;
+
+            if (_queenSummoned)
+                return _normalUsed && Bot.HasInMonstersZone(CardId.Queen, notDisabled: true, faceUp: true);
+
+            var main = Duel.MainPhase;
+            return !_normalUsed && Duel.CurrentChain.Count == 0 && !main.CanBattlePhase
+                && main.ActivableCards.Count == 0 && main.SpecialSummonableCards.Count == 0
+                && main.SummonableCards.Count == 1 && main.SummonableCards[0].IsCode(CardId.Fisherman)
+                && Bot.HasInMonstersZone(CardId.Rocket, notDisabled: true, faceUp: true)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos);
+        }
+
         private bool CanRecoverBattleLast()
         {
-            return PostBattleExceed() && Bot.GetSpellCountWithoutField() < 5
+            return (PostBattleExceed() || OpeningLastRecovery()) && Bot.GetSpellCountWithoutField() < 5
                 && !Bot.HasInHandOrInSpellZone(CardId.LastTimeMagic)
                 && Bot.Banished.Any(c => c.IsFaceup() && c.IsCode(CardId.LastTimeMagic));
         }
@@ -696,8 +720,8 @@ namespace WindBot.Game.AI.Decks
                 int defense = Bot.HasInHandOrInSpellZone(CardId.Robber) ? CardId.Fisherman : CardId.Robber;
                 order = new[] { CardId.Dark, CardId.LastTimeMagic, defense }.Concat(order).Distinct().ToArray();
             }
-            // After Rocket attacks, contact Queen with the normal-summoned
-            // Fisherman and recover both the interruption and the banished spell.
+            // After contact, recover both the interruption and the banished
+            // spell only if the two cards are still offered together.
             if (CanRecoverBattleLast() && Field(CardId.Queen) && Grave(CardId.Rocket)
                 && offered.Any(c => c.Location == CardLocation.Removed && c.IsCode(CardId.LastTimeMagic))
                 && offered.Any(c => c.Location == CardLocation.Grave && c.IsCode(CardId.Fisherman)))
