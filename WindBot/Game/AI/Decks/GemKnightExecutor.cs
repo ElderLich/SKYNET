@@ -1785,7 +1785,8 @@ namespace WindBot.Game.AI.Decks
 
         // If Sequence lost its materials, the spent Links can make Shadow.
         // Recover Fusion with Phantom and replace the restricted Zirconia
-        // with a fresh attacker. Reserve one card for Shadow's discard.
+        // with a fresh attacker. If Veiler is the last card, Fusion must
+        // reach the graveyard again to pay for Shadow's discard.
         private bool ShadowAfterSequence(bool linking)
         {
             if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
@@ -1794,7 +1795,7 @@ namespace WindBot.Game.AI.Decks
                 !_uses.Contains(Sequence * 16) || _uses.Contains(CardId.Shadow * 16) ||
                 Enemy.GetMonsterCount() != 1 || Enemy.Hand.Count != 0 || Enemy.GetSpellCount() != 0 ||
                 Enemy.LifePoints <= 0 || DrawTax(includeFuwalos: true) || !Hand(CardId.EffectVeiler) ||
-                Bot.Hand.Count(c => c.Id != CardId.Fusion) < 2 || Bot.GetMonsterCount() != (linking ? 3 : 2) ||
+                Bot.GetMonsterCount() != (linking ? 3 : 2) ||
                 Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || DefaultCheckWhetherCardIdIsNegated(CardId.Shadow))
                 return false;
             var rock = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Zirconia && _noDirect.Contains(c));
@@ -1804,12 +1805,15 @@ namespace WindBot.Game.AI.Decks
             if (rock == null || rock.CurrentCode != rock.Id || t.Wall <= rock.GetAttackPower() ||
                 sera == null || sera.Data == null || t.FreeSpells == 0 || t.Redirect ||
                 DefaultCheckWhetherCardIdIsNegated(CardId.Fusion)) return false;
+            bool recover = !t.NoBanish && !Bot.HasInSpellZone(CardId.Necrovalley, true, true) &&
+                !Enemy.HasInMonstersZone(CardId.ChaosHunter, true, false, true);
+            if (Bot.Hand.Count(c => c.Id != CardId.Fusion) < 2 && (!recover || t.RedirectSpells)) return false;
             if (linking)
             {
                 if (!Field(Sequence) || !Field(CardId.Phantom) || Card.Data == null ||
                     t.Zone(true, false, Sequence, CardId.Phantom) < 0 || Card.Data.Attack + sera.Data.Attack < t.EnemyLife)
                     return false;
-                if (fusion == null && !t.NoBanish && !Bot.HasInSpellZone(CardId.Necrovalley, true, true))
+                if (fusion == null && recover)
                     fusion = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Fusion && Duel.MainPhase.ActivableCards.Contains(c));
             }
             else if (!Grave(Sequence) || !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Shadow && !c.IsDisabled() &&
@@ -2183,6 +2187,16 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.Grave)
                 return !Field(CardId.Shadow) && !Field(Caesar) && !Field(CardId.Masquerena) && !Field(CardId.Sprind) &&
                     (Bot.Hand.Count(c => c.IsCode(CardId.Garnet, CardId.Hollow, CardId.Nepyrim, CardId.Quartz, CardId.Lazuli)) >= 2 || !Field(CardId.Phantom));
+            // Fusion's recovery has no once-per-turn limit. Only spend
+            // Zirconia if the two attacks still win after destruction.
+            if (Bot.Hand.Count == 0 && Grave(CardId.Zirconia) && Duel.CurrentChain.Count == 0 &&
+                !_uses.Contains(CardId.Shadow * 16) && ShadowClear() && Ready() &&
+                Bot.HasInMonstersZone(CardId.Shadow, notDisabled: true, faceUp: true) &&
+                !Bot.HasInSpellZone(CardId.Necrovalley, true, true) && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true))
+            {
+                AI.SelectCard(CardId.Zirconia);
+                return true;
+            }
             if (Grave(CardId.Hollow) && Bot.GetFaceupMonsters().Any(c => FusionBody(c.Id)) &&
                 !_uses.Contains(CardId.Hollow * 16 + 1) && Bot.Graveyard.Count(c => Knight(c.Id)) <= 3) return false;
             if (Grave(CardId.Phantom) && !Hand(CardId.Fusion))

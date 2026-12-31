@@ -974,19 +974,27 @@ internal static class GemKnightChecks
 
     private static void SequenceGuards()
     {
-        foreach (string state in new[] { "5101 LP", "2800 ATK", "no discard", "no battle", "no offer", "next turn" })
+        foreach (string state in new[] { "5101 LP", "2800 ATK", "no Veiler", "no recycle", "no battle", "no offer", "next turn" })
         {
             var f = InterruptedSequence();
             if (state == "5101 LP") f.Enemy.LifePoints = 5101;
             if (state == "2800 ATK") typeof(ClientCard).GetProperty("Attack").SetValue(f.Enemy.MonsterZone[0], 2800, null);
-            if (state == "no discard") f.Pay(f.Bot.Hand.First(), CardLocation.Grave);
+            var fusion = f.Bot.Graveyard.Single(c => c.Id == C.Fusion);
+            if (state == "no Veiler")
+                foreach (var veiler in f.Bot.Hand.ToArray()) f.Pay(veiler, CardLocation.Grave);
+            if (state == "no recycle")
+            {
+                f.Pay(f.Bot.Hand.First(), CardLocation.Grave);
+                f.Pay(fusion, CardLocation.Hand);
+                f.Bot.SpellZone[0] = Card(30459350, CardLocation.SpellZone, 0); // Imperial Iron Wall
+            }
             if (state == "next turn")
             {
                 f.Duel.Turn += 2;
                 f.AI.OnNewTurn();
                 f.AI.OnNewPhase();
             }
-            var menu = Activate(f.Bot.Graveyard.Single(c => c.Id == C.Fusion), C.Fusion * 16 + 1);
+            var menu = Activate(fusion, C.Fusion * 16 + (fusion.Location == CardLocation.Grave ? 1 : 0));
             menu.CanBattlePhase = state != "no battle";
             var offers = state == "no offer" ? new[] { C.Sprind, C.LittleKnight } : new[] { C.Shadow, C.Sprind, C.LittleKnight };
             Check(f.Select(menu, offers) == null && !f.AI.HaveSelectedCards(),
@@ -996,10 +1004,12 @@ internal static class GemKnightChecks
 
     private static void SequenceFinish()
     {
-        foreach (string state in new[] { "live", "reverse", "negated recovery" })
+        foreach (string state in new[] { "live", "reverse", "negated recovery", "one Veiler", "second recovery negated", "reset before discard" })
         {
             bool reverse = state == "reverse";
+            bool recycle = state == "one Veiler" || state == "second recovery negated" || state == "reset before discard";
             var f = InterruptedSequence();
+            if (recycle) f.Pay(f.Bot.Hand.First(), CardLocation.Grave);
             if (reverse) f.Enemy.LifePoints = 5100;
             var wall = f.Enemy.MonsterZone[0];
             var phantom = f.Bot.MonsterZone[6];
@@ -1015,7 +1025,7 @@ internal static class GemKnightChecks
             SmithMaterials(f, sequence, phantom);
             var shadow = SmithBody(f, C.Shadow, 6);
             Check(f.AI.OnSelectChain(new[] { shadow }, new[] { C.Shadow * 16 }, new[] { false }) == -1,
-                "Keep both Veilers until the restricted Zirconia can be replaced");
+                "Keep Veiler until the restricted Zirconia can be replaced");
             var recover = Activate(fusion, C.Fusion * 16 + 1);
             Fixture.Offer(recover, shadow, C.Shadow * 16);
             recover.CanBattlePhase = true;
@@ -1055,7 +1065,7 @@ internal static class GemKnightChecks
             }
             else pair.AddRange(f.AI.OnSelectCard(pool, 2, 2, HintMsg.FusionMaterial, false));
             Check(pair.Contains(zirconia) && pair.Count(c => c.Id == C.EffectVeiler && f.Bot.Hand.Contains(c)) == 1,
-                "Replace Zirconia with an unrestricted attacker and reserve one discard");
+                "Replace Zirconia with an unrestricted attacker using one Veiler");
             foreach (var material in pair) f.Pay(material, CardLocation.Grave);
             f.Bot.ExtraDeck.Remove(sera);
             sera.Location = CardLocation.MonsterZone;
@@ -1065,13 +1075,44 @@ internal static class GemKnightChecks
             f.AI.OnMove(sera, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
             f.Pay(fusion, CardLocation.Grave);
             f.End(false);
+            if (recycle)
+            {
+                Check(f.Bot.Hand.Count == 0 && !f.AI.OnSelectEffectYn(shadow, C.Shadow * 16),
+                    "Shadow cannot discard until Fusion returns to hand");
+                var again = Activate(fusion, C.Fusion * 16 + 1);
+                again.CanBattlePhase = true;
+                if (state == "reset before discard")
+                {
+                    f.Duel.Turn += 2;
+                    f.AI.OnNewTurn();
+                    f.AI.OnNewPhase();
+                    Check(f.Select(again) == null && !f.AI.HaveSelectedCards(),
+                        "A new turn retires the spent Sequence recovery");
+                    continue;
+                }
+                Check(f.Select(again) == fusion &&
+                    f.AI.OnSelectCard(new[] { lady, zirconia }, 1, 1, HintMsg.Remove, false).Single() == zirconia,
+                    "Recover Fusion again with spent Zirconia and keep Lady in the graveyard");
+                f.Pay(zirconia, CardLocation.Removed);
+                f.Link(fusion, C.Fusion * 16 + 1, true);
+                if (state == "second recovery negated")
+                {
+                    f.End(true);
+                    Check(f.Bot.Banished.Contains(zirconia) && f.Bot.Hand.Count == 0 && !f.AI.HaveSelectedCards() &&
+                        !f.AI.OnSelectEffectYn(shadow, C.Shadow * 16), "A negated second recovery cannot fund destruction");
+                    continue;
+                }
+                f.Pay(fusion, CardLocation.Hand);
+                f.End(false);
+            }
             var pop = Activate(shadow, C.Shadow * 16);
-            Fixture.Offer(pop, fusion, C.Fusion * 16 + 1);
+            if (!recycle) Fixture.Offer(pop, fusion, C.Fusion * 16 + 1);
             pop.CanBattlePhase = true;
             Check(reverse ? f.AI.OnSelectChain(new[] { shadow }, new[] { C.Shadow * 16 }, new[] { false }) == 0 :
                 f.Select(pop) == shadow, "Use A Bao only after the two direct attacks are live");
             var discard = f.AI.OnSelectCard(f.Bot.Hand.ToList(), 1, 1, HintMsg.Discard, false).Single();
-            Check(discard == f.Bot.Hand.Single() && discard.Id == C.EffectVeiler, "Discard the remaining Veiler");
+            Check(discard == f.Bot.Hand.Single() && (recycle ? discard == fusion : discard.Id == C.EffectVeiler),
+                "Discard the recovered Fusion when the last Veiler was used as material");
             f.Pay(discard, CardLocation.Grave);
             var options = new[] { C.Shadow * 16 + 2, C.Shadow * 16 + 3 };
             if (reverse) Array.Reverse(options);
