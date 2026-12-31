@@ -8810,6 +8810,12 @@ namespace WindBot.Game.AI.Decks
             if (Bot.HasInSpellZone(CardId.CallOfTheForgotten, notDisabled: true, faceUp: true)
                 && Enemy.GetMonsterCount() > 0 && !activatedThisTurn.Contains(CardId.CallOfTheForgotten))
             {
+                // Keep Forgotten available for a live threat or the Battle Phase
+                // instead of clearing a lone disabled monster in Main Phase 1.
+                if (Duel.Phase == DuelPhase.Main1 && Duel.CurrentChain.Count == 0
+                    && Enemy.GetMonsterCount() == 1 && Enemy.GetFaceupMonsters().Any(m => m.IsDisabled()))
+                    return false;
+
                 ClientCard revive = revivable.OrderByDescending(c => c.IsCode(CardId.StareOfTheSnakeHair)
                     && Enemy.GetFaceupMonsters().Any(m => m.IsAttack())).ThenByDescending(c =>
                     c.IsCode(CardId.GreatMammothOfTheNetherworld)).ThenByDescending(c => c.Attack).First();

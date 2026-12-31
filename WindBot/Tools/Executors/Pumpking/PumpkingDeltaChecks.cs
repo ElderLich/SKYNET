@@ -2846,6 +2846,122 @@ internal static class PumpkingDeltaChecks
             "Stare negates the pending recruit even when Forgotten will send that copy");
     }
 
+    private enum BreakerWindow
+    {
+        Disabled, NegatedImperm, FaceDown, SecondBody, Removal, Main2, Direct
+    }
+
+    // Opponent turn three. Impermanence resolves over Breaker's trigger.
+    // Call is offered both in our chain and just after the chain ends.
+    private static void CallAfterImpermanence(BreakerWindow window)
+    {
+        Start();
+        duel.Player = 1;
+        duel.Turn = 3;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        enemy.LifePoints = 2700;
+        Put(CardId.GhostBelle, H);
+        Put(Reverie, H);
+        var maxx = Put(CardId.MaxxC, G);
+        var stare = Put(Snake, G);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Samuel));
+        Put(Samuel, G);
+        var pumpkin = Put(Ghost, G);
+        Put(Fortification, G);
+        Put(Call, G);
+        var lord = Put(Eldlich, G);
+        Put(Call, G);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == CardId.FallenAngelOfTheGoldenLand));
+        Put(CardId.FallenAngelOfTheGoldenLand, G);
+        var hubrow = Put(Hubrow, G);
+        if (window != BreakerWindow.Direct)
+        {
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == CardId.EldlichTheMadGoldenLord));
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == CardId.FlyingMary));
+            Put(CardId.EldlichTheMadGoldenLord, M);
+            Put(CardId.FlyingMary, M, 5);
+        }
+        var imperm = Put(CardId.InfiniteImpermanence, S);
+        var call = Put(Call, S, 1);
+        imperm.Position = call.Position = (int)CardPosition.FaceDown;
+        var field = Put(Forgotten, S, 5);
+        var breaker = Put(71413901, M, 2, 1);
+        AddLink(breaker);
+        Check(ai.OnSelectChain(new[] { imperm, call }, new[] { 0, 0 }, new[] { false, false }, 0) == 0
+            && Select(HintMsg.Disable, 1, 1, breaker).Single() == breaker,
+            "answer live Breaker with Impermanence before Call");
+        imperm.Position = (int)CardPosition.FaceUp;
+        AddLink(imperm, description: 0);
+        duel.CurrentChainInfo.Last().Targets.Add(breaker);
+        Check(ai.OnSelectChain(new[] { call }, new[] { 0 }, new[] { false }, 0) < 0,
+            "do not chain Call to our own Impermanence");
+        bool disabled = window != BreakerWindow.NegatedImperm;
+        Solve(2, !disabled);
+        if (disabled)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(breaker, 1);
+        Solve(1, disabled);
+        Move(imperm, G);
+
+        int timing = 8421376;
+        if (window == BreakerWindow.Disabled)
+        {
+            Check(ai.OnSelectChain(new[] { call }, new[] { 0 }, new[] { false }, timing) < 0
+                && !ai.HaveSelectedCards(), "hold Call on the lone disabled Breaker in Main Phase 1");
+        }
+        if (window == BreakerWindow.Disabled || window == BreakerWindow.Direct)
+        {
+            duel.Phase = DuelPhase.BattleStep;
+            ai.OnNewPhase();
+            enemy.BattlingMonster = breaker;
+            bot.BattlingMonster = bot.MonsterZone[5];
+            if (window == BreakerWindow.Direct)
+                bot.LifePoints = breaker.Attack;
+            timing = 0x1000;
+        }
+        else if (window == BreakerWindow.FaceDown)
+        {
+            enemy.MonsterZone[2] = new ClientCard(0, M, 2, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            typeof(ClientCard).GetProperty("Disabled").SetValue(enemy.MonsterZone[2], 1);
+        }
+        else if (window == BreakerWindow.SecondBody)
+            Put(CardId.DarkMagician, M, 3, 1);
+        else if (window == BreakerWindow.Removal)
+        {
+            AddLink(Put(Cyclone, S, 2, 1), description: 0);
+            duel.CurrentChainInfo.Last().Targets.Add(call);
+            duel.ChainTargets.Add(call);
+            timing = 0;
+        }
+        else if (window == BreakerWindow.Main2)
+        {
+            duel.Phase = DuelPhase.Main2;
+            ai.OnNewPhase();
+            timing = 4;
+        }
+        Check(ai.OnSelectChain(new[] { call }, new[] { 0 }, new[] { false }, timing) == 0,
+            "keep Call available in " + window);
+        if (window != BreakerWindow.Disabled && window != BreakerWindow.Direct)
+            return;
+        var target = Select(HintMsg.SpSummon, 1, 1, hubrow, lord, pumpkin, stare, maxx).Single();
+        Check(target == (window == BreakerWindow.Direct ? lord : stare),
+            "choose the emergency blocker or the normal Stare revival from the offered graveyard");
+        if (window == BreakerWindow.Direct)
+            return;
+        call.Position = (int)CardPosition.FaceUp;
+        AddLink(call, description: 0);
+        Move(stare, M, 2);
+        call.AddCardTarget(stare);
+        ObserveSpecialSummon(stare);
+        Solve(1);
+        Check(ai.OnSelectChain(new[] { stare, field }, new[] { Snake * 16 + 1, Forgotten * 16 + 1 },
+            new[] { false, false }, 32896) == 1, "preserve Forgotten's response to the held Call");
+        AddLink(field, 1);
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.ToGrave, 1, 1, breaker).Single() == breaker,
+            "send the offered attacker when the disabled Breaker declares battle");
+    }
+
     private static void ForgottenTrigger()
     {
         Start();
@@ -3632,6 +3748,8 @@ internal static class PumpkingDeltaChecks
         RecoverEldlich(true, true);
         EmergencyLock();
         ForgottenTrigger();
+        foreach (BreakerWindow window in Enum.GetValues(typeof(BreakerWindow)))
+            CallAfterImpermanence(window);
         MirrorTargets(false);
         MirrorTargets(true);
         StareBeforePendingSend();
