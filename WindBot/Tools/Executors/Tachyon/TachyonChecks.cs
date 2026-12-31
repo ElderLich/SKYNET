@@ -2407,6 +2407,38 @@ internal static class TachyonChecks
         return menu;
     }
 
+    private static void ProtectedDogmatika()
+    {
+        Start(2, Counter);
+        ClientCard boss = Monster(0, Tachyon);
+        boss.RawOverlays.AddRange(new[] { Dragluxion, Satellite });
+        Monster(1, Harbinger).RawOverlays.Add(Spiral);
+        var enemy = duel.Fields[1].MonsterZone;
+        enemy[0] = Make(51522296, CardLocation.MonsterZone, 1);
+        enemy[0].Position = (int)CardPosition.FaceUpDefence;
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        Check(ai.OnSelectChain(new[] { boss }, new[] { Tachyon * 16 }, new[] { false }) == -1
+            && !ai.HaveSelectedCards(), "Keep 38 live when Alba Zoa is immune to 107");
+        enemy[1] = Make(95679145, CardLocation.MonsterZone, 1);
+        enemy[1].Sequence = 1;
+        enemy[1].Position = (int)CardPosition.FaceUpDefence;
+        Check(!ai.OnSelectEffectYn(boss, Tachyon * 16), "Alba Zoa also protects Dogmatika Maximus");
+        enemy[5] = Make(41999284, CardLocation.MonsterZone, 1);
+        enemy[5].Sequence = 5;
+        Check(ai.OnSelectEffectYn(boss, Tachyon * 16), "107 can still stop an unprotected Linkuriboh");
+        Link(boss, Tachyon * 16, false);
+        boss.RawOverlays.Remove(Satellite);
+        EndLink(true);
+        enemy[5] = null;
+        duel.Turn += 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Set(enemy[0], "Disabled", 1);
+        Check(ai.OnSelectEffectYn(boss, Tachyon * 16) && !ai.HaveSelectedCards(),
+            "After interruption a disabled Alba Zoa no longer shields Maximus next turn");
+    }
+
     private static void AttackResponse()
     {
         Start(2, Ash);
@@ -2744,6 +2776,7 @@ internal static class TachyonChecks
         BattleRace(7733560, false, false);
         Finishers();
         DirectLethal();
+        ProtectedDogmatika();
         AttackResponse();
         PrimalFinish();
         BudgetChecks();

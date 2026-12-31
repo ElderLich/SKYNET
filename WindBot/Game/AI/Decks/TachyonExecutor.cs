@@ -1536,7 +1536,12 @@ namespace WindBot.Game.AI.Decks
             // Harbinger unless a body on the other side prevents our attacks.
             if (!Ready() || Duel.Player != 0 || Field(CardId.Numeron)) return false;
             bool protect = Bot.HasInMonstersZone(CardId.Harbinger, notDisabled: true, faceUp: true);
-            return Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() && c.HasType(CardType.Effect)
+            // Alba Zoa shields its controller's Dogmatika monsters from
+            // activated Xyz effects. Check other threats before risking 38.
+            var enemies = Enemy.GetFaceupMonsters();
+            bool shield = protect && enemies.Any(c => c.IsCode(_CardId.DogmatikaAlbaZoa) && !c.IsDisabled());
+            return enemies.Any(c => !c.IsDisabled() && c.HasType(CardType.Effect)
+                && !(shield && c.HasSetcode(0x145))
                 && (!protect || c.Id == CardId.Linkuriboh || c.GetDefensePower() >= Card.Attack || c.IsFloodgate()));
         }
 
