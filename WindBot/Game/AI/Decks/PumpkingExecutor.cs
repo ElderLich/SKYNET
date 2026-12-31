@@ -1210,6 +1210,12 @@ namespace WindBot.Game.AI.Decks
                 foreach (int zone in m.Materials)
                 {
                     Body b = p.Field.First(c => c.Zone == zone);
+                    // When the same line can draw later, overlay the linked
+                    // monster before risking Call and wasting its ATK boost.
+                    if (m.Source == Samuel && b.Linked && p.Draws > 0 && p.Rules.Battle
+                        && p.Rules.EnemyBackrow > 0 && !p.Rules.Maxx && !p.Rules.Fuwalos
+                        && !p.Rules.Meowls && !p.Rules.Purulia)
+                        p.Risk++;
                     p.Field.Remove(b);
                     if (m.Source == Mary || m.Source == LinkOne || m.Source == Angel)
                     {

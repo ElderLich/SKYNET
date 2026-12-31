@@ -1082,6 +1082,113 @@ internal static class PumpkingDeltaChecks
             "use the current offered target for the recruited Zombie in " + window);
     }
 
+    private static void ObserveSpecialSummon(ClientCard card)
+    {
+        duel.LastSummonPlayer = 0;
+        duel.LastSummonedCards.Clear();
+        duel.SummoningCards.Add(card);
+        ai.OnSpSummoning();
+        card.IsSpecialSummoned = true;
+        duel.LastSummonedCards.Add(card);
+        ai.OnSpSummoned();
+        duel.SummoningCards.Clear();
+    }
+
+    // Going second, decision 37. Forgotten just Set the other two Calls.
+    // The opposing Set is unknown. The live Call still targets Pumpking.
+    private static void LinkedCallBeforeFortification(bool reverse, bool finish = false)
+    {
+        Start();
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        enemy.SpellZone[2] = new ClientCard(0, S, 2, (int)CardPosition.FaceDown) { Controller = 1 };
+        var belle = new[] { Put(CardId.GhostBelle, H), Put(CardId.GhostBelle, H) };
+        Put(CardId.MaxxC, G);
+        var pumpkin = Put(Ghost, H);
+        AddLink(pumpkin);
+        var call = Put(Call, S, 2);
+        call.Position = (int)CardPosition.FaceDown;
+        Move(pumpkin, G);
+        Solve(1);
+        call.Position = (int)CardPosition.FaceUp;
+        AddLink(call);
+        Move(pumpkin, M);
+        call.AddCardTarget(pumpkin);
+        ObserveSpecialSummon(pumpkin);
+        Solve(1);
+        AddLink(pumpkin, 1);
+        var changshi = Put(Changshi, M, 2);
+        ObserveSpecialSummon(changshi);
+        Solve(1);
+        AddLink(changshi);
+        var lord = Put(Eldlich, G);
+        Solve(1);
+        var stare = Put(Snake, H);
+        AddLink(stare);
+        Move(stare, G);
+        var fort = Put(Fortification, H);
+        Solve(1);
+        AddLink(Put(Forgotten, S, 5));
+        if (finish)
+        {
+            enemy.LifePoints = 4000;
+            AddLink(Put(CardId.MaxxC, G, 0, 1));
+            Solve(2);
+        }
+        for (int i = 0; i < 2; i++)
+            Put(Call, S, i).Position = (int)CardPosition.FaceDown;
+        Solve(1);
+
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        for (int i = 0; i < belle.Length; i++)
+        {
+            belle[i].ActionIndex[0] = belle[i].ActionIndex[3] = i;
+            menu.SummonableCards.Add(belle[i]);
+            menu.MonsterSetableCards.Add(belle[i]);
+        }
+        var ids = new[] { CardId.FlyingMary, Samuel, Great, CardId.WollowFounderOfTheDrudgeDragons,
+            CardId.DhampirVampireSheridan };
+        var extra = ids.SelectMany(id => bot.ExtraDeck.Where(c => c.Id == id)).ToList();
+        if (reverse)
+            extra.Reverse();
+        foreach (var card in extra)
+        {
+            card.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        fort.ActionIndex[4] = 0;
+        menu.SpellSetableCards.Add(fort);
+        if (!reverse)
+            Offer(menu, lord, 0, Eldlich * 16 + 1);
+        Offer(menu, fort, reverse ? 0 : 1, Fortification * 16);
+        if (reverse)
+            Offer(menu, lord, 1, Eldlich * 16 + 1);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (finish)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == (reverse ? 0 : 1),
+                "boost 3950 to 4750 for lethal without feeding Maxx C another summon");
+            return;
+        }
+        var samuel = extra.Single(c => c.Id == Samuel);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == samuel.ActionIndex[1],
+            "summon Samuel before Fortification exposes the linked Pumpking");
+        var pair = Select(HintMsg.XyzMaterial, 2, 2, reverse ? new[] { changshi, pumpkin } : new[] { pumpkin, changshi });
+        Check(pair.Contains(pumpkin) && pair.Contains(changshi), "overlay both offered Zombies before the boost");
+        ai.CleanSelectMaterials();
+        call.RemoveCardTarget(pumpkin);
+        foreach (var material in pair)
+            Move(material, CardLocation.Overlay);
+        bot.ExtraDeck.Remove(samuel);
+        samuel = Put(Samuel, M, 5);
+        samuel.RawOverlays.AddRange(pair.Select(c => c.Id));
+        ObserveSpecialSummon(samuel);
+        Check(CanPlanActivation(Fortification) && call.IsFaceup() && call.TargetCards.Count == 0,
+            "Fortification remains available with a face-up Call no longer linked to a monster");
+    }
+
     private static void DeltaStarter(bool withPumpking)
     {
         Start();
@@ -3034,6 +3141,9 @@ internal static class PumpkingDeltaChecks
             RecruitAgainstRaiOh(window);
         RecruitAgainstRaiOh(RaiOhWindow.MammothDrawn, true);
         RecruitAgainstRaiOh(RaiOhWindow.BothOffered, true);
+        LinkedCallBeforeFortification(false);
+        LinkedCallBeforeFortification(true);
+        LinkedCallBeforeFortification(false, true);
         DeltaStarter(false);
         DeltaStarter(true);
         DeltaAfterEldlich(false);
