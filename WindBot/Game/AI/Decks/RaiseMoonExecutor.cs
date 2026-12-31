@@ -2996,9 +2996,17 @@ namespace WindBot.Game.AI.Decks
         private bool NeedZeusAfterIrisfil(ClientCard stack, ClientCard bets)
         {
             if (!_stockMoon || !OwnTurn || !OpenChain || _irisfilBoost || _irisfilStopper == null || bets == null ||
-                _wipe || DamagePrevented || Bot.GetSpellCount() != 0 || Enemy.GetSpellCount() != 0 ||
+                _wipe || DamagePrevented || Bot.GetSpellCount() != 0 ||
                 !Enemy.GetFaceupMonsters().Contains(_irisfilStopper) || !_irisfilStopper.IsAttack() ||
                 DefaultCheckWhetherCardIsNegated(_irisfilStopper))
+                return false;
+
+            // Allow one Set before battle only if Howling and any available
+            // Armor can give ZEUS six materials for three separate payments.
+            int backrow = Enemy.GetSpellCount();
+            if (backrow != 0 && (Duel.Phase != DuelPhase.Main1 || backrow != 1 ||
+                !Enemy.SpellZone.Take(5).Any(c => c != null && c.IsFacedown()) ||
+                !stack.HasXyzMaterial(Bot.HasInExtra(CardId.FullArmor) ? 4 : 5)))
                 return false;
 
             // ZEUS leaves protected Bets in play. Risk only a lone Carol

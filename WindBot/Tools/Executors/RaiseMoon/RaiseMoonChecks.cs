@@ -1236,7 +1236,8 @@ internal static class RaiseMoonChecks
         const int beasts = 7894706, denko = 13974207, rod = 40672993;
         foreach (string state in new[] { "Denko", "Rod", "Bets exact", "Carol exact", "short",
             "different target", "reset", "no battle", "no ZEUS", "thin", "spent", "unprotected",
-            "back row", "opposing Set", "extra body", "late thin", "late safe", "late back row",
+            "back row", "thin opposing Set", "two Sets", "face up", "Set Field", "Beasts first",
+            "Chalice first", "five materials", "extra body", "late thin", "late safe", "late back row",
             "late extra body", "late defense", "late End" })
         {
             Start();
@@ -1274,20 +1275,30 @@ internal static class RaiseMoonChecks
                 Dump(Zeus);
             if (state == "back row")
                 SetSpellAt(Card(Fallen, CardLocation.Deck), 0);
-            if (state == "opposing Set")
-                EnemyFieldCard(0, CardLocation.SpellZone, 0);
+            bool three = state == "Beasts first" || state == "Chalice first" || state == "five materials";
+            var unknown = three || state == "thin opposing Set" || state == "two Sets" ?
+                EnemyFieldCard(0, CardLocation.SpellZone, state == "Chalice first" ? 4 : 0) : null;
+            if (state == "two Sets")
+                EnemyFieldCard(0, CardLocation.SpellZone, 1);
+            if (state == "face up")
+                EnemyFieldCard(68937720, CardLocation.SpellZone, 1);
+            if (state == "Set Field")
+                EnemyFieldCard(0, CardLocation.SpellZone, 5);
             if (state == "extra body")
                 Monster(Lapi, 3);
 
             var photon = Monster(Photon, 1);
             bot.ExtraDeck.Remove(Extra(Photon));
-            photon.RawOverlays.AddRange(new[] { Carol, Carol, Number76, Iris }.Skip(
-                state == "thin" ? 2 : state == "Bets exact" ? 1 : 0));
+            if (state == "five materials")
+                photon.RawOverlays.AddRange(new[] { Carol, Carol, Lapi, Jackpot, Iris });
+            else
+                photon.RawOverlays.AddRange(new[] { Carol, Carol, Number76, Iris }.Skip(
+                    state == "thin" ? 2 : state == "Bets exact" || state == "thin opposing Set" ? 1 : 0));
             var main = Idle();
             main.CanBattlePhase = state != "no battle";
             main.SpecialSummonableCards.Add(Extra(Armor));
             bool late = state.StartsWith("late ");
-            bool go = late || state == "Denko" || state == "Rod" || state.EndsWith("exact");
+            bool go = late || three || state == "Denko" || state == "Rod" || state.EndsWith("exact");
             var action = ai.OnSelectIdleCmd(main);
             Check("Preserve the battle for ZEUS " + state, go ?
                 action.Action == MainPhaseAction.MainAction.ToBattlePhase && !ai.HaveSelectedCards() :
@@ -1313,7 +1324,7 @@ internal static class RaiseMoonChecks
             main = Idle();
             main.SpecialSummonableCards.Add(Extra(Zeus));
             var material = photon;
-            if (state != "Bets exact")
+            if (state != "Bets exact" && state != "five materials")
             {
                 main.SpecialSummonableCards.Add(Extra(Armor));
                 Check("Stack Full Armor in Main Phase 2 " + state,
@@ -1348,6 +1359,39 @@ internal static class RaiseMoonChecks
             Check("Recheck the ZEUS wipe before Albion sets Fallen " + state, reply == (late ? -1 : 0));
             if (late)
                 continue;
+            if (three)
+            {
+                // A Set carries no identity. Only its activation reveals
+                // Chalice, either before or after the Beasts response.
+                for (int i = 0; i < 3; ++i)
+                {
+                    Link(zeus, 1);
+                    var offered = zeus.RawOverlays.Select(id => Card(id, CardLocation.Overlay)).ToArray();
+                    var paid = ai.OnSelectCard(offered, 2, 2, HintMsg.RemoveXyz, false);
+                    Check("Pay two offered materials " + state + " #" + i,
+                        paid.Count == 2 && paid[0] != paid[1] && paid.All(offered.Contains));
+                    foreach (var card in paid)
+                        zeus.RawOverlays.Remove(card.Id);
+                    Check("No duplicate ZEUS activation " + state + " #" + i,
+                        zeus.OverlayCount == 4 - 2 * i && !Offer(zeus, 1));
+                    if (i == 2)
+                        break;
+                    if ((i == 0) == (state == "Chalice first"))
+                    {
+                        unknown.SetId(25789292);
+                        unknown.Position = (int)CardPosition.FaceUpAttack;
+                        Link(unknown, null);
+                    }
+                    else
+                        Link(boss, 0);
+                    duel.CurrentChainInfo.Last().Targets.Add(zeus);
+                    duel.ChainTargets.Add(zeus);
+                    Check("Answer a new ZEUS target " + state + " #" + i,
+                        ai.OnSelectChain(new[] { zeus }, new[] { Desc(Zeus, 1) }, new[] { false }, 0) == 0);
+                }
+                Finish();
+                continue;
+            }
 
             Link(zeus, 1);
             zeus.RawOverlays.RemoveRange(0, 2);
