@@ -2151,6 +2151,90 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void MindDrainHandLimit()
+    {
+        const int drain = 68937720, denko = 13974207, beasts = 7894706;
+        const int ogre = 59438930, ash = 14558127, veiler = 97268402, nibiru = 27204311;
+        foreach (bool white in new[] { false, true })
+        foreach (bool early in new[] { false, true })
+        {
+            // T4 after setting Ogre. Moving both copies to the start of the
+            // opening hand changes which cards the fallback would discard.
+            var costs = white ? new[] { 30397787, Lapi, Lapi, nibiru } : new[] { Lapi, Lapi, nibiru };
+            var first = early ? new[] { ogre }.Concat(costs) : costs.Concat(new[] { ogre });
+            Open(first.Concat(new[] { ash, Sharna, Sharna, Sharna, Kulshe, ogre }).ToArray());
+            duel.Turn = 4;
+            duel.Phase = DuelPhase.End;
+            bot.LifePoints = 6300;
+            EnemyFieldCard(drain, CardLocation.SpellZone, 2);
+            EnemyFieldCard(beasts, CardLocation.MonsterZone, 3);
+            EnemyFieldCard(denko, CardLocation.MonsterZone, 1);
+            var shield = bot.Hand.Last();
+            Move(shield, CardLocation.MonsterZone);
+            bot.MonsterZone[0] = shield;
+            shield.Position = (int)CardPosition.FaceDownDefence;
+            var offered = bot.Hand.ToArray();
+            var chosen = ai.OnSelectCard(offered, costs.Length, costs.Length, HintMsg.Discard, false);
+            Check("Keep the next two Sets white=" + white + " early=" + early,
+                chosen.SequenceEqual(offered.Skip(early ? 1 : 0).Take(costs.Length)) && !ai.HaveSelectedCards());
+        }
+
+        foreach (string state in new[] { "Ash", "Veiler", "equal", "blocked Lights", "live Lights", "short",
+            "weak", "absent", "disabled", "Peace", "empty", "face up", "two", "other turn", "Main2",
+            "chain", "resolving", "selector", "cancelable", "optional", "other hint", "subset", "insufficient" })
+        {
+            int first = state == "Ash" ? ash : state == "Veiler" ? veiler : ogre;
+            if (state == "insufficient" || state == "subset")
+                Open(first, ash, Carol, Lights, Fallen, Stars, City, Sharna);
+            else
+                Open(first, Carol, Lights, Fallen, Stars, City, Sharna);
+            duel.Turn = 4;
+            bot.LifePoints = state == "weak" ? 1700 : state == "short" ? 6701 : 6700;
+            if (state != "absent")
+            {
+                var trap = EnemyFieldCard(drain, CardLocation.SpellZone, 2);
+                if (state == "disabled")
+                    Disable(trap);
+            }
+            if (state == "Peace")
+            {
+                Link(Card(33782437, CardLocation.SpellZone), 0, true);
+                ai.OnDraw(0);
+                ai.OnDraw(1);
+                Finish();
+            }
+            var boss = EnemyFieldCard(beasts, CardLocation.MonsterZone, 3);
+            var small = EnemyFieldCard(denko, CardLocation.MonsterZone, 1);
+            if (state == "weak")
+                boss.Position = (int)CardPosition.FaceUpDefence;
+            if (state.EndsWith("Lights"))
+                SetSpellAt(Card(Lights, CardLocation.Deck), 0);
+            if (state == "live Lights")
+                Disable(small);
+            if (state != "empty")
+                Monster(ogre, 0).Position = (int)(state == "face up" ? CardPosition.FaceUpDefence : CardPosition.FaceDownDefence);
+            if (state == "two")
+                Monster(Bets, 5);
+            duel.Phase = state == "Main2" ? DuelPhase.Main2 : DuelPhase.End;
+            if (state == "other turn")
+                duel.Player = 1;
+            if (state == "chain" || state == "resolving")
+                Link(Card(5318639, CardLocation.SpellZone, 1), null, state == "resolving");
+            var offered = bot.Hand.ToArray();
+            if (state == "subset")
+                offered = offered.Where(c => !c.IsCode(ash)).ToArray();
+            if (state == "selector")
+                ai.SelectCard(offered[2]);
+            int min = offered.Length - 6, max = state == "optional" ? min + 1 : min;
+            int hint = state == "other hint" ? HintMsg.ToGrave : HintMsg.Discard;
+            var chosen = ai.OnSelectCard(offered, min, max, hint, state == "cancelable");
+            bool save = state == "Ash" || state == "Veiler" || state == "equal" || state == "blocked Lights";
+            int start = save ? offered.Length - 1 : state == "selector" ? 2 : 0;
+            Check("Mind Drain hand limit " + state, chosen.SequenceEqual(offered.Skip(start).Take(min)) &&
+                !ai.HaveSelectedCards());
+        }
+    }
+
     private static void VeilerBeforeMindDrain()
     {
         const int drain = 68937720, veiler = 97268402, beasts = 7894706;
@@ -4945,6 +5029,7 @@ internal static class RaiseMoonChecks
         VeilerMindDrain();
         VeilerBeforeMindDrain();
         MindDrainShield();
+        MindDrainHandLimit();
         DrawPhaseSharna();
         CityUnderMindDrain();
         StarsUnderMindDrain();

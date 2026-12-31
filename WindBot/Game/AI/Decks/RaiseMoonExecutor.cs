@@ -2316,6 +2316,24 @@ namespace WindBot.Game.AI.Decks
             return !TakeShowdownWin() && CanSet(CardId.FallenVirtuous) && (CanSendExtraCost() || Bot.HasInGraveyard(CardId.Ecclesia));
         }
 
+        private static bool IsShield(ClientCard card)
+        {
+            return card.IsCode(CardId.GhostOgre, CardId.AshBlossom, CardId.Veiler);
+        }
+
+        private bool NeedAnotherShield()
+        {
+            if (!HandEffectsLocked || _noBattleDamageUntil > Duel.Turn || Bot.GetMonsterCount() != 1)
+                return false;
+            ClientCard shield = Bot.GetMonsters().First();
+            if (!shield.IsFacedown() || !IsShield(shield))
+                return false;
+            var enemies = Enemy.GetFaceupMonsters();
+            return enemies.Any(c => c.IsAttack() && c.Attack > shield.Defense) &&
+                enemies.Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints &&
+                (!Bot.HasInSpellZone(CardId.BrightLights) || enemies.Any(c => DenkoStopsSets(c) && !DefaultCheckWhetherCardIsNegated(c)));
+        }
+
         private bool SetShield()
         {
             if (Bot.GetMonsterCount() != 0)
@@ -3482,6 +3500,19 @@ namespace WindBot.Game.AI.Decks
                 _lapiJackpot = null;
             if (max < 1 || cards.Count < min)
                 return base.OnSelectCard(cards, min, max, hint, cancelable);
+
+            // The hand limit offers our whole hand without a chain. Keep
+            // the next Set by discarding locked monsters that need Tributes.
+            if (hint == HintMsg.Discard && OwnTurn && Duel.Phase == DuelPhase.End && OpenChain &&
+                Duel.SolvingChainIndex == 0 && !AI.HaveSelectedCards() && !cancelable && min == max &&
+                cards.Count == min + 6 && cards.Count == Bot.Hand.Count && Bot.Hand.All(cards.Contains) &&
+                cards.Take(min).Any(IsShield) && NeedAnotherShield())
+            {
+                var discard = cards.Where(c => c.Data != null && c.Data.HasType(CardType.Monster) &&
+                    (c.Level > 0 ? c.Level : c.Data.Level) > 4 && !c.IsCode(CardId.Carol)).Take(min).ToList();
+                if (discard.Count == min)
+                    return discard;
+            }
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             ClientCard source = Duel.GetCurrentChainCard();
             bool activating = source != null && source.Controller == 0;
