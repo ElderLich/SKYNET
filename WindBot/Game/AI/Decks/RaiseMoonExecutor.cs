@@ -611,6 +611,12 @@ namespace WindBot.Game.AI.Decks
                 c.IsCode(id) && !DefaultCheckWhetherCardIsNegated(c));
         }
 
+        private bool DenkoStopsSets(ClientCard card)
+        {
+            // Denko checks its controller's face-down back row by position.
+            return card.IsCode(CardId.DenkoSekka) && !Duel.Fields[card.Controller].SpellZone.Any(c => c != null && c.IsFacedown());
+        }
+
         private bool CanDodgeWithFallen()
         {
             if (_fallenActivated || !CanSendExtraCost() || ProtectedByEnemyMudragon((int)CardAttribute.Light) ||
@@ -625,8 +631,7 @@ namespace WindBot.Game.AI.Decks
                     return false;
                 if (card.Controller == 1 && card.IsCode(_CardId.DiabellzeOfTheOriginalSin))
                     blockHand = true;
-                // Denko checks its controller's face-down back row by position.
-                if (card.IsCode(CardId.DenkoSekka) && !Duel.Fields[card.Controller].SpellZone.Any(c => c != null && c.IsFacedown()))
+                if (DenkoStopsSets(card))
                     blockSet = true;
             }
             // Fragrance marks only cards Set while it applies. Removing
@@ -2281,8 +2286,24 @@ namespace WindBot.Game.AI.Decks
 
         private bool SetShield()
         {
-            return Bot.GetMonsterCount() == 0 && !Bot.HasInHandOrInSpellZone(CardId.BrightLights) &&
-                !Bot.HasInHand(CardId.Carol) && Bot.LifePoints <= 3000 && Bot.Hand.Count > 1;
+            if (Bot.GetMonsterCount() != 0)
+                return false;
+            bool lights = Bot.HasInHandOrInSpellZone(CardId.BrightLights);
+            if (_stockMoon && LiveSpellLock(CardId.MindDrain) && _noBattleDamageUntil <= Duel.Turn &&
+                !Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Carol)))
+            {
+                // A locked hand cannot interrupt the next direct attacks.
+                // Keep a live Lights line, but Denko can shut that off too.
+                var enemies = Enemy.GetFaceupMonsters();
+                if (enemies.Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints &&
+                    (!lights || enemies.Any(c => DenkoStopsSets(c) && !DefaultCheckWhetherCardIsNegated(c))))
+                {
+                    // Ogre is checked first. Like Ogre, Ash can survive a
+                    // smaller attacker that would clear Veiler for the boss.
+                    return !Card.IsCode(CardId.Veiler) || !Duel.MainPhase.MonsterSetableCards.Any(c => c.IsCode(CardId.AshBlossom));
+                }
+            }
+            return !lights && !Bot.HasInHand(CardId.Carol) && Bot.LifePoints <= 3000 && Bot.Hand.Count > 1;
         }
 
         // Keep the normal summon available if the server offered a tribute

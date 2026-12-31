@@ -2068,6 +2068,89 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void MindDrainShield()
+    {
+        const int drain = 68937720, denko = 13974207, rod = 40672993, beasts = 7894706;
+        const int veiler = 97268402, ash = 14558127, ogre = 59438930;
+        foreach (string state in new[] { "Denko", "Rod", "Ash", "only Veiler", "Lights blocked",
+            "Lights Rod", "Lights disabled Denko", "Lights opposing Set", "exact", "short",
+            "defense", "defender", "Carol", "absent", "disabled", "restored",
+            "hidden", "removed", "legacy" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            // After Beasts destroyed Bets, the other attack went through.
+            // A 1800 DEF Set survives that smaller attacker even if it goes
+            // first. At 5000 LP a 0 DEF Veiler would leave lethal open.
+            if (state == "only Veiler")
+                Open(veiler, Lapi);
+            else if (state == "Ash" || state == "legacy")
+                Open(veiler, ash);
+            else
+                Open(veiler, ash, ogre, state == "Carol" ? Carol : state.StartsWith("Lights") ? Lights : Lapi);
+            if (state.StartsWith("Lights") && state != "Lights blocked")
+            {
+                SetSpellAt(bot.Hand.Last(), 0);
+                NextTurn();
+                NextTurn();
+            }
+            duel.Turn = 4;
+            var boss = EnemyFieldCard(beasts, CardLocation.MonsterZone, 3);
+            var smaller = EnemyFieldCard(state.EndsWith("Rod") || state == "only Veiler" ? rod : denko,
+                CardLocation.MonsterZone, 1);
+            if (state == "Lights disabled Denko")
+                Disable(smaller);
+            if (state == "Lights opposing Set")
+                EnemyFieldCard(0, CardLocation.SpellZone, 0);
+            bot.LifePoints -= smaller.Attack;
+            if (state == "exact" || state == "short")
+                bot.LifePoints = boss.Attack + smaller.Attack + (state == "short" ? 1 : 0);
+            if (state == "Ash" || state == "legacy")
+                bot.LifePoints = state == "Ash" ? 5000 : 3000;
+            if (state == "defense")
+                boss.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "defender")
+                Monster(Bets, 5).Position = (int)CardPosition.FaceUpDefence;
+            if (state != "absent" && state != "legacy")
+            {
+                var trap = EnemyFieldCard(state == "hidden" ? 0 : drain, CardLocation.SpellZone, 2);
+                if (state != "hidden")
+                    enemy.LifePoints -= 1000;
+                if (state == "disabled" || state == "restored")
+                    Disable(trap);
+                if (state == "restored")
+                    typeof(ClientCard).GetProperty("Disabled").SetValue(trap, 0, null);
+                if (state == "removed")
+                {
+                    enemy.SpellZone[2] = null;
+                    trap.Location = CardLocation.Grave;
+                    enemy.Graveyard.Add(trap);
+                    ai.OnMove(trap, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+                }
+            }
+
+            var main = Idle();
+            var offers = bot.Hand.Where(c => c.IsCode(veiler, ash, ogre)).ToArray();
+            if (reverse)
+                Array.Reverse(offers);
+            foreach (var card in offers)
+            {
+                card.ActionIndex[3] = main.MonsterSetableCards.Count;
+                main.MonsterSetableCards.Add(card);
+            }
+            if (state == "Carol")
+                main.SummonableCards.Add(bot.Hand.Last());
+            var action = ai.OnSelectIdleCmd(main);
+            int expected = state == "only Veiler" || state == "legacy" ? veiler : state == "Ash" ? ash :
+                state == "Denko" || state == "Rod" || state == "Lights blocked" || state == "exact" ||
+                state == "restored" ? ogre : 0;
+            Check("Mind Drain defense " + state + " reverse=" + reverse + " " + action.Action + " #" + action.Index,
+                expected != 0 ? action.Action == MainPhaseAction.MainAction.SetMonster &&
+                    action.Index == Array.FindIndex(offers, c => c.IsCode(expected)) :
+                state == "Carol" ? action.Action == MainPhaseAction.MainAction.Summon && action.Index == 0 :
+                    action.Action == MainPhaseAction.MainAction.ToEndPhase);
+        }
+    }
+
     private static void FallenSpellLocks()
     {
         const int order = 61740673, fragrance = 58921041;
@@ -4471,6 +4554,7 @@ internal static class RaiseMoonChecks
         FallenMonsterLocks();
         VeilerForJackpot();
         VeilerMindDrain();
+        MindDrainShield();
         OgreOrFallen();
         GraveRecovery();
         MatchDecisions();
