@@ -153,6 +153,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.GoToEndPhase, () => Duel.Phase == DuelPhase.Main2 && KeepSnatchyAfterFour());
 
             AddExecutor(ExecutorType.SpellSet, CardId.Drones, SetDronesUnderMaxxC);
+            AddExecutor(ExecutorType.Summon, CardId.Marshmao, PrepareAssist);
             AddExecutor(ExecutorType.Activate, PlanOffer);
             AddExecutor(ExecutorType.SpSummon, PlanOffer);
             AddExecutor(ExecutorType.Summon, PlanOffer);
@@ -1619,6 +1620,50 @@ namespace WindBot.Game.AI.Decks
             return Type == ExecutorType.Activate && main.ActivableCards.Contains(Card);
         }
 
+        // A Normal Summon supplies Assist's second face-up cost without a Maxx "C"
+        // draw. Keep the spare Marshmao for a later turn.
+        private bool PrepareAssist()
+        {
+            if (_normalSpent || !IsIdleOffer() || Bot.GetMonsterCount() != 0
+                || Card.Controller != 0 || Card.Location != CardLocation.Hand || !Bot.Hand.Contains(Card)
+                || !Bot.Hand.Any(c => c != Card && c.Id == CardId.Marshmao)
+                || !CanSetAssist() || !AssistDefense())
+                return false;
+            Retire(false);
+            return true;
+        }
+
+        private bool CanSetAssist()
+        {
+            // DefaultSpellSet leaves the fifth zone open.
+            var sets = Duel.MainPhase.SpellSetableCards.Where(c => c.Controller == 0
+                && c.Location == CardLocation.Hand && Bot.Hand.Contains(c));
+            return sets.Any(c => c.Id == CardId.Assist) && Bot.GetSpellCountWithoutField()
+                + sets.Count(c => c.IsTrap() || c.Id == _CardId.CalledByTheGrave) <= 4;
+        }
+
+        private bool AssistDefense()
+        {
+            // Surprise can supply the missing Assist payment at Battle Start.
+            // In that case leave both starters in hand for the next turn.
+            if (Bot.HasInHandOrInSpellZone(CardId.Surprise) || !enemyResolvedEffectIdList.Contains(CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia) || Enemy.GetFieldCount() != 1
+                || Bot.Hand.Any(c => (c.IsCode(Starters) && c.Id != CardId.Marshmao)
+                    || c.IsCode(CardId.OneForOne, CardId.Drones, CardId.Engage))
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Assist) || BanishMaterials()
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Trap, CardLocation.SpellZone))
+                return false;
+            ClientCard threat = Enemy.GetFaceupMonsters().FirstOrDefault();
+            if (threat == null || threat.Data == null || threat.HasType(CardType.Token) || threat.GetAttackPower() >= 2500
+                || (!threat.IsDisabled() && (threat.IsMonsterDangerous() || threat.IsFloodgate() || threat.IsMonsterInvincible())))
+                return false;
+
+            // Leave the battle line available near lethal. Mignon boosts both
+            // Snatchy and Marshmao, including for any opposing LIGHT Beast.
+            int bonus = threat.HasAttribute(CardAttribute.Light) && threat.HasRace(CardRace.Beast) ? 500 : 0;
+            return Enemy.LifePoints > 1600 + 1800 + bonus - (threat.IsAttack() ? threat.GetAttackPower() : 0);
+        }
+
         private bool PlanOffer()
         {
             if (!IsIdleOffer() || _lifetime.IsCancellationRequested)
@@ -1657,6 +1702,14 @@ namespace WindBot.Game.AI.Decks
                 Decision decision = _decision;
                 if (decision != null && _packet == Duel.MainPhase && decision.First == null
                     && decision.Alternatives > 0 && IsIdleOffer())
+                    return false;
+                // A missed search deadline must not trade the face-up Assist
+                // cost for a paid Snatchy or a second Marshmao.
+                if ((decision == null || _packet != Duel.MainPhase) && _normalSpent && IsIdleOffer()
+                    && (id == CardId.Snatchy || id == CardId.Marshmao)
+                    && Bot.GetMonsterCount() == 1 && Body(CardId.Marshmao) != null && Hand(CardId.Marshmao)
+                    && (CanSetAssist() || Bot.SpellZone.Any(c => c != null && c.Id == CardId.Assist && c.IsFacedown()))
+                    && AssistDefense())
                     return false;
                 return tactical();
             });

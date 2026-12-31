@@ -3514,6 +3514,257 @@ internal static class YummyChecks
         }
     }
 
+    private static void AssistUnderMaxxC()
+    {
+        const int Imperm = 10045474, Ash = 14558127, MaxxC = 23434538, Called = 24224830, MoYe = 20001443;
+        foreach (string state in new[] { "third", "fallback", "midway", "two", "Surprise", "Surprise set",
+            "backrow", "large attacker", "no Normal", "low LP", "one short", "negated", "no spare" })
+        {
+            Start();
+            duel.Turn = 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var enemy = duel.Fields[1];
+            bool negated = state == "negated";
+            bool surprise = state == "Surprise" || state == "Surprise set";
+            DrawHand(surprise ? Surprise : state == "two" || state == "no spare" ? Ash : Marshmao,
+                Marshmao, Assist, Imperm, state == "no spare" ? 27204311 : Marshmao, Ash);
+            var imperm = bot.Hand[3];
+            duel.RemoveCard(CardLocation.Hand, imperm, 0, imperm.Sequence);
+            duel.AddCard(CardLocation.Grave, imperm, 0, 0, (int)CardPosition.FaceUpAttack, Imperm);
+            enemy.MonsterZone[0] = Card(MoYe, CardLocation.MonsterZone, 1);
+            var maxx = Card(MaxxC, CardLocation.Hand, 1);
+            Chain(maxx, 0);
+            duel.AddCard(CardLocation.Grave, maxx, 1, 0, (int)CardPosition.FaceUpAttack, MaxxC);
+            ai.OnMove(maxx, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+            var ash = bot.Hand.Last();
+            ChainWithDescription(ash, 0);
+            duel.RemoveCard(CardLocation.Hand, ash, 0, ash.Sequence);
+            duel.AddCard(CardLocation.Grave, ash, 0, 1, (int)CardPosition.FaceUpAttack, Ash);
+            ai.OnMove(ash, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            if (!negated)
+            {
+                var called = enemy.SpellZone[0] = Card(Called, CardLocation.SpellZone, 1);
+                ChainWithDescription(called, 0);
+                duel.CurrentChainInfo.Last().Targets.Add(ash);
+                duel.SolvingChainIndex = 3;
+                duel.RemoveCard(CardLocation.Grave, ash, 0, ash.Sequence);
+                duel.AddCard(CardLocation.Removed, ash, 0, 0, (int)CardPosition.FaceUpAttack, Ash);
+                ai.OnMove(ash, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+                ai.OnChainSolved(3);
+                duel.NegatedChainIndexList.Add(2);
+            }
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            Finish(negated);
+            if (!negated)
+            {
+                var called = enemy.SpellZone[0];
+                enemy.SpellZone[0] = null;
+                duel.AddCard(CardLocation.Grave, called, 1, 1, (int)CardPosition.FaceUpAttack, Called);
+                ai.OnMove(called, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+            }
+            if (state == "low LP" || state == "one short")
+                enemy.LifePoints = state == "low LP" ? 1700 : 1701;
+            if (state == "large attacker")
+                ObservedStats(enemy.MonsterZone[0], 2500, 1800);
+            if (state == "backrow")
+                duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+            if (state == "Surprise set")
+            {
+                var set = bot.Hand[0];
+                duel.RemoveCard(CardLocation.Hand, set, 0, set.Sequence);
+                duel.AddCard(CardLocation.SpellZone, set, 0, 1, (int)CardPosition.FaceDownDefence, set.Id);
+                ai.OnMove(set, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+            }
+            var main = Idle(true);
+            foreach (var card in bot.Hand.Where(c => c.Id == Marshmao || c.Id == Ash))
+            {
+                if (state == "no Normal")
+                    continue;
+                card.ActionIndex[0] = main.SummonableCards.Count;
+                card.ActionIndex[3] = main.MonsterSetableCards.Count;
+                main.SummonableCards.Add(card);
+                main.MonsterSetableCards.Add(card);
+            }
+            foreach (var card in bot.Hand.Where(c => c.IsSpell() || c.IsTrap()))
+            {
+                card.ActionIndex[4] = main.SpellSetableCards.Count;
+                main.SpellSetableCards.Add(card);
+            }
+            foreach (var card in bot.Hand.Where(c => c.Id == Marshmao || c.Id == Surprise).OrderBy(c => c.Id == Marshmao ? 0 : 1))
+            {
+                main.ActivableIndexes.Add(main.ActivableCards.Count);
+                main.ActivableCards.Add(card);
+                main.ActivableDescs.Add(card.Id * 16);
+            }
+            var action = ai.OnSelectIdleCmd(main);
+            bool prepared = state == "third" || state == "two" || state == "one short"
+                || state == "fallback" || state == "midway";
+            Check(!ai.HaveSelectedCards(), "no queued selection in " + state);
+            if (!prepared)
+            {
+                Check(action.Action != MainPhaseAction.MainAction.Summon || PlannerCounter("_searchCount") > 0,
+                    "do not force the spare Normal in " + state);
+                if (surprise)
+                    Check(action.Action == MainPhaseAction.MainAction.SetSpell
+                        && main.SpellSetableCards[action.Index].Id == (state == "Surprise" ? Surprise : Assist),
+                        "retain both starters behind Surprise in " + state);
+                continue;
+            }
+            Check(main.SpellSetableCards.Any(c => c.Id == Assist) && action.Action == MainPhaseAction.MainAction.Summon
+                && main.SummonableCards[action.Index].Id == Marshmao && PlannerField("_pending") == null
+                && PlannerCounter("_searchCount") == 0,
+                "Normal Summon a spare Marshmao for Assist without giving Maxx C a draw in " + state);
+            var paid = main.SummonableCards[action.Index];
+            duel.RemoveCard(CardLocation.Hand, paid, 0, paid.Sequence);
+            var beast = bot.MonsterZone[0] = Card(Marshmao, CardLocation.MonsterZone);
+            ai.OnMove(beast, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            HoldAssistAfterNormal(beast, state == "fallback" ? 0 : state == "midway" ? 1 : -1);
+        }
+    }
+
+    private static void HoldAssistAfterNormal(ClientCard beast, int cancelAt)
+    {
+        var spare = bot.Hand.Where(c => c.Id == Marshmao).ToArray();
+        var assist = bot.Hand.Single(c => c.Id == Assist);
+        var threat = duel.Fields[1].MonsterZone[0];
+        var snatchy = bot.ExtraDeck.First(c => c.Id == Snatchy);
+        for (int step = 0; step < 4; ++step)
+        {
+            // The first Marshmao was Normal Summoned. The second can still
+            // activate from hand because the field contains only LIGHT Beasts.
+            var main = Idle(duel.Phase == DuelPhase.Main1);
+            snatchy.ActionIndex[1] = 0;
+            main.SpecialSummonableCards.Add(snatchy);
+            foreach (var card in bot.Hand.Where(c => c.Id == Surprise || c.Id == Assist))
+            {
+                card.ActionIndex[4] = main.SpellSetableCards.Count;
+                main.SpellSetableCards.Add(card);
+            }
+            foreach (var card in bot.Hand.Where(c => c.Id == Marshmao || c.Id == Surprise))
+            {
+                main.ActivableIndexes.Add(main.ActivableCards.Count);
+                main.ActivableCards.Add(card);
+                main.ActivableDescs.Add(card.Id * 16);
+            }
+            if (step == cancelAt)
+                ((System.Threading.CancellationTokenSource)PlannerField("_lifetime")).Cancel();
+            var action = ai.OnSelectIdleCmd(main);
+            Check((cancelAt == 0 || PlannerCounter("_alternatives") > 0) && PlannerField("_pending") == null
+                && !ai.HaveSelectedCards(), "decline paid extensions while holding Assist");
+            if (main.SpellSetableCards.Count != 0)
+            {
+                int next = bot.Hand.Any(c => c.Id == Surprise) ? Surprise : Assist;
+                Check(action.Action == MainPhaseAction.MainAction.SetSpell
+                    && main.SpellSetableCards[action.Index].Id == next, "set " + next + " before passing");
+                var set = main.SpellSetableCards[action.Index];
+                duel.RemoveCard(CardLocation.Hand, set, 0, set.Sequence);
+                duel.AddCard(CardLocation.SpellZone, set, 0, next == Assist ? 0 : 1, (int)CardPosition.FaceDownDefence, next);
+                ai.OnMove(set, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+                continue;
+            }
+            if (action.Action == MainPhaseAction.MainAction.ToBattlePhase && main.CanBattlePhase)
+            {
+                duel.Phase = DuelPhase.Battle;
+                ai.OnNewPhase();
+                Check(ai.Executor.OnSelectAttackTarget(beast, new[] { threat }) == null,
+                    "do not attack a stronger Mo Ye with the Assist cost");
+                duel.Phase = DuelPhase.Main2;
+                ai.OnNewPhase();
+                continue;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && spare.Length > 0 && spare.All(bot.Hand.Contains)
+                && bot.MonsterZone[0] == beast && bot.SpellZone[0] == assist,
+                "pass with Assist and the spare Marshmao still in hand");
+            return;
+        }
+        throw new InvalidOperationException("Did not finish the Maxx C turn");
+    }
+
+    // Independent from the three-link Called/Ash case. All players begin
+    // this Draw Phase with no cards on the field or in either GY.
+    private static void AssistTaxRestrictions()
+    {
+        const int MaxxC = 23434538, Purulia = 84192580, Shifter = 91800273, Orochi = 71197066, Nibiru = 27204311;
+        foreach (int tax in new[] { Purulia, Shifter, 0 })
+        {
+            Start();
+            duel.Turn = 2;
+            duel.Phase = DuelPhase.Draw;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(97268402, Marshmao, Assist, Marshmao, Nibiru, Marshmao);
+            var enemy = duel.Fields[1];
+
+            // Purulia needs an empty field. Shifter needs an empty GY.
+            // Maxx C can still pay at link 2 before Shifter resolves.
+            foreach (int id in new[] { tax, MaxxC }.Where(id => id != 0))
+            {
+                var response = Card(id, CardLocation.Hand, 1);
+                Chain(response, 0);
+                duel.AddCard(CardLocation.Grave, response, 1, enemy.Graveyard.Count, (int)CardPosition.FaceUpAttack, id);
+                ai.OnMove(response, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+            }
+            if (tax != 0)
+            {
+                duel.SolvingChainIndex = 2;
+                ai.OnChainSolved(2);
+            }
+            Finish();
+
+            // Orochi can summon itself as a Quick Effect after that chain.
+            // Its cost is eight face-down cards. Only the count is public.
+            Chain(Card(Orochi, CardLocation.Hand, 1), 0);
+            for (int i = 0; i < 8; ++i)
+                duel.AddCard(CardLocation.Removed, 0, 1, i, (int)CardPosition.FaceDownDefence);
+            duel.SolvingChainIndex = 1;
+            var body = Card(Orochi, CardLocation.MonsterZone, 1);
+            duel.AddCard(CardLocation.MonsterZone, body, 1, 0, (int)CardPosition.FaceUpAttack, Orochi);
+            ai.OnMove(body, 1, (int)CardLocation.Hand, 1, (int)CardLocation.MonsterZone);
+            duel.LastSummonPlayer = 1;
+            duel.SummoningCards.Add(body);
+            ai.OnSpSummoning();
+            body.IsSpecialSummoned = true;
+            duel.LastSummonedCards.Add(body);
+            ai.OnSpSummoned();
+            duel.SummoningCards.Clear();
+            Finish();
+            duel.Phase = DuelPhase.Main1;
+            ai.OnNewPhase();
+
+            var main = Idle(true);
+            foreach (var card in bot.Hand.Where(c => c.Id == Marshmao || c.Id == 97268402))
+            {
+                card.ActionIndex[0] = main.SummonableCards.Count;
+                card.ActionIndex[3] = main.MonsterSetableCards.Count;
+                main.SummonableCards.Add(card);
+                main.MonsterSetableCards.Add(card);
+            }
+            foreach (var card in bot.Hand.Where(c => c.Id == Surprise || c.Id == Assist))
+            {
+                card.ActionIndex[4] = main.SpellSetableCards.Count;
+                main.SpellSetableCards.Add(card);
+            }
+            foreach (var card in bot.Hand.Where(c => c.Id == Marshmao || c.Id == Surprise))
+            {
+                main.ActivableIndexes.Add(main.ActivableCards.Count);
+                main.ActivableCards.Add(card);
+                main.ActivableDescs.Add(card.Id * 16);
+            }
+            var action = ai.OnSelectIdleCmd(main);
+            if (tax == 0)
+                Check(action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index].Id == Marshmao
+                    && PlannerCounter("_searchCount") == 0, "Maxx C alone leaves a free Normal Summon for Assist");
+            else
+                Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index].Id == Assist
+                    && PlannerCounter("_alternatives") > 0, "do not rely on a free Assist cost after " + tax);
+            Check(PlannerField("_pending") == null && !ai.HaveSelectedCards(), "no stale intent after " + tax);
+        }
+    }
+
     private static void SurpriseAtBattleStart()
     {
         const int MoYe = 20001443, Longyuan = 93490856;
@@ -5271,6 +5522,8 @@ internal static class YummyChecks
             SnatchyAfterSurprise();
             AssistAtBattleStart();
             SurpriseAtBattleStart();
+            AssistUnderMaxxC();
+            AssistTaxRestrictions();
             LollipoRevivalResponses();
             CupsyAtResolution();
             CupsyDrawUnderSearchLock();
