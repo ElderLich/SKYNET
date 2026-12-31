@@ -245,11 +245,15 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
-            // A negated activation can skip OnChainSolved. The summon trigger
-            // was still used, even if Lollipo Way returned itself in response.
-            if (Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.LollipoWay)
-                && c.ActivateLocation == CardLocation.MonsterZone && c.ActivateDescription == Util.GetStringId(CardId.LollipoWay, 0)))
-                _usedTriggers.Add(CardId.LollipoWay);
+            // A negated activation can skip OnChainSolved but still spends
+            // the trigger. A negated summon leaves no activation to record.
+            foreach (ChainInfo link in Duel.CurrentChainInfo)
+            {
+                if (link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.IsActivateCode(CardId.CupsyWay, CardId.LollipoWay)
+                    && link.ActivateDescription == Util.GetStringId(link.ActivateId, 0))
+                    _usedTriggers.Add(link.ActivateId);
+            }
             // The return was paid even if its activation was negated.
             foreach (ChainInfo link in Duel.CurrentChainInfo.Where(EnemyWayReturn))
                 _enemyReturnedWays.Add(link.ActivateId);

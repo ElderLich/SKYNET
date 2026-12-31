@@ -2604,6 +2604,84 @@ internal static class YummyChecks
         }
     }
 
+    private static void CupsyWayAfterStrike()
+    {
+        const int Strike = 40605147;
+        foreach (string state in new[] { "activation", "reversed", "summon", "next turn", "opponent", "return" })
+        {
+            Start();
+            duel.Turn = 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            if (state == "opponent")
+            {
+                Chain(Card(CupsyWay, CardLocation.MonsterZone, 1), 0);
+                Finish();
+            }
+            else if (state == "return")
+            {
+                Chain(Card(67115133, CardLocation.SpellZone, 1), 0);
+                Chain(Card(CupsyWay, CardLocation.MonsterZone), 1);
+                duel.SolvingChainIndex = 2;
+                ai.OnChainSolved(2);
+                Finish();
+            }
+            else
+            {
+                var way = Card(CupsyWay, CardLocation.MonsterZone);
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == CupsyWay));
+                duel.AddCard(CardLocation.MonsterZone, way, 0, 1, (int)CardPosition.FaceUpAttack, CupsyWay);
+                duel.LastSummonPlayer = 0;
+                duel.SummoningCards.Add(way);
+                ai.OnSpSummoning();
+                // Strike can stop the summon itself or the subsequent search.
+                bool summoned = state != "summon";
+                if (summoned)
+                {
+                    ObserveMaterial(way, 0, true);
+                    way.IsSpecialSummoned = true;
+                    duel.LastSummonedCards.Add(way);
+                    ai.OnSpSummoned();
+                    duel.SummoningCards.Clear();
+                    Check(Accept(way, 0), "accept the first Cupsy Way search in " + state);
+                    Chain(way, 0);
+                }
+                ChainWithDescription(duel.Fields[1].SpellZone[0] = Card(Strike, CardLocation.SpellZone, 1), 0);
+                duel.SolvingChainIndex = summoned ? 2 : 1;
+                duel.RemoveCard(CardLocation.MonsterZone, way, 0, way.Sequence);
+                duel.AddCard(CardLocation.Grave, way, 0, 0, (int)CardPosition.FaceUpAttack, CupsyWay);
+                ai.OnMove(way, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+                if (summoned)
+                    ai.OnChainSolved(2);
+                Finish(summoned, omitSolved: summoned);
+                duel.SummoningCards.Clear();
+                duel.Fields[1].SpellZone[0] = null;
+                if (state == "next turn")
+                {
+                    duel.Turn += 2;
+                    ai.OnNewTurn();
+                    ai.OnNewPhase();
+                }
+            }
+
+            // After Surprise brings Marshmao back beside a second Snatchy,
+            // both Ways are offered again in the two Strike replays.
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Snatchy));
+            duel.AddCard(CardLocation.MonsterZone, Card(Snatchy, CardLocation.MonsterZone), 0, 5,
+                (int)CardPosition.FaceUpAttack, Snatchy);
+            duel.AddCard(CardLocation.MonsterZone, Card(Marshmao, CardLocation.MonsterZone), 0, 1,
+                (int)CardPosition.FaceUpAttack, Marshmao);
+            if (state == "activation" || state == "reversed")
+            {
+                Check(Special(CupsyWay) == 0 && !ai.HaveSelectedCards(), "skip spent search after Strike in " + state);
+                int pick = state == "reversed" ? Special(LollipoWay, CupsyWay) : Special(CupsyWay, LollipoWay);
+                Check(pick == LollipoWay, "take the live revival instead of a spent Cupsy Way in " + state);
+            }
+            else
+                Check(Special(CupsyWay) == CupsyWay, "Cupsy Way search still available in " + state);
+        }
+    }
+
     private static void SnatchyAboveSurprise()
     {
         const int Eldam = 54143349, Swen = 80538047, Lollipo = 4215180;
@@ -2611,7 +2689,7 @@ internal static class YummyChecks
         const int SpiritDragon = 59822133, MacroCosmos = 30241314, Necrovalley = 47355498;
         foreach (string state in new[] { "pass", "reversed", "Chant", "Compulsory", "Imperm", "reset",
             "late Chant", "late Macro", "Necrovalley", "Spirit Dragon", "spent", "absent", "omitted", "unconfirmed", "borrowed",
-            "no Snatchy", "no reoffer", "100 LP", "disabled", "Main2", "Swen", "unknown search",
+            "no Snatchy", "no reoffer", "100 LP", "101 LP", "disabled", "Main2", "Swen", "unknown search",
             "unknown Snatchy", "other pair", "back row", "interrupted" })
         {
             Start(Cupsy);
@@ -2640,8 +2718,8 @@ internal static class YummyChecks
             if (state == "no Snatchy" || state == "no reoffer" || state == "other pair")
                 duel.AddCard(CardLocation.MonsterZone, Card(Cooky, CardLocation.MonsterZone), 0, 1,
                     (int)CardPosition.FaceUpAttack, Cooky);
-            if (state == "100 LP")
-                bot.LifePoints = 100;
+            if (state == "100 LP" || state == "101 LP")
+                bot.LifePoints = state == "100 LP" ? 100 : 101;
             var enemy = duel.Fields[1];
             var eldam = enemy.MonsterZone[0] = Card(Eldam, CardLocation.MonsterZone, 1);
             ClientCard second;
@@ -2705,7 +2783,7 @@ internal static class YummyChecks
             }
             int desc = state == "unknown Snatchy" ? -1 : Snatchy * 16 + 1;
             bool revive = state == "pass" || state == "reversed" || state == "Chant" || state == "Compulsory"
-                || state == "Imperm" || state == "reset" || state == "late Chant";
+                || state == "Imperm" || state == "reset" || state == "late Chant" || state == "101 LP";
             bool use = revive || state == "interrupted" || state == "late Macro" || state == "Necrovalley"
                 || state == "Spirit Dragon" || state == "spent" || state == "absent" || state == "omitted"
                 || state == "unconfirmed" || state == "borrowed";
@@ -2747,7 +2825,8 @@ internal static class YummyChecks
                 ai.OnChainSolved(i);
             }
             Finish();
-            Check(bot.LifePoints == 7900 && !ai.HaveSelectedCards(), "no stale prompts after payment in " + state);
+            Check(bot.LifePoints == (state == "101 LP" ? 1 : 7900) && !ai.HaveSelectedCards(),
+                "no stale prompts after payment in " + state);
         }
     }
 
@@ -3968,6 +4047,7 @@ internal static class YummyChecks
             OpponentTurnSearch();
             QuickSynchroWindow();
             SnatchyAboveSurprise();
+            CupsyWayAfterStrike();
             LollipoRevivalResponses();
             CupsyAtResolution();
             CupsyDrawUnderSearchLock();
