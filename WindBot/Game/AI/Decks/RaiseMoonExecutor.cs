@@ -139,6 +139,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _spentCielo;
         private ClientCard _dodgeTarget;
         private ChainInfo _lapiJackpot;
+        private ClientCard _offeredLapi;
         private bool _sentAlbion;
 
         private bool _enemyMonsterEffect, _addedWithoutDraw, _twinklingOath;
@@ -605,9 +606,9 @@ namespace WindBot.Game.AI.Decks
                 !DefaultCheckWhetherCardIsNegated(c) && (c.Attribute & attribute) != 0);
         }
 
-        private bool LiveSpellLock(int id)
+        private bool LiveSpellLock(int id, ClientCard pending = null)
         {
-            return Enemy.SpellZone.Concat(Bot.SpellZone).Any(c => c != null && c.IsFaceup() &&
+            return Enemy.SpellZone.Concat(Bot.SpellZone).Any(c => c != null && c != pending && c.IsFaceup() &&
                 c.IsCode(id) && !DefaultCheckWhetherCardIsNegated(c));
         }
 
@@ -698,14 +699,21 @@ namespace WindBot.Game.AI.Decks
                 return false;
             // After Lapi resolves, Veiler can answer one Beasts on the
             // next chain even when a Spell lock stops Fallen.
-            if (!allowVeiler || OwnTurn || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) ||
-                LiveSpellLock(CardId.MindDrain) || !Bot.Hand.Any(c => c.IsCode(CardId.Veiler) && Usable(c)) ||
+            return !allowVeiler || VeilerTargetForJackpot(threats, null) == null;
+        }
+
+        private ClientCard VeilerTargetForJackpot(IList<ClientCard> threats, ClientCard pendingDrain)
+        {
+            if (OwnTurn || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) ||
+                LiveSpellLock(CardId.MindDrain, pendingDrain) || !Bot.Hand.Any(c => c.IsCode(CardId.Veiler) && Usable(c)) ||
                 DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
-                return true;
+                return null;
             var ready = threats.Where(c => c.IsCode(CardId.SacredBeasts) &&
                 !DefaultCheckWhetherCardIsNegated(c) && ReadyBeasts(c)).ToList();
-            return ready.Count != 1 || BlocksTargeting(ready[0]) || ready[0].IsShouldNotBeMonsterTarget() ||
-                OtherJackpotNegate(threats.Where(c => c != ready[0]));
+            if (ready.Count != 1 || BlocksTargeting(ready[0]) || ready[0].IsShouldNotBeMonsterTarget() ||
+                OtherJackpotNegate(threats.Where(c => c != ready[0])))
+                return null;
+            return ready[0];
         }
 
         private ClientCard KeepCasterForFallen()
@@ -3106,15 +3114,62 @@ namespace WindBot.Game.AI.Decks
                 && DefaultAshBlossomAndJoyousSpring();
         }
 
+        public override void OnSelectChain(IList<ClientCard> cards)
+        {
+            base.OnSelectChain(cards);
+            // A face-up Lapi may already have spent its quick effect.
+            _offeredLapi = _stockMoon && Duel.CurrentChainInfo.Count == 1 && Duel.CurrentChainInfo[0].IsActivateCode(CardId.MindDrain)
+                ? cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone &&
+                    c.IsCode(CardId.Lapi) && !DefaultCheckWhetherCardIsNegated(c)) : null;
+        }
+
+        private ClientCard VeilerBeforeDrain(ClientCard drain)
+        {
+            int count = Duel.CurrentChainInfo.Count;
+            if (!_stockMoon || Card.Location != CardLocation.Hand || count < 1 || count > 2 ||
+                drain.Location != CardLocation.SpellZone || !drain.IsFaceup() || DefaultCheckWhetherCardIsNegated(drain) ||
+                Duel.NegatedChainIndexList.Contains(count))
+                return null;
+            ChainInfo link = Duel.CurrentChainInfo[count - 1];
+            if (link.ActivatePlayer != 1 || link.RelatedCard != drain || !link.IsActivateCode(CardId.MindDrain))
+                return null;
+
+            // Either Lapi is offered alongside Veiler or Drain is chained
+            // directly to our Xyz effect. Recheck the real board at resolution.
+            ClientCard lapi = _offeredLapi;
+            if (count == 2)
+            {
+                ChainInfo first = Duel.CurrentChainInfo[0];
+                if (first.ActivatePlayer != 0 || !first.IsActivateCode(CardId.Lapi) ||
+                    first.ActivateDescription != Util.GetStringId(CardId.Lapi, 2) || Duel.NegatedChainIndexList.Contains(1))
+                    return null;
+                lapi = first.RelatedCard;
+            }
+            var sevens = LevelSevens();
+            if (sevens.Count < 2 || !sevens.Contains(lapi) || DefaultCheckWhetherCardIsNegated(lapi) ||
+                !HasJackpotReturnOnBeasts(Bot.ExtraDeck) || !CanNegateJackpot())
+                return null;
+            var threats = Enemy.GetFaceupMonsters();
+            if (Bot.Banished.Count != 0 && threats.Any(ReadyDisPater))
+                return null;
+            return VeilerTargetForJackpot(threats, drain);
+        }
+
         private bool VeilerEffect()
         {
             if (!OpponentLink || !Ready() || (ProtectedBets && IsSearch() && !_continuousSqueeze))
                 return false;
-            ClientCard last = Duel.GetCurrentChainCard();
-            if (last.Location != CardLocation.MonsterZone || !last.IsFaceup() || last.IsDisabled() ||
-                BlocksTargeting(last) || last.IsShouldNotBeMonsterTarget())
+            ClientCard target = Duel.GetCurrentChainCard();
+            if (target.IsCode(CardId.MindDrain))
+            {
+                target = VeilerBeforeDrain(target);
+                if (target == null)
+                    return false;
+            }
+            else if (target.Location != CardLocation.MonsterZone || !target.IsFaceup() || target.IsDisabled() ||
+                BlocksTargeting(target) || target.IsShouldNotBeMonsterTarget())
                 return false;
-            AI.SelectCard(last);
+            AI.SelectCard(target);
             return true;
         }
 
@@ -3660,6 +3715,7 @@ namespace WindBot.Game.AI.Decks
             _twinklingMode = _detachMode = 0;
             _peaceDraws = 0;
             _cityReturnTop = false;
+            _offeredLapi = null;
             _squeezeSearchMode = false;
             _reviveWithFallen = false;
             _dodgeTarget = null;
@@ -3744,6 +3800,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChaining(player, card);
             _lapiJackpot = null;
+            _offeredLapi = null;
             _decision = null;
             if (player != 0)
             {

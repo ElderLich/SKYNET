@@ -2151,6 +2151,138 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void VeilerBeforeMindDrain()
+    {
+        const int drain = 68937720, veiler = 97268402, beasts = 7894706;
+        foreach (string state in new[] { "Denko", "Rod", "over Lapi", "Main2", "Called", "counter",
+            "no Lapi offer", "disabled Beasts", "Fallen", "Baronne", "Dis Pater", "second Beasts",
+            "no JACKPOT", "other Trap", "prior Drain" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(state == "Fallen" ? new[] { veiler, Fallen } : new[] { veiler });
+            duel.Turn = state == "second Beasts" ? 4 : 2;
+            if (state == "Fallen")
+                SetSpellAt(bot.Hand.Last(), 1);
+            NextTurn();
+            if (state == "Main2")
+            {
+                duel.Phase = DuelPhase.Main2;
+                ai.OnNewPhase();
+            }
+            var boss = EnemyFieldCard(beasts, CardLocation.MonsterZone, 2);
+            var other = EnemyFieldCard(state == "Rod" ? 40672993 : state == "Fallen" ? Magician : 13974207,
+                CardLocation.MonsterZone, 1);
+            if (state == "disabled Beasts")
+                Disable(boss);
+            if (state == "Baronne" || state == "second Beasts")
+                EnemyFieldCard(state == "Baronne" ? 84815190 : beasts, CardLocation.MonsterZone, 3);
+            if (state == "Dis Pater")
+            {
+                EnemyFieldCard(27572350, CardLocation.MonsterZone, 3);
+                bot.Banished.Add(Card(Lights, CardLocation.Removed));
+            }
+            if (state == "no JACKPOT")
+                while (bot.HasInExtra(Jackpot))
+                    Dump(Jackpot);
+            if (state == "prior Drain")
+            {
+                EnemyFieldCard(drain, CardLocation.SpellZone, 3);
+                enemy.LifePoints -= 1000;
+            }
+
+            var response = bot.Hand.Single();
+            var lapi = Monster(Lapi, 0);
+            var cielo = Monster(Cielo, 1);
+            lapi.Position = cielo.Position = (int)CardPosition.FaceUpDefence;
+            string label = state + " reverse=" + reverse;
+            bool pending = state == "over Lapi";
+            if (pending)
+            {
+                Check("Start Lapi before the lock " + label,
+                    ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+                Link(lapi, 2);
+            }
+            var trap = EnemyFieldCard(state == "other Trap" ? 12607053 : drain, CardLocation.SpellZone, 1);
+            if (trap.IsCode(drain))
+                enemy.LifePoints -= 1000;
+            Link(trap, null);
+
+            // The first Drain is visible and paid but has not resolved.
+            // An earlier active copy removes Veiler from the legal offers.
+            var offers = new[] { response, lapi, cielo }.Where(c => c == cielo ||
+                c == lapi && !pending && state != "no Lapi offer" || c == response && state != "prior Drain").ToArray();
+            if (reverse)
+                Array.Reverse(offers);
+            int choice = ai.OnSelectChain(offers, offers.Select(c => Desc(c.Id, c == response ? 0 : 2)).ToArray(),
+                new bool[offers.Length], 0);
+            bool use = state == "Denko" || state == "Rod" || pending || state == "Main2" ||
+                state == "Called" || state == "counter";
+            Check("Chain Veiler before Mind Drain resolves " + label,
+                use ? choice >= 0 && offers[choice] == response : choice == -1 && !ai.HaveSelectedCards());
+            if (!use)
+            {
+                Finish();
+                continue;
+            }
+
+            Link(response, 0);
+            Move(response, CardLocation.Grave);
+            var targets = reverse ? new[] { boss, other } : new[] { other, boss };
+            Check("Pay Veiler and select Beasts once " + label, bot.Graveyard.Contains(response) &&
+                Pick(HintMsg.Disable, targets) == boss && !ai.HaveSelectedCards());
+            duel.CurrentChainInfo.Last().Targets.Add(boss);
+            var extra = reverse ? new[] { Extra(Bets), Extra(Jackpot) } : new[] { Extra(Jackpot), Extra(Bets) };
+            if (state == "counter")
+            {
+                // Beasts can still target Lapi above the pending Veiler.
+                Link(boss, 0);
+                duel.CurrentChainInfo.Last().Targets.Add(lapi);
+                duel.ChainTargets.Add(lapi);
+                Check("Save the threatened Lapi " + label,
+                    ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+                Link(lapi, 2, true);
+                Check("Pending Veiler has not disabled Beasts " + label, Pick(HintMsg.SpSummon, extra) == Extra(Bets));
+                Finish();
+                continue;
+            }
+            if (state == "Called")
+            {
+                var called = EnemyFieldCard(24224830, CardLocation.SpellZone, 0);
+                Link(called, null, true);
+                duel.CurrentChainInfo.Last().Targets.Add(response);
+                bot.Graveyard.Remove(response);
+                Move(response, CardLocation.Removed);
+                duel.NegatedChainIndexList.Add(2);
+                ai.OnChainSolved(3);
+                enemy.SpellZone[0] = null;
+                called.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(called);
+            }
+            else
+                Disable(boss);
+
+            if (pending)
+            {
+                for (int i = 3; i >= 2; --i)
+                {
+                    duel.SolvingChainIndex = i;
+                    ai.OnChainSolved(i);
+                }
+                duel.SolvingChainIndex = 1;
+            }
+            else
+            {
+                Finish(remaining: 2);
+                Check("Use Lapi after the lock resolves " + label,
+                    ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+                Link(lapi, 2, true);
+            }
+            Check("Lapi checks the observed disable " + label,
+                Pick(HintMsg.SpSummon, extra) == Extra(state == "Called" ? Bets : Jackpot));
+            Finish(remaining: 1);
+        }
+    }
+
     private static void FallenSpellLocks()
     {
         const int order = 61740673, fragrance = 58921041;
@@ -4554,6 +4686,7 @@ internal static class RaiseMoonChecks
         FallenMonsterLocks();
         VeilerForJackpot();
         VeilerMindDrain();
+        VeilerBeforeMindDrain();
         MindDrainShield();
         OgreOrFallen();
         GraveRecovery();
