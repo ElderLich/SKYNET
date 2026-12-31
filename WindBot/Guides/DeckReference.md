@@ -497,10 +497,19 @@ keeps the card in hand. This change followed the shuffled trial.
 ### Pumpking
 
 The planner compares Delta starters, Graveyard payments and Rank 6
-options with keeping an attacker. Eleven of 23 reviewed lines matched
-exactly and eleven used adaptations. The Red-Eyes package is separate.
-The 46-win trial preceded one further correction. After Uni-Zombie's
-mill resolves, Varudras cannot contribute to a direct attack unless it
+options with keeping an attacker. An earlier review recorded eleven exact
+lines and eleven adaptations. The stricter R9 review confirmed eight of
+23 lines exactly and twelve with adaptations. Two more followed the
+expected sequence only under specific search timing. The remaining line
+requires Red-Eyes Zombie Dragon Lord. The standard list keeps all three
+copies of Pumpking the Great Ghost King for repeat Xyz Summons.
+
+Against an equipped Thunder Dragon Colossus, Pumpking can start Call of
+the Haunted before committing its Normal Summon to Hubrow. With Vampire
+Grace and a spare Delta in hand, this keeps Eldlich available to remove
+Colossus even if the search runs out of time.
+
+After Uni-Zombie's mill resolves, Varudras cannot attack directly unless it
 is a Zombie. Samuel can take Attack Position to finish the duel. The
 negated-mill control leaves Varudras available.
 
