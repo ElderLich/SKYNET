@@ -7292,7 +7292,7 @@ internal static class DestinyBoardChecks
                 "Spent the sole revival target against Linkuriboh before the lethal hit");
             f.Bot.LifePoints -= 300;
             f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[1];
-            Require(f.AI.OnSelectEffectYn(shield, -1), "Missed Hexstia at 700 LP");
+            Require(f.AI.OnSelectEffectYn(shield, -1), "Missed the lethal Hexstia attack");
             f.Announce(shield, 0);
             Is(f.Select(HintMsg.Remove, fuel), fuel, "Lost the actual Hexstia payment");
             f.Move(fuel, CardLocation.Removed);
@@ -7331,6 +7331,100 @@ internal static class DestinyBoardChecks
         Require(f.Bot.SpellZone.Take(5).All(c => c != null && c.IsFaceup())
             && f.Bot.SpellZone.Take(5).Select(c => c.Id).SequenceEqual(new[] { LetterI, LetterA, Board, LetterL, LetterN })
             && f.Queued == 0, "The fourth natural letter did not complete the row");
+    }
+
+    private static void ShieldForCombinedPressure()
+    {
+        Run("Two exposed attacks can end the duel before the fourth natural Message", () =>
+        {
+            foreach (int lp in new[] { 1600, 1800 })
+            foreach (bool attack in new[] { false, true })
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = LastShieldWindow(reverse ? "hand" : "deck");
+                f.Bot.LifePoints = lp;
+                var shield = f.Bot.Hand.Single(c => c.Id == Shield);
+                Require(f.CanSet(shield) && f.Queued == 0, "Missed the final Shield at " + lp + " LP");
+                f.Move(shield, CardLocation.SpellZone);
+                Require(f.Bot.SpellZone[3] == shield, "Shield displaced a Board piece");
+                f.Duel.Turn++;
+                f.Duel.Player = 1;
+                f.Duel.Phase = DuelPhase.Draw;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                Require(f.AI.OnSelectChain(new[] { shield }, new[] { 0 }, new bool[1], 2162688) == 0
+                    && f.Queued == 0, "Missed the bare flip before a possible pass");
+                ResolveLastShield(f, shield, attack, reverse);
+                Require(f.Bot.LifePoints == lp - (attack ? 300 : 0), "Misread the remaining LP");
+            }
+        });
+        Run("The same final Shield can pay for Linkuriboh when Hexstia attacks first", () =>
+        {
+            var f = LastShieldWindow("deck");
+            f.Bot.LifePoints = 1600;
+            var shield = f.Bot.Hand.Single(c => c.Id == Shield);
+            Require(f.CanSet(shield), "Could not set the payable Shield");
+            f.Move(shield, CardLocation.SpellZone);
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.Duel.Phase = DuelPhase.Draw;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            Require(f.AI.OnSelectChain(new[] { shield }, new[] { 0 }, new bool[1], 2162688) == 0,
+                "Missed the offered flip");
+            shield.Position = (int)CardPosition.FaceUpAttack;
+            f.Chain(shield, 0);
+            f.EndChain();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            f.Bot.UnderAttack = true;
+            f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[1];
+            Require(!f.AI.OnSelectEffectYn(shield, -1) && f.Queued == 0, "Spent the sole cost on a nonlethal hit");
+            f.Bot.LifePoints -= 1500;
+            f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[5];
+            Require(f.AI.OnSelectEffectYn(shield, -1), "Missed Linkuriboh at 100 LP");
+            f.Announce(shield, 0);
+            var fuel = f.Bot.Graveyard.Single(c => c.Id == Necrofear);
+            Is(f.Select(HintMsg.Remove, fuel), fuel, "Missed the sole offered payment");
+            f.Move(fuel, CardLocation.Removed);
+            f.EndChain();
+            Require(f.Bot.Banished.Single() == fuel && f.Queued == 0, "A stale payment survived the second attack");
+        });
+        Run("Public damage prevention and attack limits preserve the last Message slot", () =>
+        {
+            const int chicken = 67616300, mansion = 99795159, door = 30606547, messenger = 44656491;
+            foreach (string state in new[] { "near", "Chicken", "Chicken tie", "Mansion", "Door", "Messenger",
+                "defender", "no lethal", "no cost", "Iron Wall", "Decree", "grave", "Sentence placed A",
+                "disabled Chicken", "disabled Mansion", "disabled Door", "disabled Messenger", "masked" })
+            {
+                var f = LastShieldWindow(state);
+                f.Bot.LifePoints = state == "near" ? 1801 : 1600;
+                if (state == "Chicken tie") f.Duel.Fields[1].LifePoints = 1600;
+                bool disabled = state.StartsWith("disabled ");
+                if (state.Contains("Chicken") || state.Contains("Mansion"))
+                {
+                    f.Move(f.Duel.Fields[1].SpellZone[5], CardLocation.Grave);
+                    var field = f.Add(state.Contains("Chicken") ? chicken : mansion, CardLocation.SpellZone, 1, 5);
+                    if (disabled) Set(field, "Disabled", 1);
+                }
+                if (state.Contains("Door") || state.Contains("Messenger"))
+                {
+                    var limit = f.Add(state.Contains("Door") ? door : messenger, CardLocation.SpellZone, 1, 3);
+                    if (disabled) Set(limit, "Disabled", 1);
+                }
+                if (state == "masked") UnknownBackrow(f);
+                if (state == "defender")
+                {
+                    f.Move(f.Duel.Fields[1].MonsterZone[1], CardLocation.Grave);
+                    f.Add(Warwolf, CardLocation.MonsterZone, 1, 1).Position = (int)CardPosition.FaceUpDefence;
+                }
+                // The opponent can decline Messenger's next upkeep before attacking.
+                bool take = disabled || state == "masked" || state == "Messenger";
+                Require(f.CanSet(f.Bot.Hand.Single(c => c.Id == Shield)) == take && f.Queued == 0,
+                    "Wrong combined damage estimate under " + state);
+                Require(!f.CanSet(f.Bot.Hand.Single(c => c.Id == Judgment)), "Judgment occupied the final slot");
+            }
+        });
     }
 
     private static string Hash(string path)
@@ -7401,6 +7495,7 @@ internal static class DestinyBoardChecks
         ShieldLethal(standard);
         ShieldProtocol(standard);
         ShieldForLastMessage();
+        ShieldForCombinedPressure();
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },

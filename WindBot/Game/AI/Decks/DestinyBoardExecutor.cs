@@ -80,6 +80,7 @@ namespace WindBot.Game.AI.Decks
             public const int Terraforming = 73628505; // Terraforming
             public const int AltergeistProtocol = 27541563; // Altergeist Protocol
             public const int Hexstia = 1508649; // Altergeist Hexstia
+            public const int TheDarkDoor = 30606547; // The Dark Door
             public const int GhostrickMansion = 99795159; // Ghostrick Mansion
         }
 
@@ -277,15 +278,34 @@ namespace WindBot.Game.AI.Decks
                 || Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.RoyalDecreel && !c.IsDisabled())
                 || Bot.GetMonsters().Concat(Enemy.GetMonsters()).Any(c => c.IsFaceup() && c.Id == (int)Enums.Floodgate.Jinzo && !c.IsDisabled());
         }
-        private bool LethalDirectAttack(ClientCard attacker)
+        private int DirectDamage(ClientCard attacker, int life)
         {
-            if (Bot.LifePoints <= 0 || attacker.Attack < Bot.LifePoints) return false;
-            if (Bot.LifePoints < Enemy.LifePoints && (Bot.HasInSpellZone(_CardId.ChickenGame, true, true)
-                || Enemy.HasInSpellZone(_CardId.ChickenGame, true, true))) return false;
+            if (life < Enemy.LifePoints && (Bot.HasInSpellZone(_CardId.ChickenGame, true, true)
+                || Enemy.HasInSpellZone(_CardId.ChickenGame, true, true))) return 0;
             if (!attacker.HasSetcode(0x8d) && (Bot.HasInSpellZone(CardId.GhostrickMansion, true, true)
                 || Enemy.HasInSpellZone(CardId.GhostrickMansion, true, true)))
-                return attacker.Attack / 2 >= Bot.LifePoints;
-            return true;
+                return attacker.Attack / 2;
+            return attacker.Attack;
+        }
+        private bool LethalDirectAttack(ClientCard attacker)
+        {
+            return Bot.LifePoints > 0 && DirectDamage(attacker, Bot.LifePoints) >= Bot.LifePoints;
+        }
+        private bool LastMessageInDanger()
+        {
+            var threats = Enemy.GetFaceupMonsters().Where(c => c.Id != 0 && c.IsAttack() && c.Attack > 0).ToList();
+            if (threats.Any(LethalDirectAttack)) return true;
+            if (threats.Count != 2 || Bot.LifePoints <= 0
+                || Bot.HasInSpellZone(CardId.TheDarkDoor, true, true)
+                || Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true)) return false;
+            // Either order is possible. Recheck damage prevention after the
+            // first hit. Shield still waits for an actual attack to pay.
+            for (int i = 0; i < 2; i++)
+            {
+                int remaining = Bot.LifePoints - DirectDamage(threats[i], Bot.LifePoints);
+                if (DirectDamage(threats[1 - i], remaining) >= remaining) return true;
+            }
+            return false;
         }
         private bool PrepareShield()
         {
@@ -652,10 +672,9 @@ namespace WindBot.Game.AI.Decks
         private bool CanSetLastShield()
         {
             // With no monsters, Shield will have to leave in the opponent's
-            // End Phase. Risk the last slot only to survive a lethal direct hit.
+            // End Phase. Risk the last slot only to survive direct attacks.
             return FreeBackrow == 1 && LastMessageReady()
-                && Enemy.GetFaceupMonsters().Any(c => c.Id != 0 && c.IsAttack() && LethalDirectAttack(c))
-                && CanPayShield(false)
+                && LastMessageInDanger() && CanPayShield(false)
                 && !Duel.MainPhase.SpellSetableCards.Any(c => c.Id == CardId.Sentence && CanSetLastSentence(c));
         }
         private bool CanSetLastSentence(ClientCard sentence)
