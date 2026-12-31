@@ -4020,12 +4020,21 @@ namespace WindBot.Game.AI.Decks
                 if (activating.IsCode(CardId.WidowAnchor) && min <= 1 && max == 1 &&
                     cards.All(c => c.Location == CardLocation.MonsterZone))
                 {
+                    // Answer the target prompt here. A queued selector would survive this
+                    // callback and interfere with a lower chain link's resolution.
+                    if (WidowAnchorTarget != null && WidowAnchorTarget.Controller == 0 &&
+                        WidowAnchorTarget.IsCode(CardId.Shizuku) && cards.Contains(WidowAnchorTarget) &&
+                        WidowAnchorTarget.IsFaceup() && !WidowAnchorTarget.IsDisabled())
+                        return new[] { WidowAnchorTarget };
+
                     var available = cards.Where(c => c.IsFaceup() && !c.IsDisabled() &&
                         c.HasType(CardType.Effect) && CanAim(c, CardType.Spell) &&
                         (c == WidowAnchorTarget || !IsCurrentChainHandled(c))).ToList();
                     var chosen = available.FirstOrDefault(c => c == WidowAnchorTarget) ??
                         OrderEnemyTargets(available).FirstOrDefault();
                     if (chosen == null && (cancelable || min == 0)) return new List<ClientCard>();
+                    if (chosen == null)
+                        chosen = cards.FirstOrDefault(c => c.Controller == 1) ?? cards.FirstOrDefault();
                     if (chosen != null)
                     {
                         if (chosen != WidowAnchorTarget)
@@ -5040,7 +5049,6 @@ namespace WindBot.Game.AI.Decks
             WidowAnchorTarget = target;
             WidowAnchorTakeControl = ShouldBorrowWithWidow(target, Card);
             MarkCurrentChainHandled(target);
-            AI.SelectCard(target);
             Audit("Widow before Imperm target=" + target.Id + " projectedControl=" + WidowAnchorTakeControl);
             return true;
         }
@@ -5095,7 +5103,6 @@ namespace WindBot.Game.AI.Decks
             WidowAnchorTakeControl = !split && ShouldBorrowWithWidow(target, Card);
             WidowAnchorTarget = target;
             MarkCurrentChainHandled(target);
-            AI.SelectCard(target);
             Audit((split ? "interrupt before split target=" : "interrupt expiring Widow target=") +
                 target.Id + " steal=" + WidowAnchorTakeControl);
             return true;
@@ -10545,7 +10552,6 @@ namespace WindBot.Game.AI.Decks
             WidowAnchorTarget = target;
             WidowAnchorTakeControl = decision.TakeControl;
             MarkCurrentChainHandled(target);
-            AI.SelectCard(target);
             LogTacticalDecision(decision);
             return true;
         }
@@ -10562,7 +10568,6 @@ namespace WindBot.Game.AI.Decks
             WidowAnchorTakeControl = decision.TakeControl;
             WidowAnchorTarget = target;
             MarkCurrentChainHandled(target);
-            AI.SelectCard(target);
             LogTacticalDecision(decision);
             return true;
         }
@@ -12858,7 +12863,9 @@ namespace WindBot.Game.AI.Decks
         {
             if (!CanRecycleWidowWithShizuku(Card))
                 return false;
-            AI.SelectCard(CardId.Shizuku);
+            WidowAnchorTarget = Bot.GetMonsters().First(c =>
+                c.IsCode(CardId.Shizuku) && c.IsFaceup() && !c.IsDisabled());
+            WidowAnchorTakeControl = false;
             return true;
         }
 

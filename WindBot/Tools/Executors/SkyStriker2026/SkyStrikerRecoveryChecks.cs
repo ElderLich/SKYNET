@@ -110,6 +110,54 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void Run()
     {
+        Check("Widow leaves the earlier Warrior search queued", "Reinforcement with Raye in hand, enemy monster, Widow", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Add(26077387, 0, CardLocation.Hand);
+            var search = f.Add(32807846, 0, CardLocation.SpellZone);
+            var enemy = f.Add(84815190, 1, CardLocation.MonsterZone);
+            var anchor = f.Add(98338152, 0, CardLocation.SpellZone, 1);
+            if (!f.Handler("ReinforcementOfTheArmyEffect", search)) return "search declined";
+            f.Chain(search, 0);
+            f.Chain(enemy, 0);
+            f.Bot.SetCard(ExecutorType.Activate, anchor, anchor.Id * 16);
+            if (!(bool)Call(f.Bot, "CommitWidowNegate", enemy)) return "anchor declined";
+            f.Chain(anchor, 0);
+            var other = f.Add(95503687, 1, CardLocation.MonsterZone, 1);
+            var selected = f.AI.OnSelectCard(new[] { other, enemy }, 1, 1, HintMsg.Disable, false);
+            if (selected.Single() != enemy) return "wrong negate target";
+            f.Duel.SolvingChainIndex = 1;
+            var raye = f.Add(26077387, 0, CardLocation.Deck);
+            var roze = f.Add(37351133, 0, CardLocation.Deck);
+            var warrior = f.AI.OnSelectCard(new[] { raye, roze }, 1, 1, HintMsg.AddToHand, false);
+            if (warrior.Single() != roze) return "wrong Warrior " + warrior.Single().Id;
+            return f.AI.GetSelectedCards() == null;
+        });
+        Check("Widow replans among offered targets without consuming the next choice", "planned target omitted", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            var absent = f.Add(84815190, 1, CardLocation.MonsterZone);
+            var offered = f.Add(95503687, 1, CardLocation.MonsterZone, 1);
+            var anchor = f.Add(98338152, 0, CardLocation.SpellZone);
+            f.Bot.SetCard(ExecutorType.Activate, anchor, anchor.Id * 16);
+            if (!(bool)Call(f.Bot, "CommitWidowNegate", absent)) return "anchor declined";
+            f.Chain(anchor, 0);
+            var selected = f.AI.OnSelectCard(new[] { offered }, 1, 1, HintMsg.Disable, false);
+            return selected.Single() == offered && f.AI.GetSelectedCards() == null;
+        });
+        Check("End Phase Widow keeps its Shizuku recycle target", "Multirole and an opposing effect monster", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.End;
+            f.Add(24010609, 0, CardLocation.SpellZone);
+            var shizuku = f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            var enemy = f.Add(95503687, 1, CardLocation.MonsterZone);
+            var anchor = f.Add(98338152, 0, CardLocation.Hand);
+            if (!f.Handler("WidowAnchorEndPhaseEffect", anchor)) return "recycle declined";
+            f.Chain(anchor, 0);
+            var selected = f.AI.OnSelectCard(new[] { enemy, shizuku }, 1, 1, HintMsg.Disable, false);
+            return selected.Single() == shizuku && f.AI.GetSelectedCards() == null;
+        });
         Check("Face-down battle projections use only the blocker reference", "unknown monster with synthetic stale stats", "True", () =>
         {
             var f = new Fixture(2, 0);
