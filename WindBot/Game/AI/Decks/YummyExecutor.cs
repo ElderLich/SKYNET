@@ -266,7 +266,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             Retire(false);
-            _linkAfterResolution = _directLocked = _normalSpent = _catReturned = _elfUsed = false;
+            _linkAfterResolution = _directLocked = _normalSpent = _enemyNormalSeen = _catReturned = _elfUsed = false;
             _summonCount = 0;
             _handSpecials.Clear();
             _surpriseBounced = _surpriseRevived = _surpriseReturned = false;
@@ -533,7 +533,7 @@ namespace WindBot.Game.AI.Decks
         private Decision _decision;
         private Position _expected;
         private Play _pending;
-        private bool _normalSpent, _directLocked, _catReturned, _elfUsed;
+        private bool _normalSpent, _enemyNormalSeen, _directLocked, _catReturned, _elfUsed;
         private int _summonCount, _searchCount, _divergences, _alternatives, _depth;
 
         // Only the adapter keeps references to offered cards. The search uses copies of
@@ -1666,6 +1666,8 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnSummoning()
         {
+            if (Duel.LastSummonPlayer == 1)
+                _enemyNormalSeen = true;
             if (Duel.LastSummonPlayer == 0)
             {
                 _normalSpent = true;
@@ -2499,6 +2501,18 @@ namespace WindBot.Game.AI.Decks
                         || (Hand(CardId.Marshmao) && !Bot.HasInHandOrInSpellZone(CardId.Surprise) && !Grave(CardId.Surprise) && Bot.HasInDeck(CardId.Surprise)));
             if (Card.IsFacedown() || Duel.Phase == DuelPhase.Standby)
                 return true;
+            // At Main End, returning a lone low-level attacker can reopen
+            // Main Phase 1 for another summon. Wait for a real battle offer.
+            if (Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && CurrentTiming == 4 && !_enemyNormalSeen
+                && Duel.CurrentChain.Count == 0 && Enemy.GetFieldCount() == 1 && Bot.GetMonsterCount() == 1
+                && Body(Starters) != null && ActivateDescription == Util.GetStringId(CardId.Assist, 1))
+            {
+                ClientCard attacker = Enemy.GetFaceupMonsters().FirstOrDefault();
+                if (attacker != null && attacker.Data != null && attacker.IsAttack() && attacker.Level > 0
+                    && attacker.Level <= 4 && !attacker.IsExtraCard() && !attacker.HasType(CardType.SpSummon)
+                    && !attacker.HasType(CardType.Ritual) && !attacker.HasType(CardType.Token))
+                    return false;
+            }
             return RemovalWindow() && LastingTarget() && (Respond() || Enemy.GetMonsterCount() > 0 || Duel.Player == 0);
         }
 

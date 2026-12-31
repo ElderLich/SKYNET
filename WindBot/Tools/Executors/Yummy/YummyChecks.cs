@@ -3563,6 +3563,104 @@ internal static class YummyChecks
         }
     }
 
+    private static void AssistAtBattleStart()
+    {
+        const int MoYe = 20001443, Typhoon = 5318639;
+        foreach (string state in new[] { "Cupsy", "Marshmao", "attack", "Main2", "reply", "Normal used", "prior turn" })
+        {
+            int starter = state == "Marshmao" ? Marshmao : Cupsy;
+            Start(starter);
+            var cost = bot.MonsterZone[0];
+            var enemy = duel.Fields[1];
+            var attacker = Card(MoYe, CardLocation.MonsterZone, 1);
+            if (state != "Normal used")
+                enemy.MonsterZone[0] = attacker;
+            if (state == "prior turn")
+            {
+                duel.Player = duel.LastSummonPlayer = 1;
+                duel.SummoningCards.Add(attacker);
+                ai.OnSummoning();
+                duel.SummoningCards.Clear();
+            }
+            duel.Turn = 3;
+            duel.Player = 1;
+            duel.Phase = DuelPhase.Draw;
+            duel.LastSummonPlayer = -1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(Marshmao);
+            duel.AddCard(CardLocation.SpellZone, Assist, 0, 1, (int)CardPosition.FaceDownDefence);
+            duel.AddCard(CardLocation.SpellZone, Surprise, 0, 2, (int)CardPosition.FaceDownDefence);
+            var assist = bot.SpellZone[1];
+            var surprise = bot.SpellZone[2];
+            var offers = new[] { assist, surprise };
+            var optional = new bool[2];
+            Check(ai.OnSelectChain(offers, new[] { 0, Surprise * 16 }, optional, 2162688) == 0,
+                "flip Assist in the Draw Phase");
+            assist.Position = (int)CardPosition.FaceUp;
+            ChainWithDescription(assist, 0);
+            Finish();
+            duel.Phase = DuelPhase.Standby;
+            ai.OnNewPhase();
+            Check(ai.OnSelectChain(offers, new[] { Assist * 16, Surprise * 16 }, optional, 2) == 0,
+                "keep the Standby effect");
+            Chain(assist, 0);
+            bot.LifePoints += 100;
+            enemy.LifePoints -= 100;
+            Finish();
+
+            duel.Phase = state == "Main2" ? DuelPhase.Main2 : DuelPhase.Main1;
+            ai.OnNewPhase();
+            if (state == "Normal used")
+            {
+                enemy.MonsterZone[0] = attacker;
+                duel.LastSummonPlayer = 1;
+                duel.SummoningCards.Add(attacker);
+                ai.OnSummoning();
+                duel.LastSummonedCards.Add(attacker);
+                duel.SummoningCards.Clear();
+            }
+            if (state == "reply")
+            {
+                ChainWithDescription(enemy.SpellZone[0] = Card(Typhoon, CardLocation.SpellZone, 1), 0);
+                duel.CurrentChainInfo.Last().Targets.Add(assist);
+                duel.LastChainTargets.Add(assist);
+                duel.ChainTargets.Add(assist);
+            }
+            int pick = ai.OnSelectChain(offers, new[] { Assist * 16 + 1, Surprise * 16 }, optional, state == "reply" ? 0 : 4);
+            if (state == "Main2" || state == "reply" || state == "Normal used")
+            {
+                Check(pick == 0, "do not defer Assist in " + state);
+                continue;
+            }
+
+            // Do not reopen Main 1 for Mo Ye. Use the first available Battle offer.
+            Check(pick < 0 && !ai.HaveSelectedCards(), "let the opponent leave Main 1 in " + state);
+            duel.Phase = DuelPhase.BattleStart;
+            ai.OnNewPhase();
+            if (state == "attack")
+            {
+                enemy.BattlingMonster = attacker;
+                bot.BattlingMonster = cost;
+                bot.UnderAttack = true;
+            }
+            Check(ai.OnSelectChain(new[] { surprise, assist }, new[] { Surprise * 16, Assist * 16 + 1 }, optional,
+                state == "attack" ? 4096 : 8) == 1, "take the offered battle window in " + state);
+            Chain(assist, 1);
+            Check(Select(HintMsg.ToGrave, 1, 1, cost).Single() == cost, "pay with the face-up starter");
+            bot.SpellZone[1] = bot.MonsterZone[0] = null;
+            foreach (var paid in new[] { assist, cost })
+            {
+                int from = (int)paid.Location;
+                duel.AddCard(CardLocation.Grave, paid, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, paid.Id);
+                ai.OnMove(paid, 0, from, 0, (int)CardLocation.Grave);
+            }
+            duel.SolvingChainIndex = 1;
+            Check(Select(HintMsg.ReturnToHand, 1, 1, surprise, cost, attacker, assist).Single() == attacker
+                && !ai.HaveSelectedCards(), "return Mo Ye before damage in " + state);
+        }
+    }
+
     private static void LollipoRevivalResponses()
     {
         const int Belle = 73642296, Called = 24224830, Lollipo = 4215180, Necrovalley = 47355498;
@@ -4786,6 +4884,7 @@ internal static class YummyChecks
             WayAgainstGhostOgre();
             MaterialAgainstGhostOgre();
             LollipoWayForBattle();
+            AssistAtBattleStart();
             SurpriseAtBattleStart();
             LollipoRevivalResponses();
             CupsyAtResolution();
