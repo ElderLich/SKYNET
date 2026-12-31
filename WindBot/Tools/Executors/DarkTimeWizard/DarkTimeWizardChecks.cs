@@ -3829,6 +3829,102 @@ internal sealed class DarkTimeWizardChecks
                 : "protect Knight from a resolving Raigeki Break above an unrelated Duster");
     }
 
+    private enum FishermanRevival
+    {
+        Stock, HandFirst, GraveFirst, HandOnly, GraveOnly, Valley, CrowTakesFish, CrowTakesDragon,
+        ReadyKnight, JinzoRemoval, RocketProtection, WizardBoard, EnemyBattle
+    }
+
+    private static void CheckFishermanRevival()
+    {
+        foreach (FishermanRevival line in Enum.GetValues(typeof(FishermanRevival)))
+            new DarkTimeWizardChecks().ExceedFisherman(line);
+    }
+
+    private void ExceedFisherman(FishermanRevival line)
+    {
+        bool stock = line == FishermanRevival.Stock;
+        if (line == FishermanRevival.EnemyBattle)
+        {
+            _duel.Player = 1;
+            _duel.Turn = 3;
+            _duel.Phase = DuelPhase.BattleStart;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        }
+
+        // testY52 #82. Knight has already searched and the opposing field spell remains.
+        if (stock)
+        {
+            Place(68337209, CardLocation.SpellZone, 5, 1).Position = (int)CardPosition.FaceUp;
+            var spent = Place(Knight, CardLocation.MonsterZone);
+            Chain(spent, Knight * 16 + 1);
+            End();
+            Bot.MonsterZone[0] = null;
+            spent.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(spent);
+            Place(Knight, CardLocation.Hand);
+            Place(Rocket, CardLocation.Hand, 1);
+        }
+
+        var hand = line == FishermanRevival.GraveOnly ? null : Place(Fisherman, CardLocation.Hand, Bot.Hand.Count);
+        var grave = line == FishermanRevival.HandOnly ? null : Place(Fisherman, CardLocation.Grave, Bot.Graveyard.Count);
+        var dragon = stock ? null : Place(RedEyes, CardLocation.Grave, Bot.Graveyard.Count);
+        var expected = grave ?? hand;
+        if (stock) Place(Wizard, CardLocation.Grave, Bot.Graveyard.Count);
+        if (line == FishermanRevival.ReadyKnight)
+            expected = Place(Knight, CardLocation.Hand, Bot.Hand.Count);
+        if (line == FishermanRevival.JinzoRemoval)
+        {
+            Place(0, CardLocation.SpellZone, 0, 1);
+            expected = Place(Jinzo, CardLocation.Grave, Bot.Graveyard.Count);
+        }
+        if (line == FishermanRevival.RocketProtection)
+            expected = Place(Rocket, CardLocation.Grave, Bot.Graveyard.Count);
+        if (line == FishermanRevival.WizardBoard)
+        {
+            Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+            Place(BlueEyes, CardLocation.MonsterZone, 1, 1);
+            expected = Place(Wizard, CardLocation.Grave, Bot.Graveyard.Count);
+        }
+        if (line == FishermanRevival.EnemyBattle)
+            Place(Knight, CardLocation.Hand, Bot.Hand.Count);
+        if (line == FishermanRevival.Valley)
+        {
+            Place(47355498, CardLocation.SpellZone, 5, 1).Position = (int)CardPosition.FaceUp;
+            Place(Panther, CardLocation.Hand, Bot.Hand.Count);
+            expected = hand;
+        }
+
+        var exceed = Place(Exceed, CardLocation.MonsterZone, 2);
+        Check(_ai.OnSelectEffectYn(exceed, Exceed * 16), "accept offered Exceed trigger under " + line);
+        Chain(exceed, Exceed * 16);
+        if (line == FishermanRevival.CrowTakesFish || line == FishermanRevival.CrowTakesDragon)
+        {
+            var target = line == FishermanRevival.CrowTakesFish ? grave : dragon;
+            var crow = Place(24508238, CardLocation.Grave, 0, 1);
+            crow.LastLocation = CardLocation.Hand;
+            Chain(crow, 24508238 * 16);
+            _duel.CurrentChainInfo.Last().Targets.Add(target);
+            _duel.ChainTargets.Add(target);
+            _duel.SolvingChainIndex = 2;
+            target.LastLocation = CardLocation.Grave;
+            _duel.RemoveCard(CardLocation.Grave, target, 0, target.Sequence);
+            _duel.AddCard(CardLocation.Removed, target, 0, 0, (int)CardPosition.FaceUp, target.RawId);
+            _ai.OnMove(target, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+            if (target == grave) expected = hand;
+        }
+        _duel.SolvingChainIndex = 1;
+        var offered = Bot.Hand.ToList();
+        if (line != FishermanRevival.Valley) offered.AddRange(Bot.Graveyard);
+        if (line == FishermanRevival.GraveFirst) offered.Reverse();
+        var pick = Pick(HintMsg.SpSummon, offered.ToArray());
+        Check(pick == expected && offered.Contains(pick) && !_ai.HaveSelectedCards(),
+            "choose the offered " + expected.Name + " from " + expected.Location + " under " + line);
+        End();
+    }
+
     private void ExceedAfterEscape(int partner, bool pressure = false, int otherGrave = 0)
     {
         var knight = Place(Knight, CardLocation.MonsterZone);
@@ -6967,6 +7063,7 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().FirewallNormal(line);
         foreach (RobberFallback line in Enum.GetValues(typeof(RobberFallback)))
             new DarkTimeWizardChecks().RobberAfterLast(line);
+        CheckFishermanRevival();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

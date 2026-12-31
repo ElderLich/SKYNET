@@ -1656,7 +1656,15 @@ namespace WindBot.Game.AI.Decks
                         && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(CardId.Knight)))
                         return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max, Recruits());
                     if (hint == HintMsg.SpSummon)
-                        return Prefer(cards, min, max, Recruits().Concat(new[] { CardId.RedEyes, CardId.Tomorrow, CardId.Wizard }).ToArray());
+                    {
+                        var choice = Prefer(cards, min, max, Recruits().Concat(new[] { CardId.RedEyes, CardId.Tomorrow, CardId.Wizard }).ToArray());
+                        // An offered graveyard copy gives the same removal while
+                        // leaving Fisherman's hand response available.
+                        if (choice != null && choice.Count == 1 && choice[0].Location == CardLocation.Hand
+                            && choice[0].IsCode(CardId.Fisherman))
+                            return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max, CardId.Fisherman) ?? choice;
+                        return choice;
+                    }
                     break;
                 case CardId.Box:
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, Recruits());
