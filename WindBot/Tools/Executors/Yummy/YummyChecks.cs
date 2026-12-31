@@ -2808,6 +2808,69 @@ internal static class YummyChecks
         }
     }
 
+    private static void LollipoBeforeBattle()
+    {
+        const int Lollipo = 4215180, Horn = 50323155, Ash = 14558127, Tiger = 37313348, Yata = 68395509;
+        foreach (string state in new[] { "8000 LP", "exact", "generic trigger", "early", "one short", "no battle",
+            "other target", "second target", "Tiger", "Yata", "backrow", "defense", "S:P lock", "Surprise" })
+        {
+            Start();
+            duel.Turn = 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            Idle(state != "no battle");
+            var enemy = duel.Fields[1];
+            bool early = state == "early";
+            enemy.LifePoints = early ? 11000 : state == "one short" ? 10601 : state == "8000 LP" ? 8000 : 10600;
+            enemy.Graveyard.Add(Card(state == "other target" ? Ash : Horn, CardLocation.Grave, 1));
+            if (state == "second target")
+                duel.AddCard(CardLocation.Grave, Card(Ash, CardLocation.Grave, 1), 1, 1, (int)CardPosition.FaceUpAttack, Ash);
+            if (state == "Tiger" || state == "Yata")
+                enemy.MonsterZone[0] = Card(state == "Tiger" ? Tiger : Yata, CardLocation.MonsterZone, 1);
+            if (state == "backrow")
+                enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            if (state == "S:P lock")
+            {
+                Chain(Card(LittleKnight, CardLocation.MonsterZone), 0);
+                Finish();
+            }
+
+            var mignon = bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+            mignon.Sequence = 5;
+            var way = bot.MonsterZone[1] = Card(early ? CupsyWay : LollipoWay, CardLocation.MonsterZone);
+            way.Sequence = 1;
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == way.Id));
+            ObservedStats(way, early ? 1000 : 3200, way.Data.Defense);
+            if (!early)
+            {
+                var mao = bot.MonsterZone[3] = Card(Marshmao, CardLocation.MonsterZone, 0, true);
+                var cupsy = bot.MonsterZone[4] = Card(Cupsy, CardLocation.MonsterZone, 0, state != "Surprise");
+                mao.Sequence = 3;
+                cupsy.Sequence = 4;
+                ObservedStats(mao, 2800, 600);
+                ObservedStats(cupsy, 2000, 1600);
+                if (state == "Surprise")
+                {
+                    Chain(Card(Surprise, CardLocation.SpellZone), 0);
+                    duel.SolvingChainIndex = 1;
+                    ai.OnMove(cupsy, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+                    Finish();
+                }
+            }
+
+            // The late summon has 10600 ATK available. Earlier, Lollipo is still a material.
+            var lollipo = Card(Lollipo, CardLocation.MonsterZone);
+            duel.AddCard(CardLocation.MonsterZone, lollipo, 0, early ? 3 : 0,
+                (int)(state == "defense" ? CardPosition.FaceUpDefence : CardPosition.FaceUpAttack), Lollipo);
+            ai.OnMove(lollipo, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            ObservedStats(lollipo, early ? 1600 : 2600, 1200);
+            bool pass = state == "8000 LP" || state == "exact" || state == "generic trigger";
+            int desc = state == "generic trigger" ? -1 : Lollipo * 16 + 1;
+            Check(ai.OnSelectEffectYn(lollipo, desc) == !pass,
+                "leave Black Horn in the grave only with direct lethal in " + state);
+        }
+    }
+
     private static void SnatchyAboveSurprise()
     {
         const int Eldam = 54143349, Swen = 80538047, Lollipo = 4215180;
@@ -4175,6 +4238,7 @@ internal static class YummyChecks
             SnatchyAboveSurprise();
             CupsyWayAfterStrike();
             CupsyWayAfterHorn();
+            LollipoBeforeBattle();
             LollipoRevivalResponses();
             CupsyAtResolution();
             CupsyDrawUnderSearchLock();

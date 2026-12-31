@@ -68,6 +68,7 @@ namespace WindBot.Game.AI.Decks
             public const int Eldam = 54143349; // Radiant Typhoon Eldam
             public const int BlueEyesSpiritDragon = 59822133; // Blue-Eyes Spirit Dragon
             public const int DDCrow = 24508238; // D.D. Crow
+            public const int BlackHornOfHeaven = 50323155; // Black Horn of Heaven
             public const int Token = 52340445; // Sky Striker Ace Token
         }
 
@@ -127,7 +128,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
             AddExecutor(ExecutorType.Activate, CardId.Cupsy, CupsyEffect);
             AddExecutor(ExecutorType.Activate, CardId.Cooky, () => Ready() && Enemy.GetFaceupMonsters().Count > 0);
-            AddExecutor(ExecutorType.Activate, CardId.Lollipo, () => Ready() && Enemy.Graveyard.Count > 0);
+            AddExecutor(ExecutorType.Activate, CardId.Lollipo, LollipoEffect);
             AddExecutor(ExecutorType.Activate, CardId.Marshmao, () => Card.Location == CardLocation.MonsterZone && Ready()
                 && (Duel.Player == 1 || Grave(CardId.Surprise) || !Hand(CardId.Surprise) || _surpriseRevived));
             AddExecutor(ExecutorType.Activate, CardId.Snatchy, SnatchyEffect);
@@ -2161,6 +2162,28 @@ namespace WindBot.Game.AI.Decks
             // Under a search lock, Lua only offers this trigger after a Synchro
             // effect summoned Cupsy. It draws directly if no search is legal.
             return DefaultCheckWhetherBotCanSearch() || (Card.IsSpecialSummoned && DefaultCheckWhetherBotCanDraw());
+        }
+
+        private bool LollipoEffect()
+        {
+            if (!Ready() || Enemy.Graveyard.Count == 0)
+                return false;
+
+            // Shuffling a spent Horn opens a response to Lollipo while
+            // the attackers already on the field can finish the duel.
+            ClientCard target = Enemy.Graveyard[0];
+            if (Enemy.Graveyard.Count != 1 || target == null || target.Id != CardId.BlackHornOfHeaven
+                || target.Controller != 1 || target.Location != CardLocation.Grave
+                || !OwnMain() || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
+                || !Duel.MainPhase.CanBattlePhase || _directLocked || Enemy.GetFieldCount() != 0
+                || Enemy.LifePoints <= 0 || Card.Controller != 0 || Card.Location != CardLocation.MonsterZone
+                || !Card.IsFaceup() || !Bot.MonsterZone.Contains(Card)
+                || (ActivateDescription != Util.GetStringId(CardId.Lollipo, 1)
+                    && !(ActivateDescription == -1 && AI.SelectingEffectYn)))
+                return true;
+
+            return Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c != _noDirectAttack)
+                .Sum(c => c.GetAttackPower()) < Enemy.LifePoints;
         }
 
         private bool SynchroBeforeSurprise(ClientCard snatchy, int pending)
