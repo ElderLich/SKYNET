@@ -4292,13 +4292,7 @@ internal sealed class DarkTimeWizardChecks
         var lo = Place(25801745, CardLocation.MonsterZone, 1, 1);
         lo.Position = (int)defence;
         if (line == HandFishermanPosition.LoOnly)
-        {
-            // t12 #82. No Ritual has arrived yet. Lo and Prayers are below Fisherman.
             Chain(lo);
-            var prayers = Place(52472775, CardLocation.Grave, 0, 1);
-            Chain(prayers);
-            Move958(prayers, CardLocation.Removed);
-        }
         else
         {
             var boss = Place(line == HandFishermanPosition.OtherRitual ? 4810828 : guardian, CardLocation.MonsterZone, 3, 1);
@@ -4352,6 +4346,69 @@ internal sealed class DarkTimeWizardChecks
         End();
         Check(_ai.OnSelectPosition(Fisherman, new[] { attack, defence }) == attack && !_ai.HaveSelectedPosition(),
             "no position preference survives the hand summon chain");
+    }
+
+    private enum PendingRitual
+    {
+        Live, Reversed, NoLoLink, NegatedPrayers, NegatedFish, AlreadyResolved, OurPrayers,
+        NoBarrier, DisabledBarrier, LoGone, FullField, OwnTurn, Main2, QueuedAttack, AttackOnly
+    }
+
+    private void FishermanAbovePrayers(PendingRitual line)
+    {
+        // d12 #82. No Ritual is visible. The opponent paid for Prayers before Fisherman joined the chain.
+        _duel.Player = line == PendingRitual.OwnTurn ? 0 : 1;
+        _duel.Turn = _duel.Player == 0 ? 4 : 3;
+        _duel.Phase = line == PendingRitual.Main2 ? DuelPhase.Main2 : DuelPhase.Main1;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Rocket, CardLocation.MonsterZone, 2);
+        var fish = Place(Fisherman, CardLocation.Hand);
+        var barrier = Place(98477480, CardLocation.SpellZone, 2, 1);
+        var lo = Place(25801745, CardLocation.MonsterZone, 1, 1);
+        lo.Position = (int)CardPosition.FaceUpDefence;
+        if (line != PendingRitual.NoLoLink) Chain(lo);
+        var prayers = line == PendingRitual.OurPrayers ? Card(52472775, CardLocation.Grave)
+            : Place(52472775, CardLocation.Grave, 0, 1);
+        if (line == PendingRitual.OurPrayers) Bot.Graveyard.Add(prayers);
+        if (line == PendingRitual.AlreadyResolved) Chain(fish, Fisherman * 16);
+        Chain(prayers);
+        Move958(prayers, CardLocation.Removed);
+        if (line == PendingRitual.AlreadyResolved)
+        {
+            _duel.SolvingChainIndex = 3;
+            _ai.OnChainSolved(3);
+            _duel.SolvingChainIndex = 2;
+        }
+        else
+        {
+            if (line == PendingRitual.Live || line == PendingRitual.Reversed)
+                Check(_ai.OnSelectChain(new[] { fish }, new[] { Fisherman * 16 }, new bool[1], 0) == 0
+                    && !_ai.HaveSelectedCards() && !_ai.HaveSelectedPosition(), "accept hand Fisherman above Lo and Prayers");
+            Chain(fish, Fisherman * 16);
+            _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        }
+        if (line == PendingRitual.NegatedPrayers) _duel.NegatedChainIndexList.Add(2);
+        if (line == PendingRitual.NegatedFish) _duel.NegatedChainIndexList.Add(3);
+        if (line == PendingRitual.NoBarrier) Move958(barrier, CardLocation.Grave);
+        if (line == PendingRitual.DisabledBarrier) Set(barrier, "Disabled", 1);
+        if (line == PendingRitual.LoGone) Move958(lo, CardLocation.Grave);
+        if (line == PendingRitual.FullField)
+            foreach (int slot in new[] { 0, 2, 3, 4 }) Place(0, CardLocation.MonsterZone, slot, 1);
+
+        var attack = CardPosition.FaceUpAttack;
+        var defence = CardPosition.FaceUpDefence;
+        if (line == PendingRitual.QueuedAttack) _ai.SelectPosition(attack);
+        var positions = line == PendingRitual.AttackOnly ? new[] { attack }
+            : line == PendingRitual.Reversed || line == PendingRitual.QueuedAttack
+                ? new[] { defence, attack } : new[] { attack, defence };
+        bool protect = line == PendingRitual.Live || line == PendingRitual.Reversed || line == PendingRitual.NoLoLink;
+        Check(_ai.OnSelectPosition(Fisherman, positions) == (protect ? defence : attack) && !_ai.HaveSelectedPosition(),
+            "d12 #82 defend Fisherman only above a live opposing Prayers under " + line);
+        if (!protect) return;
+        End();
+        Check(_ai.OnSelectPosition(Fisherman, new[] { attack, defence }) == attack && !_ai.HaveSelectedPosition(),
+            "the spent Prayers chain leaves no pending position");
     }
 
     private enum FishermanRevival
@@ -9433,6 +9490,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().ReviveBehindBarrier(line);
         foreach (HandFishermanPosition line in Enum.GetValues(typeof(HandFishermanPosition)))
             new DarkTimeWizardChecks().FishermanFromHand(line);
+        foreach (PendingRitual line in Enum.GetValues(typeof(PendingRitual)))
+            new DarkTimeWizardChecks().FishermanAbovePrayers(line);
         CheckTaxFinish();
         CheckRocketFinish();
         CheckQueenFinish();

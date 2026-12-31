@@ -66,6 +66,7 @@ namespace WindBot.Game.AI.Decks
             public const int MalissInUnderground = 68337209; // Maliss in Underground
             public const int ThreateningRoar = 36361633; // Threatening Roar
             public const int Waboku = 12607053; // Waboku
+            public const int PrayersOfTheVoicelessVoice = 52472775; // Prayers of the Voiceless Voice
             public const int FirewallDragon = 5043010; // Firewall Dragon
             public const int HeartsCrypter = 21848500; // Maliss ＜Q＞ Hearts Crypter
         }
@@ -192,13 +193,19 @@ namespace WindBot.Game.AI.Decks
                     bool revive = InBattle() && link.ActivateLocation == CardLocation.MonsterZone
                         && link.IsActivateCode(CardId.Exceed) && Bot.GetFaceupMonsters().Any(c =>
                             c == link.RelatedCard && c.IsCode(CardId.Exceed) && !c.IsDisabled());
-                    bool fromHand = Duel.Phase == DuelPhase.Draw && link.ActivateLocation == CardLocation.Hand
-                        && link.IsActivateCode(CardId.Fisherman)
+                    bool fromHand = link.ActivateLocation == CardLocation.Hand && link.IsActivateCode(CardId.Fisherman)
                         && link.ActivateDescription == Util.GetStringId(CardId.Fisherman, 0);
+
+                    // Prayers can summon a stronger LIGHT Ritual before Fisherman's trigger.
+                    if (fromHand && Duel.Phase == DuelPhase.Main1 && Enemy.GetMonstersInMainZone().Count < 5
+                        && PendingEnemyLinks().Any(c => c.ActivateLocation == CardLocation.Grave
+                            && c.IsActivateCode(CardId.PrayersOfTheVoicelessVoice)) && BarrierWithLo())
+                        return CardPosition.FaceUpDefence;
 
                     // Barrier keeps Fisherman from targeting the stronger LIGHT Ritual.
                     // Even a disabled Ritual can still attack.
-                    if ((revive || fromHand) && Enemy.GetFaceupMonsters().Any(ritual => ritual.IsAttack()
+                    bool drawSummon = fromHand && Duel.Phase == DuelPhase.Draw;
+                    if ((revive || drawSummon) && Enemy.GetFaceupMonsters().Any(ritual => ritual.IsAttack()
                         && !ritual.Attacked && ritual.Attack > NamedCard.Get(CardId.Fisherman).Attack
                         && (revive || ritual.IsCode((int)Enums.Floodgate.SkullGuardianProtectorOfTheVoicelessVoice))
                         && BarrierProtects(ritual))) return CardPosition.FaceUpDefence;
@@ -1134,8 +1141,12 @@ namespace WindBot.Game.AI.Decks
 
         private bool BarrierProtects(ClientCard ritual)
         {
-            return ritual.HasType(CardType.Ritual) && ritual.HasAttribute(CardAttribute.Light)
-                && Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled()
+            return ritual.HasType(CardType.Ritual) && ritual.HasAttribute(CardAttribute.Light) && BarrierWithLo(ritual);
+        }
+
+        private bool BarrierWithLo(ClientCard ritual = null)
+        {
+            return Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled()
                     && c.IsCode(_CardId.BarrierOfTheVoicelessVoice))
                 && Enemy.MonsterZone.Concat(Enemy.SpellZone).Any(lo => lo != null && lo != ritual
                     && lo.IsFaceup() && lo.CurrentCode == _CardId.LoThePrayersOfTheVoicelessVoice);
