@@ -2290,6 +2290,63 @@ internal static class TachyonChecks
         EndLink();
     }
 
+    private static void SeyfertRestart(bool survivor, bool reverse, bool interrupt = false)
+    {
+        Start(3, Primal, Primal, Infinity, Seyfert);
+        var held = bot.Hand[0];
+        var duplicate = bot.Hand[1];
+        var infinity = bot.Hand[2];
+        var seyfert = bot.Hand[3];
+        Move(duplicate, CardLocation.Grave);
+        Move(infinity, CardLocation.Grave);
+        Move(seyfert, CardLocation.Grave);
+        if (survivor) Monster(1, Ash);
+        duel.Fields[1].MonsterZone[0] = Make(22061412, CardLocation.MonsterZone, 1);
+        var menu = Menu();
+        Activate(menu, seyfert, 0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && !ai.HaveSelectedCards(),
+            "Use Seyfert to restart beside a surviving monster, survivor " + survivor);
+        Link(seyfert, 0, false);
+        Move(seyfert, CardLocation.Removed);
+        var offered = new[] { duplicate, infinity };
+        if (reverse) Array.Reverse(offered);
+        Check(ai.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single() == infinity,
+            "Recover Infinity instead of a duplicate Primal with no Dragon Xyz");
+        Target(infinity);
+        if (!interrupt) Move(infinity, CardLocation.Hand);
+        EndLink(interrupt);
+        Check(bot.Banished.Contains(seyfert) && bot.Hand.Contains(held) && bot.Graveyard.Contains(duplicate)
+            && bot.Hand.Contains(infinity) != interrupt && !ai.HaveSelectedCards(),
+            "Keep the paid banish and the actual recovery result, negated " + interrupt);
+        if (interrupt) return;
+        menu = Menu();
+        Activate(menu, infinity, Infinity * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Play the recovered Infinity for the spare Spiral");
+    }
+
+    private static void SeyfertRestartControls()
+    {
+        Start(3, Primal, Infinity, Seyfert);
+        var infinity = bot.Hand[1];
+        var seyfert = bot.Hand[2];
+        Move(infinity, CardLocation.Grave);
+        Move(seyfert, CardLocation.Grave);
+        Monster(0, Ash);
+        var enemy = Make(69884162, CardLocation.MonsterZone, 1);
+        duel.Fields[1].MonsterZone[0] = enemy;
+        Check(!ai.OnSelectEffectYn(seyfert, 0), "Hold Seyfert below the Infinity threshold");
+        Set(enemy, "Attack", 2000);
+        Move(infinity, CardLocation.Hand);
+        Link(infinity, Infinity * 16, false);
+        Move(infinity, CardLocation.Grave);
+        EndLink(true);
+        Check(!ai.OnSelectEffectYn(seyfert, 0), "A spent Infinity cannot restart beside Ash");
+        duel.Turn += 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Check(ai.OnSelectEffectYn(seyfert, 0), "Infinity can restart beside Ash after turn reset");
+    }
+
     private static void SeventhInterruption()
     {
         Start(1, Seventh, Seventh, Destruction, Counter, Called);
@@ -2849,6 +2906,12 @@ internal static class TachyonChecks
         SeventhAfterFusion(true, test: FusionCase.AtThreshold);
         SeventhAfterFusion(false, test: FusionCase.TwoFreeZones);
         SeventhAfterFusion(true, test: FusionCase.NoOffer);
+        SeventhAfterFusion(false, Seyfert, wall: true, test: FusionCase.Survivor);
+        SeventhAfterFusion(true, Seyfert, wall: true, disabled: true, test: FusionCase.Survivor);
+        SeyfertRestart(false, true);
+        SeyfertRestart(true, false);
+        SeyfertRestart(true, true, interrupt: true);
+        SeyfertRestartControls();
         SeventhInterruption();
         ThirdBystial(3, 0);
         ThirdBystial(2, Lubellion);

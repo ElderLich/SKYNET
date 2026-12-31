@@ -846,7 +846,8 @@ namespace WindBot.Game.AI.Decks
             // Let Draglubion detach Primal before spending Seyfert on Infinity.
             // If that line fails, recover the starter for the next turn.
             AddExecutor(ExecutorType.Activate, CardId.Seyfert, () => Card.Location == CardLocation.Grave && Ready()
-                && Grave(CardId.Infinity) && !Hand(CardId.Infinity) && (TachyonReady() || Bot.GetMonsterCount() == 0));
+                && Grave(CardId.Infinity) && !Hand(CardId.Infinity) && (TachyonReady() || Bot.GetMonsterCount() == 0
+                    || Hand(CardId.Primal) && CanBanishFromGrave() && CanRestartWithInfinity()));
             AddExecutor(ExecutorType.SpSummon, CardId.Sentry, SummonSentry);
             AddExecutor(ExecutorType.SpSummon, CardId.Satellite, SummonSatellite);
             AddExecutor(ExecutorType.Activate, CardId.Magnamhut, () => RecoverWithMagnamhut() && Planned(true));
@@ -1786,6 +1787,11 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Infinity:
                     return Prefer(cards, min, max, CardId.Spiral, CardId.Primal);
                 case CardId.Seyfert:
+                    // With Primal already in hand, recover the starter that
+                    // can put a Dragon Xyz back on the field for it.
+                    if (hint == HintMsg.AddToHand && Hand(CardId.Primal) && CanRestartWithInfinity()
+                        && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave))
+                        return Prefer(cards, min, max, CardId.Infinity, CardId.Primal, CardId.Lubellion, CardId.Spiral);
                     return cards.Any(c => c.Location == CardLocation.Grave)
                         ? Prefer(cards, min, max, CardId.Primal, CardId.Infinity, CardId.Lubellion, CardId.Spiral)
                         : Prefer(cards, min, max, CardId.Cloud, CardId.Infinity, CardId.Lubellion);
