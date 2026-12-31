@@ -545,6 +545,19 @@ namespace WindBot.Game.AI.Decks
                     || Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Dark)));
         }
 
+        private bool FuseInsteadOfRocket()
+        {
+            // Rocket cannot pay its Deck-to-GY cost under a banish replacement.
+            // Fuse the spent Knight with Red-Eyes and leave two bodies for Queen.
+            return Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && _knightSearch && Field(CardId.Knight) && Hand(CardId.RedEyes)
+                && !Bot.HasInHandOrInSpellZone(CardId.LastTimeMagic) && !ActiveSpellLock()
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.LastTimeMagic)
+                && Bot.HasInExtra(CardId.Exceed) && Bot.HasInExtra(CardId.Queen)
+                && Bot.GetMonsters().Count(SpendForQueen) >= 3
+                && DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Deck);
+        }
+
         private bool UseSleepy()
         {
             if (!Ready() || FreeMainZones() < 1) return false;
@@ -1057,7 +1070,7 @@ namespace WindBot.Game.AI.Decks
                         bool recruited = Field(CardId.Panther) && Grave(CardId.Sleepy) && SheepCount() == 2
                             && DisabledKnightNeedsLast()
                             && Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Panther));
-                        if ((PantherSheepBoard() || recruited) && !Hand(CardId.LastTimeMagic)
+                        if ((PantherSheepBoard() || recruited || FuseInsteadOfRocket()) && !Hand(CardId.LastTimeMagic)
                             && cards.Any(c => c.IsCode(CardId.LastTimeMagic)))
                             return Prefer(cards, min, max, CardId.LastTimeMagic);
                         // After an interrupted Knight, Queen can return the Dark

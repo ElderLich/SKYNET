@@ -3227,6 +3227,77 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private enum ShifterLine { Active, Negated, Expired, NoDragon, NoLast, NoExceed, NoQueen, NoSheep, AntiSpell }
+
+    private void DarkUnderShifter(ShifterLine line)
+    {
+        // S_758797560 #58. A redirected Deck cost leaves Rocket without its hand ignition.
+        _duel.Turn = 1;
+        _duel.Player = 1;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Chain(Card(91800273, CardLocation.Grave, 1)); // Dimension Shifter
+        End(line == ShifterLine.Negated);
+        while (_duel.Turn < (line == ShifterLine.Expired ? 4 : 2))
+        {
+            _duel.Turn++;
+            _duel.Player = 1 - _duel.Player;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        if (line == ShifterLine.NoExceed || line == ShifterLine.NoQueen)
+        {
+            int id = line == ShifterLine.NoExceed ? Exceed : Queen;
+            foreach (var fusion in Bot.ExtraDeck.Where(c => c.Id == id).ToList()) Bot.ExtraDeck.Remove(fusion);
+        }
+        Place(69247929, CardLocation.MonsterZone, 0, 1); // Gene-Warped Warwolf
+        var panther = Place(Panther, CardLocation.MonsterZone);
+        var knight = Place(Knight, CardLocation.MonsterZone, 1);
+        var sheep = line == ShifterLine.NoSheep ? null : Token(2, Sheep);
+        var spare = Place(Panther, CardLocation.Hand);
+        var deployment = Place(Deployment, CardLocation.Hand);
+        Place(Box, CardLocation.Hand);
+        var dragon = line == ShifterLine.NoDragon ? null : Place(RedEyes, CardLocation.Hand);
+        Chain(knight, Knight * 16 + 1);
+        End();
+        var dark = Place(Dark, CardLocation.SpellZone);
+        Chain(dark, Dark * 16);
+        Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1, "preserve Knight and Panther under " + line);
+        if (line == ShifterLine.AntiSpell) Chain(Place(AntiSpell, CardLocation.SpellZone, 0, 1));
+        _duel.SolvingChainIndex = 1;
+        var offers = new List<ClientCard> { Card(Rocket), Card(Panther), Card(Fisherman), Card(Knight) };
+        if (line != ShifterLine.NoLast) offers.Add(Card(Magic));
+        var pick = Pick(HintMsg.AddToHand, offers.ToArray());
+        Check(pick.Id == (line == ShifterLine.Active ? Magic : Rocket),
+            "take Last over Rocket only with a live banishment effect and both Fusion routes under " + line);
+        End();
+        if (line != ShifterLine.Active) return;
+
+        Bot.SpellZone[0] = null;
+        dark.Location = CardLocation.Removed;
+        Bot.Banished.Add(dark);
+        var last = Place(Magic, CardLocation.Hand);
+        var main = OpeningMenu(deployment, last);
+        main.SummonableCards.Add(spare);
+        var queen = Bot.ExtraDeck.First(c => c.Id == Queen);
+        main.SpecialSummonableCards.Add(queen);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == last,
+            "use the real Red-Eyes for Last before Deployment, normal Panther or contact Queen");
+        Bot.Hand.Remove(last);
+        last.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = last;
+        Chain(last, Magic * 16);
+        _duel.SolvingChainIndex = 1;
+        var exceed = Bot.ExtraDeck.First(c => c.Id == Exceed);
+        Check(Pick(HintMsg.SpSummon, queen, exceed) == exceed
+            && Pick(HintMsg.FusionMaterial, spare, panther, knight, dragon) == dragon
+            && Pick(HintMsg.FusionMaterial, spare, panther, knight) == knight
+            && Bot.MonsterZone[0] == panther && Bot.MonsterZone[2] == sheep,
+            "use Red-Eyes and the spent Knight for Exceed, leaving Panther and Sheep for Queen");
+        End();
+    }
+
     private ClientCard FishermanRemoval(bool negated)
     {
         var fisherman = Place(Fisherman, CardLocation.MonsterZone, 3);
@@ -3715,6 +3786,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().LastAboveImperm();
         foreach (KnightRecovery line in Enum.GetValues(typeof(KnightRecovery)))
             new DarkTimeWizardChecks().SleepyAfterKnight(line);
+        foreach (ShifterLine line in Enum.GetValues(typeof(ShifterLine)))
+            new DarkTimeWizardChecks().DarkUnderShifter(line);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);
