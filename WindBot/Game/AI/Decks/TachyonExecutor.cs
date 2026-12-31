@@ -1586,6 +1586,22 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(_CardId.DogmatikaAlbaZoa)
+                && hint == HintMsg.ToGrave && min > 0 && min == max && !AI.HaveSelectedCards()
+                && cards.All(c => c.Controller == 0 && (c.Location == CardLocation.Extra || c.Location == CardLocation.Hand)))
+            {
+                // Keep Dragluxion into 107 and Draglubion into Numeron. When
+                // Seventh is live, a spare 107 can still reveal after the pivot.
+                var send = cards.Where(c => c.Location == CardLocation.Extra).Distinct().ToList();
+                foreach (int id in new[] { CardId.Dragluxion, CardId.Tachyon, CardId.Draglubion, CardId.Numeron,
+                    CardId.Satellite, CardId.Harbinger, CardId.Sentry, Hand(CardId.Seventh) ? CardId.Tachyon : CardId.Neo })
+                {
+                    if (send.Count <= min) break;
+                    ClientCard keep = send.FirstOrDefault(c => c.IsCode(id));
+                    if (keep != null) send.Remove(keep);
+                }
+                if (send.Count >= min) return send.Take(min).ToList();
+            }
             if (expected != null && expected.Offer.Id == CardId.Seventh && hint == HintMsg.Confirm
                 && Duel.CurrentChain.Count == 0 && cards.Count > 0 && !AI.HaveSelectedCards()
                 && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Extra))

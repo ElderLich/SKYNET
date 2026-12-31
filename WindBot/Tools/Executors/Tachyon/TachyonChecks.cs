@@ -1279,6 +1279,45 @@ internal static class TachyonChecks
         EndLink();
     }
 
+    private static void AlbaZoaSend(bool seventh)
+    {
+        const int alba = 51522296;
+        Start(1, seventh ? Seventh : Ash, Counter, Infinity);
+        duel.Player = 1;
+        ClientCard enemy = Make(alba, CardLocation.MonsterZone, 1);
+        duel.Fields[1].MonsterZone[0] = enemy;
+        Link(enemy, alba * 16, true);
+        var offered = bot.Hand.Concat(bot.ExtraDeck).ToList();
+        if (seventh) offered.Reverse();
+        var sent = ai.OnSelectCard(offered, 7, 7, HintMsg.ToGrave, false);
+        var kept = bot.ExtraDeck.Except(sent).ToList();
+        Check(sent.Distinct().Count() == 7 && sent.All(bot.ExtraDeck.Contains)
+            && new[] { Dragluxion, Tachyon, Draglubion, Numeron, Satellite, Sentry, Harbinger }
+                .All(id => kept.Any(c => c.Id == id)), "Alba Zoa leaves both Rank 8 routes and the hand intact");
+        Check(seventh ? kept.Count(c => c.Id == Tachyon) == 2 : kept.Any(c => c.Id == Neo),
+            seventh ? "Reserve a spare 107 for Seventh" : "Keep Neo when Seventh is absent");
+        EndLink();
+        foreach (var card in sent) Move(card, CardLocation.Grave);
+        duel.Turn++;
+        duel.Player = 0;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Check(!ai.HaveSelectedCards() && bot.ExtraDeck.Count == 8,
+            "The opposing send leaves no pending selection on our turn");
+        duel.Turn++;
+        duel.Player = 1;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Link(enemy, alba * 16, true);
+        offered = bot.ExtraDeck.Concat(bot.Hand).Reverse().ToList();
+        sent = ai.OnSelectCard(offered, 4, 4, HintMsg.ToGrave, false);
+        kept = bot.ExtraDeck.Except(sent).ToList();
+        Check(kept.Count == 4 && kept.Any(c => c.Id == Dragluxion) && kept.Any(c => c.Id == Tachyon)
+            && kept.Any(c => c.Id == Draglubion) && kept.Any(c => c.Id == Numeron),
+            "Recompute four survivors from a depleted Extra Deck");
+        EndLink();
+    }
+
     private static void LastSeventhReveal(bool droll, bool spare, bool reverse)
     {
         // The restored Xyz has two eights. Both Satellites and 102 have
@@ -2659,6 +2698,8 @@ internal static class TachyonChecks
         RevivedTachyon(true, false, false);
         RevivedTachyon(false, false, true);
         CloudPromptControls();
+        AlbaZoaSend(true);
+        AlbaZoaSend(false);
         LastSeventhReveal(true, false, false);
         LastSeventhReveal(false, true, false);
         LastSeventhReveal(false, false, false);
