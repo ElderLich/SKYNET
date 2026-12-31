@@ -2243,6 +2243,105 @@ internal sealed class DarkTimeWizardChecks
         SleepyRecruit(sleepy, 2);
     }
 
+    private enum SheepReplacement
+    {
+        SpentSleepy, LiveBox, TwoTyphoons, Lovely, RaigekiBreak, OtherCopy, PendingSleepy, StoppedSleepy
+    }
+
+    private void SheepDuringRemoval(SheepReplacement line)
+    {
+        OpponentDraw();
+        var sleepy = Covered(Sleepy, 2);
+        Place(Rocket, CardLocation.MonsterZone, 2, 1);
+        if (line == SheepReplacement.Lovely)
+        {
+            // lovely38. Only when Lovely resolves does she choose the recruited Panther.
+            Chain(Place(2347656, CardLocation.MonsterZone, 3, 1), 2347656 * 16 + 1);
+            for (int i = 0; i < 2; ++i)
+            {
+                var dice = Place(Dice, CardLocation.Grave);
+                Chain(dice, Dice * 16 + 1);
+                Bot.Graveyard.Remove(dice);
+                dice.Location = CardLocation.Removed;
+                dice.Sequence = i;
+                Bot.Banished.Add(dice);
+            }
+            Check(DrawResponse(sleepy) == 0, "chain Sleepy before Lovely chooses a card");
+            SleepyRecruit(sleepy, 3);
+            var panther = Place(Panther, CardLocation.MonsterZone, 3);
+            for (int i = 4; i > 1; --i)
+            {
+                _duel.SolvingChainIndex = i;
+                _ai.OnChainSolved(i);
+            }
+            _duel.SolvingChainIndex = 1;
+            _duel.CurrentChainInfo[0].Targets.Add(panther);
+            _duel.ChainTargets.Add(panther);
+            Check(_ai.OnSelectEffectYn(Bot.MonsterZone[1], 96), "protect Panther when Lovely chooses it on resolution");
+            return;
+        }
+
+        // aimL38. The sole covered card is still face-up when Typhoon resolves.
+        // The other cases isolate the replacement prompt after different legal chains.
+        ClientCard box = null;
+        if (line == SheepReplacement.LiveBox || line == SheepReplacement.TwoTyphoons)
+            box = Place(Box, CardLocation.SpellZone, 1);
+        if (line == SheepReplacement.OtherCopy || line == SheepReplacement.PendingSleepy)
+        {
+            sleepy.Position = (int)CardPosition.FaceUp;
+            Chain(sleepy, Sleepy * 16);
+        }
+        if (line == SheepReplacement.RaigekiBreak)
+            OpposingTarget(4178474, Place(Knight, CardLocation.MonsterZone, 4));
+        else
+        {
+            var target = line == SheepReplacement.LiveBox ? box : sleepy;
+            Chain(Place(5318639, CardLocation.SpellZone, 1, 1));
+            _duel.CurrentChainInfo.Last().Targets.Add(target);
+            _duel.ChainTargets.Add(target);
+        }
+        if (line == SheepReplacement.TwoTyphoons)
+        {
+            var second = Place(5318639, CardLocation.SpellZone, 3, 1);
+            Chain(second);
+            _duel.CurrentChainInfo.Last().Targets.Add(box);
+            _duel.ChainTargets.Add(box);
+        }
+        int removalIndex = _duel.CurrentChain.Count;
+        ClientCard sheep;
+        if (line == SheepReplacement.SpentSleepy)
+        {
+            Place(Rocket, CardLocation.MonsterZone, 1, 1);
+            Check(DrawResponse(sleepy) == 0, "save the targeted Sleepy before Typhoon resolves");
+            SleepyRecruit(sleepy, 3);
+            Place(Panther, CardLocation.MonsterZone, 3);
+            sheep = Bot.MonsterZone[1];
+        }
+        else
+        {
+            sheep = Token(0, Sheep);
+            if (line == SheepReplacement.OtherCopy) sleepy = Covered(Sleepy, 3);
+            if (line != SheepReplacement.PendingSleepy)
+            {
+                sleepy.Position = (int)CardPosition.FaceUp;
+                Chain(sleepy, Sleepy * 16);
+                if (line == SheepReplacement.StoppedSleepy)
+                {
+                    Chain(Card(14558127, CardLocation.Hand, 1));
+                    _duel.NegatedChainIndexList.Add(2);
+                }
+            }
+        }
+        for (int i = _duel.CurrentChain.Count; i > removalIndex; --i)
+        {
+            _duel.SolvingChainIndex = i;
+            _ai.OnChainSolved(i);
+        }
+        _duel.SolvingChainIndex = removalIndex;
+        Check(_ai.OnSelectEffectYn(sheep, 96) == (line != SheepReplacement.SpentSleepy),
+            "decline replacement only for Typhoon on the exact spent Sleepy under " + line);
+    }
+
     private void SaveSleepyAndRobber()
     {
         _duel.Player = 1;
@@ -5071,6 +5170,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().SleepyAboveDice();
         foreach (SleepyThreat line in Enum.GetValues(typeof(SleepyThreat)))
             new DarkTimeWizardChecks().SleepyUnderThreat(line);
+        foreach (SheepReplacement line in Enum.GetValues(typeof(SheepReplacement)))
+            new DarkTimeWizardChecks().SheepDuringRemoval(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

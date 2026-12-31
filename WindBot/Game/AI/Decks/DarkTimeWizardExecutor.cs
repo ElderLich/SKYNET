@@ -298,10 +298,22 @@ namespace WindBot.Game.AI.Decks
         private bool ReplaceWithSheep()
         {
             if (ActivateDescription != 96) return false;
-            // Box keeps its counters. Spent Quick-Plays and normal Traps leave anyway.
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-            return link == null || link.ActivatePlayer != 1 || !IsBackrowWipe(link)
-                || Bot.HasInSpellZone(CardId.Box, faceUp: true);
+            if (link == null || link.ActivatePlayer != 1) return true;
+            // Typhoon can still hit the Quick-Play that just summoned these
+            // Sheep. Saving that copy will not keep it after the chain ends.
+            if (link.IsActivateCode(_CardId.MysticalSpaceTyphoon) && link.ActivateLocation == CardLocation.SpellZone
+                && !Duel.IsCurrentSolvingChainNegated() && link.Targets.Count == 1)
+            {
+                ClientCard target = link.Targets[0];
+                if (target.Controller == 0 && target.Location == CardLocation.SpellZone && target.IsFaceup()
+                    && target.IsCode(CardId.Sleepy) && Duel.CurrentChainInfo
+                        .Where((c, i) => i >= Duel.SolvingChainIndex && !Duel.NegatedChainIndexList.Contains(i + 1))
+                        .Any(c => c.ActivatePlayer == 0 && c.ActivateLocation == CardLocation.SpellZone
+                            && c.IsActivateCode(CardId.Sleepy) && c.RelatedCard == target)) return false;
+            }
+            // Box keeps its counters. Spent Quick-Plays and normal Traps leave anyway.
+            return !IsBackrowWipe(link) || Bot.HasInSpellZone(CardId.Box, faceUp: true);
         }
 
         private bool ThreatenedMaterial(ClientCard card)
