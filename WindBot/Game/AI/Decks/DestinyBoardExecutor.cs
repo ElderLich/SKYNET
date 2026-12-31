@@ -80,6 +80,9 @@ namespace WindBot.Game.AI.Decks
             public const int Terraforming = 73628505; // Terraforming
             public const int AltergeistProtocol = 27541563; // Altergeist Protocol
             public const int Hexstia = 1508649; // Altergeist Hexstia
+            public const int GravityBind = 85742772; // Gravity Bind
+            public const int MaskOfTheAccursed = 56948373; // Mask of the Accursed
+            public const int MessengerOfPeace = 44656491; // Messenger of Peace
             public const int TheDarkDoor = 30606547; // The Dark Door
             public const int GhostrickMansion = 99795159; // Ghostrick Mansion
         }
@@ -327,10 +330,33 @@ namespace WindBot.Game.AI.Decks
         }
         private bool CanPayShield(bool cheapOnly)
         {
-            return Bot.Graveyard.Any(c => c.IsMonster() && (IsFiend(c) || c.HasRace(CardRace.Zombie))
-                    && (!cheapOnly || BanishCost(c) <= 5))
+            return Bot.Graveyard.Any(c => ShieldCost(c) && (!cheapOnly || BanishCost(c) <= 5))
                 && !TrapSuppressed() && !GraveLocked() && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
                 && !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.ImperialIronWall && !c.IsDisabled());
+        }
+        private bool ShieldCost(ClientCard c)
+        {
+            return c.IsMonster() && (IsFiend(c) || c.HasRace(CardRace.Zombie));
+        }
+        private bool PayForDirectAttack(ClientCard attacker)
+        {
+            if (LethalDirectAttack(attacker)) return CanPayShield(false);
+            if (!CanPayShield(true)) return false;
+            // Spend the cheap cost unless it is the only one and the other
+            // exposed attacker can end the duel on its own. By this point
+            // Messenger's upkeep has already been decided.
+            if (Used(CardId.Shield, 0) || Bot.Graveyard.Count(ShieldCost) > 1
+                || Bot.HasInSpellZone(CardId.TheDarkDoor, true, true)
+                || Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true)) return true;
+            var others = Enemy.GetFaceupMonsters().Where(c => c != attacker && c.Id != 0 && c.IsAttack() && c.Attack > 0).ToList();
+            if (others.Count != 1 || !LethalDirectAttack(others[0])) return true;
+            ClientCard other = others[0];
+            if (other.EquipCards.Any(e => e.IsFaceup() && e.Id == CardId.MaskOfTheAccursed && !e.IsDisabled())) return true;
+            if (Level(other) >= 4 && !other.HasType(CardType.Xyz) && !other.HasType(CardType.Link)
+                && (Bot.HasInSpellZone(CardId.GravityBind, true, true)
+                    || Enemy.HasInSpellZone(CardId.GravityBind, true, true))) return true;
+            return other.Attack >= 1500 && (Bot.HasInSpellZone(CardId.MessengerOfPeace, true, true)
+                || Enemy.HasInSpellZone(CardId.MessengerOfPeace, true, true));
         }
         private bool ProtocolProtectsHexstia()
         {
@@ -355,7 +381,7 @@ namespace WindBot.Game.AI.Decks
                     && Bot.BattlingMonster == null && Bot.GetMonsterCount() == 0
                     && direct != null && direct.Controller == 1 && direct.Location == CardLocation.MonsterZone
                     && direct.IsFaceup() && direct.Id != 0 && direct.IsAttack() && direct.Attack > 0
-                    && CanPayShield(!LethalDirectAttack(direct)) && Accept(0);
+                    && PayForDirectAttack(direct) && Accept(0);
             }
             if (Card.IsFacedown()) return (HasBoard || Bot.UnderAttack || Duel.LastChainPlayer == 1 || PrepareShield()) && Accept(-1);
             int effect = EffectIndex(Card.Id, ActivateDescription);

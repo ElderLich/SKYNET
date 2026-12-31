@@ -7427,6 +7427,199 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture GuideShieldWindow(int lp, string state, int spare = 0)
+    {
+        const int door = 30606547, messenger = 44656491;
+        var f = new Fixture();
+        f.Duel.Turn = 3;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.BattleStart;
+        f.Bot.LifePoints = lp;
+        f.Duel.Fields[1].LifePoints = lp == 8000 ? 8000 : 5500;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        if (spare == 0) f.Add(Necrofear, CardLocation.Hand);
+        foreach (int id in new[] { Charity, LetterI, Judgment }) f.Add(id, CardLocation.Hand);
+        var shield = f.Add(Shield, CardLocation.SpellZone, 0, 2);
+        shield.Position = (int)CardPosition.FaceDownDefence;
+        if (spare != 0) f.Add(spare, CardLocation.Grave);
+        f.Add(Tour, CardLocation.Grave);
+        f.Add(15025844, CardLocation.MonsterZone, 1, 1); // Mystical Elf
+        if (state != "alone")
+        {
+            var next = f.Add(69140098, CardLocation.MonsterZone, 1, 2); // Gemini Elf
+            if (state == "defense") next.Position = (int)CardPosition.FaceUpDefence;
+        }
+        f.Add(state == "Mansion" ? 99795159 : 68462976, CardLocation.SpellZone, 1, 5);
+        if (state == "masked") UnknownBackrow(f);
+        if (state.Contains("Door") || state.Contains("Messenger"))
+        {
+            var limit = f.Add(state.Contains("Door") ? door : messenger, CardLocation.SpellZone, 1, 3);
+            if (state.StartsWith("disabled ")) Set(limit, "Disabled", 1);
+        }
+        Require(f.AI.OnSelectChain(new[] { shield }, new[] { 0 }, new bool[1], 8) == 0
+            && f.Queued == 0, "Missed the bare Battle Start flip in " + state);
+        shield.Position = (int)CardPosition.FaceUpAttack;
+        f.Chain(shield, 0);
+        f.EndChain();
+        return f;
+    }
+
+    private static void ShieldWithOneGuide(bool standard)
+    {
+        Run("Shield holds the sole Guide for an exposed second attacker that can already end the duel", () =>
+        {
+            foreach (int lp in new[] { 801, 1400, 1900 })
+            foreach (bool largeFirst in new[] { false, true })
+            {
+                var f = GuideShieldWindow(lp, "clear");
+                var shield = f.Bot.SpellZone[2];
+                var guide = f.Bot.Graveyard.Single();
+                f.Bot.UnderAttack = true;
+                if (!largeFirst)
+                {
+                    f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[1];
+                    Require(!f.AI.OnSelectEffectYn(shield, -1) && f.Queued == 0
+                        && f.Bot.Graveyard.Single() == guide && f.Bot.Banished.Count == 0,
+                        "Spent the sole Guide against 800 before an exposed 1900 at " + lp + " LP");
+                    f.Bot.LifePoints -= 800;
+                }
+                f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[2];
+                Require(f.AI.OnSelectEffectYn(shield, -1) && f.Queued == 0, "Missed the lethal Gemini Elf declaration");
+                f.Announce(shield, 0);
+                Is(f.Select(HintMsg.Remove, guide), guide, "Lost the actual single Guide offer");
+                f.Move(guide, CardLocation.Removed);
+                f.EndChain();
+                Require(f.Bot.Banished.Single() == guide && f.Bot.Graveyard.Count == 0 && f.Queued == 0,
+                    "Retained an unavailable second payment");
+            }
+        });
+        Run("Shield respects actual LP boundaries and public limits on the next attacker", () =>
+        {
+            foreach (int lp in new[] { 600, 800, 1400, 1901, 8000 })
+            foreach (string state in new[] { "clear", "defense", "alone", "Door", "Messenger", "Mansion",
+                "disabled Door", "disabled Messenger", "masked" })
+            {
+                if (state == "Mansion" && lp <= 800) continue;
+                var f = GuideShieldWindow(lp, state);
+                var shield = f.Bot.SpellZone[2];
+                f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[1];
+                f.Bot.UnderAttack = true;
+                bool hold = lp == 1400 && (state == "clear" || state == "masked" || state.StartsWith("disabled "));
+                Require(f.AI.OnSelectEffectYn(shield, -1) == !hold && f.Queued == 0,
+                    "Wrong 800 response under " + state + " at " + lp + " LP");
+            }
+        });
+        Run("After stopping a lethal hit, use the other cheap cost against the remaining attacker", () =>
+        {
+            var f = GuideShieldWindow(1400, "clear", Doomdog);
+            var shield = f.Bot.SpellZone[2];
+            var first = f.Bot.Graveyard.First();
+            var second = f.Bot.Graveyard.Last();
+            f.Bot.UnderAttack = true;
+            f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[2];
+            Require(f.AI.OnSelectEffectYn(shield, -1), "Missed the first lethal attack");
+            f.Announce(shield, 0);
+            Is(f.Select(HintMsg.Remove, first, second), first, "Did not pay the first cost");
+            f.Move(first, CardLocation.Removed);
+            f.EndChain();
+            f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[1];
+            Require(f.AI.OnSelectEffectYn(shield, -1), "Saved a payment for the attacker already stopped");
+            f.Announce(shield, 0);
+            Is(f.Select(HintMsg.Remove, second), second, "Lost the remaining cost");
+            f.Move(second, CardLocation.Removed);
+            f.EndChain();
+            Require(f.Bot.Graveyard.Count == 0 && f.Queued == 0, "A removed cost survived");
+        });
+        Run("A spare Level 8 still protects the second declaration after Shield spends Guide first", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = GuideShieldWindow(1400, "clear", standard ? Ruler : Ka);
+                var shield = f.Bot.SpellZone[2];
+                var guide = f.Bot.Graveyard.Single(c => c.Id == Tour);
+                var spare = f.Bot.Graveyard.Single(c => c != guide);
+                f.Bot.UnderAttack = true;
+                f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[1];
+                Require(f.AI.OnSelectEffectYn(shield, -1), "Saved Guide despite a second actual cost");
+                f.Announce(shield, 0);
+                Is(f.Select(HintMsg.Remove, reverse ? spare : guide, reverse ? guide : spare), guide,
+                    "Spent the revival target first");
+                f.Move(guide, CardLocation.Removed);
+                f.EndChain();
+                f.Duel.Fields[1].BattlingMonster = f.Duel.Fields[1].MonsterZone[2];
+                Require(f.AI.OnSelectEffectYn(shield, -1), "Missed the lethal second declaration");
+                f.Announce(shield, 0);
+                Is(f.Select(HintMsg.Remove, spare), spare, "Did not recheck the second offered cost");
+                f.Move(spare, CardLocation.Removed);
+                f.EndChain();
+                Require(f.Bot.Graveyard.Count == 0 && f.Bot.Banished.Count == 2 && f.Queued == 0,
+                    "Reused a paid cost");
+            }
+        });
+    }
+
+    private static void ShieldGuidePublicLimits()
+    {
+        const int bind = 85742772, mask = 56948373;
+        Run("Shield checks the second attacker's current level and actual equip relation", () =>
+        {
+            foreach (string state in new[] { "clear", "Bind", "disabled Bind", "Bind level three",
+                "Mask", "disabled Mask", "other Mask" })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = 3;
+                f.Duel.Player = 1;
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.Bot.LifePoints = 1400;
+                f.Duel.Fields[1].LifePoints = 5500;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                var guide = f.Add(Tour, CardLocation.Grave);
+                var shield = f.Add(Shield, CardLocation.SpellZone, 0, 2);
+                shield.Position = (int)CardPosition.FaceDownDefence;
+                var small = f.Add(3573512, CardLocation.MonsterZone, 1, 1); // Swordsman of Landstar
+                bool low = state == "Bind level three";
+                var large = f.Add(low ? 23635815 : 69140098, CardLocation.MonsterZone, 1, 2);
+                if (!low) f.Add(68462976, CardLocation.SpellZone, 1, 5);
+                if (state != "clear")
+                {
+                    bool equip = state.Contains("Mask");
+                    var limiter = f.Add(equip ? mask : bind, CardLocation.SpellZone, 1, 3);
+                    if (state.StartsWith("disabled ")) Set(limiter, "Disabled", 1);
+                    if (state == "other Mask")
+                    {
+                        var other = f.Add(Warwolf, CardLocation.MonsterZone, 1, 4);
+                        other.Position = (int)CardPosition.FaceUpDefence;
+                        limiter.SetEquipTarget(other);
+                    }
+                    else if (equip) limiter.SetEquipTarget(large);
+                }
+                Require(f.AI.OnSelectChain(new[] { shield }, new[] { 0 }, new bool[1], 8) == 0,
+                    "Missed the available Battle Start flip");
+                shield.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(shield, 0);
+                f.EndChain();
+                f.Bot.UnderAttack = true;
+                f.Duel.Fields[1].BattlingMonster = small;
+                bool blocked = state == "Bind" || state == "Mask";
+                Require(f.AI.OnSelectEffectYn(shield, -1) == blocked && f.Queued == 0,
+                    "Wrong 500 response under " + state);
+                if (!blocked)
+                {
+                    f.Bot.LifePoints -= 500;
+                    f.Duel.Fields[1].BattlingMonster = large;
+                    Require(f.AI.OnSelectEffectYn(shield, -1), "Missed the payable second attack under " + state);
+                }
+                f.Announce(shield, 0);
+                Is(f.Select(HintMsg.Remove, guide), guide, "Lost the sole Guide cost");
+                f.Move(guide, CardLocation.Removed);
+                f.EndChain();
+                Require(f.Bot.Banished.Single() == guide && f.Queued == 0, "Invalid payment under " + state);
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -7496,6 +7689,8 @@ internal static class DestinyBoardChecks
         ShieldProtocol(standard);
         ShieldForLastMessage();
         ShieldForCombinedPressure();
+        ShieldWithOneGuide(standard);
+        ShieldGuidePublicLimits();
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },
