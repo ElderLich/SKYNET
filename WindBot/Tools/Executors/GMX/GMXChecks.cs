@@ -3407,6 +3407,121 @@ internal static class GMXChecks
         OverlayDolkka(f, raptor, misc);
     }
 
+    private enum EarlyRank
+    {
+        Live, Healthy, FirstSeat, NoNormal, Unconverted, NoOffer, OneEnemy, DisabledEnemy,
+        NormalEnemy, NoMiscOffer, Locked, NoApplied, LowLife, Main2, Later
+    }
+
+    private static void DolkkaBeforeApplied(EarlyRank window)
+    {
+        // Case 902. Chixiao stopped Oviraptor, then Squad changed its own
+        // race and sent Misc to the Graveyard. Both starters are still live.
+        bool first = window == EarlyRank.FirstSeat;
+        var f = new Fixture(first ? 1 : window == EarlyRank.Later ? 4 : 2);
+        f.Bot.LifePoints = window == EarlyRank.LowLife ? 3200 : 6800;
+        var raptor = f.Add(C.Raptor, L.Hand);
+        if (window == EarlyRank.NoNormal) f.Move(raptor, L.MonsterZone, 2);
+        else f.Normal(raptor, 2);
+        if (!first && window != EarlyRank.Healthy) f.Disable(raptor);
+        var squad = f.Add(C.Squad, L.MonsterZone, 1);
+        if (window != EarlyRank.Unconverted) f.ChangeRace(squad);
+        var misc = f.Add(C.Misc, L.Grave);
+        ClientCard chengying = null, applied = null, partner = null, chairman = null, dig = null, other = null;
+        if (first)
+        {
+            // First-seat control 186. The pair is healthy and a second
+            // Misc is in the Graveyard. Recruit Daneen before committing it.
+            f.Add(C.EffectVeiler, L.Hand);
+            f.Add(C.CalledByTheGrave, L.Grave);
+            dig = f.Add(C.Dig, L.Hand);
+            other = f.Add(C.Misc, L.Grave);
+        }
+        else
+        {
+            chengying = f.Enemy(1, 96633955);
+            chengying.Position = (int)CardPosition.FaceUpDefence;
+            if (window != EarlyRank.OneEnemy)
+            {
+                var second = f.Enemy(2, window == EarlyRank.NormalEnemy ? 89631139 : 69248256);
+                if (window == EarlyRank.DisabledEnemy) f.Disable(second);
+            }
+            if (window == EarlyRank.Locked) f.Enemy(2, 30459350, L.SpellZone);
+            if (window != EarlyRank.NoApplied) applied = f.Add(C.Applied, L.Hand);
+            partner = f.Add(C.Partner, L.Hand);
+            if (applied != null) chairman = f.Add(C.Chairman, L.Hand);
+            f.Add(C.AshBlossomJoyousSpring, L.Hand);
+        }
+        if (window == EarlyRank.Main2)
+        {
+            f.Duel.Phase = DuelPhase.Main2;
+            f.AI.OnNewPhase();
+        }
+        var menu = f.Duel.MainPhase = new MainPhase
+        {
+            CanEndPhase = true,
+            CanBattlePhase = !first && window != EarlyRank.Main2
+        };
+        menu.SpecialSummonableCards.Add(f.Extra(C.LittleKnight));
+        menu.SpecialSummonableCards.Add(f.Extra(C.Masquerena));
+        if (window != EarlyRank.NoOffer && window != EarlyRank.Unconverted)
+            foreach (var rank in f.Bot.ExtraDeck.Where(c => c.IsCode(C.Dolkka)))
+                menu.SpecialSummonableCards.Add(rank);
+        menu.SpecialSummonableCards.Add(f.Extra(C.Sheep));
+        for (int i = 0; i < menu.SpecialSummonableCards.Count; i++)
+            menu.SpecialSummonableCards[i].ActionIndex[(int)Cmd.SpSummon] = i;
+        bool offerMisc = window != EarlyRank.NoMiscOffer && window != EarlyRank.Locked;
+        foreach (var card in new[] { dig, applied, partner, chairman, raptor, offerMisc ? misc : null, other })
+        {
+            if (card == null || card == raptor && window == EarlyRank.Unconverted) continue;
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, card.Location == L.Hand ? 0 : 1));
+        }
+        var play = f.AI.OnSelectIdleCmd(menu);
+        if (window != EarlyRank.Live)
+        {
+            var chosen = play.Action == Cmd.Activate ? menu.ActivableCards[play.Index] : null;
+            bool recruit = first || window == EarlyRank.NoApplied || window == EarlyRank.LowLife;
+            Check(recruit ? chosen == misc || first && chosen == other : chosen == applied,
+                "Keep the available starter ahead of Dolkka, window " + window);
+            return;
+        }
+        bool selected = play.Action == Cmd.SpSummon && menu.SpecialSummonableCards[play.Index].IsCode(C.Dolkka) &&
+            f.AI.HaveSelectedCards();
+        var pair = f.AI.OnSelectCard(new[] { squad, raptor }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(selected && pair.Contains(raptor) && pair.Contains(squad),
+            "Overlay stopped Oviraptor and converted Squad before Applied under two active threats");
+
+        // The later banish is public only after the opposing response.
+        f.Duel.RemoveCard(L.MonsterZone, raptor, 0, raptor.Sequence);
+        f.Duel.RemoveCard(L.MonsterZone, squad, 0, squad.Sequence);
+        var dolkka = f.Add(C.Dolkka, L.MonsterZone, 2);
+        dolkka.RawOverlays.Add(C.Raptor);
+        dolkka.RawOverlays.Add(C.Squad);
+        Check(FirstActivation(f, applied, misc, partner) == applied, "Resume Applied with Dolkka loaded");
+        f.Move(applied, L.SpellZone);
+        f.Resolve(applied);
+        f.Add(C.Selande, L.Grave);
+        var daneen = f.Add(C.Daneen, L.Grave);
+        f.Add(C.Allos, L.MonsterZone, 3);
+        f.End();
+        f.Move(applied, L.Grave);
+        f.Link(daneen, 2);
+        var called = f.Enemy(4, C.CalledByTheGrave, L.SpellZone);
+        f.Resolve(called);
+        f.Target(daneen);
+        f.Move(daneen, L.Removed);
+        f.Duel.NegatedChainIndexList.Add(1);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        f.End();
+        f.Move(called, L.Grave);
+        f.Link(chengying);
+        Check(f.AI.OnSelectChain(new[] { dolkka }, new[] { f.Desc(dolkka, 0) }, new[] { false }, 0) == 0,
+            "Use the offered Dolkka negate against Chengying after Daneen is banished");
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -3512,6 +3627,8 @@ internal static class GMXChecks
             ReviveForDolkka(window);
         foreach (PartnerSlot window in Enum.GetValues(typeof(PartnerSlot)))
             PreserveLastSlot(window);
+        foreach (EarlyRank window in Enum.GetValues(typeof(EarlyRank)))
+            DolkkaBeforeApplied(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

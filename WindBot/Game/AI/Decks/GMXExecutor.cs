@@ -113,6 +113,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Report, () => Card.Location != CardLocation.Grave &&
                 Ready() && IdleMain() && CanPrepareComprex(true));
             AddExecutor(ExecutorType.Activate, CardId.Misc, MiscBeforeApplied);
+            AddExecutor(ExecutorType.SpSummon, CardId.Dolkka, DolkkaBeforeApplied);
             AddExecutor(ExecutorType.Activate, CardId.Applied, AppliedEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Princess, MakePrincess);
             AddExecutor(ExecutorType.SpSummon, CardId.Wolf, () => LinkPair(CardId.Princess, CardId.Partner)
@@ -543,6 +544,23 @@ namespace WindBot.Game.AI.Decks
             return !normalSpent && Card.Location == CardLocation.Hand && Duel.Phase == DuelPhase.Main2 &&
                 CanCompleteDolkkaPair() &&
                 Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Squad) && c.Level == 4 && c.HasRace(CardRace.Dinosaur));
+        }
+
+        private bool DolkkaBeforeApplied()
+        {
+            // A stopped Oviraptor and a converted Squad can protect the
+            // excavation. Keep this pair for Daneen unless both starters remain.
+            var menu = Duel.MainPhase;
+            if (Duel.Turn != 2 || Duel.Phase != DuelPhase.Main1 || !IdleMain() || menu == null ||
+                !normalSpent || Bot.GetMonsterCount() != 2 || appliedActivated || !CanRecruitWithMisc() ||
+                !CanExcavate() || DefaultCheckWhetherCardIdIsNegated(CardId.Dolkka)) return false;
+            var pair = Bot.GetFaceupMonsters();
+            return pair.Any(c => c.IsCode(CardId.Raptor) && c.IsDisabled()) && pair.Any(c => c.IsCode(CardId.Squad)) &&
+                Enemy.GetFaceupMonsters().Count(c => c.HasType(CardType.Effect) && !DefaultCheckWhetherCardIsNegated(c)) >= 2 &&
+                menu.ActivableCards.Any(c => c.IsCode(CardId.Misc) && c.Location == CardLocation.Grave) &&
+                menu.ActivableCards.Any(c => c.IsCode(CardId.Applied) && c.Location == CardLocation.Hand &&
+                    !DefaultCheckWhetherCardIsNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c)) &&
+                MakeDolkka();
         }
 
         private bool MakeDolkka()
