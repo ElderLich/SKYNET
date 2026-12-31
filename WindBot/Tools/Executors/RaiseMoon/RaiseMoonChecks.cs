@@ -2337,6 +2337,117 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void VeilerForFallen()
+    {
+        const int beasts = 7894706, veiler = 97268402, squeeze = 47605577;
+        foreach (string state in new[] { "Armor", "ZEUS", "White", "direct", "exact", "short", "safe",
+            "defenders", "JACKPOT", "disabled JACKPOT", "Beasts defense", "Main2", "Peace",
+            "second monster", "back row", "no cost", "reset",
+            "Fallen only", "Veiler only", "stale offer", "negated", "already disabled" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            // Albion set Fallen on the previous turn. After Squeeze drew
+            // Veiler, a single Beasts threatens lethal over Carol or Bets.
+            Open(veiler, squeeze, Fallen);
+            duel.Turn = state == "White" ? 12 : 10;
+            var response = bot.Hand[0];
+            var draw = bot.Hand[1];
+            var fallen = bot.Hand[2];
+            Dump(Albion);
+            SetSpellAt(fallen, 2);
+            NextTurn();
+            var boss = EnemyFieldCard(beasts, CardLocation.MonsterZone, 2);
+            if (state == "already disabled")
+                Disable(boss);
+            if (state == "Beasts defense")
+                boss.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "back row")
+                EnemyFieldCard(0, CardLocation.SpellZone, 0);
+            if (state == "second monster")
+                EnemyFieldCard(14558127, CardLocation.MonsterZone, 3);
+            if (state == "no cost")
+            {
+                Dump(Ecclesia);
+                bot.Graveyard.Add(Card(59438930, CardLocation.Grave));
+            }
+            if (state == "Peace")
+            {
+                Link(Card(33782437, CardLocation.SpellZone, 1), null, true);
+                ai.OnDraw(0);
+                ai.OnDraw(1);
+                Finish();
+            }
+            bot.LifePoints = state == "White" ? 200 : state == "safe" ? 6300 : state == "direct" ? 5000 :
+                state == "exact" ? 3600 : state == "short" ? 3601 : 1200;
+            if (state != "direct")
+            {
+                var carol = Monster(Carol, 0);
+                var bets = Monster(Bets, 5);
+                var third = Monster(state == "White" ? 30397787 : state == "ZEUS" ? Zeus :
+                    state.EndsWith("JACKPOT") ? Jackpot : Armor, 1);
+                if (state == "defenders" || state == "White")
+                    carol.Position = bets.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "ZEUS" || state == "defenders" || state.EndsWith("JACKPOT"))
+                    third.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "disabled JACKPOT")
+                    Disable(third);
+            }
+            if (state == "Main2")
+                duel.Phase = DuelPhase.Main2;
+            if (state == "stale offer" || state == "reset")
+            {
+                bot.LifePoints = 6300;
+                ai.OnSelectChain(new[] { response, fallen }, new[] { Desc(veiler, 0), 0 }, new bool[2], 4);
+                if (state == "reset")
+                {
+                    NextTurn();
+                    NextTurn();
+                }
+                bot.LifePoints = 1200;
+            }
+
+            var offers = state == "Fallen only" || state == "already disabled" ? new[] { fallen } :
+                state == "Veiler only" || state == "stale offer" || state == "reset" ? new[] { response } :
+                state == "Armor" ? new[] { response, fallen, draw } : new[] { response, fallen };
+            if (reverse)
+                Array.Reverse(offers);
+            int choice = ai.OnSelectChain(offers, offers.Select(c => c == fallen ? 0 : Desc(c.Id, 0)).ToArray(),
+                new bool[offers.Length], state == "Main2" ? 0 : 4);
+            bool use = state == "Armor" || state == "ZEUS" || state == "White" || state == "direct" ||
+                state == "exact" || state == "negated" || state == "disabled JACKPOT";
+            string label = state + " reverse=" + reverse;
+            Check("Veiler opens lethal Beasts for Fallen " + label, use ? choice >= 0 && offers[choice] == response :
+                state == "already disabled" ? choice == 0 : choice == -1 && !ai.HaveSelectedCards());
+            if (!use)
+                continue;
+
+            Link(response, 0);
+            Move(response, CardLocation.Grave);
+            Check("Pay Veiler and target Beasts " + label, Pick(HintMsg.Disable, boss) == boss &&
+                !ai.HaveSelectedCards() && !boss.IsDisabled());
+            duel.CurrentChainInfo[0].Targets.Add(boss);
+            Check("Hold Fallen while Veiler is pending " + label,
+                ai.OnSelectChain(new[] { fallen }, new[] { 0 }, new[] { false }, 0) == -1);
+            if (state != "negated")
+                Disable(boss);
+            Finish(state == "negated");
+            int next = ai.OnSelectChain(new[] { fallen }, new[] { 0 }, new[] { false }, 0);
+            Check("Only spend Fallen after a real disable " + label,
+                state == "negated" ? next == -1 && fallen.IsFacedown() && bot.HasInExtra(Ecclesia) : next == 0);
+            if (state == "negated")
+                continue;
+            fallen.Position = (int)CardPosition.FaceUpAttack;
+            Link(fallen, null);
+            Check("Send the remaining Extra Deck cost " + label, Pick(HintMsg.ToGrave, Extra(Ecclesia)) == Extra(Ecclesia));
+            Dump(Ecclesia);
+            var targets = bot.GetMonsters().Concat(new[] { boss }).ToArray();
+            if (reverse)
+                Array.Reverse(targets);
+            Check("Destroy the disabled Beasts " + label, Pick(HintMsg.Destroy, targets) == boss);
+            Finish();
+        }
+    }
+
     private static void VeilerBeforeMindDrain()
     {
         const int drain = 68937720, veiler = 97268402, beasts = 7894706;
@@ -5131,6 +5242,7 @@ internal static class RaiseMoonChecks
         VeilerForJackpot();
         VeilerMindDrain();
         VeilerBeforeMindDrain();
+        VeilerForFallen();
         MindDrainShield();
         MindDrainHandLimit();
         DrawPhaseSharna();

@@ -140,6 +140,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _dodgeTarget;
         private ChainInfo _lapiJackpot;
         private ClientCard _offeredLapi;
+        private bool _offeredFallen;
         private bool _sentAlbion;
 
         private bool _enemyMonsterEffect, _addedWithoutDraw, _twinklingOath;
@@ -621,7 +622,7 @@ namespace WindBot.Game.AI.Decks
             return card.IsCode(CardId.DenkoSekka) && !Duel.Fields[card.Controller].SpellZone.Any(c => c != null && c.IsFacedown());
         }
 
-        private bool CanDodgeWithFallen()
+        private bool CanDodgeWithFallen(IList<ClientCard> offers = null)
         {
             if (_fallenActivated || !CanSendExtraCost() || ProtectedByEnemyMudragon((int)CardAttribute.Light) ||
                 LiveSpellLock(_CardId.ImperialOrder))
@@ -642,7 +643,8 @@ namespace WindBot.Game.AI.Decks
             // the Trap suspends its restriction without erasing the mark.
             bool fragrance = LiveSpellLock(_CardId.AntiSpellFragrance);
             if (!blockSet && Bot.SpellZone.Any(c => c != null && c.IsFacedown() && c.IsCode(CardId.FallenVirtuous) &&
-                !_setThisTurn.Contains(c) && (!fragrance || !_setUnderFragrance.Contains(c)) && Usable(c)))
+                (offers == null || offers.Contains(c)) && !_setThisTurn.Contains(c) &&
+                (!fragrance || !_setUnderFragrance.Contains(c)) && Usable(c)))
                 return true;
             return !blockHand && Bot.GetSpellCountWithoutField() < 5 && !fragrance &&
                 Bot.Hand.Any(c => c.IsCode(CardId.FallenVirtuous) && Usable(c));
@@ -702,17 +704,17 @@ namespace WindBot.Game.AI.Decks
                 return false;
             // After Lapi resolves, Veiler can answer one Beasts on the
             // next chain even when a Spell lock stops Fallen.
-            return !allowVeiler || VeilerTargetForJackpot(threats, null) == null;
+            return !allowVeiler || VeilerTargetForBeasts(threats, null) == null;
         }
 
-        private ClientCard VeilerTargetForJackpot(IList<ClientCard> threats, ClientCard pendingDrain)
+        private ClientCard VeilerTargetForBeasts(IList<ClientCard> threats, ClientCard pendingDrain, bool forFallen = false)
         {
             if (OwnTurn || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) ||
                 LiveSpellLock(CardId.MindDrain, pendingDrain) || !Bot.Hand.Any(c => c.IsCode(CardId.Veiler) && Usable(c)) ||
                 DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
                 return null;
             var ready = threats.Where(c => c.IsCode(CardId.SacredBeasts) &&
-                !DefaultCheckWhetherCardIsNegated(c) && ReadyBeasts(c)).ToList();
+                !DefaultCheckWhetherCardIsNegated(c) && (forFallen || ReadyBeasts(c))).ToList();
             if (ready.Count != 1 || BlocksTargeting(ready[0]) || ready[0].IsShouldNotBeMonsterTarget() ||
                 OtherJackpotNegate(threats.Where(c => c != ready[0])))
                 return null;
@@ -3202,6 +3204,9 @@ namespace WindBot.Game.AI.Decks
             _offeredLapi = _stockMoon && Duel.CurrentChainInfo.Count == 1 && Duel.CurrentChainInfo[0].IsActivateCode(CardId.MindDrain)
                 ? cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone &&
                     c.IsCode(CardId.Lapi) && !DefaultCheckWhetherCardIsNegated(c)) : null;
+            _offeredFallen = _stockMoon && OpenChain && !OwnTurn && Duel.Phase == DuelPhase.Main1 &&
+                cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.IsCode(CardId.Veiler)) &&
+                CanDodgeWithFallen(cards);
         }
 
         private ClientCard VeilerBeforeDrain(ClientCard drain)
@@ -3233,11 +3238,31 @@ namespace WindBot.Game.AI.Decks
             var threats = Enemy.GetFaceupMonsters();
             if (Bot.Banished.Count != 0 && threats.Any(ReadyDisPater))
                 return null;
-            return VeilerTargetForJackpot(threats, drain);
+            return VeilerTargetForBeasts(threats, drain);
+        }
+
+        private bool VeilerForFallen()
+        {
+            if (!_offeredFallen || AI.SelectingEffectYn || Card.Location != CardLocation.Hand || !Ready() ||
+                Duel.Turn <= 1 || DamagePrevented || Enemy.GetFieldCount() != 1)
+                return false;
+            ClientCard beasts = VeilerTargetForBeasts(Enemy.GetFaceupMonsters(), null, forFallen: true);
+            if (beasts == null || !beasts.IsAttack() || beasts.Attack < Bot.LifePoints)
+                return false;
+            var defenders = Bot.GetFaceupMonsters();
+            int margin = beasts.Attack - Bot.LifePoints;
+            if (Bot.GetMonsterCount() != 0 && !defenders.Any(c => c.IsAttack() && c.Attack <= margin &&
+                !defenders.Any(d => d != c && d.IsCode(CardId.Jackpot) && !DefaultCheckWhetherCardIsNegated(d))))
+                return false;
+            // Spend only Veiler. Fallen must see the actual disable on a new chain.
+            AI.SelectCard(beasts);
+            return true;
         }
 
         private bool VeilerEffect()
         {
+            if (OpenChain)
+                return VeilerForFallen();
             if (!OpponentLink || !Ready() || (ProtectedBets && IsSearch() && !_continuousSqueeze))
                 return false;
             ClientCard target = Duel.GetCurrentChainCard();
@@ -3848,6 +3873,7 @@ namespace WindBot.Game.AI.Decks
             _peaceDraws = 0;
             _cityReturnTop = false;
             _offeredLapi = null;
+            _offeredFallen = false;
             _squeezeSearchMode = false;
             _reviveWithFallen = false;
             _dodgeTarget = null;
@@ -3858,6 +3884,7 @@ namespace WindBot.Game.AI.Decks
             RetireForecast();
             _carolSummon = false;
             _lapiJackpot = null;
+            _offeredFallen = false;
             base.OnNewPhase();
         }
 
@@ -3933,6 +3960,7 @@ namespace WindBot.Game.AI.Decks
             base.OnChaining(player, card);
             _lapiJackpot = null;
             _offeredLapi = null;
+            _offeredFallen = false;
             _decision = null;
             if (player != 0)
             {
