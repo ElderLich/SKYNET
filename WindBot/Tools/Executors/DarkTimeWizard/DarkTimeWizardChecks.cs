@@ -2029,6 +2029,220 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private void OpponentDraw()
+    {
+        _duel.Player = 1;
+        _duel.Turn = 3;
+        _duel.Phase = DuelPhase.Draw;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+    }
+
+    private ClientCard Covered(int id, int slot)
+    {
+        var card = Place(id, CardLocation.SpellZone, slot);
+        card.Position = (int)CardPosition.FaceDown;
+        return card;
+    }
+
+    private int DrawResponse(params ClientCard[] offers)
+    {
+        var descs = offers.Select(c => c.Id == Box ? 0 : c.Id * 16 + (c.Location == CardLocation.Grave ? 1 : 0));
+        return _ai.OnSelectChain(offers, descs.ToArray(), new bool[offers.Length], 0);
+    }
+
+    private void SleepyRecruit(ClientCard sleepy, int count)
+    {
+        sleepy.Position = (int)CardPosition.FaceUp;
+        Chain(sleepy, Sleepy * 16);
+        _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        var numbers = count == 3 ? new[] { 1, 4, 3, 2, 1 } : new[] { 1, 3, 2, 1 };
+        Check(numbers[_ai.OnAnnounceNumber(numbers)] == count, "choose " + count + " Sheep before recruiting Panther");
+        for (int i = 0; i < count; ++i) Token(i + (count == 3 ? 0 : 2), Sheep + i);
+        var recruits = Enumerable.Range(0, Bot.GetCardCountInDeck(Panther)).Select(i => Card(Panther)).ToArray();
+        Check(_ai.OnSelectYesNo(Sleepy * 16 + 2) && recruits.Contains(Pick(HintMsg.SpSummon, recruits)),
+            "accept the Panther prompt and select an offered copy");
+    }
+
+    private void SleepyAfterKnightTax()
+    {
+        const int lovely = 2347656, bigWelcome = 92714517;
+        // #822144003. Model a resolved Maxx C and a stopped field search before menu 47.
+        Chain(Card(23434538, CardLocation.Hand, 1));
+        End();
+        var boss = Place(lovely, CardLocation.MonsterZone, 2, 1);
+        var clock = Place(2511, CardLocation.MonsterZone, 4, 1);
+        clock.Position = (int)CardPosition.FaceUpDefence;
+        var knight = Place(Knight, CardLocation.MonsterZone, 2);
+        Chain(knight, Knight * 16 + 1);
+        Chain(Card(14558127, CardLocation.Hand, 1));
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        Bot.MonsterZone[2] = null;
+        knight.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(knight);
+        var sleepy = Place(Sleepy, CardLocation.Hand);
+        var main = OpeningMenu(sleepy);
+        main.CanBattlePhase = true;
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == sleepy,
+            "set the sole Sleepy after the stopped search while Maxx C is active");
+
+        Bot.Hand.Remove(sleepy);
+        sleepy.Location = CardLocation.SpellZone;
+        sleepy.Sequence = 2;
+        sleepy.Position = (int)CardPosition.FaceDown;
+        Bot.SpellZone[2] = sleepy;
+        OpponentDraw();
+        // 51 and 52. Big Welcome itself does not establish a destruction.
+        Chain(Place(bigWelcome, CardLocation.SpellZone, 4, 1));
+        Check(DrawResponse(sleepy) == -1, "wait on Big Welcome before a removal effect appears");
+        Chain(Card(0, CardLocation.Hand, 1), -1);
+        Check(DrawResponse(sleepy) == -1, "do not infer a threat from an unknown higher link");
+        End();
+        Enemy.SpellZone[4] = null;
+        Enemy.MonsterZone[4] = null;
+
+        // 53. Lovely chooses on resolution. None of the four links targets Sleepy.
+        var arianna = Place(1225009, CardLocation.MonsterZone, 0, 1);
+        Chain(boss, lovely * 16 + 1);
+        Chain(arianna, arianna.Id * 16);
+        Chain(Place(37629703, CardLocation.Grave, 5, 1), 37629703 * 16 + 1);
+        Chain(Place(5380979, CardLocation.Grave, 3, 1), 5380979 * 16 + 1);
+        Check(DrawResponse(sleepy) == 0, "chain the sole Sleepy above Lovely's destruction after the tax expires");
+        SleepyRecruit(sleepy, 3);
+    }
+
+    private enum SleepyThreat
+    {
+        Typhoon, OtherTarget, NoEnemy, FaceDownEnemy, SpareHand, SpareMonster, Standby, Negated,
+        MaxxC, Fuwalos, StoppedTax, UnknownLovely, GraveRobber, GraveRobberFirst, SetRobber, PendingRobber
+    }
+
+    private void SleepyUnderThreat(SleepyThreat line)
+    {
+        OpponentDraw();
+        if (line == SleepyThreat.Standby)
+        {
+            _duel.Phase = DuelPhase.Standby;
+            _ai.OnNewPhase();
+        }
+        if (line == SleepyThreat.MaxxC || line == SleepyThreat.Fuwalos || line == SleepyThreat.StoppedTax)
+        {
+            Chain(Card(line == SleepyThreat.Fuwalos ? 42141493 : 23434538, CardLocation.Hand, 1));
+            End(line == SleepyThreat.StoppedTax);
+        }
+
+        // doubleL37. The core offered slot 2 alone and Typhoon targeted this instance.
+        var sleepy = Covered(Sleepy, 2);
+        if (line == SleepyThreat.UnknownLovely)
+        {
+            Chain(Place(2347656, CardLocation.MonsterZone, 2, 1), -1);
+            Check(DrawResponse(sleepy) == -1, "require Lovely's actual destruction description");
+            return;
+        }
+        if (line == SleepyThreat.FaceDownEnemy) Place(0, CardLocation.MonsterZone, 0, 1);
+        else if (line != SleepyThreat.NoEnemy) Place(Rocket, CardLocation.MonsterZone, 0, 1);
+        if (line == SleepyThreat.SpareHand) Place(14558127, CardLocation.Hand);
+        if (line == SleepyThreat.SpareMonster) Place(Knight, CardLocation.MonsterZone, 2);
+        var target = line == SleepyThreat.OtherTarget ? Place(0, CardLocation.SpellZone, 3, 1) : sleepy;
+        Chain(Place(5318639, CardLocation.SpellZone, 1, 1));
+        _duel.CurrentChainInfo.Last().Targets.Add(target);
+        _duel.ChainTargets.Add(target);
+        _duel.LastChainTargets.Add(target);
+        _duel.ChainTargetOnly.Add(target);
+        if (line == SleepyThreat.Negated) _duel.NegatedChainIndexList.Add(1);
+        if (line == SleepyThreat.SetRobber || line == SleepyThreat.GraveRobber || line == SleepyThreat.GraveRobberFirst)
+        {
+            var robber = line == SleepyThreat.SetRobber ? Covered(Robber, 1) : Place(Robber, CardLocation.Grave);
+            if (robber.Location == CardLocation.Grave) Place(Magic, CardLocation.Grave, 1);
+            var offers = line == SleepyThreat.GraveRobberFirst ? new[] { robber, sleepy } : new[] { sleepy, robber };
+            Check(DrawResponse(offers) == Array.IndexOf(offers, robber), "preserve Graverobber priority under " + line);
+            return;
+        }
+        if (line == SleepyThreat.PendingRobber) Chain(Place(Robber, CardLocation.SpellZone, 1), Robber * 16);
+        bool save = line == SleepyThreat.Typhoon || line == SleepyThreat.StoppedTax;
+        Check(DrawResponse(sleepy) == (save ? 0 : -1) && !_ai.HaveSelectedCards(),
+            "answer targeted removal with the sole Sleepy only when live under " + line);
+        if (save) SleepyRecruit(sleepy, 3);
+    }
+
+    private void SleepyAboveDice()
+    {
+        // lovely37, 45-48. The Dice pay by banishing themselves. Neither promises a summon.
+        OpponentDraw();
+        var sleepy = Covered(Sleepy, 2);
+        var first = Place(Dice, CardLocation.Grave);
+        var second = Place(Dice, CardLocation.Grave, 1);
+        Place(Rocket, CardLocation.MonsterZone, 1, 1);
+        Place(Rocket, CardLocation.MonsterZone, 2, 1);
+        Chain(Place(92714517, CardLocation.SpellZone, 2, 1));
+        Check(DrawResponse(sleepy) == -1, "wait on Big Welcome with two opposing Rockets");
+        End();
+        Enemy.SpellZone[2] = null;
+        Enemy.MonsterZone[1] = null;
+        Chain(Place(2347656, CardLocation.MonsterZone, 3, 1), 2347656 * 16 + 1);
+        foreach (var dice in new[] { first, second })
+        {
+            var offers = Bot.Graveyard.ToArray();
+            Check(DrawResponse(offers) == 0 && offers[0] == dice, "activate the first offered graveyard Dice");
+            Chain(dice, Dice * 16 + 1);
+            Bot.Graveyard.Remove(dice);
+            second.Sequence = 0;
+            dice.Location = CardLocation.Removed;
+            dice.Sequence = Bot.Banished.Count;
+            Bot.Banished.Add(dice);
+        }
+        Check(DrawResponse(sleepy) == 0, "save Sleepy above the two paid Dice and Lovely's pending destruction");
+        SleepyRecruit(sleepy, 3);
+    }
+
+    private void SleepyAfterRobber()
+    {
+        // #597235039, 123-125. Big Welcome activated in the GY. Use Box then Robber.
+        OpponentDraw();
+        Place(Panther, CardLocation.MonsterZone, 2);
+        Place(Rocket, CardLocation.MonsterZone, 4);
+        var spare = Covered(Sleepy, 0);
+        var robber = Covered(Robber, 1);
+        var box = Covered(Box, 2);
+        var sleepy = Covered(Sleepy, 3);
+        var lady = Place(81497285, CardLocation.MonsterZone, 2, 1);
+        Chain(Place(92714517, CardLocation.Grave, 5, 1));
+        Check(DrawResponse(box, sleepy, robber, spare) == 0, "open Box before either Sleepy");
+        box.Position = (int)CardPosition.FaceUp;
+        Chain(box);
+        Check(DrawResponse(sleepy, robber, spare) == 1, "resolve Graverobber ahead of both Sleepys");
+        robber.Position = (int)CardPosition.FaceUp;
+        Chain(robber, Robber * 16);
+        Chain(lady, lady.Id * 16 + 1);
+        Check(DrawResponse(sleepy, spare) == -1, "leave space for the pending Graverobber summon");
+        End();
+
+        // 133-137. Fisherman arrived, then S:P answered its effect and removed Panther.
+        Bot.SpellZone[1] = null;
+        robber.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(robber);
+        var dark = Place(Dark, CardLocation.Grave, 5);
+        var fish = Place(Fisherman, CardLocation.MonsterZone, 1);
+        Chain(fish, Fisherman * 16 + 1);
+        Chain(Place(29301450, CardLocation.MonsterZone, 1, 1), 29301450 * 16 + 1);
+        Check(DrawResponse(sleepy, spare, robber) == 2, "reset Dark through the graveyard Robber first");
+        Chain(robber, Robber * 16 + 1);
+        Check(DrawResponse(sleepy, spare) == -1, "hold both Sleepys above the reset");
+        _duel.SolvingChainIndex = 3;
+        Check(Pick(HintMsg.Set, dark, Card(10045474, CardLocation.Grave, 1)) == dark, "take the offered Dark");
+        End();
+        Bot.Graveyard.Remove(dark);
+        dark.Location = CardLocation.SpellZone;
+        dark.Position = (int)CardPosition.FaceDown;
+        dark.Sequence = 1;
+        Bot.SpellZone[1] = dark;
+        Bot.MonsterZone[2] = null;
+        Check(DrawResponse(sleepy, spare) == 0, "use the first offered Sleepy once Panther leaves");
+        SleepyRecruit(sleepy, 2);
+    }
+
     private void SaveSleepyAndRobber()
     {
         _duel.Player = 1;
@@ -4852,6 +5066,11 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().PantherAfterFisherman(line);
         foreach (FishermanCost line in Enum.GetValues(typeof(FishermanCost)))
             new DarkTimeWizardChecks().ReturningFisherman(line);
+        new DarkTimeWizardChecks().SleepyAfterRobber();
+        new DarkTimeWizardChecks().SleepyAfterKnightTax();
+        new DarkTimeWizardChecks().SleepyAboveDice();
+        foreach (SleepyThreat line in Enum.GetValues(typeof(SleepyThreat)))
+            new DarkTimeWizardChecks().SleepyUnderThreat(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

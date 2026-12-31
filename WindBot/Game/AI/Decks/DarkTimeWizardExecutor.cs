@@ -52,6 +52,7 @@ namespace WindBot.Game.AI.Decks
 
             // Other card references
             public const int Sheep = 3129528; // Sacrificial Sheep Token
+            public const int LovelyLabrynth = 2347656; // Lovely Labrynth of the Silver Castle
         }
 
         // Dark Time Wizard registers each mode separately when its option is selected.
@@ -85,7 +86,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Jinzo, () => Ready() && Enemy.GetSpellCount() > 0);
             // Chain Sleepy first so Robber can revive Knight before we fill the remaining zones.
             AddExecutor(ExecutorType.Activate, CardId.Sleepy, () => Duel.CurrentChain.Count != 0
-                && FreeMainZones() > 1 && UseSleepy());
+                && FreeMainZones() > 1 && UseSleepy(afterRobber: false));
             AddExecutor(ExecutorType.Activate, CardId.Robber, UseRobber);
             AddExecutor(ExecutorType.Activate, CardId.Exceed, ReviveWithExceed);
             AddExecutor(ExecutorType.Activate, CardId.Queen, () => Ready() &&
@@ -98,7 +99,7 @@ namespace WindBot.Game.AI.Decks
                 && (Hand(CardId.Dark) || Hand(CardId.Rocket) || Hand(CardId.Sleepy) || Hand(CardId.LastTimeMagic)));
             AddExecutor(ExecutorType.Activate, CardId.Deployment, () => Ready() && DeployRedEyes());
             AddExecutor(ExecutorType.Summon, CardId.Panther, () => FreeMainZones() == 5 && LeadWithPanther());
-            AddExecutor(ExecutorType.Activate, CardId.Sleepy, UseSleepy);
+            AddExecutor(ExecutorType.Activate, CardId.Sleepy, () => UseSleepy(afterRobber: true));
             // Rocket normally survives each wipe and can be tributed for Exceed afterwards.
             AddExecutor(ExecutorType.Activate, CardId.Rocket, () => Ready() &&
                 (Card.Location == CardLocation.Hand || DefaultCheckWhetherBotCanSearch()));
@@ -641,13 +642,36 @@ namespace WindBot.Game.AI.Decks
                 && DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Deck);
         }
 
-        private bool UseSleepy()
+        private bool SaveLoneSleepy()
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Draw || !Card.IsFacedown()
+                || Bot.GetFieldHandCount() != 1 || !Bot.SpellZone.Contains(Card)
+                || !Enemy.GetFaceupMonsters().Any() || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+
+            // Dice banishes itself from the GY to attempt destruction. It needs
+            // no monster zone, and destroying Lovely will not negate her link.
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
+                && (!link.IsActivateCode(CardId.Dice) || link.ActivateLocation != CardLocation.Grave
+                    || link.ActivateDescription != Util.GetStringId(CardId.Dice, 1)))) return false;
+
+            // Lovely chooses on resolution. With no other cards in hand or on
+            // our field, the covered Sleepy is the only card she can destroy.
+            return PendingEnemyLinks().Any(link =>
+                (link.IsActivateCode(_CardId.MysticalSpaceTyphoon) && link.ActivateLocation == CardLocation.SpellZone
+                    && link.Targets.Contains(Card))
+                || (link.IsActivateCode(CardId.LovelyLabrynth) && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(CardId.LovelyLabrynth, 1)));
+        }
+
+        private bool UseSleepy(bool afterRobber)
         {
             if (!Ready() || FreeMainZones() < 1) return false;
             if (Duel.CurrentChain.Count != 0)
             {
-                if (Card.Location != CardLocation.SpellZone || !BackrowWipe() || PendingSetCard(CardId.Sleepy)
-                    || (FreeMainZones() == 1 && PendingSetCard(CardId.Robber))) return false;
+                if (Card.Location != CardLocation.SpellZone || PendingSetCard(CardId.Sleepy)
+                    || (FreeMainZones() == 1 && PendingSetCard(CardId.Robber))
+                    || (!BackrowWipe() && (!afterRobber || !SaveLoneSleepy()))) return false;
             }
             else if (Duel.Player == 0)
             {
