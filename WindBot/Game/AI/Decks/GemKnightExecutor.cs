@@ -66,6 +66,7 @@ namespace WindBot.Game.AI.Decks
             public const int SoulDrain = 73599290; // Soul Drain
             public const int Mudora = 99937011; // Mudora the Sword Oracle
             public const int Keldo = 63542003; // Keldo the Sacred Protector
+            public const int DeepForest = 19954877; // Deep Forest of the Winter Raven
         }
 
         private bool _dispersionSearch, _failedSearch;
@@ -109,6 +110,8 @@ namespace WindBot.Game.AI.Decks
         public GemKnightExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
+            int ash = Executors.IndexOf(Executors.First(e => e.CardId == CardId.AshBlossomJoyousSpring));
+            Executors.Insert(ash, new CardExecutor(ExecutorType.Activate, CardId.Shadow, StopDeepForest));
             AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, ClearRestriction);
             // Negating a board clear must compete before the quick Links.
             // Destroying a normal spell or making S:P does not stop it.
@@ -1903,6 +1906,26 @@ namespace WindBot.Game.AI.Decks
                     return true;
             }
             return false;
+        }
+
+        private bool StopDeepForest()
+        {
+            // Ash alone stops the search but leaves the End Phase Trap set.
+            // Spend that same last card to remove the Field Spell instead.
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
+                !Respond() || Duel.CurrentChainInfo.Count != 1 || Duel.NegatedChainIndexList.Contains(1) ||
+                Bot.Hand.Count != 1 || !Hand(CardId.AshBlossomJoyousSpring) ||
+                Card.Location != CardLocation.MonsterZone || !Card.IsFaceup() || Index(Card.Id, ActivateDescription) != 0 ||
+                _uses.Contains(CardId.Shadow * 16) || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) ||
+                Bot.HasInSpellZone(_CardId.ImperialOrder, true, true)) return false;
+            // Without I:P the normal mode is destruction. Leave it just one enemy choice.
+            var forest = Enemy.GetFieldSpellCard();
+            var link = Duel.CurrentChainInfo[0];
+            return !Field(CardId.Masquerena) && Enemy.GetMonsterCount() == 0 && Enemy.GetSpellCount() == 1 &&
+                forest != null && forest.IsFaceup() && link.ActivatePlayer == 1 && link.RelatedCard == forest &&
+                link.ActivateLocation == CardLocation.SpellZone && link.IsActivateCode(CardId.DeepForest) &&
+                Index(CardId.DeepForest, link.ActivateDescription) == 0 && !DefaultCheckWhetherCardIsNegated(forest) &&
+                ShadowEffect();
         }
 
         private bool ShadowWipe(bool choosing = false)

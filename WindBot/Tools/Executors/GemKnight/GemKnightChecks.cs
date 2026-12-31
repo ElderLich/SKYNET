@@ -1841,6 +1841,83 @@ internal static class GemKnightChecks
     private static void ShadowIronWall() { ShadowLock(30459350); }
     private static void ShadowNecrovalley() { ShadowLock(47355498); }
 
+    private static void ForestShadow()
+    {
+        const int forest = 19954877, terraforming = 73628505;
+        foreach (string state in new[] { "live", "reverse", "negated", "disabled", "no offer", "ordinary search" })
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 5;
+            f.Duel.Player = 1;
+            f.Bot.LifePoints = 5700;
+            f.Enemy.LifePoints = 550;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var shadow = f.Add(C.Shadow, CardLocation.MonsterZone, 6);
+            var rock = f.Add(C.Zirconia, CardLocation.MonsterZone, 1);
+            f.Add(C.FiendsmithEngraver, CardLocation.Grave);
+            f.Add(C.FiendsmithsSequence, CardLocation.Grave);
+            f.Add(C.AshBlossomJoyousSpring, CardLocation.Grave);
+            var ash = f.Hand(C.AshBlossomJoyousSpring);
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(shadow, 1, null);
+            bool ordinary = state == "ordinary search";
+            var spell = Card(ordinary ? terraforming : forest, CardLocation.SpellZone, 1);
+            Fixture.RefreshStats(spell);
+            f.Enemy.SpellZone[spell.Sequence = ordinary ? 2 : 5] = spell;
+            f.Link(spell, 0, false);
+            bool reverse = state == "reverse";
+            var offers = state == "no offer" ? new[] { ash } : new[] { ash, shadow };
+            if (reverse) Array.Reverse(offers);
+            var descs = offers.Select(c => c == ash ? 0 : C.Shadow * 16).ToArray();
+            int reply = f.AI.OnSelectChain(offers, descs, new bool[offers.Length], 0);
+            if (ordinary || state == "disabled" || state == "no offer")
+            {
+                Check(reply >= 0 && offers[reply] == ash && !f.AI.HaveSelectedCards(),
+                    "Keep Ash as the search response with " + state);
+                continue;
+            }
+            Check(reply >= 0 && offers[reply] == shadow,
+                "Chain A Bao ahead of Ash to stop both Deep Forest effects, " + state);
+            f.Link(shadow, C.Shadow * 16, false);
+            Check(f.AI.OnSelectCard(f.Bot.Hand.ToList(), 1, 1, HintMsg.Discard, false).Single() == ash,
+                "Discard the last Ash for A Bao after chain link two is announced");
+            f.Pay(ash, CardLocation.Grave);
+            var options = new[] { C.Shadow * 16 + 2, C.Shadow * 16 + 3 };
+            if (reverse) Array.Reverse(options);
+            Check(f.AI.OnSelectOption(options) == (reverse ? 1 : 0), "Choose destruction with the hand now empty");
+            f.Duel.SolvingChainIndex = 2;
+            bool negated = state == "negated";
+            if (negated) f.Duel.NegatedChainIndexList.Add(2);
+            else
+            {
+                var targets = new[] { rock, shadow, spell };
+                if (reverse) Array.Reverse(targets);
+                Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Destroy, false).Single() == spell,
+                    "Destroy the resolving Field Spell and preserve both attackers");
+                f.Enemy.SpellZone[5] = null;
+                spell.Location = CardLocation.Grave;
+                f.Enemy.Graveyard.Add(spell);
+                f.AI.OnMove(spell, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+            }
+            f.AI.OnChainSolved(2);
+            f.End(false, 1);
+            Check(f.Bot.Hand.Count == 0 && f.Bot.Graveyard.Contains(ash) && !f.AI.HaveSelectedCards(),
+                "Keep the discard spent and clear the destruction prompt, " + state);
+            if (negated)
+            {
+                Check(f.Enemy.SpellZone[5] == spell, "A negated A Bao leaves the Field Spell in play");
+                continue;
+            }
+            f.Duel.Turn++;
+            f.Duel.Player = 0;
+            f.Duel.Phase = DuelPhase.Standby;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            Check(f.AI.OnSelectEffectYn(shadow, -1) && !f.AI.HaveSelectedCards(),
+                "Allow the next standby redraw against an empty opposing hand after destroying Deep Forest");
+        }
+    }
+
     private static void ShadowEscape()
     {
         foreach (string state in new[] { "Ash", "Fusion", "set trap", "no revival", "Iron Wall", "Necrovalley",
@@ -3728,7 +3805,7 @@ internal static class GemKnightChecks
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
-            ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ShadowEscape, ShadowDestroy
+            ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ShadowEscape, ShadowDestroy
         })
         {
             try { test(); }
