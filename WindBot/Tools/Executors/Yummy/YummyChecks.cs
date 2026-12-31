@@ -2590,11 +2590,26 @@ internal static class YummyChecks
         }
     }
 
+    private static void ObserveMaterial(ClientCard card, int owner, bool properSummon)
+    {
+        using (var stream = new MemoryStream())
+        {
+            var writer = new BinaryWriter(stream);
+            writer.Write((int)(Query.Owner | Query.Status));
+            writer.Write(duel.IsFirst ? owner : 1 - owner);
+            writer.Write((card.IsDisabled() ? 1 : 0) | (properSummon ? 0x0008 : 0));
+            stream.Position = 0;
+            card.Update(new BinaryReader(stream), duel);
+        }
+    }
+
     private static void SnatchyAboveSurprise()
     {
         const int Eldam = 54143349, Swen = 80538047, Lollipo = 4215180;
         const int Chant = 67115133, Compulsory = 94192409, Imperm = 10045474;
+        const int SpiritDragon = 59822133, MacroCosmos = 30241314, Necrovalley = 47355498;
         foreach (string state in new[] { "pass", "reversed", "Chant", "Compulsory", "Imperm", "reset",
+            "late Chant", "late Macro", "Necrovalley", "Spirit Dragon", "spent", "absent", "omitted", "unconfirmed", "borrowed",
             "no Snatchy", "no reoffer", "100 LP", "disabled", "Main2", "Swen", "unknown search",
             "unknown Snatchy", "other pair", "back row", "interrupted" })
         {
@@ -2613,6 +2628,8 @@ internal static class YummyChecks
             var surprise = offers.First();
             var cupsy = bot.MonsterZone[0];
             var snatchy = Card(Snatchy, CardLocation.MonsterZone, 0, state == "disabled");
+            ObserveMaterial(cupsy, state == "borrowed" ? 1 : 0, false);
+            ObserveMaterial(snatchy, 0, state != "unconfirmed");
             if (state != "no Snatchy" && state != "no reoffer")
             {
                 bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Snatchy));
@@ -2631,8 +2648,17 @@ internal static class YummyChecks
                 second = enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1,
                     (int)CardPosition.FaceDownDefence) { Controller = 1 };
             else
-                second = enemy.MonsterZone[1] = Card(Swen, CardLocation.MonsterZone, 1);
+                second = enemy.MonsterZone[1] = Card(state == "Spirit Dragon" ? SpiritDragon : Swen, CardLocation.MonsterZone, 1);
             second.Sequence = 1;
+            if (state == "Necrovalley")
+                enemy.SpellZone[5] = Card(Necrovalley, CardLocation.SpellZone, 1);
+            if (state == "absent")
+                SpentSynchro(LollipoWay);
+            if (state == "spent" || state == "reset")
+            {
+                Chain(Card(LollipoWay, CardLocation.MonsterZone), 0);
+                Finish(true);
+            }
             int[] options = { Surprise * 16 + 2, Surprise * 16 + 3, Surprise * 16 + 1 };
             if (state == "reset")
             {
@@ -2677,30 +2703,40 @@ internal static class YummyChecks
                     RecordTargets(new[] { id == Imperm ? snatchy : cupsy });
             }
             int desc = state == "unknown Snatchy" ? -1 : Snatchy * 16 + 1;
-            bool use = state == "pass" || state == "reversed" || state == "Chant" || state == "Compulsory"
-                || state == "Imperm" || state == "reset" || state == "interrupted";
+            bool revive = state == "pass" || state == "reversed" || state == "Chant" || state == "Compulsory"
+                || state == "Imperm" || state == "reset" || state == "late Chant";
+            bool use = revive || state == "interrupted" || state == "late Macro" || state == "Necrovalley"
+                || state == "Spirit Dragon" || state == "spent" || state == "absent" || state == "omitted"
+                || state == "unconfirmed" || state == "borrowed";
             Check(ai.OnSelectChain(new[] { snatchy }, new[] { desc }, new[] { false }, 0) == (use ? 0 : -1)
                 && !ai.HaveSelectedCards(), "Quick Synchro above the pending bounce in " + state);
             if (!use)
                 continue;
             Chain(snatchy, 1);
             bot.LifePoints -= 100;
-            if (state == "interrupted")
+            // A reply above Snatchy remains the newest link while link 3 resolves.
+            if (state == "interrupted" || state == "late Macro" || state == "late Chant")
             {
-                ChainWithDescription(enemy.SpellZone[0] = Card(Imperm, CardLocation.SpellZone, 1), 0);
-                RecordTargets(new[] { snatchy });
+                int id = state == "interrupted" ? Imperm : state == "late Macro" ? MacroCosmos : Chant;
+                ChainWithDescription(enemy.SpellZone[0] = Card(id, CardLocation.SpellZone, 1), id == Chant ? Chant * 16 : 0);
                 duel.SolvingChainIndex = 4;
-                DisableMonster(snatchy);
-                duel.NegatedChainIndexList.Add(3);
+                if (id == Imperm)
+                {
+                    RecordTargets(new[] { snatchy });
+                    DisableMonster(snatchy);
+                    duel.NegatedChainIndexList.Add(3);
+                }
                 ai.OnChainSolved(4);
             }
             duel.SolvingChainIndex = duel.CurrentChain.IndexOf(snatchy) + 1;
             if (!duel.IsCurrentSolvingChainNegated())
             {
-                var ways = bot.ExtraDeck.Where(c => c.IsCode(CupsyWay, LollipoWay, CookyWay)).ToArray();
+                var ways = bot.ExtraDeck.Where(c => c.IsCode(CupsyWay, LollipoWay, CookyWay)
+                    && (state != "omitted" || c.Id != LollipoWay)).ToArray();
                 if (state == "reversed")
                     Array.Reverse(ways);
-                Check(Select(HintMsg.SpSummon, 1, 1, ways).Single().Id == CookyWay, "current Way choice in " + state);
+                var way = Select(HintMsg.SpSummon, 1, 1, ways).Single();
+                Check(way.Id == (revive ? LollipoWay : CookyWay), "choose Lollipo Way only with live revival in " + state);
                 Check(Select(HintMsg.SynchroMaterial, 1, 1, cupsy, snatchy).Single() == snatchy
                     && Select(HintMsg.SynchroMaterial, 1, 1, cupsy).Single() == cupsy, "spend both targets in " + state);
             }

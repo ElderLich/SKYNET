@@ -66,6 +66,7 @@ namespace WindBot.Game.AI.Decks
             public const int Aluber = 62962630; // Aluber the Jester of Despia
             public const int SpringansKitt = 45484331; // Springans Kitt
             public const int Eldam = 54143349; // Radiant Typhoon Eldam
+            public const int BlueEyesSpiritDragon = 59822133; // Blue-Eyes Spirit Dragon
             public const int Token = 52340445; // Sky Striker Ace Token
         }
 
@@ -2123,20 +2124,20 @@ namespace WindBot.Game.AI.Decks
             return DefaultCheckWhetherBotCanSearch() || (Card.IsSpecialSummoned && DefaultCheckWhetherBotCanDraw());
         }
 
-        private bool SynchroBeforeSurprise()
+        private bool SynchroBeforeSurprise(ClientCard snatchy, int pending)
         {
             // Surprise returns only cards still related at resolution. Use both
             // of our targets as materials while it can still return both enemies.
             var links = Duel.CurrentChainInfo;
-            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.SolvingChainIndex != 0
-                || _surpriseOption != 1 || links.Count < 2 || Duel.GetCurrentChainCard() != links.Last().RelatedCard
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || _surpriseOption != 1 || pending < 2
+                || (Duel.SolvingChainIndex == 0 && Duel.GetCurrentChainCard() != links[pending - 1].RelatedCard)
                 || Bot.GetMonsterCount() != 2 || Enemy.GetMonsterCount() != 2
                 || !Bot.HasInExtra(Ways) || SpecialSummonsBlocked())
                 return false;
 
             // An opponent's reply can sit above Surprise and replace the
             // latest targets. Read the four targets of the bounce itself.
-            int index = links.Count - 1;
+            int index = pending - 1;
             if (links[index].ActivatePlayer == 1)
                 --index;
             if (index < 1)
@@ -2153,11 +2154,30 @@ namespace WindBot.Game.AI.Decks
                 return false;
 
             var targets = bounce.Targets;
-            return Card.Controller == 0 && search.RelatedCard.Controller == 1
-                && targets.Count == 4 && targets.Distinct().Count() == 4 && targets.Contains(Card)
+            return snatchy.Controller == 0 && search.RelatedCard.Controller == 1
+                && targets.Count == 4 && targets.Distinct().Count() == 4 && targets.Contains(snatchy)
                 && targets.Contains(search.RelatedCard) && targets.Any(c => c.Controller == 0 && IsOne(c))
                 && targets.All(c => c.Location == CardLocation.MonsterZone && c.IsFaceup()
                     && (c.Controller == 0 ? Bot.MonsterZone.Contains(c) : c.Controller == 1 && Enemy.MonsterZone.Contains(c)));
+        }
+
+        private bool ReviveSurpriseMaterials()
+        {
+            ChainInfo quick = Duel.GetCurrentSolvingChainInfo();
+            if (quick == null || quick.ActivatePlayer != 0 || !quick.IsActivateCode(CardId.Snatchy)
+                || quick.ActivateLocation != CardLocation.MonsterZone || quick.ActivateDescription != Util.GetStringId(CardId.Snatchy, 1)
+                || Duel.IsCurrentSolvingChainNegated() || DefaultCheckWhetherCardIsNegated(quick.RelatedCard)
+                || !SynchroBeforeSurprise(quick.RelatedCard, Duel.SolvingChainIndex - 1))
+                return false;
+
+            // Both enemies are due to leave before Cooky Way could flip them.
+            // Our only two monsters will become materials, leaving room for
+            // Lollipo Way to bring them back if both can reach our graveyard.
+            return !_usedTriggers.Contains(CardId.LollipoWay) && !DefaultCheckWhetherCardIdIsNegated(CardId.LollipoWay)
+                && !BanishMaterials() && Bot.GetFaceupMonsters().All(c => c.Owner == 0 && YummyMonster(c.Id) && c.IsCanRevive())
+                && !Duel.Fields.Any(f => f.HasInSpellZone(CardId.Necrovalley, true, true)
+                    || f.HasInSpellZone(_CardId.SkillDrain, true, true)
+                    || f.HasInMonstersZone(CardId.BlueEyesSpiritDragon, notDisabled: true, faceUp: true));
         }
 
         private bool SnatchyEffect()
@@ -2170,7 +2190,7 @@ namespace WindBot.Game.AI.Decks
                 return !Field(CardId.Mignon) && (Live(CardId.Mignon) || (!Field(CardId.Acroquey) && Live(CardId.Acroquey)));
             if (ActivateDescription != Util.GetStringId(CardId.Snatchy, 1) || Bot.LifePoints <= 100 || Ones().Count == 0)
                 return false;
-            if (SynchroBeforeSurprise())
+            if (Duel.SolvingChainIndex == 0 && SynchroBeforeSurprise(Card, Duel.CurrentChainInfo.Count))
                 return true;
             return RemovalWindow() && ((Respond() && Duel.LastChainTargets.Any(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone))
                 || (Duel.Player == 1 && (CanFlip() || (Respond() && Body(Ways) == null))));
@@ -2662,6 +2682,13 @@ namespace WindBot.Game.AI.Decks
                             CardId.Mignon, CardId.Acroquey);
                     if (hint == HintMsg.SpSummon)
                     {
+                        if (min == 1 && max == 1 && ReviveSurpriseMaterials())
+                        {
+                            ClientCard way = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
+                                && c.Id == CardId.LollipoWay);
+                            if (way != null)
+                                return new[] { way };
+                        }
                         int preferred = CanFlip() ? CardId.CookyWay : CardId.CupsyWay;
                         // If both effects were spent, another copy only offers a body.
                         // Take a fresh pair from the GY when the board already permits it.
