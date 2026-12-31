@@ -60,6 +60,7 @@ namespace WindBot.Game.AI.Decks
             public const int KingsSarcophagus = 16528181; // King's Sarcophagus
             public const int WallsOfTheImperialTomb = 26984177; // Walls of the Imperial Tomb
             public const int Apollousa = 4280258; // Apollousa, Bow of the Goddess
+            public const int DominusImpulse = 40366667; // Dominus Impulse
             public const int FirewallDragon = 5043010; // Firewall Dragon
             public const int HeartsCrypter = 21848500; // Maliss ＜Q＞ Hearts Crypter
         }
@@ -74,6 +75,7 @@ namespace WindBot.Game.AI.Decks
         private bool _pantherReleased;
         private bool _rocketUsed;
         private bool _robberSetUsed;
+        private bool _lastGraveUsed;
         private bool _deploymentUsed;
         private bool _fishermanHandUsed;
         private bool _fishermanUsed;
@@ -97,6 +99,8 @@ namespace WindBot.Game.AI.Decks
             // Chain Sleepy first so Robber can revive Knight before we fill the remaining zones.
             AddExecutor(ExecutorType.Activate, CardId.Sleepy, () => Duel.CurrentChain.Count != 0
                 && FreeMainZones() > 1 && UseSleepy(afterRobber: false));
+            AddExecutor(ExecutorType.Activate, CardId.DominusImpulse, () => Card.Location == CardLocation.SpellZone
+                && Card.Controller == 0 && Card.IsFacedown() && Ready() && Respond());
             AddExecutor(ExecutorType.Activate, CardId.Robber, UseRobber);
             AddExecutor(ExecutorType.Activate, CardId.Exceed, ReviveWithExceed);
             AddExecutor(ExecutorType.Activate, CardId.Queen, () => Ready() &&
@@ -209,6 +213,7 @@ namespace WindBot.Game.AI.Decks
             base.OnNewTurn();
             _searched = _returnDark = _flipped = _knightSearch = _rocketUsed = _robberSetUsed = _deploymentUsed = false;
             _knightHandUsed = _rolledPanther = _pantherReleased = _normalUsed = _queenSummoned = false;
+            _lastGraveUsed = false;
             _fishermanHandUsed = _fishermanUsed = false;
             _returningFisherman = null;
             _fusionLink = null;
@@ -239,6 +244,8 @@ namespace WindBot.Game.AI.Decks
                 _knightSearch = true;
             if (card.IsCode(CardId.Rocket) && card.Location == CardLocation.Hand)
                 _rocketUsed = true;
+            if (card.IsCode(CardId.LastTimeMagic) && card.Location == CardLocation.Grave)
+                _lastGraveUsed = true;
             if (card.IsCode(CardId.Robber) && card.Location == CardLocation.Grave)
                 _robberSetUsed = true;
             if (card.IsCode(CardId.Deployment))
@@ -1117,6 +1124,26 @@ namespace WindBot.Game.AI.Decks
                     _CardId.CalledByTheGrave, _CardId.MonsterReborn, _CardId.SolemnJudgment);
         }
 
+        private static bool OpposingImpulse(ClientCard card)
+        {
+            return card.Controller == 1 && card.Location == CardLocation.Grave && card.IsCode(CardId.DominusImpulse);
+        }
+
+        private bool CanSetImpulse()
+        {
+            // Let Last roll and use the normal summon first. If neither left a
+            // play, Graverobber can set an opposing trap for the next turn.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
+                || !_normalUsed || !_lastGraveUsed || Bot.GetMonsterCount() != 0 || Bot.GetSpellCountWithoutField() != 0
+                || Hand(CardId.LastTimeMagic) || Grave(CardId.LastTimeMagic)
+                || !Bot.Banished.Any(c => c.IsFaceup() && c.IsCode(CardId.LastTimeMagic))) return false;
+
+            var main = Duel.MainPhase;
+            return main.ActivableCards.Count == 1 && main.ActivableCards[0] == Card
+                && main.SummonableCards.Count == 0 && main.SpecialSummonableCards.Count == 0
+                && main.SpellSetableCards.Count == 0 && Enemy.Graveyard.Any(OpposingImpulse);
+        }
+
         private bool UseRobber()
         {
             if (!Ready()) return false;
@@ -1128,7 +1155,7 @@ namespace WindBot.Game.AI.Decks
                 return !_robberSetUsed && !BackrowWipe() && Bot.GetSpellCountWithoutField() < 5 &&
                     (CanSetDark() || (Grave(CardId.Box) && !Field(CardId.Box)) || Grave(CardId.Sleepy)
                         || (Grave(CardId.LastTimeMagic) && Duel.Player == 1)
-                        || Enemy.Graveyard.Any(RecoverableBackrow));
+                        || Enemy.Graveyard.Any(RecoverableBackrow) || CanSetImpulse());
             }
             if (Card.Location == CardLocation.SpellZone && BackrowWipe())
                 return FreeMainZones() > 0 && !PendingSetCard(CardId.Robber);
@@ -1604,7 +1631,8 @@ namespace WindBot.Game.AI.Decks
                         var own = _returnDark && !CanSetDark() ? Prefer(cards, min, max, CardId.Box, CardId.Sleepy, CardId.LastTimeMagic)
                             : Prefer(cards, min, max, CardId.Dark, CardId.Box, CardId.Sleepy, CardId.LastTimeMagic);
                         if (own != null) return own;
-                        return Threat(cards.Where(RecoverableBackrow).ToList(), min, max);
+                        return Threat(cards.Where(RecoverableBackrow).ToList(), min, max)
+                            ?? Threat(cards.Where(OpposingImpulse).ToList(), min, max);
                     }
                     if (hint == HintMsg.SpSummon)
                     {

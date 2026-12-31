@@ -801,6 +801,144 @@ internal sealed class DarkTimeWizardChecks
                 "preserve the existing phase choice after Queen under " + line);
     }
 
+    private enum RobberFallback
+    {
+        Impulse, Reversed, Warning, Deflector, NoCost, PreviousTurn, CoveredLast, SpareLast, NoNormal,
+        NoSpace, OtherSet, LiveDark, OwnSleepy, OwnBox, OwnLast, PriorTarget, Stopped, Withdrawn
+    }
+
+    private void RobberAfterLast(RobberFallback line)
+    {
+        const int impulse = 40366667;
+        // Two hand attempts were negated. Rocket paid Graverobber before its summon failed.
+        var bow = Place(4280258, CardLocation.MonsterZone, 6, 1);
+        var hearts = Place(21848500, CardLocation.MonsterZone, 3, 1);
+        var knight = Place(Knight, CardLocation.Hand);
+        var rocket = Place(Rocket, CardLocation.Hand, 1);
+        Place(Fisherman, CardLocation.Hand, 2);
+        Place(Fisherman, CardLocation.Hand, 3);
+        Chain(knight, Knight * 16);
+        Chain(bow, 4280258 * 16);
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        Chain(rocket, Rocket * 16);
+        var robber = Place(Robber, CardLocation.Grave);
+        Chain(bow, 4280258 * 16);
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        Set(bow, "Attack", 0);
+
+        var pot = Place(55144522, CardLocation.Grave, 0, 1);
+        var gold = Place(75500286, CardLocation.Grave, 1, 1);
+        int id = line == RobberFallback.Warning ? 84749824 : line == RobberFallback.Deflector ? 96474800 : impulse;
+        var trap = Place(id, CardLocation.Grave, 2, 1);
+        if (line == RobberFallback.NoCost) Bot.Banished.Add(Place(Magic, CardLocation.Removed));
+        else
+        {
+            var last = Place(Magic, CardLocation.Grave, 1);
+            if (line == RobberFallback.Impulse)
+            {
+                var choice = _ai.OnSelectIdleCmd(RocketMenu(new[] { robber, last }));
+                Check(choice.Action == MainPhaseAction.MainAction.Activate && choice.Index == 1,
+                    "keep Last's graveyard attempt before Graverobber even with public Impulse");
+            }
+            BanishMagic(last);
+            Chain(Card(67750322, CardLocation.Hand, 1));
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+            if (line == RobberFallback.CoveredLast) last.Position = (int)CardPosition.FaceDownDefence;
+            if (line == RobberFallback.PreviousTurn)
+            {
+                _duel.Turn += 2;
+                _ai.OnNewTurn();
+                _ai.OnNewPhase();
+            }
+        }
+        if (line != RobberFallback.NoNormal)
+        {
+            var wizard = Place(Wizard, CardLocation.MonsterZone, 2);
+            NormalSummon(wizard);
+            Chain(hearts, 21848500 * 16);
+            Bot.MonsterZone[2] = null;
+            wizard.Location = CardLocation.Removed;
+            Bot.Banished.Add(wizard);
+            End();
+        }
+        if (line == RobberFallback.SpareLast) Place(Magic, CardLocation.Grave);
+        if (line == RobberFallback.NoSpace)
+            for (int i = 0; i < 5; i++)
+                Place(i < 2 ? Box : Sleepy, CardLocation.SpellZone, i).Position = (int)CardPosition.FaceDownDefence;
+        if (line == RobberFallback.OtherSet) Place(10045474, CardLocation.Hand, Bot.Hand.Count);
+        ClientCard better = null;
+        if (line == RobberFallback.LiveDark) better = Place(Dark, CardLocation.Grave, 1);
+        if (line == RobberFallback.OwnSleepy) better = Place(Sleepy, CardLocation.Grave, 1);
+        if (line == RobberFallback.OwnBox)
+        {
+            better = Place(Box, CardLocation.Grave, 1);
+            Place(Magic, CardLocation.Grave, 2);
+        }
+        if (line == RobberFallback.OwnLast)
+        {
+            _duel.Player = 1;
+            _duel.Turn++;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            better = Place(Magic, CardLocation.Grave, 1);
+            Check(_ai.OnSelectChain(new[] { robber }, new[] { Robber * 16 + 1 }, new bool[1], 0) == 0,
+                "reset an available Last on the opposing turn");
+        }
+        if (line == RobberFallback.PriorTarget) better = Place(10045474, CardLocation.Grave, 3, 1);
+
+        bool reset = line == RobberFallback.Impulse || line == RobberFallback.Reversed
+            || line == RobberFallback.Stopped || line == RobberFallback.Withdrawn || better != null;
+        if (line != RobberFallback.OwnLast)
+        {
+            var action = _ai.OnSelectIdleCmd(RocketMenu(new[] { robber }));
+            Check((action.Action == MainPhaseAction.MainAction.Activate) == reset && !_ai.HaveSelectedCards(),
+                "choose Graverobber only with a usable reset after Last under " + line);
+        }
+        if (!reset) return;
+        Chain(robber, Robber * 16 + 1);
+        Bot.Graveyard.Remove(robber);
+        robber.Location = CardLocation.Removed;
+        Bot.Banished.Add(robber);
+        if (line == RobberFallback.Stopped)
+        {
+            End(true);
+            Check(!_ai.HaveSelectedCards() && Bot.GetSpellCountWithoutField() == 0, "stopped reset leaves no pending set");
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        var offered = new List<ClientCard> { pot, gold, trap };
+        if (better != null) offered.Add(better);
+        if (line == RobberFallback.OwnBox) offered.Add(Bot.Graveyard.Single(c => c.IsCode(Magic)));
+        if (line == RobberFallback.Reversed) offered.Reverse();
+        if (line == RobberFallback.Withdrawn) offered.Remove(trap);
+        var selected = Pick(HintMsg.Set, offered.ToArray());
+        Check(offered.Contains(selected) && (line == RobberFallback.Withdrawn || selected == (better ?? trap))
+            && !_ai.HaveSelectedCards(), "choose the exact offered reset at resolution under " + line);
+        End();
+        if (line != RobberFallback.Impulse) return;
+
+        Enemy.Graveyard.Remove(trap);
+        trap.Controller = 0;
+        trap.Location = CardLocation.SpellZone;
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        Bot.SpellZone[2] = trap;
+        _duel.Player = 1;
+        _duel.Turn++;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Chain(Place(Sleepy, CardLocation.SpellZone, 1));
+        Check(!_ai.OnSelectEffectYn(trap, impulse * 16), "do not negate our own summon effect");
+        End();
+        Chain(Card(Deployment, CardLocation.SpellZone, 1));
+        Check(!_ai.OnSelectEffectYn(Card(impulse, CardLocation.Hand), impulse * 16), "no Impulse from hand");
+        Check(_ai.OnSelectChain(new[] { trap }, new[] { impulse * 16 }, new bool[1], 0) == 0,
+            "answer opposing Deployment with the trap actually offered from our backrow");
+        End();
+    }
+
     private enum CrypterLine
     {
         Arena, Native, Charged, DisabledBow, NoBow, NoFuel, CoveredFuel, Unrelated, NoCrypter,
@@ -6827,6 +6965,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().QueenBeforeFisherman();
         foreach (FirewallLine line in Enum.GetValues(typeof(FirewallLine)))
             new DarkTimeWizardChecks().FirewallNormal(line);
+        foreach (RobberFallback line in Enum.GetValues(typeof(RobberFallback)))
+            new DarkTimeWizardChecks().RobberAfterLast(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
