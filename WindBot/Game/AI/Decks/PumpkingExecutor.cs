@@ -4842,6 +4842,41 @@ namespace WindBot.Game.AI.Decks
                 && Bot.HasInHand(CardId.ChangshiTheSpiridao);
         }
 
+        private bool ResolvingOwnHubrow()
+        {
+            ChainInfo chain = Duel.GetCurrentSolvingChainInfo();
+            return chain != null && chain.ActivatePlayer == 0 && chain.IsActivateCode(Hubrow)
+                && chain.ActivateLocation == Monster && !Duel.IsCurrentSolvingChainNegated();
+        }
+
+        // Angel and Hubrow can still make Mary after a failed Xyz Summon.
+        // Recover Army here so its summon from hand avoids a GY response.
+        private bool CanRecoverArmyForLethal(IList<ClientCard> cards)
+        {
+            if (!BattlePhaseIsAvailableThisTurn() || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase
+                || Enemy.GetMonsterCount() != 0 || Enemy.GetSpellCount() != 0 || !HasFaceupCall()
+                || !ResolvingOwnHubrow()
+                || !cards.Any(c => c.Controller == 0 && c.Location == DrawPile && c.IsCode(Army)))
+                return false;
+
+            Position p = Capture(null);
+            if (p.Field.Count != 2 || p.Rules.Banish || p.Rules.NoGrave || p.Rules.Drain
+                || p.Spent(Use.ArmySummon | Use.MaryRevive | Use.AngelRecruit)
+                || !p.CanUse(Army) || !p.CanUse(Mary) || !p.CanUse(Angel)
+                || !p.CanSpecial(Army, Hand) || !p.Grave.Contains(Lord) || !p.CanSpecial(Lord, Grave)
+                || !p.Extra.Contains(Mad) || !p.CanSpecial(Mad, Extra))
+                return false;
+
+            Body angel = p.Field.FirstOrDefault(b => b.Id == Angel && b.Live && b.Zombie);
+            Body hubrow = p.Field.FirstOrDefault(b => b.Id == Hubrow && b.Live && b.Zombie);
+            if (p.Backrow <= 0 || angel.Id == 0 || hubrow.Id == 0
+                || ExtraStep(p, Mary, angel, hubrow) == null)
+                return false;
+
+            int damage = p.Rules.Printed[Mad].Power + p.Rules.Printed[Lord].Power;
+            return damage < p.Rules.EnemyLife && damage + p.Rules.Printed[Army].Power >= p.Rules.EnemyLife;
+        }
+
         private int GetHublotSendTargetId(IList<ClientCard> cards)
         {
             if (changshiHandRescueRouteActive
@@ -10439,6 +10474,12 @@ namespace WindBot.Game.AI.Decks
                         selectedHublotRecoverId = CardId.OfficiatingReverie;
                         DebugRoute("Hublot rescue recover: Reverie to discard Changshi");
                     }
+                    else if (selectedHublotSendId == Reverie && min == 1 && max == 1
+                        && CanRecoverArmyForLethal(cards))
+                    {
+                        selectedHublotSendId = Army;
+                        selectedHublotRecoverId = Army;
+                    }
                     else if (CanRecoverPumpkingFromHublotNow()
                         && (HasPumpkingInGrave()
                             || selectedHublotSendId == CardId.PumpkingTheKingOfGraveGhosts))
@@ -11112,6 +11153,8 @@ namespace WindBot.Game.AI.Decks
 
             if (desc == Util.GetStringId(CardId.Hublot, 3))
             {
+                if (selectedHublotRecoverId == Army)
+                    return ResolvingOwnHubrow() && Bot.HasInGraveyard(Army);
                 return selectedHublotRecover;
             }
 
@@ -11905,6 +11948,8 @@ namespace WindBot.Game.AI.Decks
             ResetAction();
             _armySet = null;
             currentNegateCardList.Clear();
+            selectedHublotRecoverId = 0;
+            selectedHublotRecover = false;
             selectedHublotXyzId = 0;
             selectedChangshiMillId = 0;
             selectedDeltaSendId = 0;

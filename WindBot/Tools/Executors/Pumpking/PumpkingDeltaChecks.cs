@@ -1189,6 +1189,123 @@ internal static class PumpkingDeltaChecks
             "Fortification remains available with a face-up Call no longer linked to a monster");
     }
 
+    private enum StrikeRecovery
+    {
+        Live, Reverse, LastPoint, Enough, TooFar, NoBattle, OpposingSet, SetCallsOnly, NoArmy,
+        NoAngel, NoLord, NoMary, NoMad, LastZone, NoZone, NegatedArmy, SpentArmy, NextTurn
+    }
+
+    // Hubrow's mill after Strike negated Samuel. Eldlich spent a fresh Set
+    // Call. Recover Army to hand so its summon does not rely on the GY.
+    private static void ArmyAfterStrike(StrikeRecovery state)
+    {
+        Start();
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        if (state == StrikeRecovery.SpentArmy || state == StrikeRecovery.NextTurn)
+        {
+            // Model a prior attempt before Army returned to the Deck.
+            Put(Call, S, 2);
+            AddLink(C(Army, G));
+            Solve(1, true);
+            if (state == StrikeRecovery.NextTurn)
+            {
+                duel.Turn += 2;
+                ai.OnNewTurn();
+            }
+        }
+        ai.OnNewPhase();
+        var pumpkin = Put(Ghost, H);
+        var menu = Menu();
+        Offer(menu, pumpkin, 0, Ghost * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "commit Pumpking's hand effect before the Strike recovery");
+        AddLink(pumpkin);
+        var liveCall = bot.SpellZone[2] ?? Put(Call, S, 2);
+        Move(pumpkin, G);
+        Solve(1);
+        Put(CardId.GhostBelle, H);
+        Put(CardId.GhostBelle, H);
+        Put(CardId.MaxxC, G);
+        Put(Snake, G);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Samuel));
+        Put(Samuel, G);
+        Put(Fortification, G);
+        AddLink(Put(Forgotten, S, 5));
+        var spentCall = Put(Call, S, 0);
+        spentCall.Position = (int)CardPosition.FaceDown;
+        Put(Call, S, 1).Position = (int)CardPosition.FaceDown;
+        Solve(1);
+        var lord = Put(Eldlich, G);
+        AddLink(lord, 1);
+        Move(spentCall, G);
+        Move(lord, H);
+        Move(lord, M);
+        Solve(1);
+        Move(lord, state == StrikeRecovery.NoLord ? CardLocation.Removed : G);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == CardId.FallenAngelOfTheGoldenLand));
+        if (state != StrikeRecovery.NoAngel)
+            Put(CardId.FallenAngelOfTheGoldenLand, M);
+        if (state == StrikeRecovery.NoMad || state == StrikeRecovery.NoMary)
+        {
+            int missing = state == StrikeRecovery.NoMad ? CardId.EldlichTheMadGoldenLord : CardId.FlyingMary;
+            foreach (var card in bot.ExtraDeck.Where(c => c.Id == missing).ToArray())
+                bot.ExtraDeck.Remove(card);
+        }
+        if (state == StrikeRecovery.SetCallsOnly)
+            liveCall.Position = (int)CardPosition.FaceDown;
+        if (state == StrikeRecovery.OpposingSet)
+            enemy.SpellZone[2] = new ClientCard(0, S, 2, (int)CardPosition.FaceDown) { Controller = 1 };
+        if (state == StrikeRecovery.LastZone || state == StrikeRecovery.NoZone)
+            for (int i = 3; i <= 4; i++)
+                Put(CardId.InfiniteImpermanence, S, i).Position = (int)CardPosition.FaceDown;
+        if (state == StrikeRecovery.NoZone)
+            Put(CardId.VortexOfTime, S, 0).Position = (int)CardPosition.FaceDown;
+        if (state == StrikeRecovery.NoArmy)
+            Put(Army, CardLocation.Removed);
+        if (state == StrikeRecovery.NegatedArmy)
+            ((List<int>)typeof(DefaultExecutor).GetField("crossoutDesignatorIdList", Hidden).GetValue(ai.Executor)).Add(Army);
+        enemy.LifePoints = state == StrikeRecovery.Enough ? 6300 : state == StrikeRecovery.LastPoint ? 8700
+            : state == StrikeRecovery.TooFar ? 8701 : 6500;
+
+        Menu().CanBattlePhase = state != StrikeRecovery.NoBattle;
+        var hubrow = Put(Hubrow, M, 2);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        Check(ai.OnSelectEffectYn(hubrow, Hubrow * 16 + 1), "take Hubrow's summon trigger after Strike");
+        AddLink(hubrow, 1);
+        duel.SolvingChainIndex = 1;
+        var offers = new[] { Ghost, Ghost, CardId.GreatMammothOfTheNetherworld, Changshi, Snake, Snake,
+            Reverie, CardId.VampireGrace, Army, CardId.DoomkingBalerdroch }
+            .Where(id => bot.HasInDeck(id)).Select(id => C(id, D)).ToArray();
+        if (state == StrikeRecovery.Reverse)
+            Array.Reverse(offers);
+        bool lethal = state == StrikeRecovery.Live || state == StrikeRecovery.Reverse
+            || state == StrikeRecovery.LastPoint || state == StrikeRecovery.LastZone || state == StrikeRecovery.NextTurn;
+        var sent = Select(HintMsg.ToGrave, 1, 1, offers).Single();
+        Check(sent.Id == (lethal ? Army : Reverie), "Hubrow sends " + (lethal ? "Army" : "Reverie")
+            + " after Strike in " + state);
+        if (!lethal)
+            return;
+        var army = Put(Army, G);
+        Check(ai.OnSelectYesNo(Hubrow * 16 + 3), "recover Army before its hand summon");
+        var choices = bot.Graveyard.Where(c => c.IsCode(Ghost, Snake, Eldlich, Army)).ToArray();
+        if (state == StrikeRecovery.Reverse)
+            Array.Reverse(choices);
+        Check(Select(HintMsg.AddToHand, 1, 1, choices).Single() == army,
+            "Hubrow returns the offered Army over Pumpking, Stare and Eldlich");
+        Move(army, H);
+        Solve(1);
+        Check(CanPlanActivation(Army) && spentCall.Location == G && bot.Hand.Contains(army)
+            && bot.Hand.Count(c => c.IsCode(CardId.GhostBelle)) == 2 && !ai.HaveSelectedCards(),
+            "Army can summon from hand without a discard or a Set that would occupy Mary's zone");
+        if (state == StrikeRecovery.Reverse)
+        {
+            Move(liveCall, CardLocation.Removed);
+            Check(!CanPlanActivation(Army), "reconsider the hand summon if the only face-up Call disappears");
+        }
+    }
+
     private static void DeltaStarter(bool withPumpking)
     {
         Start();
@@ -3144,6 +3261,8 @@ internal static class PumpkingDeltaChecks
         LinkedCallBeforeFortification(false);
         LinkedCallBeforeFortification(true);
         LinkedCallBeforeFortification(false, true);
+        foreach (StrikeRecovery state in Enum.GetValues(typeof(StrikeRecovery)))
+            ArmyAfterStrike(state);
         DeltaStarter(false);
         DeltaStarter(true);
         DeltaAfterEldlich(false);
