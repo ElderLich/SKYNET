@@ -3058,6 +3058,97 @@ internal static class PumpkingDeltaChecks
             "Stare negates the pending recruit even when Forgotten will send that copy");
     }
 
+    private enum LastZone
+    {
+        Clear, Reversed, Full, OnlyToken, RoomForBoth, NoGrace, NoPayment, SecondFieldCopy
+    }
+
+    private static void LastZoneForGrace(LastZone window)
+    {
+        Start();
+        duel.Player = 0;
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var colossus = Put(15291624, M, 2, 1);
+        typeof(ClientCard).GetProperty("Attack").SetValue(colossus, 3600);
+        var carrier = Put(83152482, M, 6, 1);
+        var sword = Put(76218313, S, 2, 1);
+        sword.SetEquipTarget(colossus);
+        var delta = Put(Delta, S, 5);
+        var field = Put(Call, S, 2);
+        var lord = Put(Eldlich, G);
+        var reserve = window == LastZone.NoPayment ? null : Put(Delta, H);
+        var grace = window == LastZone.NoGrace ? null : Put(CardId.VampireGrace, H);
+        if (window == LastZone.RoomForBoth)
+        {
+            sword.SetEquipTarget(null);
+            Move(sword, G);
+            typeof(ClientCard).GetProperty("Attack").SetValue(colossus, 2600);
+            Put(Bloom, M);
+        }
+        else
+        {
+            Put(CardId.MaxxC, G);
+            Put(Ghost, G);
+            field.AddCardTarget(Put(Ghost, M));
+            Put(Hubrow, M, 1);
+            Put(Changshi, M, 2);
+            Put(Army, M, 4);
+        }
+        if (window == LastZone.SecondFieldCopy)
+            Put(Delta, S, 1).Position = (int)CardPosition.FaceDown;
+        if (window == LastZone.Full)
+            Put(3129134, M, 3).Position = (int)CardPosition.FaceUpDefence;
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        if (window != LastZone.Reversed && window != LastZone.Full)
+            Offer(menu, delta, 3, Delta * 16 + 1);
+        if (window != LastZone.OnlyToken)
+            Offer(menu, lord, 6, Eldlich * 16 + 1);
+        if (window == LastZone.Reversed)
+            Offer(menu, delta, 3, Delta * 16 + 1);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (window == LastZone.Full)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate,
+                "do not plan a Grace summon on a full field");
+            return;
+        }
+        if (window != LastZone.Clear && window != LastZone.Reversed)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3,
+                "keep the offered Delta token in " + window);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6,
+            "reserve the last zone for Lord to summon Grace against equipped Colossus");
+        AddLink(lord, 1);
+        Check(Select(HintMsg.ToGrave, 1, 1, field, delta).Single() == delta,
+            "spend field Delta without unlinking Haunted");
+        Move(delta, G);
+        duel.SolvingChainIndex = 1;
+        Move(lord, H);
+        var choices = window == LastZone.Reversed ? new[] { grace, lord } : new[] { lord, grace };
+        Check(Select(HintMsg.SpSummon, 1, 1, choices).Single() == grace,
+            "summon Grace and retain Lord for non-destruction removal");
+        Move(grace, M, 3);
+        typeof(ClientCard).GetProperty("Attack").SetValue(grace, 3000);
+        Solve(1);
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, lord, 1, Eldlich * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "use the independent hand effect even without a Delta refund");
+        AddLink(lord);
+        Check(Select(HintMsg.ToGrave, 1, 1, reserve).Single() == reserve, "pay the spare Delta from hand");
+        Move(reserve, G);
+        Move(lord, G);
+        Check(Select(HintMsg.ToGrave, 1, 1, carrier, sword, colossus, field).Single() == colossus,
+            "send Colossus itself instead of destroying it or sending only its equip");
+    }
+
     private enum StareWindow
     {
         Clear, Reversed, Fenrir, Spent, Disabled, Departed, OtherCopy, Second, Backrow, Higher, Battle, OurTurn,
@@ -4025,6 +4116,8 @@ internal static class PumpkingDeltaChecks
         RecoverEldlich(false, false);
         RecoverEldlich(true, true);
         EmergencyLock();
+        foreach (LastZone window in Enum.GetValues(typeof(LastZone)))
+            LastZoneForGrace(window);
         ForgottenTrigger();
         foreach (StareWindow window in Enum.GetValues(typeof(StareWindow)))
             ForgottenAfterStare(window);

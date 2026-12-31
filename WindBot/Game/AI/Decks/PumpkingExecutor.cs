@@ -1721,6 +1721,42 @@ namespace WindBot.Game.AI.Decks
             return step != null && p.Rules.Offers.Any(step.Matches) ? new Decision { First = step } : null;
         }
 
+        private Decision LordBeforeLastToken(Position p)
+        {
+            // Dragon Buster closes the Extra Deck. A token in the last
+            // zone would also close Lord's hand summon. Keep Lord in hand
+            // by summoning Grace, then send the equip host without destroying it.
+            const int UnionCarrier = 83152482, DragonBuster = 76218313;
+            if (!p.Rules.Battle || p.Spent(Use.LordHand) || !p.Hand.Contains(Delta)
+                || p.Enemies != 2 || p.Rules.EnemyBackrow != 1 || !Enemy.GetFaceupMonsters().Any(c => c.IsCode(UnionCarrier))
+                || p.Rules.Banish || p.Rules.BanishSpell || !p.CanUse(Lord)
+                || !Enemy.GetFaceupMonsters().Any(c => c.IsCode(_CardId.ThunderDragonColossus)
+                    && !c.IsDisabled() && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()
+                    && c.EquipCards.Any(e => e.Controller == 1 && e.Location == Spell && e.IsFaceup()
+                        && e.EquipTarget == c && e.IsCode(DragonBuster) && !e.IsDisabled())))
+                return null;
+
+            Step move;
+            if (p.Spent(Use.LordGrave))
+            {
+                if (!p.Hand.Contains(Lord) || !p.Has(Grace) || p.Room())
+                    return null;
+                move = new Step(Lord, Hand, Use.LordHand) { Pay = Delta, PayFrom = Hand };
+            }
+            else
+            {
+                if (!p.DeltaActive || p.Spent(Use.MakeToken) || !p.Grave.Contains(Lord)
+                    || Bot.SpellZone[5] == null || !Bot.SpellZone[5].IsCode(Delta)
+                    || Bot.GetSpells().Count(c => c.IsCode(Delta)) != 1
+                    || p.Field.Count(b => b.Zone < 5) != 4 || p.Rules.NoGrave || p.Rules.Maxx
+                    || p.Rules.Purulia || !p.Hand.Contains(Grace) || !p.CanSpecial(Grace, Hand)
+                    || !p.Rules.Offers.Any(o => o != null && o.Effect == Use.MakeToken))
+                    return null;
+                move = new Step(Lord, Grave, Use.LordGrave, Grace, Hand) { Pay = Delta, PayFrom = Spell };
+            }
+            return p.Rules.Offers.Any(move.Matches) ? new Decision { First = move } : null;
+        }
+
         private Decision Plan(MainPhase menu, out Position root)
         {
             root = null;
@@ -1746,6 +1782,9 @@ namespace WindBot.Game.AI.Decks
                         Logger.DebugWriteLine(matched ? "[Pumpking] Observed planned outcome." : "[Pumpking] Outcome changed. Replanning.");
                         _expected = null;
                     }
+                    Decision lord = LordBeforeLastToken(root);
+                    if (lord != null)
+                        return lord;
                     int remaining = BudgetMs - (int)clock.ElapsedMilliseconds;
                     if (remaining <= 0 || !SearchSlots.Wait(remaining, request.Token))
                         return null;
@@ -2168,10 +2207,10 @@ namespace WindBot.Game.AI.Decks
                 if (result != null)
                     pendingEldlichGraveFieldCost = null;
             }
-            if (solving && m.Effect == Use.LordGrave && m.Target == Changshi && m.Pay == Delta
+            if (solving && m.Effect == Use.LordGrave && (m.Target == Changshi || m.Target == Grace) && m.Pay == Delta
                 && _pending.CostObserved && hint == HintMsg.SpSummon && min == 1 && max == 1
                 && Duel.GetCurrentSolvingChainInfo().ActivateLocation == Grave)
-                result = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == Hand && c.IsCode(Changshi));
+                result = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == Hand && c.IsCode(m.Target));
             if (!solving && m.Source == Uni && hint == HintMsg.Faceup)
                 result = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == Monster && c.Sequence == m.Slot);
             if (!solving && (m.Source == Haunted || m.Source == Mary || m.Source == Samuel || m.Source == Mezuki)
