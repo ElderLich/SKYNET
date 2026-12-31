@@ -1533,6 +1533,9 @@ namespace WindBot.Game.AI.Decks
             if (p.Available(Forgotten) && !p.ForgottenActive) value += 24;
             if (p.Available(Delta) && !p.DeltaActive) value += 15;
             if (p.DeltaActive) value += 26;
+            // After a stopped mill a second Belle can still supply the Zombie
+            // for Delta. Keep both tributes on board and the last Belle in hand.
+            if (p.Hand.Contains(Belle) && DoomkingTributes(p)) value += 68;
             if (p.ForgottenActive) value += calls > 0 && interaction ? 140 : 20;
             if ((p.DeltaActive || p.ForgottenActive || p.Rules.EnemyField) && p.Grave.Contains(King)
                 && !p.Rules.NoGrave && !p.Rules.NoSpecial && p.CanUse(King)) value += 110;
@@ -2525,6 +2528,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, () => InfiniteImpermanenceActivate(earlierLink: true));
 
             AddExecutor(ExecutorType.Summon, Changshi, TributeArmyForChangshi);
+            AddExecutor(ExecutorType.Summon, King, TributeDeltaForDoomking);
             AddExecutor(ExecutorType.Repos, MonsterRepos);
             AddExecutor(ExecutorType.SpellSet, SpellSet);
             // Preserve a stranded Mezuki for later costs unless the public
@@ -9037,6 +9041,22 @@ namespace WindBot.Game.AI.Decks
             DebugRoute("ACCEPT Vampire Grace GY revive: immediate Level 6 pair available");
             return true;
         }
+        private static bool DoomkingTributes(Position p)
+        {
+            return p.Hand.Contains(King) && p.Field.Count == 2 && p.Has(DeltaToken)
+                && p.Field.All(b => b.FaceUp && !b.Stolen && !b.Linked && (b.Code == DeltaToken || b.Id == Belle))
+                && !p.Grave.Any(id => id != Belle && p.Rules.Printed.ContainsKey(id) && p.Rules.Printed[id].IsMonster);
+        }
+
+        private bool TributeDeltaForDoomking()
+        {
+            if (_disconnected || Duel.Player != 0 || Card.Controller != 0 || Card.Location != Hand
+                || Bot.GetMonsterCount() != 2 || summonCount <= 0 || (_used & Use.Normal) != 0 || !ValidateDeck())
+                return false;
+            // Both bodies are required. Never queue a tribute for a later menu.
+            return DoomkingTributes(Capture(null));
+        }
+
         private bool TributeArmyForChangshi()
         {
             // With Army as the only tribute, the normal tribute prompt needs

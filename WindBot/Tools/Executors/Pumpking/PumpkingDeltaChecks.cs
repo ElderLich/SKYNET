@@ -1701,6 +1701,98 @@ internal static class PumpkingDeltaChecks
             "attach the live attack-position Fenrir in " + window);
     }
 
+    private enum TributeWindow
+    {
+        Clear, Reversed, LastBelle, NoKing, LostBelle, LostToken, NoOffer
+    }
+
+    private static void SpareBelleAfterAsh(TributeWindow window)
+    {
+        Start();
+        var imperm = Put(CardId.InfiniteImpermanence, H);
+        var first = Put(CardId.GhostBelle, H);
+        var second = window == TributeWindow.LastBelle ? null : Put(CardId.GhostBelle, H);
+        var king = window == TributeWindow.NoKing ? null : Put(CardId.DoomkingBalerdroch, H);
+        if (second == null || king == null)
+            Put(Changshi, H);
+        Put(73628505, G);
+        var delta = Put(Delta, S, 5);
+        AddLink(delta);
+        AddLink(Put(Ash, G, 0, 1));
+        Solve(2);
+        Solve(1, true);
+        var menu = Menu();
+        menu.SpellSetableCards.Add(imperm);
+        first.ActionIndex[0] = 4;
+        menu.SummonableCards.Add(first);
+        if (second != null)
+        {
+            second.ActionIndex[0] = 7;
+            menu.SummonableCards.Insert(window == TributeWindow.Reversed ? 0 : 1, second);
+        }
+        var action = ai.OnSelectIdleCmd(menu);
+        if (window == TributeWindow.LastBelle || window == TributeWindow.NoKing)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Summon, "keep Belle in hand in " + window);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Summon && (action.Index == 4 || action.Index == 7),
+            "use a spare Belle for Delta after Ash stops its mill");
+        var belle = action.Index == 4 ? first : second;
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        Move(belle, M);
+        menu = Menu();
+        Offer(menu, delta, 3, Delta * 16 + 1);
+        menu.SpellSetableCards.Add(imperm);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3,
+            "Delta still offers its token after the mill was stopped");
+        AddLink(delta, 1);
+        var token = Put(3129134, M, 1);
+        token.Position = (int)CardPosition.FaceUpDefence;
+        Solve(1);
+        menu = Menu();
+        menu.SpecialSummonableCards.Add(bot.ExtraDeck.First(c => c.Id == CardId.FlyingMary));
+        imperm.ActionIndex[4] = 4;
+        menu.SpellSetableCards.Add(imperm);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && action.Index == 4,
+            "set Imperm and keep both tributes when Mary has no revival target");
+        Move(imperm, S, 0);
+        imperm.Position = (int)CardPosition.FaceDown;
+        if (window == TributeWindow.LostBelle)
+            Move(belle, G);
+        if (window == TributeWindow.LostToken)
+            duel.RemoveCard(M, token, 0, token.Sequence);
+
+        duel.Turn = 3;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var field = Put(Forgotten, H);
+        menu = Menu();
+        Offer(menu, field, 8, Forgotten * 16);
+        Offer(menu, delta, 3, Delta * 16 + 1);
+        if (bot.GetMonsterCount() == 1)
+        {
+            action = ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3,
+                "the survivor enables a fresh token before replacing Delta in " + window);
+            AddLink(delta, 1);
+            Put(3129134, M, 2).Position = (int)CardPosition.FaceUpDefence;
+            Solve(1);
+            menu = Menu();
+            Offer(menu, field, 8, Forgotten * 16);
+        }
+        king.ActionIndex[0] = 5;
+        if (window != TributeWindow.NoOffer)
+            menu.SummonableCards.Add(king);
+        action = ai.OnSelectIdleCmd(menu);
+        Check((action.Action == MainPhaseAction.MainAction.Summon && action.Index == 5)
+            == (window != TributeWindow.NoOffer), "use the offered Doomking tribute pair in " + window);
+        Check(bot.Hand.Count(c => c.IsCode(CardId.GhostBelle)) == 1, "preserve one Belle");
+    }
+
     private enum DeltaLine
     {
         Opening, Reordered, Crow, Belle
@@ -3912,6 +4004,8 @@ internal static class PumpkingDeltaChecks
                 RecoveryAfterStrike(StrikeRecovery.Live, early: early);
         foreach (FenrirWindow window in Enum.GetValues(typeof(FenrirWindow)))
             LegionBeforeRecruit(window);
+        foreach (TributeWindow window in Enum.GetValues(typeof(TributeWindow)))
+            SpareBelleAfterAsh(window);
         foreach (DeltaLine line in Enum.GetValues(typeof(DeltaLine)))
             DeltaWithoutNormal(line);
         DeltaStarter(false);
