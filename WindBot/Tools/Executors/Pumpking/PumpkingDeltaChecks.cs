@@ -1199,13 +1199,31 @@ internal static class PumpkingDeltaChecks
     {
         SetOnly, BeforeHubrow, Typhoon, UnknownSet, Continuous, EmptyHand, OneBelle,
         Spent, Negated, NoBattle, Enough, MissedGrave, BelleAndImperm, MaryStopped,
-        NoTrapRoom, Returned, NewTurn
+        NoTrapRoom, Returned, NewTurn, Waboku, Roar, NegatedWaboku, NegatedRoar,
+        OwnWaboku, CastleWalls, PreviousWaboku, CheapWaboku, LateWaboku, LateRoar,
+        ExactDamage, ShortByOne, ReducedAttack, PersistentSet
+    }
+
+    private const int Waboku = 12607053, ThreateningRoar = 36361633, CastleWalls = 44209392;
+
+    private static int HubrowResponse(LostCall loss)
+    {
+        if (loss == LostCall.Waboku || loss == LostCall.NegatedWaboku
+            || loss == LostCall.OwnWaboku || loss == LostCall.CheapWaboku)
+            return Waboku;
+        if (loss == LostCall.Roar || loss == LostCall.NegatedRoar)
+            return ThreateningRoar;
+        return loss == LostCall.CastleWalls ? CastleWalls : 0;
     }
 
     private static bool DistinctDefenses(LostCall loss)
     {
         return loss == LostCall.BelleAndImperm || loss == LostCall.MaryStopped
-            || loss == LostCall.NoTrapRoom || loss == LostCall.Returned || loss == LostCall.NewTurn;
+            || loss == LostCall.NoTrapRoom || loss == LostCall.Returned || loss == LostCall.NewTurn
+            || (HubrowResponse(loss) != 0 && loss != LostCall.CheapWaboku)
+            || loss == LostCall.PreviousWaboku || loss == LostCall.LateWaboku || loss == LostCall.LateRoar
+            || loss == LostCall.ExactDamage || loss == LostCall.ShortByOne
+            || loss == LostCall.ReducedAttack || loss == LostCall.PersistentSet;
     }
 
     private enum EarlyHubrow
@@ -1222,6 +1240,15 @@ internal static class PumpkingDeltaChecks
         bool beforeLord = early != EarlyHubrow.None;
         duel.Turn = 2;
         ai.OnNewTurn();
+        if (loss == LostCall.PreviousWaboku)
+        {
+            var previous = Put(Waboku, S, 2, 1);
+            AddLink(previous, description: 0);
+            Solve(1);
+            Move(previous, G);
+            duel.Turn += 2;
+            ai.OnNewTurn();
+        }
         if (state == StrikeRecovery.SpentArmy || state == StrikeRecovery.NextTurn)
         {
             // Model a prior attempt before Army returned to the Deck.
@@ -1349,7 +1376,23 @@ internal static class PumpkingDeltaChecks
         Check(ai.OnSelectEffectYn(hubrow, Hubrow * 16 + 1), "take Hubrow's summon trigger after Samuel");
         AddLink(hubrow, 1);
         ClientCard response = null;
-        if (typhoon || loss == LostCall.Continuous)
+        int trap = HubrowResponse(loss);
+        if (trap != 0)
+        {
+            // The face-up Call already left. This higher link stays on
+            // the field until Hubrow finishes resolving at CL1.
+            if (loss == LostCall.OwnWaboku)
+                AddLink(C(Waboku, S), description: 0);
+            else
+            {
+                response = Put(trap, S, 2, 1);
+                AddLink(response, description: 0);
+                if (trap == CastleWalls)
+                    duel.CurrentChainInfo.Last().Targets.Add(hubrow);
+            }
+            Solve(2, loss == LostCall.NegatedWaboku || loss == LostCall.NegatedRoar);
+        }
+        else if (typhoon || loss == LostCall.Continuous)
         {
             // Typhoon remains in S/T through CL1. Royal Decree stays live after the chain.
             response = Put(typhoon ? 14883228 : 51452091, S, 2, 1);
@@ -1442,7 +1485,8 @@ internal static class PumpkingDeltaChecks
     {
         var reverie = Put(Reverie, loss == LostCall.MissedGrave ? CardLocation.Removed : G);
         bool recover = loss == LostCall.SetOnly || loss == LostCall.BeforeHubrow || loss == LostCall.Typhoon
-            || (DistinctDefenses(loss) && loss != LostCall.NoTrapRoom);
+            || loss == LostCall.CheapWaboku || (DistinctDefenses(loss) && loss != LostCall.NoTrapRoom
+                && loss != LostCall.Waboku && loss != LostCall.Roar);
         Check(ai.OnSelectYesNo(Hubrow * 16 + 3) == recover,
             "Hubrow recovery " + recover + " after losing Call in " + loss);
         if (!recover)
@@ -1556,13 +1600,42 @@ internal static class PumpkingDeltaChecks
                 && bot.Hand.Contains(imperm), "keep both defenses when Mary is stopped");
             return;
         }
+        ClientCard late = null;
+        if (loss == LostCall.LateWaboku || loss == LostCall.LateRoar)
+        {
+            late = Put(loss == LostCall.LateWaboku ? Waboku : ThreateningRoar, S, 2, 1);
+            AddLink(late, description: 0);
+            Solve(2);
+        }
         Move(mary, S, 0);
         Move(target, M, 2);
         ObserveSpecialSummon(target);
         Solve(1);
+        if (late != null)
+            Move(late, G);
+        if (loss == LostCall.PersistentSet)
+            enemy.SpellZone[2] = new ClientCard(0, S, 2, (int)CardPosition.FaceDown) { Controller = 1 };
+        // Isolate the post-revival decision using the actual offered
+        // attacker. A later ATK loss can turn exact damage into a miss.
+        if (loss == LostCall.ExactDamage || loss == LostCall.ShortByOne || loss == LostCall.ReducedAttack)
+        {
+            var mad = bot.MonsterZone[0];
+            enemy.LifePoints = mad.Attack + target.Attack + NamedCard.Get(Reverie).Attack;
+            if (loss == LostCall.ShortByOne)
+                enemy.LifePoints++;
+            if (loss == LostCall.ReducedAttack)
+                typeof(ClientCard).GetProperty("Attack").SetValue(mad, mad.Attack - 800);
+        }
         action = ai.OnSelectIdleCmd(MaryAndReverieMenu(reverie, imperm));
+        if (late != null || loss == LostCall.PersistentSet || loss == LostCall.ShortByOne
+            || loss == LostCall.ReducedAttack)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate && bot.Hand.Contains(belle)
+                && bot.Hand.Contains(imperm), "retain both defenses after Mary in " + loss);
+            return;
+        }
         Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
-            "activate Reverie only after Mary's revival supplies the remaining damage");
+            "activate Reverie only after Mary's revival supplies the remaining damage in " + loss);
         var discard = Select(HintMsg.Discard, 1, 1, imperm, belle).Single();
         Check(discard == belle, "discard Belle and preserve the Settable Impermanence");
         Move(discard, G);

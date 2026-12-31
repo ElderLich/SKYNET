@@ -68,6 +68,8 @@ namespace WindBot.Game.AI.Decks
             public const int CrystalWingSynchroDragon = 50954680; // Crystal Wing Synchro Dragon
             public const int DarkMagician = 46986414; // Dark Magician
             public const int EternalSoul = 48680970; // Eternal Soul
+            public const int Waboku = 12607053; // Waboku
+            public const int ThreateningRoar = 36361633; // Threatening Roar
         }
 
         // Open-state search. Client references stay in the dispatcher. Positions
@@ -4889,6 +4891,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool HasSpareReverieDefense(bool canSetImpermanence)
         {
+            // These Traps leave the field but prevent a battle finish for the turn.
+            if (enemyResolvedEffectIdList.Contains(CardId.Waboku) || enemyResolvedEffectIdList.Contains(CardId.ThreateningRoar))
+                return false;
             return Bot.Hand.Where(IsGenericHandTrap).Where(c => !DefaultCheckWhetherCardIsNegated(c)
                 && (canSetImpermanence || !c.IsCode(CardId.InfiniteImpermanence)))
                 .Select(c => c.Id).Distinct().Skip(1).Any();
@@ -11805,6 +11810,9 @@ namespace WindBot.Game.AI.Decks
             ChainInfo chain = Duel.GetCurrentSolvingChainInfo();
             bool solvingChainNegated = Duel.IsCurrentSolvingChainNegated();
             RecordResolution(chain, solvingChainNegated);
+            if (chain != null && chain.ActivatePlayer == 1 && chain.ActivateLocation == Spell
+                && !solvingChainNegated && chain.IsActivateCode(CardId.Waboku, CardId.ThreateningRoar))
+                enemyResolvedEffectIdList.Add(chain.ActivateId);
             if (chain != null
                 && chain.ActivateId == CardId.DeltaOfInvitation
                 && solvingChainNegated)
