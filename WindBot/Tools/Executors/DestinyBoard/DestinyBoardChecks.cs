@@ -7964,6 +7964,292 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture RulerBattleField(string state)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 6;
+        f.Bot.LifePoints = 8000;
+        f.Duel.Fields[1].LifePoints = state == "tie" ? 1850 : state == "one hit" ? 1851
+            : state == "short" ? 4051 : 1750;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        var main = new MainPhase { CanEndPhase = true, CanBattlePhase = state != "closed" };
+        f.Duel.MainPhase = main;
+        var dharc = f.Add(Dharc, CardLocation.MonsterZone, 0, 1);
+        var unicorn = f.Add(Unicorn, CardLocation.MonsterZone, 0, 5);
+        var shield = f.Add(Shield, CardLocation.SpellZone, 0, 2);
+        shield.Position = (int)CardPosition.FaceDownDefence;
+        f.Add(LetterL, CardLocation.Hand);
+        f.Add(LetterA, CardLocation.Hand);
+        var ruler = f.Add(90249149, CardLocation.Hand);
+        foreach (int id in new[] { Pot, Rhino, Tour, Judgment, Zorc, Doomdog, Tour, Rhino, Malice, Tour })
+            f.Add(id, CardLocation.Grave);
+        if (state == "spent") dharc.Attacked = true;
+        if (state == "defense")
+        {
+            f.Move(dharc, CardLocation.Grave);
+            f.Add(Warwolf, CardLocation.MonsterZone, 0, 1).Position = (int)CardPosition.FaceUpDefence;
+        }
+        if (state == "masked")
+            f.Duel.Fields[1].SpellZone[4] = new ClientCard(0, CardLocation.SpellZone, 4,
+                (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        if (state == "defender") f.Add(Warwolf, CardLocation.MonsterZone, 1);
+        if (state == "Swords") f.Add(Swords, CardLocation.SpellZone, 1);
+        if (state == "Messenger") f.Add(44656491, CardLocation.SpellZone, 1);
+        if (state == "Mansion") f.Add(99795159, CardLocation.SpellZone, 1, 5);
+        if (state == "Chicken") f.Add(67616300, CardLocation.SpellZone, 0, 5);
+        if (state == "Board")
+        {
+            f.Add(Board, CardLocation.SpellZone);
+            f.Add(LetterI, CardLocation.SpellZone);
+        }
+        if (state == "S:P")
+        {
+            var sp = f.Add(LittleKnight, CardLocation.MonsterZone);
+            f.Chain(sp, Desc(LittleKnight, 0));
+            f.EndChain();
+            f.Move(sp, CardLocation.Removed);
+        }
+        if (state == "Waboku" || state == "Roar" || state == "negated")
+        {
+            var trap = f.Add(state == "Roar" ? 36361633 : 12607053, CardLocation.SpellZone, 1);
+            f.Chain(trap, 0);
+            f.EndChain(state == "negated");
+            f.Move(trap, CardLocation.Grave);
+        }
+        if (state == "reverse")
+        {
+            main.ActivableCards.Add(shield);
+            main.ActivableDescs.Add(0);
+            main.ActivableIndexes.Add(0);
+        }
+        main.ActivableCards.Add(ruler);
+        main.ActivableDescs.Add(Desc(Ruler, 0));
+        main.ActivableIndexes.Add(state == "reverse" ? 1 : 0);
+        if (state != "reverse")
+        {
+            main.ActivableCards.Add(shield);
+            main.ActivableDescs.Add(0);
+            main.ActivableIndexes.Add(1);
+        }
+        foreach (var card in f.Bot.ExtraDeck.Where(c => c.IsCode(Phoenix, Muckraker, Rage, Abomination, LittleKnight)))
+            if (state != "defense" && (state != "S:P" || !card.IsCode(LittleKnight))) main.SpecialSummonableCards.Add(card);
+        Require(dharc.Attack == 1850 && unicorn.Attack == 2200 && !unicorn.CanDirectAttack,
+            "The idle menu must not assume a direct attack offer");
+        return f;
+    }
+
+    private static void RulerBattleChecks()
+    {
+        Run("Two lethal attackers take the open battle before hand Ruler", () =>
+        {
+            foreach (string state in new[] { "clear", "reverse", "tie", "negated" })
+            {
+                var f = RulerBattleField(state);
+                Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                    "Spent the hand Ruler before battle with " + state);
+                Require(f.Queued == 0, "Held a selector after entering battle");
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                var dharc = f.Bot.MonsterZone[1];
+                var unicorn = f.Bot.MonsterZone[5];
+                var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+                f.Duel.BattlePhase = battle;
+                dharc.Attacked = state == "tie";
+                unicorn.Attacked = state == "reverse";
+                foreach (var c in new[] { dharc, unicorn }.Where(c => !c.Attacked))
+                {
+                    c.CanDirectAttack = true;
+                    c.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+                    battle.AttackableCards.Add(c);
+                }
+                var answer = f.AI.OnSelectBattleCmd(battle);
+                Require(answer.Action == BattlePhaseAction.BattleAction.Attack
+                    && battle.AttackableCards[answer.Index] == (state == "reverse" ? dharc : unicorn),
+                    "Missed the strongest available legal attack with " + state);
+                f.Duel.Phase = DuelPhase.Main2;
+                f.AI.OnNewPhase();
+                f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+                f.Duel.MainPhase.ActivableCards.Add(f.Bot.Hand.Single(c => c.IsCode(Ruler)));
+                f.Duel.MainPhase.ActivableDescs.Add(Desc(Ruler, 0));
+                f.Duel.MainPhase.ActivableIndexes.Add(0);
+                Require(f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.Activate,
+                    "Entering battle consumed an unplayed Ruler");
+            }
+        });
+        Run("Keep Shield with Board and Ruler when the open finish is uncertain", () =>
+        {
+            foreach (string state in new[] { "closed", "spent", "defense", "one hit", "short", "defender", "masked",
+                "Swords", "Messenger", "Chicken", "Mansion", "Board", "S:P", "Waboku", "Roar" })
+            {
+                var f = RulerBattleField(state);
+                var answer = f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+                Require(answer.Action == MainPhaseAction.MainAction.Activate && answer.Index == (state == "Board" ? 1 : 0),
+                    "Changed the existing activation with " + state);
+            }
+        });
+        Run("Battle without an offered attack returns to Main Phase 2", () =>
+        {
+            var f = RulerBattleField("clear");
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            Require(BattleMenu(f, null) == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+                "Ordered an attack without an offered attacker");
+        });
+    }
+
+    private static void RulerBattleInterruptions()
+    {
+        Run("Only public interruptions that exhaust the available attacks delay battle", () =>
+        {
+            foreach (string state in new[] { "public", "turtle", "swords", "resolved", "negated", "Tasuke",
+                "one negate", "two negates", "Bacon twice", "replay and negate", "boost", "cannot direct", "disabled", "reserved", "negated reserve", "next turn" })
+            {
+                var f = RulerBattleField("clear");
+                if (state == "public")
+                    foreach (int id in new[] { 25926710, 74078255, 21074344, 21074344, 17266660, 21074344, 99937011 })
+                        f.Add(id, CardLocation.Grave, 1);
+                if (state == "turtle") f.Add(34710660, CardLocation.Grave, 1);
+                if (state == "swords") f.Add(78625592, CardLocation.Grave, 1);
+                if (state == "resolved" || state == "negated")
+                {
+                    var trap = f.Add(78625592, CardLocation.Grave, 1);
+                    f.Chain(trap, Desc(78625592, 1));
+                    f.Move(trap, CardLocation.Removed);
+                    f.EndChain(state == "negated");
+                }
+                if (state == "Tasuke")
+                {
+                    Require(f.Duel.Fields[1].GetHandCount() == 0, "Expected empty opposing hand");
+                    f.Add(86039057, CardLocation.Grave, 1);
+                }
+                if (state == "one negate" || state == "two negates") f.Add(4906301, CardLocation.Grave, 1);
+                if (state == "two negates") f.Add(27660735, CardLocation.Grave, 1);
+                if (state == "Bacon twice" || state == "replay and negate") f.Add(82593786, CardLocation.Grave, 1);
+                if (state == "Bacon twice") f.Add(82593786, CardLocation.Grave, 1);
+                if (state == "replay and negate") f.Add(2830693, CardLocation.Grave, 1);
+                if (state == "boost")
+                {
+                    f.Duel.Fields[1].LifePoints = 2000;
+                    Set(f.Bot.MonsterZone[1], "Attack", 2350);
+                }
+                if (state == "cannot direct")
+                {
+                    f.Move(f.Bot.MonsterZone[1], CardLocation.Grave);
+                    f.Add(88472456, CardLocation.MonsterZone, 0, 1); // Zombyra the Dark
+                    f.Duel.MainPhase.SpecialSummonableCards.Clear();
+                }
+                if (state == "disabled") Set(f.Bot.MonsterZone[1], "Disabled", 1);
+                if (state == "reserved" || state == "negated reserve" || state == "next turn")
+                {
+                    f.Add(82593786, CardLocation.Grave, 1);
+                    var blocker = f.Add(4906301, CardLocation.Grave, 1);
+                    f.Chain(blocker, Desc(4906301, 0));
+                    f.Move(blocker, CardLocation.Removed);
+                    f.EndChain(state == "negated reserve");
+                    if (state == "next turn")
+                    {
+                        f.Duel.Turn += 2;
+                        f.AI.OnNewTurn();
+                        f.AI.OnNewPhase();
+                    }
+                }
+                bool battle = state == "negated reserve" || state == "next turn"
+                    || state == "public" || state == "one negate" || state == "Bacon twice" || state == "negated";
+                var answer = f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+                Require(battle ? answer.Action == MainPhaseAction.MainAction.ToBattlePhase
+                    : answer.Action == MainPhaseAction.MainAction.Activate && answer.Index == 0,
+                    "Unexpected Ruler or battle decision with " + state);
+            }
+        });
+    }
+
+    // Main list only. Preserve both offered Ruler activations with Perlereino,
+    // then the later Banishment Normal Summon and Battle transition.
+    private static void RulerWithPerlereino()
+    {
+        Run("Ruler retains priority over battle with Perlereino and Board progress", () =>
+        {
+            foreach (int turn in new[] { 2, 6 })
+            {
+                var f = new Fixture();
+                f.Duel.Turn = turn;
+                f.Bot.LifePoints = turn == 2 ? 8000 : 2400;
+                f.Duel.Fields[1].LifePoints = turn == 2 ? 8000 : 3000;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                f.Add(77103950, CardLocation.SpellZone, 1, 5);
+                if (turn == 2)
+                {
+                    int[] enemies = { 84330567, 92731385, 21044178, 94977269 };
+                    int[] attacks = { 3500, 2800, 1700, 2700 };
+                    for (int i = 0; i < enemies.Length; i++)
+                        Set(f.Add(enemies[i], CardLocation.MonsterZone, 1, i), "Attack", attacks[i]);
+                    f.Add(Zorc, CardLocation.Hand);
+                }
+                else
+                {
+                    Set(f.Add(21887175, CardLocation.MonsterZone, 0, 1), "Owner", 1);
+                    f.Add(98127547, CardLocation.MonsterZone, 0, 5);
+                    f.Add(LetterL, CardLocation.SpellZone, 0, 0);
+                    f.Add(LetterI, CardLocation.SpellZone, 0, 1);
+                    f.Add(Camouflage, CardLocation.SpellZone, 0, 2);
+                    f.Add(Board, CardLocation.SpellZone, 0, 4);
+                }
+                var ruler = f.Add(90249149, CardLocation.Hand);
+                if (turn == 2)
+                {
+                    f.Add(LetterA, CardLocation.Hand);
+                    f.Add(Curse, CardLocation.Hand);
+                }
+                var spirit = f.Add(Banishment, CardLocation.Hand);
+                var other = f.Add(turn == 2 ? Tour : Malice, CardLocation.Hand);
+                foreach (int id in new[] { Tour, Rhino, Zorc }) f.Add(id, CardLocation.Grave);
+                for (int step = 0; step < (turn == 2 ? 1 : 3); step++)
+                {
+                    var main = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+                    f.Duel.MainPhase = main;
+                    main.ActivableCards.Add(step == 0 ? ruler : f.Bot.SpellZone[2]);
+                    main.ActivableDescs.Add(Desc(step == 0 ? Ruler : Camouflage, 0));
+                    main.ActivableIndexes.Add(0);
+                    if (step < 2)
+                        foreach (var card in new[] { spirit, other })
+                        {
+                            card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = main.SummonableCards.Count;
+                            main.SummonableCards.Add(card);
+                            main.MonsterSetableCards.Add(card);
+                        }
+                    if (turn == 6)
+                    {
+                        var ids = step == 0 ? new[] { LittleKnight, Phoenix, Muckraker }
+                            : step == 1 ? new[] { LittleKnight, Rage, Unicorn, Phoenix, Dharc, Muckraker }
+                            : new[] { LittleKnight, Abomination, Rage, Unicorn, Phoenix, Dharc, Muckraker };
+                        foreach (int id in ids)
+                            foreach (var card in f.Bot.ExtraDeck.Where(c => c.Id == id))
+                                main.SpecialSummonableCards.Add(card);
+                    }
+                    var answer = f.AI.OnSelectIdleCmd(main);
+                    if (step == 0)
+                    {
+                        Require(answer.Action == MainPhaseAction.MainAction.Activate && answer.Index == 0,
+                            "Skipped the offered Ruler on turn " + turn);
+                        f.Announce(ruler, 0);
+                        f.Move(ruler, CardLocation.MonsterZone);
+                        f.EndChain();
+                    }
+                    else if (step == 1)
+                    {
+                        Require(answer.Action == MainPhaseAction.MainAction.Summon && answer.Index == 0,
+                            "Skipped the offered Banishment");
+                        f.Move(spirit, CardLocation.MonsterZone);
+                    }
+                    else Require(answer.Action == MainPhaseAction.MainAction.ToBattlePhase && f.Queued == 0,
+                        "Missed the later battle window");
+                }
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -8041,6 +8327,9 @@ internal static class DestinyBoardChecks
             NecrofearPairLock();
         }
         CharitySpareGuide(standard);
+        RulerBattleChecks();
+        RulerBattleInterruptions();
+        if (!standard) RulerWithPerlereino();
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },

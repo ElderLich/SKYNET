@@ -85,6 +85,14 @@ namespace WindBot.Game.AI.Decks
             public const int SoulDrain = 73599290; // Soul Drain
             public const int GravityBind = 85742772; // Gravity Bind
             public const int MaskOfTheAccursed = 56948373; // Mask of the Accursed
+            public const int ElectromagneticTurtle = 34710660; // Electromagnetic Turtle
+            public const int SpiritualSwords = 78625592; // Spiritual Swords of Revealing Light
+            public const int TasukeKnight = 86039057; // Tasuke Knight
+            public const int NecroGardna = 4906301; // Necro Gardna
+            public const int TriEyedDice = 27660735; // Speedroid Tri-Eyed Dice
+            public const int BaconSaver = 82593786; // Bacon Saver
+            public const int RainbowKuriboh = 2830693; // Rainbow Kuriboh
+            public const int ShadowVeil = 77462146; // The Phantom Knights of Shadow Veil
             public const int Waboku = 12607053; // Waboku
             public const int ThreateningRoar = 36361633; // Threatening Roar
             public const int MessengerOfPeace = 44656491; // Messenger of Peace
@@ -113,6 +121,7 @@ namespace WindBot.Game.AI.Decks
         private bool _noDirectAttack;
         private bool _normalUsed;
         private bool _battleFinishBlocked;
+        private int _reservedAttackNegates;
         private bool _intentionalRulerDestruction;
         private ClientCard _zorcSelected;
         private ChainInfo _waveRevival;
@@ -142,6 +151,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Foolish, FoolishEffect);
             AddExecutor(ExecutorType.Activate, CardId.SpiralWave, SpiralWaveEffect);
             AddExecutor(ExecutorType.Activate, CardId.KaDiabound, KaEffect);
+            AddExecutor(ExecutorType.GoToBattlePhase, BattleBeforeRuler);
             AddExecutor(ExecutorType.Activate, CardId.Ruler, RulerEffect);
             AddExecutor(ExecutorType.Activate, CardId.Curse, CurseEffect);
             AddExecutor(ExecutorType.Activate, CardId.Necrofear, AlwaysEffect);
@@ -848,6 +858,31 @@ namespace WindBot.Game.AI.Decks
             if (_camouflageUsed.Contains(Card) || GraveLocked() || !Bot.GetMonsters().Any(c => CamouflageScore(c) > 0)) return false;
             _camouflageUsed.Add(Card);
             return Accept(-1);
+        }
+        private bool BattleBeforeRuler()
+        {
+            if (_battleFinishBlocked || _noDirectAttack || Duel.Player != 0 || Duel.Turn <= 1
+                || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase
+                || Enemy.LifePoints <= 0 || Enemy.GetFieldCount() != 0 || LetterCount != 0 || HasBoard
+                || Bot.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled())
+                || !MonsterRoom || Used(CardId.Ruler, 0)
+                || !Duel.MainPhase.ActivableCards.Any(c => c.Location == CardLocation.Hand && c.Id == CardId.Ruler))
+                return false;
+            if (Enemy.HasInGraveyard(CardId.ElectromagneticTurtle) || Enemy.HasInGraveyard(CardId.SpiritualSwords)
+                || Enemy.GetHandCount() == 0 && Enemy.HasInGraveyard(CardId.TasukeKnight)) return false;
+            // Each public negate or defender can cost one direct hit.
+            // Bacon Saver and Rainbow Kuriboh have limits by name.
+            int stops = _reservedAttackNegates + Enemy.Graveyard.Count(c =>
+                c.IsCode(CardId.NecroGardna, CardId.TriEyedDice, CardId.ShadowVeil));
+            if (Enemy.HasInGraveyard(CardId.BaconSaver)) stops++;
+            if (Enemy.HasInGraveyard(CardId.RainbowKuriboh)) stops++;
+            // The Main Phase menu cannot promise individual attack offers.
+            // Require two independent finishes from our own Extra Deck bodies,
+            // without a temporary ATK boost. OnBattle uses only offered attackers.
+            int hits = Bot.GetMonsters().Count(c => c.IsFaceup() && c.IsAttack() && !c.Attacked && !c.IsDisabled()
+                && c.Owner != 1 && !_temporaryControl.Contains(c) && ExtraIds.Contains(c.Id)
+                && c.Data != null && Math.Min(c.Attack, c.Data.Attack) >= Enemy.LifePoints);
+            return hits >= 2 && hits > stops;
         }
         private bool RulerEffect()
         {
@@ -2100,9 +2135,14 @@ namespace WindBot.Game.AI.Decks
         {
             ChainInfo chain = chainIndex > 0 && chainIndex <= Duel.CurrentChainInfo.Count ? Duel.CurrentChainInfo[chainIndex - 1] : null;
             if (chain == _waveRevival) _waveRevival = null;
-            if (chain != null && chain.ActivatePlayer == 1 && !Duel.NegatedChainIndexList.Contains(chainIndex)
-                && chain.IsActivateCode(CardId.Waboku, CardId.ThreateningRoar))
-                _battleFinishBlocked = true;
+            if (chain != null && chain.ActivatePlayer == 1 && !Duel.NegatedChainIndexList.Contains(chainIndex))
+            {
+                if (chain.IsActivateCode(CardId.Waboku, CardId.ThreateningRoar)
+                    || chain.ActivateLocation == CardLocation.Grave && chain.IsActivateCode(CardId.SpiritualSwords))
+                    _battleFinishBlocked = true;
+                if (chain.ActivateLocation == CardLocation.Grave && chain.IsActivateCode(CardId.NecroGardna, CardId.TriEyedDice))
+                    _reservedAttackNegates++;
+            }
             if (chain != null && chain.ActivatePlayer == 0 && !Duel.NegatedChainIndexList.Contains(chainIndex))
             {
                 if (chain.ActivateId == CardId.Muckraker) _fiendLock = true;
@@ -2195,6 +2235,7 @@ namespace WindBot.Game.AI.Decks
             _materials.Clear();
             _normalUsed = false;
             _battleFinishBlocked = false;
+            _reservedAttackNegates = 0;
             _fiendLock = false;
             _kaLock = false;
             _noDirectAttack = false;
