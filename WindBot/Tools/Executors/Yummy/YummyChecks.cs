@@ -2578,6 +2578,142 @@ internal static class YummyChecks
         }
     }
 
+    private static void RecordTargets(IEnumerable<ClientCard> targets)
+    {
+        // Each become-target packet replaces LastChainTargets. The link keeps both groups.
+        duel.LastChainTargets.Clear();
+        foreach (var target in targets)
+        {
+            duel.CurrentChainInfo.Last().Targets.Add(target);
+            duel.ChainTargets.Add(target);
+            duel.LastChainTargets.Add(target);
+        }
+    }
+
+    private static void SnatchyAboveSurprise()
+    {
+        const int Eldam = 54143349, Swen = 80538047, Lollipo = 4215180;
+        const int Chant = 67115133, Compulsory = 94192409, Imperm = 10045474;
+        foreach (string state in new[] { "pass", "reversed", "Chant", "Compulsory", "Imperm", "reset",
+            "no Snatchy", "no reoffer", "100 LP", "disabled", "Main2", "Swen", "unknown search",
+            "unknown Snatchy", "other pair", "back row", "interrupted" })
+        {
+            Start(Cupsy);
+            duel.Turn = 2;
+            duel.Phase = state == "Main2" ? DuelPhase.Main2 : DuelPhase.Main1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(state == "no reoffer" ? new[] { Surprise, Lollipo, Assist, Cupsy, Mignon, Surprise }
+                : new[] { Surprise, Lollipo, Assist, Cupsy, Mignon });
+            bot.Hand.Remove(bot.Hand.Single(c => c.Id == Cupsy));
+            var mignon = bot.Hand.Single(c => c.Id == Mignon);
+            bot.Hand.Remove(mignon);
+            duel.AddCard(CardLocation.SpellZone, mignon, 0, 5, (int)CardPosition.FaceUpAttack, Mignon);
+            var offers = bot.Hand.Where(c => c.Id == Surprise).ToList();
+            var surprise = offers.First();
+            var cupsy = bot.MonsterZone[0];
+            var snatchy = Card(Snatchy, CardLocation.MonsterZone, 0, state == "disabled");
+            if (state != "no Snatchy" && state != "no reoffer")
+            {
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Snatchy));
+                duel.AddCard(CardLocation.MonsterZone, snatchy, 0, 5, (int)CardPosition.FaceUpAttack, Snatchy);
+                offers.Add(snatchy);
+            }
+            if (state == "no Snatchy" || state == "no reoffer" || state == "other pair")
+                duel.AddCard(CardLocation.MonsterZone, Card(Cooky, CardLocation.MonsterZone), 0, 1,
+                    (int)CardPosition.FaceUpAttack, Cooky);
+            if (state == "100 LP")
+                bot.LifePoints = 100;
+            var enemy = duel.Fields[1];
+            var eldam = enemy.MonsterZone[0] = Card(Eldam, CardLocation.MonsterZone, 1);
+            ClientCard second;
+            if (state == "back row")
+                second = enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1,
+                    (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            else
+                second = enemy.MonsterZone[1] = Card(Swen, CardLocation.MonsterZone, 1);
+            second.Sequence = 1;
+            int[] options = { Surprise * 16 + 2, Surprise * 16 + 3, Surprise * 16 + 1 };
+            if (state == "reset")
+            {
+                Chain(Card(Surprise, CardLocation.SpellZone), 0);
+                Check(ai.OnSelectOption(options) == 2, "previous turn spent the bounce");
+                Finish(true);
+                duel.Turn += 2;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+            if (state == "unknown search")
+                ChainWithDescription(eldam, -1);
+            else
+                Chain(state == "Swen" ? second : eldam, 1);
+            if (state == "reversed")
+                offers.Reverse();
+            int index = ai.OnSelectChain(offers, offers.Select(c => c.Id * 16 + (c == snatchy ? 1 : 0)).ToArray(),
+                new bool[offers.Count], 0);
+            Check(index >= 0 && offers[index] == surprise && !ai.HaveSelectedCards(), "Surprise first in " + state);
+            duel.RemoveCard(CardLocation.Hand, surprise, 0, surprise.Sequence);
+            duel.AddCard(CardLocation.SpellZone, surprise, 0, 0, (int)CardPosition.FaceUpAttack, Surprise);
+            Chain(surprise, 0);
+            Check(ai.OnSelectOption(options) == 2, "choose the two-pair bounce in " + state);
+            var ours = Select(HintMsg.ReturnToHand, 2, 2, bot.GetFaceupMonsters().ToArray());
+            RecordTargets(ours);
+            RecordTargets(Select(HintMsg.ReturnToHand, 2, 2, second, eldam));
+            Check(ours.Contains(cupsy) && ours.Contains(snatchy) == (state != "no Snatchy" && state != "no reoffer" && state != "other pair")
+                && duel.CurrentChainInfo.Last().Targets.Count == 4, "observe both target packets in " + state);
+            if (state == "no Snatchy")
+                continue;
+            if (state == "no reoffer")
+            {
+                var other = bot.Hand.Single(c => c.Id == Surprise);
+                Check(!Accept(other, 0) && !ai.HaveSelectedCards(), "do not substitute an unoffered Snatchy");
+                continue;
+            }
+            if (state == "Chant" || state == "Compulsory" || state == "Imperm")
+            {
+                int id = state == "Chant" ? Chant : state == "Compulsory" ? Compulsory : Imperm;
+                ChainWithDescription(enemy.SpellZone[0] = Card(id, CardLocation.SpellZone, 1), id == Chant ? Chant * 16 : 0);
+                if (id != Chant)
+                    RecordTargets(new[] { id == Imperm ? snatchy : cupsy });
+            }
+            int desc = state == "unknown Snatchy" ? -1 : Snatchy * 16 + 1;
+            bool use = state == "pass" || state == "reversed" || state == "Chant" || state == "Compulsory"
+                || state == "Imperm" || state == "reset" || state == "interrupted";
+            Check(ai.OnSelectChain(new[] { snatchy }, new[] { desc }, new[] { false }, 0) == (use ? 0 : -1)
+                && !ai.HaveSelectedCards(), "Quick Synchro above the pending bounce in " + state);
+            if (!use)
+                continue;
+            Chain(snatchy, 1);
+            bot.LifePoints -= 100;
+            if (state == "interrupted")
+            {
+                ChainWithDescription(enemy.SpellZone[0] = Card(Imperm, CardLocation.SpellZone, 1), 0);
+                RecordTargets(new[] { snatchy });
+                duel.SolvingChainIndex = 4;
+                DisableMonster(snatchy);
+                duel.NegatedChainIndexList.Add(3);
+                ai.OnChainSolved(4);
+            }
+            duel.SolvingChainIndex = duel.CurrentChain.IndexOf(snatchy) + 1;
+            if (!duel.IsCurrentSolvingChainNegated())
+            {
+                var ways = bot.ExtraDeck.Where(c => c.IsCode(CupsyWay, LollipoWay, CookyWay)).ToArray();
+                if (state == "reversed")
+                    Array.Reverse(ways);
+                Check(Select(HintMsg.SpSummon, 1, 1, ways).Single().Id == CookyWay, "current Way choice in " + state);
+                Check(Select(HintMsg.SynchroMaterial, 1, 1, cupsy, snatchy).Single() == snatchy
+                    && Select(HintMsg.SynchroMaterial, 1, 1, cupsy).Single() == cupsy, "spend both targets in " + state);
+            }
+            for (int i = duel.SolvingChainIndex; i >= 2; --i)
+            {
+                duel.SolvingChainIndex = i;
+                ai.OnChainSolved(i);
+            }
+            Finish();
+            Check(bot.LifePoints == 7900 && !ai.HaveSelectedCards(), "no stale prompts after payment in " + state);
+        }
+    }
+
     private static void CupsyDrawUnderSearchLock()
     {
         const int RaiOh = 71564252, Colossus = 15291624, Droll = 94145021;
@@ -3632,6 +3768,7 @@ internal static class YummyChecks
             CompetingLocks();
             OpponentTurnSearch();
             QuickSynchroWindow();
+            SnatchyAboveSurprise();
             CupsyAtResolution();
             CupsyDrawUnderSearchLock();
             SimultaneousRemoval();

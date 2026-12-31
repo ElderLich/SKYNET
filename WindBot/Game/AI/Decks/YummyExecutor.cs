@@ -65,6 +65,7 @@ namespace WindBot.Game.AI.Decks
             public const int Scheiren = 572850; // Tearlaments Scheiren
             public const int Aluber = 62962630; // Aluber the Jester of Despia
             public const int SpringansKitt = 45484331; // Springans Kitt
+            public const int Eldam = 54143349; // Radiant Typhoon Eldam
             public const int Token = 52340445; // Sky Striker Ace Token
         }
 
@@ -2122,6 +2123,43 @@ namespace WindBot.Game.AI.Decks
             return DefaultCheckWhetherBotCanSearch() || (Card.IsSpecialSummoned && DefaultCheckWhetherBotCanDraw());
         }
 
+        private bool SynchroBeforeSurprise()
+        {
+            // Surprise returns only cards still related at resolution. Use both
+            // of our targets as materials while it can still return both enemies.
+            var links = Duel.CurrentChainInfo;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.SolvingChainIndex != 0
+                || _surpriseOption != 1 || links.Count < 2 || Duel.GetCurrentChainCard() != links.Last().RelatedCard
+                || Bot.GetMonsterCount() != 2 || Enemy.GetMonsterCount() != 2
+                || !Bot.HasInExtra(Ways) || SpecialSummonsBlocked())
+                return false;
+
+            // An opponent's reply can sit above Surprise and replace the
+            // latest targets. Read the four targets of the bounce itself.
+            int index = links.Count - 1;
+            if (links[index].ActivatePlayer == 1)
+                --index;
+            if (index < 1)
+                return false;
+            ChainInfo bounce = links[index];
+            ChainInfo search = links[index - 1];
+            if (bounce.ActivatePlayer != 0 || !bounce.IsActivateCode(CardId.Surprise)
+                || bounce.ActivateLocation != CardLocation.SpellZone || bounce.ActivateDescription != Util.GetStringId(CardId.Surprise, 0)
+                || Duel.NegatedChainIndexList.Contains(index + 1) || DefaultCheckWhetherCardIsNegated(bounce.RelatedCard)
+                || DefaultCheckWhetherSpellActivateWillBeNegated(bounce.RelatedCard)
+                || search.ActivatePlayer != 1 || !search.IsActivateCode(CardId.Eldam)
+                || search.ActivateLocation != CardLocation.MonsterZone || search.ActivateDescription != Util.GetStringId(CardId.Eldam, 1)
+                || Duel.NegatedChainIndexList.Contains(index) || DefaultCheckWhetherCardIsNegated(search.RelatedCard))
+                return false;
+
+            var targets = bounce.Targets;
+            return Card.Controller == 0 && search.RelatedCard.Controller == 1
+                && targets.Count == 4 && targets.Distinct().Count() == 4 && targets.Contains(Card)
+                && targets.Contains(search.RelatedCard) && targets.Any(c => c.Controller == 0 && IsOne(c))
+                && targets.All(c => c.Location == CardLocation.MonsterZone && c.IsFaceup()
+                    && (c.Controller == 0 ? Bot.MonsterZone.Contains(c) : c.Controller == 1 && Enemy.MonsterZone.Contains(c)));
+        }
+
         private bool SnatchyEffect()
         {
             if (!Ready())
@@ -2132,6 +2170,8 @@ namespace WindBot.Game.AI.Decks
                 return !Field(CardId.Mignon) && (Live(CardId.Mignon) || (!Field(CardId.Acroquey) && Live(CardId.Acroquey)));
             if (ActivateDescription != Util.GetStringId(CardId.Snatchy, 1) || Bot.LifePoints <= 100 || Ones().Count == 0)
                 return false;
+            if (SynchroBeforeSurprise())
+                return true;
             return RemovalWindow() && ((Respond() && Duel.LastChainTargets.Any(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone))
                 || (Duel.Player == 1 && (CanFlip() || (Respond() && Body(Ways) == null))));
         }
