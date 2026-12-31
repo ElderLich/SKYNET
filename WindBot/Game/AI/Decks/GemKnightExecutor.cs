@@ -1905,6 +1905,35 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        private bool ShadowWipe(bool choosing = false)
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
+                Duel.CurrentChainInfo.Count != (choosing ? 2 : 1) || Duel.NegatedChainIndexList.Contains(1))
+                return false;
+            var spell = Duel.CurrentChainInfo[0];
+            if (spell.ActivatePlayer != 1 || spell.ActivateLocation != CardLocation.SpellZone ||
+                !spell.IsActivateCode(_CardId.DarkHole, _CardId.Raigeki) ||
+                infiniteImpermanenceNegatedColumns.Contains(4 - spell.ActivateSequence)) return false;
+            if (!choosing) return spell.RelatedCard != null && spell.RelatedCard.IsFaceup() &&
+                !DefaultCheckWhetherCardIsNegated(spell.RelatedCard);
+
+            // The discard and option prompts arrive after Shadow has joined the chain.
+            var reply = Duel.CurrentChainInfo[1];
+            return reply.ActivatePlayer == 0 && reply.ActivateLocation == CardLocation.MonsterZone &&
+                reply.IsActivateCode(CardId.Shadow) && Index(CardId.Shadow, reply.ActivateDescription) == 0;
+        }
+
+        private bool ShadowEscape()
+        {
+            // Banish Shadow until the End Phase and let the revived monster take the hit.
+            if (!ShadowWipe() || _gemOnly || !ShadowRevival()) return false;
+            if (Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                c.IsCode(_CardId.ImperialOrder, _CardId.SkillDrain, CardId.VanitysEmptiness)) ||
+                Bot.GetFaceupMonsters().Concat(Enemy.GetFaceupMonsters()).Any(c => !c.IsDisabled() &&
+                c.IsCode(CardId.FossilDyna, CardId.VanitysFiend, CardId.Kristya))) return false;
+            return Bot.Graveyard.Any(c => c.IsMonster() && c.IsCanRevive() && c.HasAttribute(CardAttribute.Light | CardAttribute.Dark));
+        }
+
         private bool ShadowEffect()
         {
             if (!Ready()) return false;
@@ -1919,7 +1948,10 @@ namespace WindBot.Game.AI.Decks
                     return false;
                 return Bot.Deck.Count > Bot.Graveyard.Where(c => c.IsMonster()).Select(c => c.Race).Distinct().Count();
             }
-            if (Duel.Player == 1) return HasLastingTarget() && Duel.LastChainPlayer != 0 && Bot.Hand.Count > 0 && Payment(CardId.Shadow);
+            if (Duel.Player == 1)
+                return Duel.LastChainPlayer != 0 && Bot.Hand.Count > 0 && (HasLastingTarget() ||
+                    Card.Location == CardLocation.MonsterZone && Index(Card.Id, ActivateDescription) == 0 &&
+                    !_uses.Contains(CardId.Shadow * 16) && ShadowEscape()) && Payment(CardId.Shadow);
             if (Duel.CurrentChain.Count == 0 && Bot.Hand.Count > 0 && Card.Location == CardLocation.MonsterZone &&
                 Index(Card.Id, ActivateDescription) == 0 && !_uses.Contains(CardId.Shadow * 16) && ShadowClear())
                 return Payment(CardId.Shadow);
@@ -2280,6 +2312,7 @@ namespace WindBot.Game.AI.Decks
             int destroy = options.IndexOf(Util.GetStringId(CardId.Shadow, 2));
             int revive = options.IndexOf(Util.GetStringId(CardId.Shadow, 3));
             if (destroy >= 0 && ShadowClear(true)) return destroy;
+            if (revive >= 0 && ShadowWipe(true)) return revive;
             if (revive >= 0 && (destroy < 0 || ShadowRevival() && (Duel.Player == 0 ||
                 Field(CardId.Masquerena) && Grave(Sequence) && Bot.HasInExtra(CardId.LittleKnight)))) return revive;
             if (destroy >= 0) return destroy;

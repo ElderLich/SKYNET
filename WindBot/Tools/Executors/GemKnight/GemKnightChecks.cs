@@ -1841,6 +1841,122 @@ internal static class GemKnightChecks
     private static void ShadowIronWall() { ShadowLock(30459350); }
     private static void ShadowNecrovalley() { ShadowLock(47355498); }
 
+    private static void ShadowEscape()
+    {
+        foreach (string state in new[] { "Ash", "Fusion", "set trap", "no revival", "Iron Wall", "Necrovalley",
+            "disabled", "Hollowcore", "negated" })
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 5;
+            f.Duel.Player = 1;
+            f.Bot.LifePoints = 5700;
+            f.Enemy.LifePoints = 550;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var shadow = f.Add(C.Shadow, CardLocation.MonsterZone, 6);
+            var rock = f.Add(C.Zirconia, CardLocation.MonsterZone, 1);
+            var zone = state == "no revival" ? CardLocation.Removed : CardLocation.Grave;
+            var engraver = f.Add(C.FiendsmithEngraver, zone);
+            var sequence = f.Add(C.FiendsmithsSequence, zone);
+            f.Add(C.Rose, CardLocation.Grave);
+            f.Add(C.InfiniteImpermanence, CardLocation.Grave);
+            f.Add(C.InfiniteImpermanence, CardLocation.Grave);
+            bool reserve = state == "Fusion";
+            if (!reserve) f.Add(C.Fusion, CardLocation.Grave);
+            if (state == "set trap")
+                f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            else f.Hand(reserve ? C.Fusion : C.AshBlossomJoyousSpring);
+            if (state == "Iron Wall") f.Bot.SpellZone[0] = Card(30459350, CardLocation.SpellZone, 0);
+            if (state == "Necrovalley") f.Enemy.SpellZone[5] = Card(C.Necrovalley, CardLocation.SpellZone, 1);
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(shadow, 1, null);
+            var wipe = Card(reserve ? 53129443 : C.Raigeki, CardLocation.SpellZone, 1);
+            f.Enemy.SpellZone[wipe.Sequence = 2] = wipe;
+            f.Link(wipe, 0, false);
+            if (state == "Hollowcore")
+            {
+                var hollow = f.Add(C.Hollow, CardLocation.Grave);
+                Check(f.AI.OnSelectChain(new[] { shadow, hollow }, new[] { C.Shadow * 16, C.Hollow * 16 + 1 },
+                    new[] { false, false }) == 1, "Prefer Hollowcore's negate to saving only A Bao");
+                continue;
+            }
+            if (state == "set trap")
+            {
+                Check(!f.AI.OnSelectEffectYn(shadow, C.Shadow * 16) && f.Bot.SpellZone[1].IsFacedown(),
+                    "A set Impermanence cannot pay A Bao's discard");
+                continue;
+            }
+            int reply = f.AI.OnSelectChain(new[] { shadow }, new[] { C.Shadow * 16 }, new[] { false }, 0);
+            if (state == "no revival" || state == "Iron Wall" || state == "Necrovalley" || state == "disabled")
+            {
+                Check(reply == -1 && !f.AI.HaveSelectedCards(), "Decline the escape with " + state);
+                continue;
+            }
+            Check(reply == 0, "Escape the opposing board wipe with A Bao, " + state);
+            // The host announces Shadow as chain link two before its discard and mode prompts.
+            f.Link(shadow, C.Shadow * 16, false);
+            var cost = f.Bot.Hand.Single();
+            Check(f.AI.OnSelectCard(new[] { cost }, 1, 1, HintMsg.Discard, false).Single() == cost,
+                "Pay with the held " + cost.Name);
+            f.Pay(cost, CardLocation.Grave);
+            var options = new[] { C.Shadow * 16 + 2, C.Shadow * 16 + 3 };
+            if (reserve) Array.Reverse(options);
+            Check(f.AI.OnSelectOption(options) == (reserve ? 0 : 1),
+                "Choose temporary banishment after paying the last hand card");
+            f.Duel.SolvingChainIndex = 2;
+            bool negated = state == "negated";
+            ClientCard revived = null;
+            if (negated) f.Duel.NegatedChainIndexList.Add(2);
+            else
+            {
+                f.Pay(shadow, CardLocation.Removed);
+                var pool = reserve ? new[] { engraver, sequence } : new[] { sequence, engraver };
+                revived = f.AI.OnSelectCard(pool, 1, 1, HintMsg.SpSummon, false).Single();
+                Check(pool.Contains(revived), "Revive an offered LIGHT Fiend after A Bao leaves the field");
+                Revive(f, revived, 2, CardPosition.FaceUpAttack);
+            }
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            f.Pay(rock, CardLocation.Grave);
+            f.Pay(negated ? shadow : revived, CardLocation.Grave);
+            f.End(false, 1);
+            f.Enemy.SpellZone[2] = null;
+            wipe.Location = CardLocation.Grave;
+            f.Enemy.Graveyard.Add(wipe);
+            Check(f.Bot.Graveyard.Contains(cost) && f.Bot.Hand.Count == 0 && !f.AI.HaveSelectedCards(),
+                "The discard remains spent after resolution, " + state);
+            if (negated)
+            {
+                Check(f.Bot.Graveyard.Contains(shadow) && !f.Bot.Banished.Contains(shadow),
+                    "A negated escape leaves A Bao on the field for Raigeki");
+                continue;
+            }
+            Check(f.Bot.Banished.Contains(shadow) && f.Bot.Graveyard.Contains(revived) && f.Bot.GetMonsterCount() == 0,
+                "The wipe clears Zirconia and the revived Fiend while A Bao is absent");
+            f.Duel.Phase = DuelPhase.End;
+            f.AI.OnNewPhase();
+            f.Pay(shadow, CardLocation.MonsterZone);
+            f.Bot.MonsterZone[shadow.Sequence = 2] = shadow;
+            f.Duel.Turn++;
+            f.Duel.Player = 0;
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var menu = f.Duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+            menu.SpellSetableCards.Add(f.Hand(C.InfiniteImpermanence));
+            Check(f.AI.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                "Enter battle on turn six after A Bao returns, even drawing only a trap");
+            f.Duel.Phase = DuelPhase.BattleStep;
+            f.AI.OnNewPhase();
+            var battle = f.Duel.BattlePhase;
+            battle.CanMainPhaseTwo = true;
+            shadow.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 0;
+            battle.AttackableCards.Add(shadow);
+            var attack = f.AI.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0 &&
+                shadow.Attack >= f.Enemy.LifePoints, "Take A Bao's winning attack at 550 LP");
+        }
+    }
+
     private static void ShadowDestroy()
     {
         var f = new Fixture();
@@ -3612,7 +3728,7 @@ internal static class GemKnightChecks
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
-            ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ShadowDestroy
+            ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ShadowEscape, ShadowDestroy
         })
         {
             try { test(); }
