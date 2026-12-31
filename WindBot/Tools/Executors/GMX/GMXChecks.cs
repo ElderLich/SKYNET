@@ -5165,7 +5165,8 @@ internal static class GMXChecks
     {
         Live, Reordered, Exact, ThreatLeaves, HandOnly, OneTarget, Spent, Called, SkillDrain, NoAttacker,
         Defence, Nonlethal, Matched, NoReport, ReportSpent, SearchUnused, FusionUnused, PartnerUnused, Main2, Later,
-        Negated, Disabled, NotSolving, WrongEffect, PriorTurn, NoKnight, NegatedChairman, ReportGone, LostTarget
+        Negated, Disabled, NotSolving, WrongEffect, PriorTurn, NoKnight, NegatedChairman, ReportGone, LostTarget,
+        FromHand, HandReverse, NoSpare, HandMissing, ShortGrave, HandSpent, HandCalled, HandOnlyNoSelande, HandExact, HandValley
     }
 
     private static void ChairmanAfterPartner(ChairmanRevival window)
@@ -5203,7 +5204,13 @@ internal static class GMXChecks
         f.Add(C.Dig, L.Grave);
         var applied = f.Add(C.Applied, L.SpellZone, 2);
         f.Resolve(applied);
-        var chairman = f.Add(C.Chairman, L.Grave);
+        bool fromHand = window == ChairmanRevival.FromHand || window == ChairmanRevival.HandReverse ||
+            window == ChairmanRevival.NoSpare || window == ChairmanRevival.HandMissing ||
+            window == ChairmanRevival.ShortGrave || window == ChairmanRevival.HandSpent ||
+            window == ChairmanRevival.HandCalled || window == ChairmanRevival.HandOnlyNoSelande ||
+            window == ChairmanRevival.HandExact || window == ChairmanRevival.HandValley;
+        var sent = f.Add(!fromHand ? C.Chairman : window == ChairmanRevival.HandOnlyNoSelande ? C.Squad : C.Selande, L.Grave);
+        var chairman = fromHand ? hand : sent;
         var paid = f.Add(C.Misc, L.Grave);
         var allos = f.Add(C.Allos, L.MonsterZone, 2);
         f.End();
@@ -5221,7 +5228,7 @@ internal static class GMXChecks
         if (window != ChairmanRevival.SearchUnused)
         {
             f.Resolve(daneen);
-            f.Add(C.Partner, L.Hand);
+            if (window != ChairmanRevival.NoSpare) f.Add(C.Partner, L.Hand);
             f.End();
         }
         if (window != ChairmanRevival.FusionUnused) f.Resolve(daneen, 1);
@@ -5248,7 +5255,14 @@ internal static class GMXChecks
             f.Move(misc, L.Deck);
             if (window == ChairmanRevival.OneTarget) f.Move(squad, L.Deck);
         }
-        if (window == ChairmanRevival.Spent)
+        if (window == ChairmanRevival.ShortGrave || window == ChairmanRevival.HandExact)
+        {
+            f.Move(misc, L.Deck);
+            f.Move(squad, L.Deck);
+            f.Move(applied, L.Removed);
+            if (window == ChairmanRevival.ShortGrave) f.Move(sent, L.Removed);
+        }
+        if (window == ChairmanRevival.Spent || window == ChairmanRevival.HandSpent)
         {
             var previous = f.Add(C.Chairman, L.MonsterZone, 3);
             f.Resolve(previous, 1);
@@ -5256,7 +5270,7 @@ internal static class GMXChecks
             f.End();
             f.Move(previous, L.Deck);
         }
-        if (window == ChairmanRevival.Called)
+        if (window == ChairmanRevival.Called || window == ChairmanRevival.HandCalled)
         {
             var previous = f.Add(C.Chairman, L.Grave);
             var called = f.Enemy(0, C.CalledByTheGrave, L.SpellZone);
@@ -5266,6 +5280,7 @@ internal static class GMXChecks
             f.End();
             f.Move(called, L.Grave);
         }
+        if (window == ChairmanRevival.HandValley) f.Enemy(5, 47355498, L.SpellZone);
         if (window == ChairmanRevival.SkillDrain) f.Enemy(3, 82732705, L.SpellZone);
         if (window == ChairmanRevival.Main2) f.Duel.Phase = DuelPhase.Main2;
         if (window != ChairmanRevival.PartnerUnused) f.Resolve(partner);
@@ -5276,22 +5291,26 @@ internal static class GMXChecks
         if (window == ChairmanRevival.NotSolving) f.Link(partner, 1);
         else f.Resolve(partner, window == ChairmanRevival.WrongEffect ? 0 : 1);
         if (window == ChairmanRevival.Negated) f.Duel.NegatedChainIndexList.Add(1);
-        var choices = new[] { hand, daneen, squad, misc, chairman, paid, selande }
-            .Where(c => c.Location != L.Deck && (c != chairman || window != ChairmanRevival.HandOnly)).ToArray();
-        if (window == ChairmanRevival.Reordered) Array.Reverse(choices);
+        var choices = new[] { hand, daneen, squad, misc, sent, paid, selande }
+            .Concat(f.Duel.Fields[0].Banished.Where(c => c.IsCode(C.Chairman)))
+            .Where(c => c.Location != L.Deck && (c != chairman || window != ChairmanRevival.HandOnly) &&
+                (c != hand || window != ChairmanRevival.HandMissing) &&
+                (window != ChairmanRevival.HandValley || c.Location != L.Grave)).ToArray();
+        if (window == ChairmanRevival.Reordered || window == ChairmanRevival.HandReverse) Array.Reverse(choices);
         bool revive = window == ChairmanRevival.Live || window == ChairmanRevival.Reordered ||
             window == ChairmanRevival.Exact || window == ChairmanRevival.ThreatLeaves ||
             window == ChairmanRevival.PriorTurn || window == ChairmanRevival.NoKnight ||
             window == ChairmanRevival.NegatedChairman || window == ChairmanRevival.ReportGone ||
-            window == ChairmanRevival.LostTarget;
+            window == ChairmanRevival.LostTarget || window == ChairmanRevival.FromHand ||
+            window == ChairmanRevival.HandReverse || window == ChairmanRevival.HandExact;
         if (window == ChairmanRevival.NotSolving)
         {
             Check(f.AI.Executor.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false) == null,
                 "Partner does not own another selection while the chain is still forming");
             return;
         }
-        Check(f.Pick(HintMsg.SpSummon, choices) == (revive ? chairman : daneen),
-            "Partner revives the Graveyard Chairman over spent Daneen only for a live removal, window " + window);
+        Check(f.Pick(HintMsg.SpSummon, choices) == (revive ? chairman : window == ChairmanRevival.HandValley ? selande : daneen),
+            "Partner chooses the offered Chairman over spent Daneen only for a live removal, window " + window);
         if (!revive) return;
 
         // Isolate the follow-up from the revival assertion on older executors.
@@ -5301,13 +5320,14 @@ internal static class GMXChecks
         f.End();
         Check(f.AI.OnSelectEffectYn(chairman, f.Desc(chairman, 1)),
             "Use the revived Chairman's on-summon effect, window " + window);
-        var recycle = new[] { misc, applied, squad, daneen }.Where(c => c.Location == L.Grave).ToArray();
-        if (window == ChairmanRevival.Reordered) Array.Reverse(recycle);
+        var recycle = new[] { misc, applied, squad, daneen, sent }.Where(c => c.Location == L.Grave).ToArray();
+        if (window == ChairmanRevival.Reordered || window == ChairmanRevival.HandReverse) Array.Reverse(recycle);
         var pair = f.AI.OnSelectCard(recycle, 2, 2, HintMsg.ToDeck, false);
-        Check(pair.Contains(squad) && pair.Contains(daneen),
-            "Recycle spent Squad and Daneen after Chairman leaves the Graveyard, window " + window);
+        Check(pair.Count == 2 && pair.Distinct().Count() == 2 && pair.All(c => recycle.Contains(c)) &&
+            (fromHand ? pair.All(c => c == squad || c == daneen || c == sent) : pair.Contains(squad) && pair.Contains(daneen)),
+            "Recycle two spent monsters after Chairman enters the field, window " + window);
         f.Link(chairman, 1);
-        f.Target(squad, daneen);
+        f.Target(pair.ToArray());
         if (window == ChairmanRevival.ThreatLeaves) f.Move(threat, L.Grave);
         f.Duel.SolvingChainIndex = 1;
         if (window == ChairmanRevival.NegatedChairman)
@@ -5319,8 +5339,7 @@ internal static class GMXChecks
         }
         else
         {
-            f.Move(squad, L.Deck);
-            f.Move(daneen, L.Deck);
+            foreach (var material in pair) f.Move(material, L.Deck);
             var attackers = new[] { smaller, threat }.Where(c => c.Location == L.MonsterZone).ToArray();
             if (window == ChairmanRevival.Reordered) Array.Reverse(attackers);
             Check(f.AI.OnSelectYesNo(f.Desc(chairman, 2)) &&

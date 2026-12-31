@@ -745,9 +745,16 @@ namespace WindBot.Game.AI.Decks
                 DefaultCheckWhetherCardIsNegated(chairman) || DefaultCheckWhetherNumber41IsActive() ||
                 Enemy.HasInSpellZone(_CardId.SkillDrain, true, true))
                 return false;
-            // Do not count the copy leaving the Graveyard among its two targets.
-            if (!Bot.Graveyard.Contains(chairman) ||
-                Bot.Graveyard.Count(c => c != chairman && CanRecycle(c)) < 2) return false;
+            // Applied may have sent Selande instead. Use the offered hand
+            // option only with a spare Partner and no Chairman in the Graveyard.
+            if (chairman.Location == CardLocation.Hand)
+            {
+                if (!Bot.Hand.Contains(chairman) || Grave(CardId.Chairman) ||
+                    !Grave(CardId.Selande) || !Hand(CardId.Partner) ||
+                    Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)) return false;
+            }
+            else if (!Bot.Graveyard.Contains(chairman)) return false;
+            if (Bot.Graveyard.Count(c => c != chairman && CanRecycle(c)) < 2) return false;
             int best = Bot.GetFaceupMonsters().Max(c => c.Attack);
             return Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack >= Bot.LifePoints &&
                 c.Attack > best && !PendingRemoval(c));
@@ -2007,7 +2014,8 @@ namespace WindBot.Game.AI.Decks
                 if (Field(CardId.Evolved) && !Field(CardId.Selande) && !Field(CardId.Sheep) && Grave(CardId.Daneen))
                 {
                     var spent = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Grave).ToList();
-                    var chairman = spent.FirstOrDefault(c => c.IsCode(CardId.Chairman));
+                    var chairman = spent.FirstOrDefault(c => c.IsCode(CardId.Chairman)) ??
+                        cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.IsCode(CardId.Chairman));
                     if (min == 1 && max == 1 && chairman != null && CanReviveChairman(chairman))
                         return new[] { chairman };
                     var revived = Prefer(spent, min, max, CardId.Daneen);
