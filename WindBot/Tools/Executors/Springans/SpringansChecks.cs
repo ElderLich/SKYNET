@@ -384,6 +384,101 @@ internal static class SpringansChecks
         Check(offer(32768) == -1 && !ai.HaveSelectedCards(), "Keep Tally through Watch resolution, " + scenario);
     }
 
+    private static void BootyAfterVeiler(string scenario)
+    {
+        bool last = scenario == "last" || scenario == "spare";
+        bool used = scenario == "negated" || scenario == "reset";
+        var hand = new[] { Id.Booty, Id.Brothers, Id.Tally, Id.Captain }.ToList();
+        if (last || used) hand.Add(last ? Id.Tally : Id.Booty);
+        Start(2, hand.ToArray());
+        if (last) LeaveHand(Id.Tally, CardLocation.Grave);
+        if (scenario == "last")
+        {
+            LeaveHand(Id.Brothers, CardLocation.Grave);
+            LeaveHand(Id.Captain, CardLocation.Grave);
+        }
+        if (used)
+        {
+            ClientCard first = LeaveHand(Id.Booty, CardLocation.SpellZone, 1);
+            BeginLink(first, Id.Booty * 16 + 1);
+            duel.RemoveCard(CardLocation.SpellZone, first, 0, 1);
+            duel.AddCard(CardLocation.Grave, first, 0, bot.Graveyard.Count, first.Position, first.Id);
+            duel.NegatedChainIndexList.Add(1);
+            FinishChain();
+            if (scenario == "reset")
+            {
+                duel.Turn = 4;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+        }
+        if (scenario == "empty" || scenario == "grave")
+            bot.SetInitialDeck(new[] { NamedCard.Get(Id.SpringKitt), NamedCard.Get(Id.Tally) });
+        if (scenario == "grave") duel.AddCard(CardLocation.Grave, Id.Golgonda, 0, 0, (int)CardPosition.FaceUpAttack);
+        if (scenario == "Macro") duel.AddCard(CardLocation.SpellZone, 30241314, 1, 0, (int)CardPosition.FaceUpAttack);
+        ClientCard fraktall = Body(Id.Fraktall, 3);
+        typeof(ClientCard).GetProperty("Disabled").SetValue(fraktall, 1, null);
+        duel.AddCard(CardLocation.Grave, Id.Kitt, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.Removed, Id.Nervall, 0, 0, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.Removed, Id.Fraktall, 0, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.Grave, 97268402, 1, 0, (int)CardPosition.FaceUpAttack);
+        Opponent(42097666, 2);
+        ClientCard tally = bot.Hand.Single(c => c.Id == Id.Tally);
+        Func<int> offer = () => ai.OnSelectChain(new[] { tally }, new[] { Id.Tally * 16 }, new[] { false }, 32768);
+        bool save = scenario != "negated" && scenario != "Macro" && scenario != "empty" && scenario != "last";
+        if (scenario != "placed")
+        {
+            Check(offer() == (save ? -1 : 0) && !ai.HaveSelectedCards(), "Tally before Booty placement, " + scenario);
+            if (!save) return;
+        }
+        if (scenario == "stock" || scenario == "reversed")
+        {
+            MainPhase place = Menu();
+            if (scenario == "stock") OfferHandEffect(place, Id.Tally, Id.Tally * 16);
+            OfferHandEffect(place, Id.Booty);
+            if (scenario == "reversed") OfferHandEffect(place, Id.Tally, Id.Tally * 16);
+            MainPhaseAction move = ai.OnSelectIdleCmd(place);
+            Check(move.Action == Action.Activate && place.ActivableCards[move.Index].Id == Id.Booty,
+                "Place Booty before Tally, " + scenario);
+        }
+        ClientCard booty = LeaveHand(Id.Booty, CardLocation.SpellZone, 2);
+        BeginLink(booty);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (scenario == "lock") ResolveSetup(booty, 0);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(booty, 1, null);
+        if (scenario == "removed")
+        {
+            duel.RemoveCard(CardLocation.SpellZone, booty, 0, 2);
+            duel.AddCard(CardLocation.Grave, booty, 0, bot.Graveyard.Count, booty.Position, booty.Id);
+        }
+        bool live = scenario != "removed" && scenario != "disabled";
+        Check(offer() == (live ? -1 : 0) && !ai.HaveSelectedCards(), "Tally before Booty ignition, " + scenario);
+        if (!live || last) return;
+        MainPhase ignite = Menu();
+        if (scenario == "reversed") OfferEffect(ignite, booty, Id.Booty * 16 + 1);
+        OfferHandEffect(ignite, Id.Tally, Id.Tally * 16);
+        if (scenario == "missing")
+        {
+            MainPhaseAction move = ai.OnSelectIdleCmd(ignite);
+            Check(move.Action == Action.Activate && ignite.ActivableCards[move.Index] == tally,
+                "Use the offered Tally when face-up Booty lacks an ignition prompt");
+            return;
+        }
+        if (scenario != "reversed") OfferEffect(ignite, booty, Id.Booty * 16 + 1);
+        MainPhaseAction action = ai.OnSelectIdleCmd(ignite);
+        Check(action.Action == Action.Activate && ignite.ActivableCards[action.Index] == booty,
+            "Ignite the placed Booty before Tally, " + scenario);
+        BeginLink(booty, Id.Booty * 16 + 1);
+        duel.RemoveCard(CardLocation.SpellZone, booty, 0, 2);
+        duel.AddCard(CardLocation.Grave, booty, 0, bot.Graveyard.Count, booty.Position, booty.Id);
+        duel.SolvingChainIndex = 1;
+        ClientCard field = scenario == "grave" ? bot.Graveyard.Single(c => c.Id == Id.Golgonda) : DeckCard(Id.Golgonda);
+        Check(ai.OnSelectCard(new[] { field }, 1, 1, HintMsg.ToField, false).Single() == field
+            && !ai.HaveSelectedCards(), "Use the offered field after Booty paid its cost, " + scenario);
+    }
+
     private static void GolgondaDiscard(bool spare)
     {
         Start(1, Id.Golgonda, Id.Tally, spare ? Id.AshBlossomJoyousSpring : Id.Tally);
@@ -3621,6 +3716,9 @@ internal static class SpringansChecks
             "grave lock", "last", "last with spare", "reset", "Watch", "Watch with Booty", "Watch empty",
             "Watch last", "Watch spent", "Watch reset", "Watch Ash" })
             TallyAfterVeiler(scenario);
+        foreach (string scenario in new[] { "stock", "placed", "reversed", "last", "spare", "grave", "empty",
+            "Macro", "removed", "disabled", "lock", "negated", "reset", "missing" })
+            BootyAfterVeiler(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }

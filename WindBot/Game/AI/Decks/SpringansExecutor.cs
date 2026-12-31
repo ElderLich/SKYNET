@@ -116,7 +116,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> hosts = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> spentDragonEffects = new HashSet<ClientCard>();
         private readonly HashSet<int> spent = new HashSet<int>();
-        private bool normalUsed, fieldUsed, bearLock, hammerLock, bearUsed, springUsed;
+        private bool normalUsed, fieldUsed, bootyFieldUsed, bearLock, hammerLock, bearUsed, springUsed;
         private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed, enemyUltimateSpiritUsed;
         private bool enemyQixingMonsterUsed, enemyQixingSpellUsed;
         private int summons;
@@ -972,7 +972,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
-            normalUsed = fieldUsed = bearLock = hammerLock = bearUsed = springUsed = payingTally = false;
+            normalUsed = fieldUsed = bootyFieldUsed = bearLock = hammerLock = bearUsed = springUsed = payingTally = false;
             enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = enemyUltimateSpiritUsed = false;
             enemyQixingMonsterUsed = enemyQixingSpellUsed = false;
             summons = 0;
@@ -1108,6 +1108,10 @@ namespace WindBot.Game.AI.Decks
             foreach (ChainInfo link in Duel.CurrentChainInfo)
             {
                 int id = link.ActivateId;
+                // Placing Booty and locking a monster do not spend the
+                // ignition. Count that attempt even if it was negated.
+                if (link.ActivatePlayer == 0 && id == CardId.Booty && link.ActivateLocation == CardLocation.SpellZone
+                    && link.ActivateDescription == Util.GetStringId(id, 1)) bootyFieldUsed = true;
                 if (link.ActivatePlayer == 0 && CanAttach(id)
                     && link.ActivateDescription == Util.GetStringId(id, id == CardId.Captain ? 0 : 1)) spent.Add(id);
                 if (link.ActivatePlayer == 1 && id == CardId.UltimateSpirit && link.ActivateLocation == CardLocation.MonsterZone
@@ -1961,23 +1965,41 @@ namespace WindBot.Game.AI.Decks
                 && DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Tally, CardId.Regulus, CardId.SpringKitt);
         }
 
-        private bool SaveTallyAfterFraktall()
+        private bool SaveTallyAfterFraktall(MainPhase menu = null)
         {
             // A quick-play window can open after Fraktall paid and was
             // negated, before the next idle menu offers the Field Spell.
             // Keep Tally's shared use for Champion and its materials.
-            if (CurrentTiming == -1 || Card.Location != CardLocation.Hand || Bot.SpellZone[5] != null
+            if (menu == null && CurrentTiming == -1 || Card.Location != CardLocation.Hand || Bot.SpellZone[5] != null
                 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
                 || bearLock || hammerLock || GraveLocked() || Bot.GetMonsterCount() != 1
                 || !Bot.HasInExtra(CardId.Champion) || !Bot.HasInDeck(CardId.SpringKitt)) return false;
             ClientCard fraktall = Body(CardId.Fraktall);
             if (fraktall == null || !fraktall.IsDisabled()) return false;
-            // Watch can find the field. Exclude the starter itself when
-            // checking for a spare discard alongside the last Tally.
+            // The starter itself cannot pay Golgonda's discard alongside
+            // the last Tally. Booty also has to reach the GY as its cost.
             bool replacement = Bot.HasInDeck(CardId.Tally);
-            return Bot.Hand.Any(c => (c.IsCode(CardId.Golgonda) || c.IsCode(CardId.Watch) && !spent.Contains(CardId.Watch))
-                && OpensGolgonda(c) && !DefaultSpellWillBeNegated(c)
-                && (replacement || Bot.Hand.Any(cost => cost != c && cost != Card && SpringCost.Contains(cost.Id))));
+            Func<ClientCard, bool> payable = c => OpensGolgonda(c) && !DefaultSpellWillBeNegated(c)
+                && (replacement || Bot.Hand.Any(cost => cost != c && cost != Card && SpringCost.Contains(cost.Id)));
+            if (menu == null && Bot.Hand.Any(c => (c.IsCode(CardId.Golgonda) || c.IsCode(CardId.Watch) && !spent.Contains(CardId.Watch))
+                && payable(c))) return true;
+            if (bootyFieldUsed || DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)) return false;
+            // The planner models the hand activation, but not a second
+            // menu for an already placed Booty. Wait only for its actual ignition.
+            if (menu != null)
+            {
+                for (int i = 0; i < menu.ActivableCards.Count; i++)
+                {
+                    ClientCard c = menu.ActivableCards[i];
+                    if (c.Controller == 0 && c.IsCode(CardId.Booty) && menu.ActivableDescs[i] == Util.GetStringId(CardId.Booty, 1)
+                        && c.Location == CardLocation.SpellZone && c.IsFaceup() && !Hand(CardId.Golgonda)
+                        && !DefaultCheckWhetherSpellActivateWillBeNegated(c) && payable(c)) return true;
+                }
+                return false;
+            }
+            return Bot.Hand.Any(c => c.IsCode(CardId.Booty) && payable(c))
+                || Bot.SpellZone.Take(5).Any(c => c != null && c.IsFaceup() && c.IsCode(CardId.Booty)
+                    && !DefaultCheckWhetherSpellActivateWillBeNegated(c) && payable(c));
         }
 
         private bool TallyEffect()
@@ -1989,7 +2011,8 @@ namespace WindBot.Game.AI.Decks
             if (!DefaultCheckWhetherBotCanSearch() || Duel.GetCurrentChainCard() != null
                 || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
             if (Card.Location == CardLocation.Hand && !Committed() && CurrentTiming == -1
-                && Duel.MainPhase != null && Duel.Player == 0 && Bot.DeckTrackingActive) return Planned(false);
+                && Duel.MainPhase != null && Duel.Player == 0 && Bot.DeckTrackingActive)
+                return !SaveTallyAfterFraktall(Duel.MainPhase) && Planned(false);
             ClientCard champion = Body(CardId.Champion);
             if (champion != null) return !ShortSetup() && champion.OverlayCount > 0 && !Field(CardId.GungHo);
             if (Duel.Player != 0 || Field(CardId.Merrymaker) || Field(CardId.Drident)) return false;
