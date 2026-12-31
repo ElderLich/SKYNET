@@ -3514,6 +3514,55 @@ internal static class YummyChecks
         }
     }
 
+    private static void SurpriseAtBattleStart()
+    {
+        const int MoYe = 20001443, Longyuan = 93490856;
+        foreach (string state in new[] { "hand", "grave", "other starter", "one short", "defender",
+            "our monster", "Main End", "attack", "spent", "no starter", "Necrovalley" })
+        {
+            Start();
+            duel.Player = 1;
+            duel.Turn = 3;
+            duel.Phase = state == "Main End" ? DuelPhase.Main1 : DuelPhase.BattleStart;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.LifePoints = state == "one short" ? 2901 : 2900;
+            var enemy = duel.Fields[1];
+            enemy.MonsterZone[0] = Card(MoYe, CardLocation.MonsterZone, 1);
+            var second = enemy.MonsterZone[1] = Card(Longyuan, CardLocation.MonsterZone, 1);
+            second.Sequence = 1;
+            if (state == "defender")
+                second.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "our monster")
+                bot.MonsterZone[0] = Card(Marshmao, CardLocation.MonsterZone);
+            if (state == "Necrovalley")
+                enemy.SpellZone[5] = Card(47355498, CardLocation.SpellZone, 1);
+            var spell = bot.SpellZone[0] = Card(Surprise, CardLocation.SpellZone);
+            spell.Position = (int)CardPosition.FaceDownDefence;
+            int id = state == "other starter" ? Cupsy : Marshmao;
+            if (state == "grave" || state == "Necrovalley")
+                bot.Graveyard.Add(Card(id, CardLocation.Grave));
+            else if (state != "no starter")
+                bot.Hand.Add(Card(id, CardLocation.Hand));
+            // An alternative field-spell recovery keeps the prompt legal
+            // even if the revival was spent or there is no available starter.
+            if (state == "no starter" || state == "spent" || state == "Necrovalley")
+                bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+            if (state == "spent")
+                typeof(YummyExecutor).GetField("_surpriseRevived",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .SetValue(ai.Executor, true);
+            int timing = state == "Main End" ? 4 : state == "attack" ? 4096 : 8;
+            int choice = ai.OnSelectChain(new[] { spell }, new[] { Surprise * 16 }, new[] { false }, timing);
+            bool defend = state == "hand" || state == "grave" || state == "other starter";
+            Check(choice == (defend ? 0 : -1) && PlannerCounter("_surpriseOption") == (defend ? 2 : 0)
+                && !ai.HaveSelectedCards(), "Surprise before visible lethal at Battle Start in " + state);
+            if (defend)
+                Check(ai.Executor.OnSelectPosition(id, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence })
+                    == CardPosition.FaceUpDefence, "use the offered defense position in " + state);
+        }
+    }
+
     private static void LollipoRevivalResponses()
     {
         const int Belle = 73642296, Called = 24224830, Lollipo = 4215180, Necrovalley = 47355498;
@@ -4737,6 +4786,7 @@ internal static class YummyChecks
             WayAgainstGhostOgre();
             MaterialAgainstGhostOgre();
             LollipoWayForBattle();
+            SurpriseAtBattleStart();
             LollipoRevivalResponses();
             CupsyAtResolution();
             CupsyDrawUnderSearchLock();

@@ -2554,6 +2554,17 @@ namespace WindBot.Game.AI.Decks
             }
             if (_surpriseRevived || Bot.GetMonstersInMainZone().Count >= 5)
                 return false;
+            // At Battle Start the incoming attacks are still unspent. Put a
+            // starter in defense before the opponent can deal lethal damage.
+            if (Duel.Player == 1 && Duel.Phase == DuelPhase.BattleStart && CurrentTiming == 8
+                && Duel.CurrentChain.Count == 0 && Bot.GetMonsterCount() == 0 && !SpecialSummonsBlocked()
+                && (Bot.HasInHand(Starters) || (Bot.HasInGraveyard(Starters)
+                    && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true)))
+                && Enemy.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => c.GetAttackPower()) >= Bot.LifePoints)
+            {
+                _surpriseOption = 2;
+                return true;
+            }
             if (Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && Duel.CurrentChain.Count == 0
                 && Body(Ways) == null && !Field(CardId.Elf) && Bot.HasInGraveyard(Ways) && Bot.HasInGraveyard(Starters))
             {
