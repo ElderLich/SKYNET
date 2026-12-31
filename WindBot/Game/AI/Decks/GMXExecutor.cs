@@ -1272,12 +1272,46 @@ namespace WindBot.Game.AI.Decks
                 Bot.Graveyard.Count(other => other != c && CanRecycle(other)) >= 2);
         }
 
+        private bool DefendAfterFullmetal()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main2 && fullmetalSpent && allosBattleUsed &&
+                appliedActivated && partnerActivated && Bot.LifePoints > 0 && Bot.LifePoints <= 2000 &&
+                Enemy.GetMonsterCount() == 2 && Enemy.GetFaceupMonsters().Any(ShieldedFullmetal) &&
+                Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.Allos) && c.IsAttack()) == 2;
+        }
+
+        private bool CoverPartnerWithReport()
+        {
+            // Partner would take lethal damage. Replacing it and the weaker
+            // ALLOS with a fresh ALLOS leaves both visible attacks survivable.
+            if (!DefendAfterFullmetal() || Bot.GetMonsterCount() != 3 || !Bot.HasInExtra(CardId.Allos)) return false;
+            var partner = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Partner) && c.IsAttack());
+            var allos = Bot.GetFaceupMonsters().Where(c => c.IsCode(CardId.Allos)).OrderBy(c => c.Attack).ToList();
+            var attacks = Enemy.GetFaceupMonsters().Where(c => c.IsAttack()).OrderByDescending(c => c.Attack).ToList();
+            return partner != null && attacks.Count == 2 && ShieldedFullmetal(attacks[0]) &&
+                allos[0].Attack == allos[0].Data.Attack && allos[1].Attack > allos[0].Attack &&
+                attacks[1].Attack - partner.Attack >= Bot.LifePoints && attacks[1].Attack <= allos[0].Attack &&
+                attacks[0].Attack - allos[0].Attack < Bot.LifePoints;
+        }
+
         private bool AllosEffect()
         {
             if (!Ready()) return false;
             if (ActivateDescription == Util.GetStringId(CardId.Allos, 2) ||
                 (AI.SelectingEffectYn && ActivateDescription != Util.GetStringId(CardId.Allos, 1)))
-                return Bot.BattlingMonster != Card || !Card.IsAttack() || !CanAttackOver(Enemy.BattlingMonster, Card.Attack);
+            {
+                // Fullmetal can negate in the Damage Step even when its
+                // partner attacks. Take a survivable hit or trade instead of
+                // offering a lethal burn based on ALLOS's original ATK.
+                var attacker = Enemy.BattlingMonster;
+                if (Duel.Player == 1 && Bot.BattlingMonster == Card && Card.IsAttack() && !fullmetalSpent &&
+                    attacker != null && attacker.Attack - Card.Attack < Bot.LifePoints &&
+                    Bot.LifePoints <= Card.Data.Attack && Enemy.GetFaceupMonsters().Any(c =>
+                        c.IsCode(CardId.Fullmetal) && !DefaultCheckWhetherCardIsNegated(c))) return false;
+                return Bot.BattlingMonster != Card || !Card.IsAttack() || !CanAttackOver(attacker, Card.Attack);
+            }
+            if (reportActivated && Bot.GetMonsterCount() == 2 && DefendAfterFullmetal() &&
+                (!Grave(CardId.Allos) || Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true))) return false;
             if (!Util.IsTurn1OrMain2() && !Grave(CardId.Evolved) && !CanRebuildWithDaneen() &&
                 RaptorForRecovery(Bot.Banished) == null &&
                 !(IdleMain() && ActivateDescription == Util.GetStringId(CardId.Allos, 1) &&
@@ -1298,6 +1332,14 @@ namespace WindBot.Game.AI.Decks
             {
                 var chairman = ChairmanForChixiao(cards);
                 if (chairman != null) return new[] { chairman };
+            }
+            // The new Fusion has not attacked. Revive its spent material,
+            // not a smaller monster that would give up lethal battle damage.
+            if (min == 1 && max == 1 && reportActivated && Bot.GetMonsterCount() == 2 && DefendAfterFullmetal())
+            {
+                var spent = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                    c.IsCode(CardId.Allos) && Bot.Graveyard.Contains(c));
+                if (spent != null) return new[] { spent };
             }
             if (min <= 1 && max == 1 && CanRebuildWithDaneen())
             {
@@ -1345,6 +1387,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave) return DefaultCheckWhetherBotCanSearch();
+            if (Card.Location == CardLocation.SpellZone && Card.IsFacedown() && !reportActivated && IdleMain() &&
+                !DefaultCheckWhetherSpellActivateWillBeNegated(Card) && CoverPartnerWithReport()) return true;
             if (DefaultOnBecomeTarget()) return true;
             if (miscBanishUsed && raptorSearchUsed && Bot.GetMonsterCount() == 2 && Hand(CardId.Misc) &&
                 Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Raptor) && c.IsAttack() && !c.Attacked &&
@@ -2180,6 +2224,10 @@ namespace WindBot.Game.AI.Decks
                 card.Location == CardLocation.Hand && card.IsCode(CardId.Partner, CardId.Chairman))
                 cost = card.IsCode(CardId.Partner) ? 1 : 2;
             else if (finishWithSecondAllos && field && card.IsCode(CardId.Squad)) cost = 3;
+            else if (source == CardId.Report && fusionId == CardId.Allos &&
+                fusionLink.ActivateLocation == CardLocation.SpellZone && CoverPartnerWithReport())
+                cost = field && (card.IsCode(CardId.Partner) ||
+                    card.IsCode(CardId.Allos) && card.Attack == card.Data.Attack) ? 0 : 30;
             else if (source == CardId.Report && fusionId == CardId.Allos && finishingReport != null &&
                 fusionLink.RelatedCard == finishingReport && (partnerActivated
                     ? field && card.IsCode(CardId.Selande) && card.IsDefense() ||

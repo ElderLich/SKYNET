@@ -5352,6 +5352,181 @@ internal static class GMXChecks
             "Clear the opposing monsters after paying for Report, window " + window);
     }
 
+    private enum MetalCover
+    {
+        Live, Reverse, LastPoint, FirstPoint, TooLow, SafePartner, NoOffer, NoExtra, NoBoost,
+        NoEquip, Unspent, NoBattleEffect, NoApplied, OtherTurn, NoRevival, Stopped
+    }
+
+    private static void CoverAfterFullmetal(MetalCover window)
+    {
+        // #489 L173. Both Reports were set on turn 2. Every attacker
+        // has attacked, so neither existing ALLOS can pay for a revival.
+        var f = new Fixture(4);
+        var dragon = f.Enemy(1, C.Fullmetal);
+        f.Enemy(0, 74892653);
+        if (window != MetalCover.NoEquip)
+        {
+            f.Enemy(4, C.MaxMetalmorph, L.SpellZone).SetEquipTarget(dragon);
+            f.Observe(dragon, attack: 3800);
+        }
+        var daneen = f.Add(C.Daneen);
+        if (window != MetalCover.Unspent)
+        {
+            f.Link(daneen);
+            f.Resolve(dragon, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+        f.Move(daneen, L.Grave);
+        var boosted = f.Add(C.Allos, L.MonsterZone, 2);
+        if (window != MetalCover.NoBoost) f.Observe(boosted, attack: 3400);
+        var partner = f.Add(C.Partner, L.Hand);
+        f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 1);
+        f.End();
+        var applied = f.Add(C.Applied, L.SpellZone);
+        if (window != MetalCover.NoApplied)
+        {
+            f.Resolve(applied);
+            f.End();
+        }
+        f.Move(applied, L.Grave);
+        var weak = f.Add(C.Allos, L.MonsterZone, 3);
+        if (window == MetalCover.NoExtra) f.Add(C.Allos, L.Removed);
+        var reports = new[] { f.Add(C.Report, L.SpellZone, 2), f.Add(C.Report, L.SpellZone, 1) };
+        foreach (var card in reports) card.Position = (int)CardPosition.FaceDownDefence;
+        f.Duel.Phase = DuelPhase.Damage;
+        f.AI.OnNewPhase();
+        if (window != MetalCover.NoBattleEffect)
+        {
+            var exposed = f.Enemy(2, C.Fullmetal);
+            f.Resolve(boosted, 2);
+            f.Move(exposed, L.Grave);
+            f.End();
+        }
+        if (window == MetalCover.OtherTurn)
+        {
+            f.Turn(5, 1);
+            f.Turn(6, 0);
+        }
+        f.Bot.LifePoints = window == MetalCover.FirstPoint ? 801 : window == MetalCover.TooLow ? 800 :
+            window == MetalCover.LastPoint ? 1500 : window == MetalCover.SafePartner ? 1501 : 1000;
+        boosted.Attacked = weak.Attacked = partner.Attacked = true;
+        f.Duel.Phase = DuelPhase.Main2;
+        f.AI.OnNewPhase();
+        bool reverse = window == MetalCover.Reverse;
+        if (reverse) Array.Reverse(reports);
+        var menu = FullmetalMenu(f, false, window == MetalCover.NoOffer ? new ClientCard[0] : reports);
+        foreach (int id in new[] { C.LittleKnight, C.Masquerena, C.Princess, C.Sheep })
+            menu.SpecialSummonableCards.Add(f.Extra(id));
+        var action = f.AI.OnSelectIdleCmd(menu);
+        bool cover = window == MetalCover.Live || reverse || window == MetalCover.FirstPoint ||
+            window == MetalCover.LastPoint || window == MetalCover.Stopped || window == MetalCover.NoRevival;
+        bool correct = cover ? action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == reports[0] :
+            action.Action == Cmd.ToEndPhase;
+        Check(correct && !f.AI.HaveSelectedCards(), "Use a set Report only to cover lethal damage, window " + window);
+        if (!cover) return;
+
+        var report = reports[0];
+        report.Position = (int)CardPosition.FaceUpAttack;
+        f.Resolve(report);
+        if (window == MetalCover.Stopped)
+        {
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+            f.Move(report, L.Grave);
+            Check(f.Bot.GetMonsterCount() == 3 && !f.AI.HaveSelectedCards() && reports[1].IsFacedown(),
+                "A stopped Report cannot spend materials or disturb its set duplicate");
+            return;
+        }
+        var fresh = f.Extra(C.Allos);
+        var fusions = new[] { f.Extra(C.Comprex), f.Extra(C.Velox), fresh };
+        if (reverse) Array.Reverse(fusions);
+        Check(f.Pick(HintMsg.SpSummon, fusions) == fresh, "Fuse into the remaining ALLOS, window " + window);
+        var materials = new[] { f.Card(C.Squad), boosted, weak, partner };
+        if (reverse) Array.Reverse(materials);
+        var a = f.Pick(HintMsg.FusionMaterial, materials);
+        var b = f.Pick(HintMsg.FusionMaterial, materials.Where(c => c != a &&
+            (a == weak || a == boosted || c == weak || c == boosted)).ToArray());
+        Check(a == weak && b == partner || b == weak && a == partner,
+            "Keep the boosted ALLOS and spend the weaker copy with Partner, window " + window);
+        f.Move(weak, L.Grave);
+        f.Move(partner, L.Grave);
+        f.Move(fresh, L.MonsterZone, 3);
+        f.End();
+        f.Move(report, L.Grave);
+        if (window == MetalCover.NoRevival) f.Move(weak, L.Extra);
+        var activate = f.Activate(fresh, 1);
+        if (window == MetalCover.NoRevival)
+        {
+            Check(!activate && !f.AI.HaveSelectedCards(), "Avoid reviving a lethal liability when ALLOS left the Graveyard");
+            return;
+        }
+        var targets = new[] { daneen, partner, weak };
+        if (reverse) Array.Reverse(targets);
+        Check(activate && f.Pick(HintMsg.SpSummon, targets) == weak,
+            "Revive the spent ALLOS ahead of the smaller monsters, window " + window);
+    }
+
+    private enum FullmetalBurn
+    {
+        Live, Exact, LethalBattle, AboveBurn, NoEquip, Disabled, Spent, Reset,
+        WarriorTie, WarriorAlone, WarriorSpent, WarriorDisabled
+    }
+
+    private static void RefuseFullmetalBurn(FullmetalBurn window)
+    {
+        var f = new Fixture(5, 1);
+        var dragon = f.Enemy(1, C.Fullmetal);
+        bool tie = window == FullmetalBurn.WarriorTie || window == FullmetalBurn.WarriorAlone ||
+            window == FullmetalBurn.WarriorSpent || window == FullmetalBurn.WarriorDisabled;
+        if (window != FullmetalBurn.NoEquip)
+        {
+            f.Enemy(4, C.MaxMetalmorph, L.SpellZone).SetEquipTarget(dragon);
+            f.Observe(dragon, disabled: window == FullmetalBurn.Disabled || window == FullmetalBurn.WarriorDisabled,
+                attack: 3800);
+        }
+        if (window == FullmetalBurn.Spent || window == FullmetalBurn.Reset || window == FullmetalBurn.WarriorSpent)
+        {
+            var report = f.Add(C.Report, L.SpellZone);
+            f.Link(report);
+            f.Resolve(dragon, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+            f.Move(report, L.Grave);
+            if (window == FullmetalBurn.Reset)
+            {
+                f.Turn(6, 0);
+                f.Turn(7, 1);
+            }
+        }
+        // Once the first ALLOS took 400 damage, Stardust Warrior could
+        // tie the other copy while the same unused negate remained live.
+        if (window == FullmetalBurn.WarriorAlone)
+        {
+            var max = f.Duel.Fields[1].SpellZone[4];
+            max.SetEquipTarget(null);
+            f.Move(max, L.Grave);
+            f.Move(dragon, L.Grave);
+        }
+        var attacker = tie ? f.Enemy(0, 74892653) : dragon;
+        var allos = f.Add(C.Allos);
+        f.Bot.LifePoints = tie ? 600 : window == FullmetalBurn.LethalBattle ? 800 :
+            window == FullmetalBurn.AboveBurn ? 3001 : window == FullmetalBurn.Exact ? 3000 : 1000;
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewPhase();
+        f.Bot.BattlingMonster = allos;
+        f.Bot.UnderAttack = true;
+        f.Duel.Fields[1].BattlingMonster = attacker;
+        f.AI.OnAttack();
+        bool refuse = window == FullmetalBurn.Live || window == FullmetalBurn.Exact || window == FullmetalBurn.Reset ||
+            window == FullmetalBurn.NoEquip || window == FullmetalBurn.WarriorTie;
+        Check(f.AI.OnSelectEffectYn(allos, f.Desc(allos, 2)) == !refuse &&
+            f.AI.OnSelectEffectYn(allos, -1) == !refuse && !f.AI.HaveSelectedCards(),
+            "Avoid a lethal Fullmetal response when battle damage is survivable, window " + window);
+    }
+
     private enum HandReportWindow
     {
         Live, Reverse, FirstPoint, LastPoint, AlreadyEnough, OneShort, NoBattle, NoSummon,
@@ -6724,6 +6899,10 @@ internal static class GMXChecks
             SquadUnderMaxxC(window);
         foreach (BlackoutWindow window in Enum.GetValues(typeof(BlackoutWindow)))
             PartnerAfterBlackout(window);
+        foreach (MetalCover window in Enum.GetValues(typeof(MetalCover)))
+            CoverAfterFullmetal(window);
+        foreach (FullmetalBurn window in Enum.GetValues(typeof(FullmetalBurn)))
+            RefuseFullmetalBurn(window);
         foreach (HandReportWindow window in Enum.GetValues(typeof(HandReportWindow)))
             HandReportFinish(window);
         foreach (EvolvedAttack window in Enum.GetValues(typeof(EvolvedAttack)))
