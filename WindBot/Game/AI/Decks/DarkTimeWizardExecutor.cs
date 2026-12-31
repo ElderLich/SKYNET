@@ -501,22 +501,33 @@ namespace WindBot.Game.AI.Decks
             return card.Location == CardLocation.Hand ? 3 : 4;
         }
 
-        private bool PantherAndFishermanCanFinish(IList<ClientCard> materials)
+        private bool PantherCanFinishBeforeContact(IList<ClientCard> materials)
         {
+            if (!_pantherReleased || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase
+                || Enemy.GetMonsterCount() != 0 || materials.Count != 2 || !materials.Any(c => c.IsCode(CardId.Panther)))
+                return false;
+            var attackers = Bot.GetMonsters();
+            if (attackers.Any(c => !c.IsFaceup() || !c.IsAttack() || c.Attacked || c.IsDisabled() || c.EquipCards.Count != 0)
+                || attackers.Sum(c => c.Attack) < Enemy.LifePoints) return false;
+
             // Fisherman stays until the End Phase. With no Yubel left, Pain
             // cannot reflect either direct attack. Use the current Dice boosts.
-            return _pantherReleased && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
-                && Bot.GetMonsterCount() == 2 && Enemy.GetMonsterCount() == 0
-                && Enemy.SpellZone.All(c => c == null || (c.IsFaceup() && c.IsCode(CardId.NightmarePain)))
-                && materials.Contains(_returningFisherman) && materials.Any(c => c.IsCode(CardId.Panther))
-                && materials.All(c => c.IsFaceup() && c.IsAttack() && !c.Attacked && !c.IsDisabled() && c.EquipCards.Count == 0)
-                && materials.Sum(c => c.Attack) >= Enemy.LifePoints;
+            if (attackers.Count == 2)
+                return materials.Contains(_returningFisherman)
+                    && Enemy.SpellZone.All(c => c == null || (c.IsFaceup() && c.IsCode(CardId.NightmarePain)));
+
+            // Keep Knight and Panther only if Exceed and Queen would fall short.
+            // Compare printed ATK only when no boost would carry over to Queen.
+            return attackers.Count == 3 && materials.Any(c => c.IsCode(CardId.Knight))
+                && Enemy.GetSpellCount() <= 1 && Enemy.SpellZone.All(c => c == null || c.IsFacedown())
+                && attackers.All(c => c.Data != null && c.Attack == c.Data.Attack)
+                && attackers.Any(c => c.IsCode(CardId.Exceed) && c.Attack + NamedCard.Get(CardId.Queen).Attack < Enemy.LifePoints);
         }
 
         private bool ContactQueen()
         {
             var choices = Bot.GetMonsters().Where(SpendForQueen).OrderBy(MaterialCost).ToList();
-            if (choices.Count < 2 || PantherAndFishermanCanFinish(choices)) return false;
+            if (choices.Count < 2 || PantherCanFinishBeforeContact(choices)) return false;
             if (Field(CardId.Panther) && Field(CardId.Knight) && Field(CardId.Rocket)
                 && choices.Count(c => c.HasType(CardType.Token)) < 2) return false;
             AI.SelectMaterials(choices, HintMsg.FusionMaterial);

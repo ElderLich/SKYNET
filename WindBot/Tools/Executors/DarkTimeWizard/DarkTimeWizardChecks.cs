@@ -5491,6 +5491,141 @@ internal sealed class DarkTimeWizardChecks
         }
     }
 
+    private enum ExceedFinish
+    {
+        Covered, Clear, JustAboveQueen, Exact, QueenExact, Short, Revived, NoRelease,
+        NoBattle, Main2, Monster, UnknownMonster, Swords, TwoSets, Defence, Attacked, Disabled, Modified
+    }
+
+    private void ExceedBeforeQueen(ExceedFinish line)
+    {
+        // S_597234881 #70 and clear48a #54. Contact spends Knight and Panther, leaving Exceed.
+        bool revived = line == ExceedFinish.Revived;
+        bool covered = line == ExceedFinish.Covered;
+        bool clear = line == ExceedFinish.Clear;
+        Enemy.LifePoints = 6750;
+        if (line == ExceedFinish.QueenExact) Enemy.LifePoints = 6000;
+        if (line == ExceedFinish.JustAboveQueen) Enemy.LifePoints = 6001;
+        if (line == ExceedFinish.Exact) Enemy.LifePoints = 7100;
+        if (line == ExceedFinish.Short) Enemy.LifePoints = 7101;
+        if (revived)
+        {
+            // S_822144178 #168. Panther released a Sheep earlier and Exceed revived it.
+            _duel.Turn = 4;
+            Bot.LifePoints = 2000;
+            Enemy.LifePoints = 3900;
+            Place(Box, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceUp;
+            Covered(Sleepy, 3);
+            Place(53813120, CardLocation.SpellZone, 2, 1).Position = (int)CardPosition.FaceUp;
+        }
+        if (covered || line == ExceedFinish.TwoSets)
+            Place(0, CardLocation.SpellZone, 2, 1).Position = (int)CardPosition.FaceDown;
+        if (line == ExceedFinish.TwoSets) Place(0, CardLocation.SpellZone, 1, 1);
+        if (line == ExceedFinish.Swords) Place(72302403, CardLocation.SpellZone, 2, 1);
+        if (line == ExceedFinish.Monster) Place(BlueEyes, CardLocation.MonsterZone, 2, 1);
+        if (line == ExceedFinish.UnknownMonster) Place(0, CardLocation.MonsterZone, 2, 1);
+
+        var boss = revived ? null : Place(Exceed, CardLocation.MonsterZone, 1);
+        var panther = Place(Panther, CardLocation.MonsterZone, revived ? 0 : 3);
+        if (!revived) NormalSummon(panther);
+        if (line != ExceedFinish.NoRelease)
+        {
+            var cost = revived ? Token(1, Sheep + 1) : Place(Wizard, CardLocation.MonsterZone, 2);
+            Chain(panther, Panther * 16);
+            if (covered || clear)
+                Check(Pick(HintMsg.Release, boss, cost) == cost, "release Wizard and retain Exceed under " + line);
+            Bot.MonsterZone[cost.Sequence] = null;
+            if (!revived)
+            {
+                cost.Location = CardLocation.Grave;
+                Bot.Graveyard.Add(cost);
+            }
+            else
+            {
+                Chain(Card(48130397, CardLocation.SpellZone, 1));
+                _duel.SolvingChainIndex = 2;
+                Bot.MonsterZone[0] = null;
+                panther.Location = CardLocation.Grave;
+                Bot.Graveyard.Add(panther);
+                _ai.OnMove(panther, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+            }
+            _duel.SolvingChainIndex = 1;
+        }
+        var knight = Place(Knight, CardLocation.MonsterZone, 2);
+        SpecialSummon(knight);
+        if (_duel.CurrentChain.Count != 0) End();
+        Chain(knight, Knight * 16 + 1);
+        End();
+        if (revived)
+        {
+            boss = Place(Exceed, CardLocation.MonsterZone, 1);
+            Chain(boss, Exceed * 16);
+            _duel.SolvingChainIndex = 1;
+            Bot.Graveyard.Remove(panther);
+            panther.Location = CardLocation.MonsterZone;
+            panther.Sequence = 3;
+            Bot.MonsterZone[3] = panther;
+            SpecialSummon(panther);
+            End();
+        }
+        if (covered || clear)
+        {
+            Covered(Dark, 2);
+            Place(Robber, CardLocation.Hand);
+            if (clear) Place(10045474, CardLocation.Hand, 1);
+            Place(Dark, CardLocation.Hand, Bot.Hand.Count);
+        }
+        if (line == ExceedFinish.Defence) knight.Position = (int)CardPosition.FaceUpDefence;
+        if (line == ExceedFinish.Attacked) boss.Attacked = true;
+        if (line == ExceedFinish.Disabled) Set(panther, "Disabled", 1);
+        if (line == ExceedFinish.Modified) Set(knight, "Attack", 2100);
+        if (line == ExceedFinish.Main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+
+        bool keep = covered || clear || line == ExceedFinish.JustAboveQueen || line == ExceedFinish.Exact;
+        int[] slots = { 1, 3, 0 };
+        for (int i = 0; i <= slots.Length; i++)
+        {
+            for (int j = 0; j < Bot.Hand.Count; j++) Bot.Hand[j].Sequence = j;
+            var main = OpeningMenu();
+            main.CanBattlePhase = line != ExceedFinish.NoBattle && line != ExceedFinish.Main2;
+            foreach (var queen in Bot.ExtraDeck.Where(c => c.IsCode(Queen)))
+            {
+                queen.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+                main.SpecialSummonableCards.Add(queen);
+            }
+            var action = _ai.OnSelectIdleCmd(main);
+            if (!keep)
+            {
+                Check(action.Action == MainPhaseAction.MainAction.SpSummon
+                    && main.SpecialSummonableCards[action.Index].IsCode(Queen) && _ai.HaveSelectedCards(),
+                    "preserve Queen contact beside Exceed under " + line);
+                if (revived || line == ExceedFinish.QueenExact)
+                    Check(Pick(HintMsg.FusionMaterial, boss, knight, panther) == knight
+                        && Pick(HintMsg.FusionMaterial, boss, panther) == panther,
+                        "keep Exceed and use Knight plus Panther for Queen under " + line);
+                return;
+            }
+            if (action.Action == MainPhaseAction.MainAction.ToBattlePhase)
+            {
+                Check(!_ai.HaveSelectedCards(), "enter Battle with all 7100 ATK and no queued materials under " + line);
+                return;
+            }
+            Check(i < slots.Length && action.Action == MainPhaseAction.MainAction.SetSpell
+                && Bot.Hand.Contains(main.SpellSetableCards[action.Index]) && !_ai.HaveSelectedCards(),
+                "keep Knight and Panther through the offered sets under " + line);
+            var set = main.SpellSetableCards[action.Index];
+            Bot.Hand.Remove(set);
+            set.Location = CardLocation.SpellZone;
+            set.Position = (int)CardPosition.FaceDown;
+            set.Sequence = slots[i];
+            Bot.SpellZone[set.Sequence] = set;
+        }
+    }
+
     private enum FishermanLine
     {
         Fresh, HandTrigger, EnemyTrigger, Removed, Negated, SpentKnight, Crossout, DrollPending,
@@ -6035,6 +6170,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().KeepPantherAndFisherman(line);
         foreach (KnightDirect line in Enum.GetValues(typeof(KnightDirect)))
             new DarkTimeWizardChecks().DirectAgainstPhantom(line);
+        foreach (ExceedFinish line in Enum.GetValues(typeof(ExceedFinish)))
+            new DarkTimeWizardChecks().ExceedBeforeQueen(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
