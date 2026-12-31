@@ -1341,6 +1341,29 @@ namespace WindBot.Game.AI.Decks
             revised[index] = late;
             if (MasteryPaymentRemains(cards, revised) && BoardAccessibleAfterDiscard(revised)) pair[index] = late;
         }
+        private void KeepMasteryForKa(IList<ClientCard> cards, List<ClientCard> pair)
+        {
+            // Search Ka before committing Guide to a visible threat. The
+            // spare Guide can pay Mastery without losing the normal summon.
+            int index = pair.FindIndex(c => c.Id == CardId.Mastery);
+            if (index < 0 || HasHand(CardId.Board) || HasHand(CardId.KaDiabound)
+                || Bot.Hand.Count(c => c.Id == CardId.Mastery) != 1
+                || Bot.GetSpells().Any(c => c.Id == CardId.Board || c.Id == CardId.Mastery)) return;
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Charity)
+                || Duel.IsCurrentSolvingChainNegated() || _normalUsed || FreeMonsters < 3
+                || DefaultCheckWhetherCardIdIsNegated(CardId.TourGuide) || DefaultSpellMustSetFirst()
+                || !DefaultCheckWhetherBotCanSearch() || !Bot.HasInDeck(CardId.KaDiabound)
+                || Used(CardId.KaDiabound, 0) || DefaultCheckWhetherCardIdIsNegated(CardId.KaDiabound)
+                || !Enemy.GetMonsters().Any(c => c.IsFaceup() && c.Id != 0 && KaTargetScore(c) > 0)) return;
+
+            ClientCard shield = cards.FirstOrDefault(c => c.Id == CardId.Shield && !pair.Contains(c));
+            if (shield == null || cards.Count(c => c.Id == CardId.TourGuide && Bot.Hand.Contains(c) && !pair.Contains(c)) < 2) return;
+            var revised = new List<ClientCard>(pair);
+            revised[index] = shield;
+            if (Bot.Hand.Any(c => !revised.Contains(c) && c.Id != CardId.Mastery && c.Id != CardId.TourGuide && !IsLetter(c))) return;
+            if (RetainedMasterySearch(revised) && DiscardBatchScore(revised) == DiscardBatchScore(pair)) pair[index] = shield;
+        }
         private ClientCard MuckrakerDiscard(IList<ClientCard> cards, ClientCard malice)
         {
             // If Muckraker takes the only Level 8, a stranded Curse can give
@@ -1403,7 +1426,11 @@ namespace WindBot.Game.AI.Decks
                     if (score < bestScore) { best = batch; bestScore = score; }
                 }
             }
-            if (best != null && count == 2 && PromptSource() == CardId.Charity) KeepMasteryForBoard(cards, best);
+            if (best != null && count == 2 && PromptSource() == CardId.Charity)
+            {
+                KeepMasteryForBoard(cards, best);
+                if (max == 2) KeepMasteryForKa(cards, best);
+            }
             if (best != null && count == 1 && best[0].Id == CardId.Malice && PromptSource() == CardId.Muckraker)
                 best[0] = MuckrakerDiscard(cards, best[0]);
             if (best != null && min == 1 && max == 1 && best[0].Id == CardId.Sentence && PromptSource() == CardId.Unicorn)

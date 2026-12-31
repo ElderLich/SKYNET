@@ -5608,6 +5608,267 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture CharityField()
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Duel.Fields[1].LifePoints = 8000;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        return f;
+    }
+
+    private static void CharityKaSearch()
+    {
+        Run("Charity preserves the sole live Ka search and a normal Guide in either offer order", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            foreach (bool interrupted in new[] { false, true })
+            {
+                var f = CharityField();
+                var removed = f.Add(Board, CardLocation.Removed);
+                var enemy = f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                var charity = f.Add(Charity, CardLocation.SpellZone);
+                var first = f.Add(Tour, CardLocation.Hand);
+                var mastery = f.Add(Mastery, CardLocation.Hand);
+                var second = f.Add(Tour, CardLocation.Hand);
+                var ruler = f.Add(Ruler, CardLocation.Hand);
+                var shield = f.Add(Shield, CardLocation.Hand);
+                var offered = new[] { first, mastery, second, ruler, shield };
+                if (reverse) Array.Reverse(offered);
+                f.Chain(charity, -1, true);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                Require(chosen.Contains(ruler) && chosen.Contains(shield) && f.Queued == 0,
+                    "Charity lost Mastery despite the spare Guide and visible target");
+                foreach (var card in chosen) f.Move(card, CardLocation.Grave);
+                f.EndChain();
+                f.Move(charity, CardLocation.Grave);
+                var next = MasteryMenu(f, mastery);
+                Require(next.Action == MainPhaseAction.MainAction.Activate && next.Index == 0,
+                    "Summoned a Guide before spending the spare");
+                f.Move(mastery, CardLocation.SpellZone);
+                mastery.Position = (int)CardPosition.FaceUpAttack;
+                f.Announce(mastery, 0);
+                var payment = f.Select(HintMsg.Discard, reverse ? new[] { second, first } : new[] { first, second });
+                f.Move(payment, CardLocation.Grave);
+                var ka = Card(Ka, CardLocation.Deck);
+                if (interrupted) f.EndChain(true);
+                else f.EndChain(resolve: link =>
+                {
+                    // Only the other copy of Board can appear in this synthetic offer.
+                    Is(f.Select(HintMsg.AddToHand, Card(Board, CardLocation.Deck), ruler, ka), ka,
+                        "Mastery missed the live Ka removal");
+                    f.Move(ka, CardLocation.Hand);
+                });
+                f.Move(mastery, CardLocation.Grave);
+                if (interrupted)
+                {
+                    Require(!f.Bot.Hand.Any(c => c.Id == Ka) && f.Bot.Graveyard.Contains(payment),
+                        "A negated search added Ka or returned its payment");
+                }
+                else
+                {
+                    var command = GuideCommand(f, true, true, ka);
+                    Require(command.Action == MainPhaseAction.MainAction.Activate && command.Index == 0,
+                        "Spent the normal summon before Ka");
+                    f.Announce(ka, 0);
+                    Is(f.Select(HintMsg.Destroy, enemy), enemy, "Ka missed the visible target");
+                    f.Target(enemy);
+                    f.EndChain(resolve: link =>
+                    {
+                        f.Move(enemy, CardLocation.Grave);
+                        f.Move(ka, CardLocation.MonsterZone);
+                    });
+                    Require(f.Activate(ka, 1), "Ka declined the offered trap search");
+                    f.EndChain(resolve: link =>
+                    {
+                        var wave = Card(Wave, CardLocation.Deck);
+                        Is(f.Select(HintMsg.AddToHand, Card(Camouflage, CardLocation.Deck), wave), wave,
+                            "Ka lost the Wave search");
+                        f.Move(wave, CardLocation.Hand);
+                    });
+                }
+                Require(f.Bot.Banished.Contains(removed) && f.Bot.Hand.Single(c => c.Id == Tour) == (payment == first ? second : first)
+                    && GuideCommand(f, true, true).Action == MainPhaseAction.MainAction.Summon && f.Queued == 0,
+                    "Lost the remaining Guide or assumed the banished Board returned");
+            }
+        });
+        Run("Charity compares live Ka access after a banish, a negated Mastery or a turn change", () =>
+        {
+            foreach (string state in new[] { "Crow", "Called", "spent", "reset", "two letters", "ordinary" })
+            {
+                var f = CharityField();
+                if (state == "Crow" || state == "Called")
+                {
+                    var lost = f.Add(Ka, CardLocation.Grave);
+                    BanishThreat(f, state == "Called" ? Called : Crow, lost);
+                    f.EndChain(resolve: link => f.Move(lost, CardLocation.Removed));
+                }
+                if (state == "spent" || state == "reset")
+                {
+                    var old = f.Add(Mastery, CardLocation.Hand);
+                    var cost = f.Add(Zorc, CardLocation.Hand);
+                    Is(ChooseActivation(f, old), old, "Could not spend the previous Mastery");
+                    f.Move(old, CardLocation.SpellZone);
+                    old.Position = (int)CardPosition.FaceUpAttack;
+                    f.Announce(old, 0);
+                    Is(f.Select(HintMsg.Discard, cost), cost, "Mastery lost its payment");
+                    f.Move(cost, CardLocation.Grave);
+                    f.EndChain(true);
+                    f.Move(old, CardLocation.Grave);
+                    if (state == "reset")
+                    {
+                        f.Duel.Turn += 2;
+                        f.AI.OnNewTurn();
+                        f.AI.OnNewPhase();
+                    }
+                }
+                f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                var offered = new[] { Tour, Mastery, Tour, Ruler, Shield }.Select(id => f.Add(id, CardLocation.Hand)).ToList();
+                if (state == "two letters")
+                {
+                    offered.Add(f.Add(LetterI, CardLocation.Hand));
+                    offered.Add(f.Add(LetterN, CardLocation.Hand));
+                }
+                f.Chain(f.Add(Charity, CardLocation.SpellZone), -1, true);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered.ToArray());
+                bool blocked = state == "Called" || state == "spent";
+                Require(chosen.Contains(offered[3]) && chosen.Contains(offered[blocked ? 1 : 4]) && f.Queued == 0,
+                    "Incorrect Ka access after " + state);
+            }
+        });
+        Run("Charity leaves the Mastery and Shield tie alone without a spare Guide and live removal", () =>
+        {
+            foreach (string state in new[] { "single Guide", "second Mastery", "set Mastery", "Board in hand",
+                "active Board", "set Board", "Ka in hand", "no Ka", "no target", "unknown", "Mistake",
+                "set first", "no space", "spent Ka", "other payment", "other player", "not resolving" })
+            {
+                var f = CharityField();
+                if (state == "unknown")
+                    f.Duel.Fields[1].MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0,
+                        (int)CardPosition.FaceDownDefence) { Controller = 1 };
+                else if (state != "no target") f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                if (state == "Mistake") f.Add(59305593, CardLocation.SpellZone, 1);
+                if (state == "set first") f.Add(58921041, CardLocation.SpellZone, 1);
+                if (state == "active Board") f.Add(Board, CardLocation.SpellZone);
+                if (state == "set Board" || state == "set Mastery")
+                    f.Add(state == "set Board" ? Board : Mastery, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+                if (state == "no Ka")
+                    foreach (int id in MainDeck.Where(c => c == Ka)) f.Add(id, CardLocation.Removed);
+                if (state == "no space")
+                    foreach (int id in new[] { Rhino, Doomdog, Banishment }) f.Add(id, CardLocation.MonsterZone);
+                if (state == "spent Ka")
+                {
+                    var prior = f.Add(Ka, CardLocation.Hand);
+                    Require(f.Activate(prior, 0), "Could not spend Ka");
+                    f.EndChain(true);
+                    f.Move(prior, CardLocation.Grave);
+                }
+                var offered = new[] { Tour, Mastery, state == "single Guide" ? LetterI : Tour, Ruler, Shield }
+                    .Select(id => f.Add(id, CardLocation.Hand)).ToList();
+                if (state == "Board in hand") offered.Add(f.Add(Board, CardLocation.Hand));
+                if (state == "second Mastery") offered.Add(f.Add(Mastery, CardLocation.Hand));
+                if (state == "Ka in hand") offered.Add(f.Add(Ka, CardLocation.Hand));
+                if (state == "other payment") offered.Add(f.Add(Sanctuary, CardLocation.Hand));
+                // Foreign or unresolved links deliberately probe callback ownership.
+                f.Chain(f.Add(Charity, CardLocation.SpellZone, state == "other player" ? 1 : 0), -1, state != "not resolving");
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered.ToArray());
+                Require(chosen.Contains(offered[1]) && chosen.Contains(offered[3]) && f.Queued == 0,
+                    "Changed a discard tie with " + state);
+            }
+        });
+        Run("Spent normal summons and cheaper Charity payments keep their existing priority", () =>
+        {
+            foreach (bool spent in new[] { false, true })
+            {
+                var f = CharityField();
+                f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                if (spent)
+                {
+                    var guide = f.Add(Tour, CardLocation.Hand);
+                    Require(GuideCommand(f, true, true).Action == MainPhaseAction.MainAction.Summon, "Guide was declined");
+                    f.Move(guide, CardLocation.MonsterZone);
+                }
+                var offered = new[] { Tour, Mastery, Tour, Ruler, Shield }.Select(id => f.Add(id, CardLocation.Hand)).ToList();
+                if (!spent) offered.Add(f.Add(Rhino, CardLocation.Hand));
+                f.Chain(f.Add(Charity, CardLocation.SpellZone), -1, true);
+                var chosen = f.Select(HintMsg.Discard, 2, 2, offered.ToArray());
+                Require(chosen.Contains(offered[spent ? 0 : 3]) && chosen.Contains(offered[spent ? 2 : 5]) && f.Queued == 0,
+                    "Displaced two cheaper payments");
+            }
+        });
+    }
+
+    private static void MasteryShieldControls()
+    {
+        if (!MainDeck.Contains(Ka))
+        {
+            Run("Standard Charity cannot assume that Mastery will find Ka", () =>
+            {
+                foreach (bool reverse in new[] { false, true })
+                {
+                    var f = CharityField();
+                    f.Add(Board, CardLocation.Removed);
+                    f.Add(Warwolf, CardLocation.MonsterZone, 1);
+                    var offered = new[] { Tour, Mastery, Tour, Ruler, Shield }.Select(id => f.Add(id, CardLocation.Hand)).ToArray();
+                    var expected = offered[reverse ? 4 : 1];
+                    var ruler = offered[3];
+                    if (reverse) Array.Reverse(offered);
+                    f.Chain(f.Add(Charity, CardLocation.SpellZone), -1, true);
+                    var chosen = f.Select(HintMsg.Discard, 2, 2, offered);
+                    Require(chosen.Contains(expected) && chosen.Contains(ruler) && f.Queued == 0,
+                        "Standard lost the original tie order");
+                }
+            });
+        }
+        Run("An active Board keeps I while graveyard Mastery recycles A and hand Mastery pays a spare Shield", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 4;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var board = f.Add(Board, CardLocation.SpellZone);
+            var first = f.Add(LetterI, CardLocation.SpellZone);
+            f.Add(Abomination, CardLocation.MonsterZone, 0, 5);
+            foreach (int id in new[] { Tour, Doomdog, Malice }) f.Add(id, CardLocation.Grave);
+            var old = f.Add(Mastery, CardLocation.Grave);
+            var letter = f.Add(LetterA, CardLocation.Hand);
+            var shield = f.Add(Shield, CardLocation.Hand);
+            var held = f.Add(Mastery, CardLocation.Hand);
+            var menu = MasteryMenu(f, old, held);
+            Require(menu.Action == MainPhaseAction.MainAction.Activate && menu.Index == 0,
+                "Skipped the offered graveyard recycle");
+            f.Announce(old, 1);
+            f.Move(old, CardLocation.Removed);
+            f.EndChain(resolve: link =>
+            {
+                Is(f.Select(HintMsg.ToDeck, letter), letter, "Mastery lost the available A");
+                f.Move(letter, CardLocation.Deck);
+            });
+            var drawn = f.Add(Shield, CardLocation.Hand);
+            Require(MasteryMenu(f, held).Action == MainPhaseAction.MainAction.Activate, "Lost the distinct hand search");
+            f.Move(held, CardLocation.SpellZone);
+            held.Position = (int)CardPosition.FaceUpAttack;
+            f.Announce(held, 0);
+            var payment = f.Select(HintMsg.Discard, drawn, shield);
+            f.Move(payment, CardLocation.Grave);
+            var ruler = Card(Ruler, CardLocation.Deck);
+            f.EndChain(resolve: link =>
+            {
+                var offered = new List<ClientCard> { Card(Board, CardLocation.Deck), ruler, Card(Zorc, CardLocation.Deck) };
+                if (MainDeck.Contains(Ka)) offered.Add(Card(Ka, CardLocation.Deck));
+                Is(f.Select(HintMsg.AddToHand, offered.ToArray()), ruler, "Mastery missed the live Ruler");
+                f.Move(ruler, CardLocation.Hand);
+            });
+            f.Move(held, CardLocation.Grave);
+            Require(f.Bot.Banished.Contains(old) && f.Bot.Hand.Contains(payment == drawn ? shield : drawn)
+                && f.Bot.GetSpells().Contains(board) && f.Bot.GetSpells().Contains(first) && f.Queued == 0,
+                "Lost Board progress or the other Shield");
+            Is(ChooseActivation(f, ruler), ruler, "Skipped the offered Ruler summon");
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -5665,6 +5926,8 @@ internal static class DestinyBoardChecks
             ZorcDiscard();
         }
         FixedPairDeadline();
+        if (!standard) CharityKaSearch();
+        MasteryShieldControls();
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },
