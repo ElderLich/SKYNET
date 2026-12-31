@@ -57,6 +57,8 @@ namespace WindBot.Game.AI.Decks
             public const int PhantomOfYubel = 80453041; // Phantom of Yubel
             public const int Yubel = 78371393; // Yubel
             public const int SpiritOfYubel = 90829280; // Spirit of Yubel
+            public const int KingsSarcophagus = 16528181; // King's Sarcophagus
+            public const int WallsOfTheImperialTomb = 26984177; // Walls of the Imperial Tomb
         }
 
         // Dark Time Wizard registers each mode separately when its option is selected.
@@ -150,6 +152,8 @@ namespace WindBot.Game.AI.Decks
                 Bot.HasInSpellZone(CardId.InfiniteImpermanence) && CanSetFifthDefense());
             AddExecutor(ExecutorType.SpellSet, () =>
                 Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence) && CanSetFifthDefense());
+            // Keep the recovered Robber set before committing the last normal summon.
+            AddExecutor(ExecutorType.Summon, CardId.Fisherman, FishermanAfterQueen);
             FinishRoutes();
         }
 
@@ -759,6 +763,10 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Dice)
+                && (link.ActivateLocation == CardLocation.Hand || link.ActivateLocation == CardLocation.SpellZone)
+                && !Duel.IsCurrentSolvingChainNegated())
+                resolvedEffectIdList.Add(CardId.Dice);
             if (link != null && link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
                 && !Duel.IsCurrentSolvingChainNegated())
             {
@@ -797,6 +805,34 @@ namespace WindBot.Game.AI.Decks
             if (defenders.Count != 1) return null;
             ClientCard phantom = defenders[0];
             return ActivePhantom(phantom) && phantom.IsAttack() ? phantom : null;
+        }
+
+        private bool FishermanAfterQueen()
+        {
+            if (!_queenSummoned || _normalUsed || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1
+                || !Duel.MainPhase.CanBattlePhase || Card.Location != CardLocation.Hand || !Bot.Hand.Contains(Card)
+                || !Duel.MainPhase.SummonableCards.Contains(Card) || !Ready() || Card.Data == null
+                || Enemy.GetMonsterCount() != 0) return false;
+
+            // King's Sarcophagus needs a battling Horus. Walls cannot stop a direct attack.
+            var spells = Enemy.GetSpells();
+            if (spells.Count != 0 && (spells.Count != 2 || spells.Any(c => !c.IsFaceup())
+                || !spells.Any(c => c.IsCode(CardId.KingsSarcophagus))
+                || !spells.Any(c => c.IsCode(CardId.WallsOfTheImperialTomb)))) return false;
+
+            var attackers = Bot.GetMonsters();
+            if (attackers.Count < 2 || attackers.Count > 3 || attackers.Count(c => c.IsCode(CardId.Queen)) != 1
+                || attackers.Any(c => !c.IsCode(CardId.Queen, CardId.Rocket) || c.Data == null || !c.IsFaceup()
+                    || !c.IsAttack() || c.Attacked || c.IsDisabled() || c.EquipCards.Count != 0)) return false;
+            int shortfall = Enemy.LifePoints - attackers.Sum(c => c.Attack);
+            if (shortfall <= 0) return false;
+            if (shortfall <= Card.Data.Attack) return true;
+
+            // Resolved Dice also boosts later summons. Require the same visible gain on every attacker.
+            int rolls = resolvedEffectIdList.Count(id => id == CardId.Dice);
+            int gain = attackers[0].Attack - attackers[0].Data.Attack;
+            return rolls > 0 && gain >= 400 * rolls && gain <= 2400 * rolls && gain % 200 == 0
+                && attackers.All(c => c.Attack - c.Data.Attack == gain) && shortfall <= Card.Data.Attack + gain;
         }
 
         private bool ForcedFishermanAttack()

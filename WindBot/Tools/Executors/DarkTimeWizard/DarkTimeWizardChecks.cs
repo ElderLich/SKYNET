@@ -620,6 +620,187 @@ internal sealed class DarkTimeWizardChecks
             "answer Knight's late direct prompt beside Spirit under " + line);
     }
 
+    private enum QueenNormal
+    {
+        Walls, Boosted, AlreadyLethal, LowRoll, Withdrawn, Exact, Short, DiceExact, DiceShort,
+        NoDice, NegatedDice, UnevenDice, PriorQueen, Main2, NoBattle, Monster, UnknownMonster,
+        CoveredSpell, Swords, Defence, Attacked, Disabled
+    }
+
+    private void QueenFinishHistory(QueenNormal line, bool walls, int boost)
+    {
+        // S_822144030 #180-190 and stop49a-d #47-57. Preserve contact, recovery and the Robber set.
+        var knight = Place(Knight, CardLocation.MonsterZone, 1);
+        var fish = Place(Fisherman, CardLocation.MonsterZone, walls ? 3 : 2);
+        if (walls)
+        {
+            Place(Rocket, CardLocation.MonsterZone, 0);
+            Place(Rocket, CardLocation.MonsterZone, 2);
+            Place(Rocket, CardLocation.Hand);
+            Place(Box, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceUp;
+            Covered(Dark, 2);
+            Place(16528181, CardLocation.SpellZone, 2, 1).Position = (int)CardPosition.FaceUp;
+            Place(26984177, CardLocation.SpellZone, 5, 1).Position = (int)CardPosition.FaceUp;
+            foreach (int id in new[] { Wizard, 24224830, Fisherman, Deployment, Wizard, Jinzo })
+                Place(id, CardLocation.Grave, Bot.Graveyard.Count);
+            foreach (int id in new[] { Knight, Robber, Knight, Robber })
+                Bot.Banished.Add(Place(id, CardLocation.Removed, Bot.Banished.Count));
+        }
+        else
+        {
+            Place(Duster, CardLocation.Hand);
+            Covered(10045474, 3);
+            var dice = Covered(Dice, 1);
+            dice.Position = (int)CardPosition.FaceUp;
+            Chain(dice, Dice * 16);
+            End();
+            Bot.SpellZone[1] = null;
+            dice.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(dice);
+            Set(knight, "Attack", 1700 + boost);
+            Set(fish, "Attack", 1850 + boost);
+            var rocket = Place(Rocket, CardLocation.Hand, 1);
+            Chain(rocket, Rocket * 16);
+            var robber = Place(Robber, CardLocation.Grave, 1);
+            Chain(robber, Robber * 16 + 1);
+            Bot.Graveyard.Remove(robber);
+            robber.Location = CardLocation.Removed;
+            Bot.Banished.Add(robber);
+            Covered(Box, 2);
+            Bot.Hand.Remove(rocket);
+            rocket.Location = CardLocation.MonsterZone;
+            rocket.Sequence = 3;
+            Bot.MonsterZone[3] = rocket;
+            SpecialSummon(rocket);
+            Set(rocket, "Attack", 1500 + boost);
+            End();
+        }
+
+        var main = RocketMenu(new ClientCard[0], Bot.Hand.Where(c => c.IsCode(Rocket)).ToArray());
+        foreach (var queen in Bot.ExtraDeck.Where(c => c.IsCode(Queen)))
+        {
+            queen.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+            main.SpecialSummonableCards.Add(queen);
+        }
+        var action = _ai.OnSelectIdleCmd(main);
+        var materials = Bot.GetMonsters();
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && main.SpecialSummonableCards[action.Index].IsCode(Queen)
+            && Pick(HintMsg.FusionMaterial, materials.ToArray()) == knight
+            && Pick(HintMsg.FusionMaterial, materials.Where(c => c != knight).ToArray()) == fish,
+            "contact Queen with Knight and Fisherman before the final normal under " + line);
+        foreach (var card in new[] { knight, fish })
+        {
+            Bot.MonsterZone[card.Sequence] = null;
+            card.Location = CardLocation.Grave;
+            card.Sequence = Bot.Graveyard.Count;
+            Set(card, "Attack", card.Data.Attack);
+            Bot.Graveyard.Add(card);
+        }
+        _ai.CleanSelectMaterials(); // GameBehavior.OnSpSummoning ends contact selection.
+        var boss = Place(Queen, CardLocation.MonsterZone, walls ? 1 : 2);
+        boss.LastLocation = CardLocation.Extra;
+        SpecialSummon(boss);
+        Set(boss, "Attack", 2600 + boost);
+        Chain(boss, Queen * 16);
+        _duel.SolvingChainIndex = 1;
+        var offered = Bot.Graveyard.AsEnumerable().Reverse().Where(c => c.IsCode(Fisherman, Knight, Jinzo, Dice))
+            .Concat(Bot.Banished.AsEnumerable().Reverse()).ToList();
+        var picks = _ai.OnSelectCard(offered, 1, 2, HintMsg.AddToHand, false);
+        var defense = Bot.Banished.Last(c => c.IsCode(Robber));
+        Check(picks.Count == 2 && picks[0] == defense && picks[1] == fish,
+            "recover Robber and the offered Fisherman under " + line);
+        Bot.Banished.Remove(defense);
+        Bot.Graveyard.Remove(fish);
+        defense.Location = fish.Location = CardLocation.Hand;
+        Bot.Hand.Insert(walls ? 0 : 1, fish);
+        Bot.Hand.Insert(walls ? 0 : 2, defense);
+        End();
+
+        for (int i = 0; i < Bot.Hand.Count; i++) Bot.Hand[i].Sequence = i;
+        main = RocketMenu(new ClientCard[0], Bot.Hand.Where(c => c.IsMonster()).ToArray());
+        if (walls) main.ReposableCards.Add(Bot.MonsterZone[2]);
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == defense,
+            "set the recovered Robber before considering a normal under " + line);
+        Bot.Hand.Remove(defense);
+        defense.Location = CardLocation.SpellZone;
+        defense.Position = (int)CardPosition.FaceDown;
+        defense.Sequence = walls ? 3 : 1;
+        Bot.SpellZone[defense.Sequence] = defense;
+    }
+
+    private void NormalAfterQueen(QueenNormal line)
+    {
+        bool walls = line == QueenNormal.Walls || line == QueenNormal.Withdrawn;
+        bool native = line == QueenNormal.Boosted || line == QueenNormal.AlreadyLethal || line == QueenNormal.LowRoll;
+        _duel.Turn = walls ? 4 : 3;
+        Bot.LifePoints = walls ? 7800 : 8000;
+        Enemy.LifePoints = walls ? 6000 : 8000;
+        if (walls || native)
+        {
+            int boost = walls ? 0 : line == QueenNormal.AlreadyLethal ? 2000 : line == QueenNormal.LowRoll ? 1000 : 1400;
+            QueenFinishHistory(line, walls, boost);
+        }
+        else
+        {
+            bool adjusted = line == QueenNormal.DiceExact || line == QueenNormal.DiceShort
+                || line == QueenNormal.NoDice || line == QueenNormal.NegatedDice || line == QueenNormal.UnevenDice;
+            if (adjusted && line != QueenNormal.NoDice)
+            {
+                Chain(Card(Dice, CardLocation.Hand), Dice * 16);
+                End(line == QueenNormal.NegatedDice);
+            }
+            var queen = Place(Queen, CardLocation.MonsterZone, 2);
+            queen.LastLocation = CardLocation.Extra;
+            SpecialSummon(queen);
+            if (line == QueenNormal.PriorQueen)
+            {
+                _duel.Turn += 2;
+                _ai.OnNewTurn();
+                _ai.OnNewPhase();
+            }
+            var rocket = Place(Rocket, CardLocation.MonsterZone, 3);
+            Place(Fisherman, CardLocation.Hand);
+            if (adjusted)
+            {
+                // A 6100 board reaches 8950 only with the continuing field boost.
+                Set(queen, "Attack", 3600);
+                Set(rocket, "Attack", line == QueenNormal.UnevenDice ? 2300 : 2500);
+                if (line == QueenNormal.DiceExact) Enemy.LifePoints = 8950;
+                if (line == QueenNormal.DiceShort) Enemy.LifePoints = 8951;
+            }
+            else Enemy.LifePoints = line == QueenNormal.Short ? 5951 : 5950;
+            if (line == QueenNormal.Monster) Place(Wizard, CardLocation.MonsterZone, 1, 1);
+            if (line == QueenNormal.UnknownMonster) Place(0, CardLocation.MonsterZone, 1, 1);
+            if (line == QueenNormal.CoveredSpell) Place(0, CardLocation.SpellZone, 1, 1);
+            if (line == QueenNormal.Swords) Place(72302403, CardLocation.SpellZone, 1, 1);
+            if (line == QueenNormal.Defence) rocket.Position = (int)CardPosition.FaceUpDefence;
+            if (line == QueenNormal.Attacked) queen.Attacked = true;
+            if (line == QueenNormal.Disabled) Set(rocket, "Disabled", 1);
+            if (line == QueenNormal.Main2)
+            {
+                _duel.Phase = DuelPhase.Main2;
+                _ai.OnNewPhase();
+            }
+        }
+
+        // #193 and stop49 #60. Rebuild the legal normal menu after setting Robber.
+        for (int i = 0; i < Bot.Hand.Count; i++) Bot.Hand[i].Sequence = i;
+        var normals = Bot.Hand.Where(c => c.IsMonster() && (line != QueenNormal.Withdrawn || !c.IsCode(Fisherman))).ToArray();
+        var main = RocketMenu(new ClientCard[0], normals);
+        if (walls) main.ReposableCards.Add(Bot.MonsterZone[2]);
+        main.CanBattlePhase = line != QueenNormal.NoBattle && line != QueenNormal.Main2;
+        var action = _ai.OnSelectIdleCmd(main);
+        bool finish = line == QueenNormal.Walls || line == QueenNormal.Boosted || line == QueenNormal.LowRoll
+            || line == QueenNormal.Exact || line == QueenNormal.DiceExact;
+        if (finish)
+            Check(action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index].IsCode(Fisherman),
+                "normal Fisherman to finish after Queen under " + line);
+        else
+            Check(action.Action == (main.CanBattlePhase ? MainPhaseAction.MainAction.ToBattlePhase : MainPhaseAction.MainAction.ToEndPhase),
+                "preserve the existing phase choice after Queen under " + line);
+    }
+
     private void PreserveDark()
     {
         var knight = Place(Knight, CardLocation.Hand);
@@ -6235,6 +6416,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().ExceedBeforeQueen(line);
         foreach (KnightYubel line in Enum.GetValues(typeof(KnightYubel)))
             new DarkTimeWizardChecks().DirectAgainstYubelPair(line);
+        foreach (QueenNormal line in Enum.GetValues(typeof(QueenNormal)))
+            new DarkTimeWizardChecks().NormalAfterQueen(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
