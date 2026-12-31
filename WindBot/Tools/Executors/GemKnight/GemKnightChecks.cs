@@ -807,9 +807,10 @@ internal static class GemKnightChecks
         }
     }
 
-    private static void FiendsmithAfterAccusation()
+    private static Fixture ReachSequence(bool mudora)
     {
         var f = AfterAccusation(38331244);
+        if (mudora) f.Enemy.Graveyard.Add(Card(99937011, CardLocation.Grave, 1));
         var phantom = f.Bot.MonsterZone[6];
         var arm = f.Bot.MonsterZone[2];
         var hollow = f.Bot.MonsterZone[1];
@@ -831,7 +832,7 @@ internal static class GemKnightChecks
         var pair = f.AI.OnSelectCard(new[] { lady, hollow, arm }, 2, 2, HintMsg.FusionMaterial, false);
         Check(pair.Contains(arm) && pair.Contains(hollow), "Return the Rock and Knight without losing Lady");
         foreach (var card in pair) f.Pay(card, CardLocation.Deck);
-        var zirconia = SmithBody(f, C.Zirconia, 1);
+        SmithBody(f, C.Zirconia, 1);
         f.End(false);
         var follow = Activate(fusion, C.Fusion * 16 + 1);
         follow.CanBattlePhase = true;
@@ -876,13 +877,24 @@ internal static class GemKnightChecks
         SmithMaterials(f, crimson, engraver);
         var sequence = SmithBody(f, C.FiendsmithsSequence, 2);
         var summon = Activate(sequence, sequence.Id * 16);
+        Fixture.Offer(summon, fusion, C.Fusion * 16 + 1);
         summon.CanBattlePhase = true;
-        Check(f.Select(summon) == sequence, "Use Sequence's Fusion effect");
-        f.Link(sequence, sequence.Id * 16, true);
+        Check(f.Select(summon, C.Shadow, C.LittleKnight) == sequence, "Use Sequence's live Fusion before spending both Links");
+        f.Link(sequence, sequence.Id * 16, !mudora);
+        return f;
+    }
+
+    private static void FiendsmithAfterAccusation()
+    {
+        var f = ReachSequence(false);
+        var zirconia = f.Bot.MonsterZone[1];
+        var crimson = f.Bot.Graveyard.Single(c => c.Id == C.LacrimaTheCrimsonTears);
+        var engraver = f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithEngraver);
+        var requiem = f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsRequiem);
         var lacrima = f.Extra(C.FiendsmithsLacrima);
         Check(f.AI.OnSelectCard(new[] { lacrima }, 1, 1, HintMsg.SpSummon, false).Single() == lacrima,
             "Choose Fiendsmith's Lacrima");
-        pair = f.AI.OnSelectCard(new[] { engraver, crimson, requiem }, 2, 2, HintMsg.FusionMaterial, false);
+        var pair = f.AI.OnSelectCard(new[] { engraver, crimson, requiem }, 2, 2, HintMsg.FusionMaterial, false);
         Check(pair.Contains(crimson) && pair.Contains(requiem), "Leave Engraver available for Lacrima");
         f.Pay(crimson, CardLocation.Deck);
         f.Pay(requiem, CardLocation.Extra);
@@ -933,6 +945,169 @@ internal static class GemKnightChecks
             f.Enemy.LifePoints -= damage;
         }
         Check(f.Enemy.LifePoints <= 0, "Win on turn four without attacking directly with Zirconia");
+    }
+
+    private static Fixture InterruptedSequence()
+    {
+        var f = ReachSequence(true);
+        var mudora = f.Enemy.Graveyard.Single(c => c.Id == 99937011);
+        var crimson = f.Bot.Graveyard.Single(c => c.Id == C.LacrimaTheCrimsonTears);
+        var requiem = f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsRequiem);
+        f.Link(mudora, 0, true);
+        f.Enemy.Graveyard.Remove(mudora);
+        mudora.Location = CardLocation.Removed;
+        f.Enemy.Banished.Add(mudora);
+        f.AI.OnMove(mudora, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(crimson);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(requiem);
+        f.Pay(crimson, CardLocation.Deck);
+        f.Pay(requiem, CardLocation.Extra);
+        f.Bot.ExtraDeck.Add(requiem);
+        f.AI.OnChainSolved(2);
+        // CL1 resolves without a Fusion prompt. Engraver alone cannot make Lacrima.
+        f.End(false, 1);
+        Check(f.Bot.HasInGraveyard(C.FiendsmithEngraver) && f.Bot.HasInExtra(C.FiendsmithsLacrima) &&
+            f.Enemy.MonsterZone[0].Attack == 3000 && f.Bot.LifePoints == 5700 && f.Enemy.LifePoints == 4850,
+            "Mudora returns Crimson and Requiem without refunding Phantom or weakening Akasuna");
+        return f;
+    }
+
+    private static void SequenceGuards()
+    {
+        foreach (string state in new[] { "5101 LP", "2800 ATK", "no discard", "no battle", "no offer", "next turn" })
+        {
+            var f = InterruptedSequence();
+            if (state == "5101 LP") f.Enemy.LifePoints = 5101;
+            if (state == "2800 ATK") typeof(ClientCard).GetProperty("Attack").SetValue(f.Enemy.MonsterZone[0], 2800, null);
+            if (state == "no discard") f.Pay(f.Bot.Hand.First(), CardLocation.Grave);
+            if (state == "next turn")
+            {
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+            }
+            var menu = Activate(f.Bot.Graveyard.Single(c => c.Id == C.Fusion), C.Fusion * 16 + 1);
+            menu.CanBattlePhase = state != "no battle";
+            var offers = state == "no offer" ? new[] { C.Sprind, C.LittleKnight } : new[] { C.Shadow, C.Sprind, C.LittleKnight };
+            Check(f.Select(menu, offers) == null && !f.AI.HaveSelectedCards(),
+                "Keep the Links and leave no queued materials after Sequence with " + state);
+        }
+    }
+
+    private static void SequenceFinish()
+    {
+        foreach (string state in new[] { "live", "reverse", "negated recovery" })
+        {
+            bool reverse = state == "reverse";
+            var f = InterruptedSequence();
+            if (reverse) f.Enemy.LifePoints = 5100;
+            var wall = f.Enemy.MonsterZone[0];
+            var phantom = f.Bot.MonsterZone[6];
+            var zirconia = f.Bot.MonsterZone[1];
+            var sequence = f.Bot.MonsterZone[2];
+            var fusion = f.Bot.Graveyard.Single(c => c.Id == C.Fusion);
+            var lady = f.Bot.Graveyard.Single(c => c.Id == C.Rose);
+            var menu = Activate(fusion, C.Fusion * 16 + 1);
+            menu.CanBattlePhase = true;
+            var offers = new[] { C.Sprind, C.LittleKnight, C.MoonOfTheClosedHeaven, C.Shadow };
+            if (reverse) Array.Reverse(offers);
+            Check(f.Select(menu, offers) == f.Extra(C.Shadow), "Use A Bao after Mudora stops Sequence, " + state);
+            SmithMaterials(f, sequence, phantom);
+            var shadow = SmithBody(f, C.Shadow, 6);
+            Check(f.AI.OnSelectChain(new[] { shadow }, new[] { C.Shadow * 16 }, new[] { false }) == -1,
+                "Keep both Veilers until the restricted Zirconia can be replaced");
+            var recover = Activate(fusion, C.Fusion * 16 + 1);
+            Fixture.Offer(recover, shadow, C.Shadow * 16);
+            recover.CanBattlePhase = true;
+            Check(f.Select(recover) == fusion &&
+                f.AI.OnSelectCard(new[] { lady, phantom }, 1, 1, HintMsg.Remove, false).Single() == phantom,
+                "Banish the spent Phantom to recover Gem-Knight Fusion");
+            f.Pay(phantom, CardLocation.Removed);
+            f.Link(fusion, C.Fusion * 16 + 1, true);
+            if (state == "negated recovery")
+            {
+                f.End(true);
+                Check(f.Bot.Banished.Contains(phantom) && f.Bot.Graveyard.Contains(fusion) && f.Bot.Hand.Count == 2 && !f.AI.HaveSelectedCards() &&
+                    !f.AI.OnSelectEffectYn(shadow, C.Shadow * 16), "A failed recovery leaves the cost paid and both Veilers intact");
+                continue;
+            }
+            f.Pay(fusion, CardLocation.Hand);
+            f.End(false);
+            var cast = Activate(shadow, C.Shadow * 16);
+            Fixture.Offer(cast, fusion, C.Fusion * 16);
+            cast.CanBattlePhase = true;
+            Check(f.Select(cast) == fusion, "Fuse before discarding for A Bao");
+            f.Pay(fusion, CardLocation.SpellZone);
+            f.Bot.SpellZone[fusion.Sequence = 1] = fusion;
+            f.Link(fusion, C.Fusion * 16, true);
+            var copies = f.Bot.ExtraDeck.Where(c => c.Id == C.Seraphinite).ToArray();
+            if (reverse) Array.Reverse(copies);
+            var sera = f.AI.OnSelectCard(copies, 1, 1, HintMsg.SpSummon, false).Single();
+            Check(copies.Contains(sera), "Select one offered Seraphinite");
+            var pool = f.Bot.Hand.Concat(new[] { zirconia }).ToList();
+            var pair = new System.Collections.Generic.List<ClientCard>();
+            if (reverse)
+            {
+                pool.Reverse();
+                pair.Add(f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single());
+                pool.Remove(pair.Single());
+                pair.Add(f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single());
+            }
+            else pair.AddRange(f.AI.OnSelectCard(pool, 2, 2, HintMsg.FusionMaterial, false));
+            Check(pair.Contains(zirconia) && pair.Count(c => c.Id == C.EffectVeiler && f.Bot.Hand.Contains(c)) == 1,
+                "Replace Zirconia with an unrestricted attacker and reserve one discard");
+            foreach (var material in pair) f.Pay(material, CardLocation.Grave);
+            f.Bot.ExtraDeck.Remove(sera);
+            sera.Location = CardLocation.MonsterZone;
+            f.Bot.MonsterZone[sera.Sequence = 1] = sera;
+            Fixture.RefreshStats(sera);
+            sera.Position = (int)f.AI.OnSelectPosition(sera.Id, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+            f.AI.OnMove(sera, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+            f.Pay(fusion, CardLocation.Grave);
+            f.End(false);
+            var pop = Activate(shadow, C.Shadow * 16);
+            Fixture.Offer(pop, fusion, C.Fusion * 16 + 1);
+            pop.CanBattlePhase = true;
+            Check(reverse ? f.AI.OnSelectChain(new[] { shadow }, new[] { C.Shadow * 16 }, new[] { false }) == 0 :
+                f.Select(pop) == shadow, "Use A Bao only after the two direct attacks are live");
+            var discard = f.AI.OnSelectCard(f.Bot.Hand.ToList(), 1, 1, HintMsg.Discard, false).Single();
+            Check(discard == f.Bot.Hand.Single() && discard.Id == C.EffectVeiler, "Discard the remaining Veiler");
+            f.Pay(discard, CardLocation.Grave);
+            var options = new[] { C.Shadow * 16 + 2, C.Shadow * 16 + 3 };
+            if (reverse) Array.Reverse(options);
+            Check(f.AI.OnSelectOption(options) == (reverse ? 1 : 0), "Choose destruction instead of temporary banishment");
+            f.Link(shadow, C.Shadow * 16, true);
+            Check(f.AI.OnSelectCard(new[] { shadow, sera, wall }, 1, 1, HintMsg.Destroy, false).Single() == wall,
+                "Clear the opposing blocker with A Bao");
+            f.Enemy.MonsterZone[0] = null;
+            wall.Location = CardLocation.Grave;
+            f.Enemy.Graveyard.Add(wall);
+            f.AI.OnMove(wall, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+            f.End(false);
+            var battleMenu = f.Duel.MainPhase = Activate(fusion, C.Fusion * 16 + 1);
+            battleMenu.CanBattlePhase = battleMenu.CanEndPhase = true;
+            Check(f.AI.OnSelectIdleCmd(battleMenu).Action == MainPhaseAction.MainAction.ToBattlePhase && sera.IsAttack(),
+                "Enter battle with A Bao and Seraphinite");
+            f.Duel.Phase = DuelPhase.BattleStep;
+            f.AI.OnNewPhase();
+            var battle = f.Duel.BattlePhase;
+            battle.CanMainPhaseTwo = true;
+            battle.AttackableCards.Add(shadow);
+            battle.AttackableCards.Add(sera);
+            while (battle.AttackableCards.Count > 0)
+            {
+                for (int i = 0; i < battle.AttackableCards.Count; i++)
+                    battle.AttackableCards[i].ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = i;
+                var attack = f.AI.OnSelectBattleCmd(battle);
+                Check(attack.Action == BattlePhaseAction.BattleAction.Attack, "Take the offered direct attack");
+                var attacker = battle.AttackableCards[attack.Index];
+                attacker.Attacked = true;
+                f.Enemy.LifePoints -= attacker.Attack;
+                battle.AttackableCards.Remove(attacker);
+            }
+            Check(shadow.Attacked && sera.Attacked && f.Enemy.LifePoints == (reverse ? 0 : -250),
+                "Both attacks cover the remaining LP after the interrupted Sequence");
+        }
     }
 
     private static void Disconnect()
@@ -3089,7 +3264,7 @@ internal static class GemKnightChecks
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
-            FiendsmithGuards, BattleBeforeCaesar, FiendsmithAfterAccusation,
+            FiendsmithGuards, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,

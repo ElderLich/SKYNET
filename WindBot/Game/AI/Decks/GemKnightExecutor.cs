@@ -168,6 +168,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Garnet);
             AddExecutor(ExecutorType.Activate, CardId.Fusion, RestoreLady);
             AddExecutor(ExecutorType.SpSummon, CardId.Shadow, FinishShadow);
+            AddExecutor(ExecutorType.SpSummon, CardId.Shadow, () => ShadowAfterSequence(true) &&
+                Spend(Sequence, CardId.Phantom));
             AddExecutor(ExecutorType.SpSummon, Moon, ClearPhantomBlocker);
             AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, ClearPhantomBlocker);
             AddExecutor(ExecutorType.MonsterSet, CardId.Lazuli, EmergencyBlock);
@@ -1769,16 +1771,56 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
-        private bool ShadowLethal()
+        private bool ShadowLethal(bool clear = false)
         {
             // This free-chain offer can precede the idle planner. A Bao
             // returns in the End Phase, too late to make the visible attack.
             if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
-                Enemy.GetMonsterCount() != 0 || Enemy.LifePoints <= 0 ||
+                Enemy.GetMonsterCount() != (clear ? 1 : 0) || Enemy.LifePoints <= 0 ||
                 Duel.MainPhase != null && !Duel.MainPhase.CanBattlePhase && !_responding && !AI.SelectingEffectYn)
                 return false;
             return Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c))
                 .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints;
+        }
+
+        // If Sequence lost its materials, the spent Links can make Shadow.
+        // Recover Fusion with Phantom and replace the restricted Zirconia
+        // with a fresh attacker. Reserve one card for Shadow's discard.
+        private bool ShadowAfterSequence(bool linking)
+        {
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || Duel.CurrentChain.Count != 0 ||
+                AI.SelectingEffectYn || _lifetime.IsCancellationRequested || _allNoDirect || _gemOnly ||
+                !_uses.Contains(Sequence * 16) || _uses.Contains(CardId.Shadow * 16) ||
+                Enemy.GetMonsterCount() != 1 || Enemy.Hand.Count != 0 || Enemy.GetSpellCount() != 0 ||
+                Enemy.LifePoints <= 0 || DrawTax(includeFuwalos: true) || !Hand(CardId.EffectVeiler) ||
+                Bot.Hand.Count(c => c.Id != CardId.Fusion) < 2 || Bot.GetMonsterCount() != (linking ? 3 : 2) ||
+                Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || DefaultCheckWhetherCardIdIsNegated(CardId.Shadow))
+                return false;
+            var rock = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Zirconia && _noDirect.Contains(c));
+            var sera = Bot.ExtraDeck.FirstOrDefault(c => c.Id == CardId.Seraphinite);
+            var fusion = Bot.Hand.FirstOrDefault(c => c.Id == CardId.Fusion);
+            Table t = ReadTable();
+            if (rock == null || rock.CurrentCode != rock.Id || t.Wall <= rock.GetAttackPower() ||
+                sera == null || sera.Data == null || t.FreeSpells == 0 || t.Redirect ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Fusion)) return false;
+            if (linking)
+            {
+                if (!Field(Sequence) || !Field(CardId.Phantom) || Card.Data == null ||
+                    t.Zone(true, false, Sequence, CardId.Phantom) < 0 || Card.Data.Attack + sera.Data.Attack < t.EnemyLife)
+                    return false;
+                if (fusion == null && !t.NoBanish && !Bot.HasInSpellZone(CardId.Necrovalley, true, true))
+                    fusion = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Fusion && Duel.MainPhase.ActivableCards.Contains(c));
+            }
+            else if (!Grave(Sequence) || !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Shadow && !c.IsDisabled() &&
+                c.IsAttack() && !c.Attacked && c.GetAttackPower() + sera.Data.Attack >= t.EnemyLife)) return false;
+            return fusion != null && !DefaultCheckWhetherSpellActivateWillBeNegated(fusion);
+        }
+
+        private bool ShadowClear()
+        {
+            return _uses.Contains(Sequence * 16) && Grave(Sequence) && Field(CardId.Shadow) &&
+                Field(CardId.Seraphinite) && BattleWall() > 0 && ShadowLethal(true);
         }
 
         private bool ShadowRevival()
@@ -1809,6 +1851,9 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Phase == DuelPhase.Standby)
                 return Bot.Deck.Count > Bot.Graveyard.Where(c => c.IsMonster()).Select(c => c.Race).Distinct().Count();
             if (Duel.Player == 1) return HasLastingTarget() && Duel.LastChainPlayer != 0 && Bot.Hand.Count > 0 && Payment(CardId.Shadow);
+            if (Duel.CurrentChain.Count == 0 && Bot.Hand.Count > 0 && Card.Location == CardLocation.MonsterZone &&
+                Index(Card.Id, ActivateDescription) == 0 && !_uses.Contains(CardId.Shadow * 16) && ShadowClear())
+                return Payment(CardId.Shadow);
             if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
                 Duel.CurrentChain.Count != 0 || !Hand(CardId.Fusion) || ShadowLethal() || !ShadowRevival()) return false;
             return (Field(CardId.Masquerena) && Grave(Sequence) || Grave(CardId.Nepyrim) ||
@@ -2132,6 +2177,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool FusionEffect()
         {
+            if (Card.Location == CardLocation.Hand && Field(CardId.Shadow) && Ready() && ShadowAfterSequence(false))
+                return true;
             if (PreserveAttackBoard()) return false;
             if (Card.Location != CardLocation.Grave)
                 return !Field(CardId.Shadow) && !Field(Caesar) && !Field(CardId.Masquerena) && !Field(CardId.Sprind) &&
@@ -2153,6 +2200,7 @@ namespace WindBot.Game.AI.Decks
         {
             int destroy = options.IndexOf(Util.GetStringId(CardId.Shadow, 2));
             int revive = options.IndexOf(Util.GetStringId(CardId.Shadow, 3));
+            if (destroy >= 0 && ShadowClear()) return destroy;
             if (revive >= 0 && (destroy < 0 || ShadowRevival() && (Duel.Player == 0 ||
                 Field(CardId.Masquerena) && Grave(Sequence) && Bot.HasInExtra(CardId.LittleKnight)))) return revive;
             if (destroy >= 0) return destroy;
@@ -2187,6 +2235,19 @@ namespace WindBot.Game.AI.Decks
             {
                 var battle = SelectBattleFusion(source, cards, min, max, hint);
                 if (battle != null) return battle;
+            }
+            if (source == CardId.Fusion && Field(CardId.Shadow) && Grave(Sequence) && _uses.Contains(Sequence * 16) &&
+                Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Zirconia && _noDirect.Contains(c)))
+            {
+                if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Seraphinite);
+                if (hint == HintMsg.FusionMaterial)
+                {
+                    var rock = cards.FirstOrDefault(c => c.Id == CardId.Zirconia && _noDirect.Contains(c) &&
+                        c.Location == CardLocation.MonsterZone && Bot.MonsterZone.Contains(c));
+                    var light = cards.FirstOrDefault(c => c.Id == CardId.EffectVeiler &&
+                        c.Location == CardLocation.Hand && Bot.Hand.Contains(c));
+                    return Prefer(new[] { rock, light }, min, max, CardId.Zirconia, CardId.EffectVeiler);
+                }
             }
             var planned = Intended(source, cards, min, max, hint);
             if (planned != null) return planned;
