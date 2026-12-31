@@ -244,6 +244,11 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
+            // A negated activation can skip OnChainSolved. The summon trigger
+            // was still used, even if Lollipo Way returned itself in response.
+            if (Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.LollipoWay)
+                && c.ActivateLocation == CardLocation.MonsterZone && c.ActivateDescription == Util.GetStringId(CardId.LollipoWay, 0)))
+                _usedTriggers.Add(CardId.LollipoWay);
             // The return was paid even if its activation was negated.
             foreach (ChainInfo link in Duel.CurrentChainInfo.Where(EnemyWayReturn))
                 _enemyReturnedWays.Add(link.ActivateId);
@@ -2174,10 +2179,15 @@ namespace WindBot.Game.AI.Decks
             // Our only two monsters will become materials, leaving room for
             // Lollipo Way to bring them back if both can reach our graveyard.
             return !_usedTriggers.Contains(CardId.LollipoWay) && !DefaultCheckWhetherCardIdIsNegated(CardId.LollipoWay)
-                && !BanishMaterials() && Bot.GetFaceupMonsters().All(c => c.Owner == 0 && YummyMonster(c.Id) && c.IsCanRevive())
-                && !Duel.Fields.Any(f => f.HasInSpellZone(CardId.Necrovalley, true, true)
-                    || f.HasInSpellZone(_CardId.SkillDrain, true, true)
-                    || f.HasInMonstersZone(CardId.BlueEyesSpiritDragon, notDisabled: true, faceUp: true));
+                && !BanishMaterials() && !PairRevivalLocked()
+                && Bot.GetFaceupMonsters().All(c => c.Owner == 0 && YummyMonster(c.Id) && c.IsCanRevive());
+        }
+
+        private bool PairRevivalLocked()
+        {
+            return Duel.Fields.Any(f => f.HasInSpellZone(CardId.Necrovalley, true, true)
+                || f.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || f.HasInMonstersZone(CardId.BlueEyesSpiritDragon, notDisabled: true, faceUp: true));
         }
 
         private bool SnatchyEffect()
@@ -2202,6 +2212,33 @@ namespace WindBot.Game.AI.Decks
                 && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget());
         }
 
+        private bool ReturnBeforeBelle()
+        {
+            // Belle negates the on-summon activation. Returning this same Way
+            // pays for an independent revival and frees its zone first.
+            var links = Duel.CurrentChainInfo;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || links.Count < 2
+                || _returnedWays.Contains(CardId.LollipoWay) || Card.Controller != 0 || !Card.IsFaceup()
+                || Card.Location != CardLocation.MonsterZone || !Bot.MonsterZone.Contains(Card))
+                return false;
+            ChainInfo trigger = links[links.Count - 2];
+            ChainInfo belle = links[links.Count - 1];
+            if (trigger.ActivatePlayer != 0 || trigger.RelatedCard != Card || !trigger.IsActivateCode(CardId.LollipoWay)
+                || trigger.ActivateLocation != CardLocation.MonsterZone || trigger.ActivateDescription != Util.GetStringId(CardId.LollipoWay, 0)
+                || Duel.NegatedChainIndexList.Contains(links.Count - 1) || DefaultCheckWhetherCardIsNegated(Card)
+                || belle.ActivatePlayer != 1 || !belle.IsActivateCode(_CardId.GhostBelle)
+                || belle.ActivateLocation != CardLocation.Hand || belle.ActivateDescription != Util.GetStringId(_CardId.GhostBelle, 0)
+                || Duel.NegatedChainIndexList.Contains(links.Count) || DefaultCheckWhetherCardIsNegated(belle.RelatedCard)
+                || belle.RelatedCard != Duel.GetCurrentChainCard() || belle.RelatedCard.Location != CardLocation.Grave
+                || !Enemy.Graveyard.Contains(belle.RelatedCard))
+                return false;
+            if (Bot.GetMonstersInMainZone().Count(c => c != Card) > 3 || PairRevivalLocked()
+                || SpecialSummonsBlocked() || Bot.GetFaceupMonsters().Any(BlocksSpecialSummons))
+                return false;
+            var grave = Bot.Graveyard.Where(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCanRevive());
+            return grave.Any(c => c.Id == CardId.Snatchy) && grave.Any(c => c.IsCode(Starters) && IsOne(c));
+        }
+
         private bool WayEffect()
         {
             if (ActivateDescription == Util.GetStringId(Card.Id, 1))
@@ -2216,7 +2253,8 @@ namespace WindBot.Game.AI.Decks
                     && Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.RelatedCard == Card
                         && c.ActivateDescription == Util.GetStringId(CardId.CupsyWay, 0))
                     && Grave(CardId.Snatchy) && Bot.HasInGraveyard(Starters);
-                return ashOnSearch || Duel.LastChainTargets.Contains(Card) || (Duel.Player == 1
+                return ashOnSearch || (Card.Id == CardId.LollipoWay && ReturnBeforeBelle())
+                    || Duel.LastChainTargets.Contains(Card) || (Duel.Player == 1
                     && (EnemyBoard() || (Grave(CardId.Cupsy) && !_usedTriggers.Contains(CardId.Cupsy))));
             }
             if (!Ready() || !SummonTrigger())

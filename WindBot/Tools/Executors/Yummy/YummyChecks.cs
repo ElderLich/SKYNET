@@ -94,12 +94,13 @@ internal static class YummyChecks
         duel.LastChainPlayer = card.Controller;
     }
 
-    private static void Finish(bool negated = false)
+    private static void Finish(bool negated = false, bool omitSolved = false)
     {
         duel.SolvingChainIndex = 1;
         if (negated)
             duel.NegatedChainIndexList.Add(1);
-        ai.OnChainSolved(1);
+        if (!omitSolved)
+            ai.OnChainSolved(1);
         ai.OnChainEnd();
         duel.SolvingChainIndex = 0;
         duel.LastChainPlayer = -1;
@@ -2750,6 +2751,132 @@ internal static class YummyChecks
         }
     }
 
+    private static void LollipoBeforeBelle()
+    {
+        const int Belle = 73642296, Called = 24224830, Lollipo = 4215180, Necrovalley = 47355498;
+        foreach (string state in new[] { "Belle", "reversed", "interrupted", "reset", "spent", "Called",
+            "different Way", "other activation", "unknown Belle", "unknown return", "redirected",
+            "unconfirmed Link", "Necrovalley", "later reply" })
+        {
+            Start();
+            duel.Turn = 2;
+            bot.LifePoints = 7900;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(Lollipo, state == "Called" ? Called : Assist);
+            var way = Card(LollipoWay, CardLocation.MonsterZone);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == LollipoWay));
+            duel.AddCard(CardLocation.MonsterZone, way, 0, 1, (int)CardPosition.FaceUpAttack, LollipoWay);
+            if (state == "spent" || state == "reset")
+            {
+                Chain(way, 1);
+                Finish(true);
+                if (state == "reset")
+                {
+                    duel.Turn += 2;
+                    ai.OnNewTurn();
+                    ai.OnNewPhase();
+                }
+            }
+            var cupsy = Card(Cupsy, CardLocation.MonsterZone);
+            Chain(cupsy, 1);
+            Finish();
+            var snatchy = Card(Snatchy, CardLocation.MonsterZone);
+            ObserveMaterial(snatchy, 0, state != "unconfirmed Link");
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Snatchy));
+            duel.AddCard(CardLocation.Grave, cupsy, 0, 0, (int)CardPosition.FaceUpAttack, Cupsy);
+            duel.AddCard(CardLocation.Grave, snatchy, 0, 1, (int)CardPosition.FaceUpAttack, Snatchy);
+            if (state == "unconfirmed Link")
+                bot.Graveyard.Add(Card(Cooky, CardLocation.Grave));
+            bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+            var enemy = duel.Fields[1];
+            if (state == "Necrovalley")
+                enemy.SpellZone[5] = Card(Necrovalley, CardLocation.SpellZone, 1);
+            if (state == "other activation")
+                Chain(Card(Surprise, CardLocation.SpellZone), 0);
+            else
+                Chain(state == "different Way" ? Card(LollipoWay, CardLocation.MonsterZone) : way, 0);
+
+            // Sequence 50 masks the hand link. Only the public activation
+            // and discard identify Belle, before our +1 response is offered.
+            var belle = Card(Belle, CardLocation.Hand, 1);
+            ChainWithDescription(belle, state == "unknown Belle" ? -1 : Belle * 16);
+            var zone = state == "redirected" ? CardLocation.Removed : CardLocation.Grave;
+            duel.AddCard(zone, belle, 1, 0, (int)CardPosition.FaceUpAttack, Belle);
+            ai.OnMove(belle, 1, (int)CardLocation.Hand, 1, (int)zone);
+            if (state == "redirected")
+                enemy.Graveyard.Add(Card(Belle, CardLocation.Grave, 1));
+            if (state == "later reply")
+                Chain(enemy.SpellZone[0] = Card(67115133, CardLocation.SpellZone, 1), 0);
+            int desc = LollipoWay * 16 + 1;
+            if (state == "spent" || state == "different Way")
+            {
+                // Predicate guards for stale context, not legal host offers.
+                var handler = ai.Executor.Executors.Single(e => e.CardId == LollipoWay && e.Type == ExecutorType.Activate);
+                ai.Executor.SetCard(ExecutorType.Activate, way, desc);
+                Check(!handler.Func() && !ai.HaveSelectedCards(), "reject a stale return in " + state);
+                continue;
+            }
+            if (state == "Called")
+            {
+                var called = bot.Hand.Single(c => c.Id == Called);
+                Check(ai.OnSelectChain(new[] { way, called }, new[] { desc, 0 }, new bool[2], 0) == 1
+                    && Select(HintMsg.Remove, 1, 1, belle).Single() == belle, "keep Called priority against Belle");
+                continue;
+            }
+            bool save = state == "Belle" || state == "reversed" || state == "interrupted" || state == "reset";
+            int index = ai.OnSelectChain(new[] { way }, new[] { state == "unknown return" ? -1 : desc }, new bool[1], 0);
+            Check(index == (save ? 0 : -1) && !ai.HaveSelectedCards(), "Lollipo Way returns before Belle in " + state);
+            if (!save)
+                continue;
+            Chain(way, 1);
+            duel.RemoveCard(CardLocation.MonsterZone, way, 0, way.Sequence);
+            duel.AddCard(CardLocation.Extra, way, 0, bot.ExtraDeck.Count, (int)CardPosition.FaceDownDefence, LollipoWay);
+            ai.OnMove(way, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Extra);
+            if (state == "interrupted")
+            {
+                ChainWithDescription(enemy.SpellZone[0] = Card(Called, CardLocation.SpellZone, 1), 0);
+                RecordTargets(new[] { snatchy });
+                duel.SolvingChainIndex = 4;
+                duel.RemoveCard(CardLocation.Grave, snatchy, 0, snatchy.Sequence);
+                duel.AddCard(CardLocation.Removed, snatchy, 0, 0, (int)CardPosition.FaceUpAttack, Snatchy);
+                ai.OnMove(snatchy, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+                ai.OnChainSolved(4);
+            }
+            duel.SolvingChainIndex = 3;
+            var offers = state == "reversed" ? new[] { snatchy, cupsy } : bot.Graveyard.ToArray();
+            var picks = Select(HintMsg.SpSummon, 1, 2, offers);
+            Check(picks.Count == offers.Length && picks.Contains(cupsy) && bot.ExtraDeck.Contains(way),
+                "revive only the survivors after paying the return in " + state);
+            foreach (var pick in picks)
+            {
+                duel.RemoveCard(CardLocation.Grave, pick, 0, pick.Sequence);
+                duel.AddCard(CardLocation.MonsterZone, pick, 0, pick == cupsy ? 0 : 1, (int)CardPosition.FaceUpAttack, pick.Id);
+                ai.OnMove(pick, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+            }
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+            // The core can skip CHAIN_SOLVED for the negated first activation.
+            Finish(true, omitSolved: true);
+            if (state == "interrupted")
+                continue;
+            Check(Special(LollipoWay) == 0, "avoid remaking the spent Way after Belle in " + state);
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            Check(Special(LollipoWay) == LollipoWay, "the revival is live next turn in " + state);
+        }
+        foreach (bool enemy in new[] { false, true })
+        {
+            Start(Snatchy, Cupsy);
+            Chain(Card(LollipoWay, CardLocation.MonsterZone, enemy ? 1 : 0), enemy ? 0 : 1);
+            Finish(true, omitSolved: true);
+            Check(Special(LollipoWay) == LollipoWay, "another player's or the return effect leaves our revival unused");
+        }
+    }
+
     private static void CupsyDrawUnderSearchLock()
     {
         const int RaiOh = 71564252, Colossus = 15291624, Droll = 94145021;
@@ -3805,6 +3932,7 @@ internal static class YummyChecks
             OpponentTurnSearch();
             QuickSynchroWindow();
             SnatchyAboveSurprise();
+            LollipoBeforeBelle();
             CupsyAtResolution();
             CupsyDrawUnderSearchLock();
             SimultaneousRemoval();
