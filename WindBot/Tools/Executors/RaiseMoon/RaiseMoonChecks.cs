@@ -4706,6 +4706,60 @@ internal static class RaiseMoonChecks
         Check("The conservative branch commits only the available pair", pair.Contains(one) && pair.Contains(two));
     }
 
+    private static void SqueezeAfterDeployment()
+    {
+        const int squeeze = 47605577, melody = 48800175, rota = 32807846, trade = 38120068;
+        int[] options = { Desc(squeeze, 2), Desc(squeeze, 1) };
+        foreach (int spare in new[] { 27204311, 59438930, 97268402, 14558127 })
+        foreach (string state in new[] { "body", "end", "search", "Melody", "Trade", "no City",
+            "no Sharna", "attack", "disabled", "spent", "two copies", "deployed", "larger", "other" })
+        {
+            Open(state == "larger" ? new[] { squeeze, spare, Lapi } :
+                new[] { squeeze, state == "two copies" ? squeeze : state == "other" ? Carol : spare });
+            ClientCard watch = bot.Hand[0];
+            if (state != "no City")
+            {
+                var city = bot.SpellZone[0] = Card(City, CardLocation.SpellZone);
+                if (state == "disabled")
+                    Disable(city);
+            }
+            if (state != "no Sharna")
+            {
+                var defender = Monster(Sharna, 0);
+                if (state != "attack")
+                    defender.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "spent")
+                    Disable(defender);
+            }
+            if (state == "deployed")
+                Monster(BlueEyes, 0, 1);
+            NextTurn();
+            duel.Phase = DuelPhase.Standby;
+            Executor.OnNewPhase();
+            string label = state + " spare " + spare;
+            bool wait = new[] { "body", "end", "search", "Melody", "Trade" }.Contains(state);
+            Check("Squeeze Standby timing " + label,
+                ai.OnSelectChain(new[] { watch }, new[] { Desc(squeeze, 0) }, new[] { false }) == (wait ? -1 : 0));
+            if (!wait)
+            {
+                Check("Reserve the search draws " + label, ai.OnSelectOption(options) == 1);
+                continue;
+            }
+            duel.Phase = state == "end" ? DuelPhase.End : DuelPhase.Main1;
+            Executor.OnNewPhase();
+            if (state == "body")
+                Monster(BlueEyes, 0, 1);
+            bool search = state == "search" || state == "Melody";
+            if (search || state == "Trade")
+                Link(Card(state == "search" ? rota : search ? melody : trade, CardLocation.SpellZone, 1), null);
+            Check("Recheck Squeeze on the fresh offer " + label,
+                ai.OnSelectChain(new[] { watch }, new[] { Desc(squeeze, 0) }, new[] { false }) ==
+                    (state == "Trade" ? -1 : 0));
+            if (state != "Trade")
+                Check("Choose Squeeze on current information " + label, ai.OnSelectOption(options) == (search ? 1 : 0));
+        }
+    }
+
     private static void DelayedChoices()
     {
         const int squeeze = 47605577;
@@ -6158,6 +6212,7 @@ internal static class RaiseMoonChecks
         ReserveJackpotReturn();
         CompetingSwordDraws();
         PlannerIsolation();
+        SqueezeAfterDeployment();
         DelayedChoices();
         BeastBattleForecast();
         ProtectedReturns();

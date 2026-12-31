@@ -2687,6 +2687,18 @@ namespace WindBot.Game.AI.Decks
             return summon ?? hand.OrderBy(HandValue).FirstOrDefault();
         }
 
+        private bool WaitForSqueeze()
+        {
+            // With a lone defender, the draw may put a second body in play
+            // once the opponent commits. Keep the search response available.
+            return _stockMoon && Duel.Turn == 2 && !_usedSqueeze && !_addedWithoutDraw &&
+                _knownTop == 0 && !HandEffectsLocked && Bot.Hand.Count == 2 && Bot.Hand.Contains(Card) &&
+                Bot.Hand.Any(c => c.IsCode(CardId.Nibiru, CardId.GhostOgre, CardId.AshBlossom, CardId.Veiler)) &&
+                Bot.GetFieldCount() == 2 && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Sharna) &&
+                    c.IsDefense() && !c.IsDisabled()) &&
+                Bot.GetSpells().Any(c => c.IsCode(CardId.City) && c.IsFaceup() && !c.IsDisabled());
+        }
+
         private bool SqueezeEffect()
         {
             if (Card.Location != CardLocation.Hand || !Ready() || !CanDraw || HoldStack)
@@ -2702,8 +2714,11 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             bool setup = OpenChain && !OwnTurn && Duel.Phase == DuelPhase.Standby && !ProtectedBets &&
-                !Bot.HasInSpellZone(CardId.BrightLights) && Bot.Hand.Count > 1;
-            if (!_searchSqueezeUsed && !needClimb && (setup || OpponentLink && !OwnTurn && IsSearch() &&
+                !Bot.HasInSpellZone(CardId.BrightLights) && Bot.Hand.Count > 1 &&
+                (Enemy.GetFieldCount() > 0 || !WaitForSqueeze());
+            const int melody = 48800175; // The Melody of Awakening Dragon
+            if (!_searchSqueezeUsed && !needClimb && (setup || OpponentLink && !OwnTurn &&
+                (IsSearch() || Duel.GetCurrentChainCard().IsCode(melody) && WaitForSqueeze()) &&
                 (!ProtectedBets || Bot.Hand.Count <= 2)))
             {
                 _squeezeSearchMode = true;
