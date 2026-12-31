@@ -5248,6 +5248,99 @@ internal static class GMXChecks
             menu.AttackableCards[action.Index] == evolved, "Use the offered Evolved attack index, window " + window);
     }
 
+    private enum SheepRemoval
+    {
+        Live, Reverse, Exact, LowLife, AboveRange, Baronne, Chengying, Stronger, Disabled,
+        NotOffered, OneTarget, Used, NoReport, LiveRaptor, OtherTurn, ChainOnly, Negated, SkillDrain, Defence
+    }
+
+    private static void ChairmanBeforeQixing(SheepRemoval window)
+    {
+        var f = new Fixture(window == SheepRemoval.OtherTurn ? 4 : 2);
+        f.Bot.LifePoints = window == SheepRemoval.AboveRange ? 2401 : window == SheepRemoval.LowLife ? 1200 : 2400;
+        var chixiao = f.Enemy(1, 69248256);
+        var boss = f.Enemy(3, window == SheepRemoval.Baronne ? 84815190 :
+            window == SheepRemoval.Chengying ? 96633955 : 47710198);
+        var monk = f.Enemy(6, 32519092);
+        if (window == SheepRemoval.Defence) boss.Position = (int)CardPosition.FaceUpDefence;
+        if (window == SheepRemoval.Disabled) f.Disable(boss);
+        if (window == SheepRemoval.Stronger) f.Observe(chixiao, attack: 3300);
+        if (window == SheepRemoval.SkillDrain) f.Enemy(1, 82732705, L.SpellZone);
+        var ovi = f.Add(C.Raptor, L.Hand);
+        f.Normal(ovi, 2);
+        if (window != SheepRemoval.LiveRaptor)
+        {
+            f.Link(ovi);
+            f.Resolve(chixiao, 1);
+            f.Target(ovi);
+            f.End();
+        }
+        f.Move(ovi, L.Grave);
+        var daneen = f.Add(C.Daneen, L.Grave);
+        var evolved = f.Add(C.Evolved, L.Grave);
+        var partner = f.Add(C.Partner, L.Hand);
+        f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 1);
+        f.End();
+        if (window == SheepRemoval.Used)
+        {
+            var used = f.Add(C.Chairman, L.MonsterZone, 2);
+            f.Resolve(used, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+            f.Move(used, L.Deck);
+        }
+        var sheep = f.Add(C.Sheep, L.MonsterZone, 6);
+        if (window != SheepRemoval.NoReport) f.Add(C.Report, L.Hand);
+        var applied = f.Add(C.Applied, L.SpellZone);
+        f.Resolve(applied);
+        var chairman = f.Add(C.Chairman, L.Grave);
+        var misc = f.Add(C.Misc, L.Grave);
+        f.Add(C.Allos, L.MonsterZone, 2);
+        f.End();
+        f.Move(applied, L.Grave);
+        if (window == SheepRemoval.OneTarget || window == SheepRemoval.Exact)
+        {
+            f.Move(misc, L.Deck);
+            f.Move(applied, L.Removed);
+            if (window == SheepRemoval.OneTarget) f.Move(daneen, L.Deck);
+        }
+        f.Link(sheep);
+        f.Resolve(evolved, 1);
+        f.Move(evolved, L.MonsterZone, 0);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = window == SheepRemoval.ChainOnly ? 0 : 1;
+        if (window == SheepRemoval.Negated) f.Duel.NegatedChainIndexList.Add(1);
+        var menu = new[] { misc, chairman, daneen, ovi }.Where(c => c.Location == L.Grave &&
+            (window != SheepRemoval.NotOffered || c != chairman)).ToArray();
+        if (window == SheepRemoval.Reverse) Array.Reverse(menu);
+        if (window == SheepRemoval.ChainOnly)
+        {
+            Check(f.AI.Executor.OnSelectCard(menu, 1, 1, HintMsg.SpSummon, false) == null,
+                "No Chairman while forming the Sheep chain");
+            return;
+        }
+        bool use = window == SheepRemoval.Live || window == SheepRemoval.Reverse ||
+            window == SheepRemoval.Exact || window == SheepRemoval.LowLife;
+        Check(f.Pick(HintMsg.SpSummon, menu) == (use ? chairman : ovi),
+            "Use the offered Chairman over a spent Oviraptor for Qixing, window " + window);
+        if (!use) return;
+        f.Move(chairman, L.MonsterZone, 4);
+        chairman.IsSpecialSummoned = true;
+        f.End();
+        Check(f.AI.OnSelectEffectYn(chairman, f.Desc(chairman, 1)), "Chairman can use its monster-effect trigger");
+        var targets = new[] { misc, applied, daneen, ovi }.Where(c => c.Location == L.Grave).ToArray();
+        var pair = f.AI.OnSelectCard(targets, 2, 2, HintMsg.ToDeck, false);
+        Check(pair.Count == 2 && pair.Contains(ovi) && pair.Contains(daneen), "Recycle Oviraptor and Daneen");
+        f.Resolve(chairman, 1);
+        f.Target(ovi, daneen);
+        f.Move(ovi, L.Deck);
+        f.Move(daneen, L.Deck);
+        Check(f.AI.OnSelectYesNo(f.Desc(chairman, 2)) && f.Pick(HintMsg.Destroy, monk, chixiao, boss) == boss,
+            "Destroy Qixing on the actual destruction menu");
+        f.End();
+    }
+
     private enum ChairmanSearch
     {
         Live, Reverse, AlreadyHeld, AlreadySent, NoSpare, NotOffered, NoReport, NoFusion,
@@ -5663,6 +5756,8 @@ internal static class GMXChecks
             SquadUnderMaxxC(window);
         foreach (EvolvedAttack window in Enum.GetValues(typeof(EvolvedAttack)))
             AttackAfterChairman(window);
+        foreach (SheepRemoval window in Enum.GetValues(typeof(SheepRemoval)))
+            ChairmanBeforeQixing(window);
         foreach (ChairmanSearch window in Enum.GetValues(typeof(ChairmanSearch)))
             ChairmanInsteadOfThirdPartner(window);
         foreach (ChairmanRevival window in Enum.GetValues(typeof(ChairmanRevival)))

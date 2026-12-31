@@ -49,6 +49,7 @@ namespace WindBot.Game.AI.Decks
             // Other card references
             public const int PrayersOfTheVoicelessVoice = 52472775; // Prayers of the Voiceless Voice
             public const int DynaMondo = 73898890; // Dyna Mondo
+            public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
             public const int HopeHarbinger = 63767246; // Number 38: Hope Harbinger Dragon Titanic Galaxy
         }
 
@@ -781,6 +782,29 @@ namespace WindBot.Game.AI.Decks
             }
             else if (!Bot.Graveyard.Contains(chairman)) return false;
             return Bot.Graveyard.Count(c => c != chairman && CanRecycle(c)) >= 2;
+        }
+
+        private ClientCard ChairmanForSheep(IList<ClientCard> cards)
+        {
+            // Qixing can burn for 1200 on each of a summon and a spell.
+            // Remove it before Report and I:P become next turn's responses.
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (Duel.Player != 0 || Duel.Turn != 2 || Duel.Phase != DuelPhase.Main1 || Bot.LifePoints > 2400 ||
+                link == null || link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.MonsterZone ||
+                !link.IsActivateCode(CardId.Sheep) || Duel.IsCurrentSolvingChainNegated() ||
+                !Bot.GetFaceupMonsters().Contains(link.RelatedCard) || DefaultCheckWhetherCardIsNegated(link.RelatedCard) ||
+                !raptorSearchUsed || !appliedActivated || !partnerActivated || chairmanRecycleUsed || reportActivated ||
+                !Hand(CardId.Report) || Bot.GetMonsterCount() != 4 ||
+                !Bot.HasInMonstersZone(CardId.Evolved, faceUp: true) || !Bot.HasInMonstersZone(CardId.Allos, faceUp: true) ||
+                !Bot.HasInMonstersZone(CardId.Partner, faceUp: true) || DefaultCheckWhetherNumber41IsActive() ||
+                Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) ||
+                Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)) return null;
+            var threat = Enemy.GetFaceupMonsters().OrderByDescending(c => c.Attack).FirstOrDefault();
+            if (threat == null || !threat.IsAttack() || !threat.IsCode(CardId.Qixing) || DefaultCheckWhetherCardIsNegated(threat) ||
+                PendingRemoval(threat)) return null;
+            return cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                c.IsCode(CardId.Chairman) && Bot.Graveyard.Contains(c) && !DefaultCheckWhetherCardIsNegated(c) &&
+                Bot.Graveyard.Count(other => other != c && CanRecycle(other)) >= 2);
         }
 
         private bool CanRecycle(ClientCard card)
@@ -2067,8 +2091,12 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Misc) return Prefer(cards, min, max, hint == HintMsg.Remove ? CardId.Misc : CardId.Daneen);
             if (source == CardId.Sheep && hint == HintMsg.SpSummon)
+            {
+                var chairman = min == 1 && max == 1 ? ChairmanForSheep(cards) : null;
+                if (chairman != null) return new[] { chairman };
                 return Prefer(cards, min, max, Field(CardId.Partner) && Field(CardId.Evolved) ? CardId.Raptor : CardId.Misc,
                     CardId.Misc, CardId.Raptor, CardId.Daneen, CardId.Squad, CardId.Selande);
+            }
             if (source == CardId.Partner && hint == HintMsg.SpSummon)
             {
                 if (RouteLink().ActivateLocation == CardLocation.Hand)
