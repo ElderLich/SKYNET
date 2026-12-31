@@ -2551,6 +2551,18 @@ namespace WindBot.Game.AI.Decks
             return links.Count == 1 && cards.Contains(links[0]) ? links[0] : null;
         }
 
+        private bool SurviveSwordsoulPair(int first, int second)
+        {
+            if (Bot.LifePoints > first + second)
+                return true;
+            // A live Surprise can supply one defender in Battle Start.
+            // Either monster could be the one that attacks directly.
+            return Bot.LifePoints > Math.Max(first, second) && Bot.GetMonsterCount() <= 1
+                && !_surpriseRevived && _surpriseOption == 0 && Bot.HasInHand(Starters) && !SpecialSummonsBlocked()
+                && Bot.SpellZone.Any(c => c != null && c.Id == CardId.Surprise && c.IsFacedown()
+                    && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c));
+        }
+
         private bool WaitForLongyuan()
         {
             if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || _enemyNormalSeen
@@ -2565,7 +2577,7 @@ namespace WindBot.Game.AI.Decks
                 && link.ActivateDescription == Util.GetStringId(CardId.Longyuan, 0)
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Longyuan)
                 && mo != null && mo.IsCode(CardId.MoYe) && mo.IsAttack()
-                && Bot.LifePoints > mo.GetAttackPower() + 1200;
+                && SurviveSwordsoulPair(mo.GetAttackPower(), 1200);
         }
 
         private ClientCard AssistTuner(IList<ClientCard> cards)
@@ -2578,9 +2590,10 @@ namespace WindBot.Game.AI.Decks
                 && c.HasType(CardType.Token) && c.IsTuner());
             // The token is the shared Tuner for both Level 8 and 10. Only
             // leave both attackers when they cannot already end the duel.
-            if (token == null || !cards.Contains(token) || !board.Any(c => c.IsCode(CardId.MoYe))
-                || !board.Any(c => c.IsCode(CardId.Longyuan)) || board.Count(c => c.IsTuner()) != 1
-                || Bot.LifePoints <= board.Where(c => c != token).Sum(c => c.GetAttackPower()))
+            ClientCard mo = board.FirstOrDefault(c => c.IsCode(CardId.MoYe));
+            ClientCard strategist = board.FirstOrDefault(c => c.IsCode(CardId.Longyuan));
+            if (token == null || !cards.Contains(token) || mo == null || strategist == null
+                || board.Count(c => c.IsTuner()) != 1 || !SurviveSwordsoulPair(mo.GetAttackPower(), strategist.GetAttackPower()))
                 return null;
             return token;
         }

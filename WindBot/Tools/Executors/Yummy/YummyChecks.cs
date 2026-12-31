@@ -3903,7 +3903,7 @@ internal static class YummyChecks
         const int MoYe = 20001443, Longyuan = 93490856, SwordsoulToken = 93490857;
         const int ArmedDragon = 89189982, Called = 24224830, AxeRaider = 48305365;
         int face = (int)CardPosition.FaceUpAttack, down = (int)CardPosition.FaceDownDefence;
-        foreach (string state in new[] { "Cupsy", "Marshmao", "2901", "2900", "Normal used",
+        foreach (string state in new[] { "Cupsy", "Marshmao", "2901", "2900", "no spare", "1700", "1701", "Normal used",
             "prior turn", "other body", "Called", "unknown description", "Main2", "boosted" })
         {
             Start(state == "Marshmao" ? Marshmao : Cupsy);
@@ -3947,10 +3947,13 @@ internal static class YummyChecks
                 duel.SummoningCards.Clear();
                 duel.LastSummonedCards.Add(mo);
             }
-            bot.LifePoints = state == "2900" ? 2900 : state == "2901" || state == "boosted" ? 2901 : 4800;
+            bot.LifePoints = state == "1700" ? 1700 : state == "1701" ? 1701 : state == "2900"
+                || state == "no spare" ? 2900 : state == "2901" || state == "boosted" ? 2901 : 4800;
             if (state == "boosted")
                 ObservedStats(mo, 1800, 1800);
-            DrawHand(Marshmao);
+            bool canRevive = state != "no spare" && state != "boosted";
+            if (canRevive)
+                DrawHand(Marshmao);
             duel.AddCard(CardLocation.SpellZone, Assist, 0, 1, (int)CardPosition.FaceUp);
             duel.AddCard(CardLocation.SpellZone, Surprise, 0, 2, down);
             var assist = bot.SpellZone[1];
@@ -3959,16 +3962,18 @@ internal static class YummyChecks
             duel.LastChainLocation = CardLocation.Hand;
             ChainWithDescription(Card(Longyuan, CardLocation.Hand, 1),
                 state == "unknown description" ? -1 : Longyuan * 16);
-            int pick = ai.OnSelectChain(new[] { assist, surprise },
-                new[] { Assist * 16 + 1, Surprise * 16 }, new bool[2], 0);
-            bool wait = state == "Cupsy" || state == "Marshmao" || state == "2901" || state == "prior turn";
+            int pick = canRevive
+                ? ai.OnSelectChain(new[] { assist, surprise }, new[] { Assist * 16 + 1, Surprise * 16 }, new bool[2], 0)
+                : ai.OnSelectChain(new[] { assist }, new[] { Assist * 16 + 1 }, new bool[1], 0);
+            bool wait = state == "Cupsy" || state == "Marshmao" || state == "2901" || state == "prior turn"
+                || state == "2900" || state == "1701";
             Check((wait ? pick < 0 : pick == 0) && !ai.HaveSelectedCards(),
                 "Assist response to the announced hand effect in " + state);
         }
 
         // Test the independent offered post-summon window. After payment,
         // resolution must recheck the public bodies and the actual offers.
-        foreach (string state in new[] { "post", "reverse", "2901", "2900", "boosted", "no token",
+        foreach (string state in new[] { "post", "reverse", "2901", "2900", "no spare", "1700", "1701", "boosted", "no token",
             "non-tuner", "extra set", "other body" })
         {
             Start(Marshmao);
@@ -3977,7 +3982,8 @@ internal static class YummyChecks
             duel.Phase = DuelPhase.Main1;
             ai.OnNewTurn();
             ai.OnNewPhase();
-            bot.LifePoints = state == "2900" ? 2900 : state == "2901" || state == "boosted" ? 2901 : 4800;
+            bot.LifePoints = state == "1700" ? 1700 : state == "1701" ? 1701 : state == "2900"
+                || state == "no spare" ? 2900 : state == "2901" || state == "boosted" ? 2901 : 4800;
             var enemy = duel.Fields[1];
             var mo = enemy.MonsterZone[0] = Card(state == "other body" ? AxeRaider : MoYe, CardLocation.MonsterZone, 1);
             if (state == "boosted")
@@ -3997,14 +4003,18 @@ internal static class YummyChecks
             if (state == "extra set")
                 duel.AddCard(CardLocation.MonsterZone, 0, 1, 3, down);
             duel.AddCard(CardLocation.Grave, ArmedDragon, 1, 0, face);
-            DrawHand(Marshmao);
+            bool canRevive = state != "no spare" && state != "boosted";
+            if (canRevive)
+                DrawHand(Marshmao);
             duel.AddCard(CardLocation.SpellZone, Assist, 0, 1, (int)CardPosition.FaceUp);
             duel.AddCard(CardLocation.SpellZone, Surprise, 0, 2, down);
             var assist = bot.SpellZone[1];
             var surprise = bot.SpellZone[2];
             var cost = bot.MonsterZone[0];
-            Check(ai.OnSelectChain(new[] { assist, surprise }, new[] { Assist * 16 + 1, Surprise * 16 },
-                new bool[2], 32896) == 0, "use the offered post-summon Assist in " + state);
+            int pick = canRevive
+                ? ai.OnSelectChain(new[] { assist, surprise }, new[] { Assist * 16 + 1, Surprise * 16 }, new bool[2], 32896)
+                : ai.OnSelectChain(new[] { assist }, new[] { Assist * 16 + 1 }, new bool[1], 32896);
+            Check(pick == 0, "use the offered post-summon Assist in " + state);
             Chain(assist, 1);
             Check(Select(HintMsg.ToGrave, 1, 1, cost).Single() == cost, "pay for Assist in " + state);
             foreach (var paid in new[] { assist, cost })
@@ -4018,7 +4028,7 @@ internal static class YummyChecks
             var offers = enemy.GetMonsters().Concat(enemy.Graveyard).Concat(new[] { surprise, assist, cost }).ToList();
             if (state == "reverse")
                 offers.Reverse();
-            bool deny = state == "post" || state == "reverse" || state == "2901";
+            bool deny = state == "post" || state == "reverse" || state == "2901" || state == "2900" || state == "1701";
             Check(Select(HintMsg.ReturnToHand, 1, 1, offers.ToArray()).Single() == (deny ? token : mo)
                 && !ai.HaveSelectedCards(), "return only a safe offered Tuner token in " + state);
             Finish();
