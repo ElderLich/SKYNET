@@ -352,7 +352,23 @@ namespace WindBot.Game.AI.Decks
             // Wait for the idle menu before spending two cards for Queen. Panther
             // can instead turn a tribute into Knight's search and leave Last set.
             return main && Duel.CurrentChain.Count == 0 && CurrentTiming == -1
-                && Bot.GetMonsters().Count(SpendForQueen) < 2 && !CanStartPanther();
+                && Bot.GetMonsters().Count(SpendForQueen) < 2 && !CanStartPanther() && !SaveLastForContact();
+        }
+
+        private bool SaveLastForContact()
+        {
+            // A disabled Knight and the last Panther can contact Queen without
+            // spending Last. Keep both until the core offers that summon.
+            if (Duel.Player != 0 || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
+                || !_knightSearch || !Bot.HasInExtra(CardId.Queen) || Bot.HasInSpellZone(CardId.LastTimeMagic)
+                || Bot.Hand.Count(c => c.IsCode(CardId.LastTimeMagic)) != 1
+                || Bot.GetMonsterCount() + Bot.Hand.Count(c => c.IsMonster()) != 2
+                || !Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Knight) && c.IsDisabled())) return false;
+            if (Hand(CardId.Panther))
+                return Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Panther) && Bot.Hand.Contains(c));
+            if (!Field(CardId.Panther) || Bot.GetMonsters().Any(ThreatenedMaterial)) return false;
+            return Duel.CurrentChain.Count != 0 || CurrentTiming != -1
+                || Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Queen));
         }
 
         private bool CanStartPanther()
@@ -753,7 +769,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool PantherRecruit()
         {
-            if (!Ready() || Duel.LastChainPlayer == 0) return false;
+            if (!Ready() || Duel.LastChainPlayer == 0 || SaveLastForContact()) return false;
             // Hold the Sheep for Dark unless Panther itself is targeted above it.
             if (PantherSheepBoard() && DisabledKnightNeedsLast()
                 && !(Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Dark))

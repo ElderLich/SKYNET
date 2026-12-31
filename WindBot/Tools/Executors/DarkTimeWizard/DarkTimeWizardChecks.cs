@@ -3298,6 +3298,83 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private enum PantherContact { Free, Threat, NoSummon, NoQueen, NoContactOffer, ActiveKnight }
+
+    private void ContactAfterDisabledKnight(PantherContact line)
+    {
+        // S_758797566 #60. Knight is on the field. Only Panther and Last remain in hand.
+        var knight = Place(Knight, CardLocation.Hand);
+        var panther = Place(Panther, CardLocation.Hand);
+        var last = Place(Magic, CardLocation.Hand);
+        Chain(knight, Knight * 16);
+        Check(Pick(HintMsg.Confirm, last, panther) == panther, "reveal Panther for Knight before the interruption");
+        Bot.Hand.Remove(knight);
+        knight.Location = CardLocation.MonsterZone;
+        knight.Sequence = 2;
+        Bot.MonsterZone[2] = knight;
+        SpecialSummon(knight);
+        End();
+        Chain(knight, Knight * 16 + 1);
+        if (line == PantherContact.ActiveKnight)
+            Chain(Card(14558127, CardLocation.Grave, 1)); // Ash negates only the search.
+        else
+        {
+            OpposingTarget(10045474, knight);
+            Set(knight, "Disabled", 1);
+        }
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        if (line == PantherContact.NoQueen)
+            foreach (var fusion in Bot.ExtraDeck.Where(c => c.Id == Queen).ToList()) Bot.ExtraDeck.Remove(fusion);
+        var main = line == PantherContact.NoQueen ? OpeningMenu() : OpeningMenu(last);
+        if (line != PantherContact.NoSummon) main.SummonableCards.Add(panther);
+        var action = _ai.OnSelectIdleCmd(main);
+        if (line == PantherContact.NoSummon || line == PantherContact.ActiveKnight)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == last,
+                "preserve the existing Last Fusion under " + line);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[action.Index] == panther,
+            "normal summon Panther alongside the disabled Knight under " + line);
+        Bot.Hand.Remove(panther);
+        panther.Location = CardLocation.MonsterZone;
+        Bot.MonsterZone[0] = panther;
+        NormalSummon(panther);
+        if (line == PantherContact.NoQueen)
+        {
+            Check(_ai.OnSelectChain(new[] { panther }, new[] { Panther * 16 }, new[] { false }, 0) == 0,
+                "recruit normally when Queen is exhausted and Last has no Fusion target");
+            return;
+        }
+        var cards = new[] { panther, last };
+        var effects = new[] { Panther * 16, Magic * 16 };
+        var optional = new[] { false, false };
+        if (line == PantherContact.Threat)
+        {
+            OpposingTarget(4178474, knight); // Raigeki Break
+            Check(_ai.OnSelectChain(cards, effects, optional, 0) == 1,
+                "use Last to rescue the targeted Knight before removal");
+            return;
+        }
+        Check(_ai.OnSelectChain(cards, effects, optional, 0) == -1,
+            "wait for the actual contact menu before releasing the only partner");
+        main = OpeningMenu(panther, last);
+        if (line == PantherContact.NoContactOffer)
+        {
+            action = _ai.OnSelectIdleCmd(main);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == panther,
+                "let Panther recruit if contact Queen is not offered");
+            return;
+        }
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon
+            && Pick(HintMsg.FusionMaterial, panther, knight) == knight
+            && Pick(HintMsg.FusionMaterial, panther) == panther && Bot.Hand.Contains(last),
+            "contact Queen with Knight and Panther while retaining Last for battle");
+        _ai.CleanSelectMaterials();
+    }
+
     private ClientCard FishermanRemoval(bool negated)
     {
         var fisherman = Place(Fisherman, CardLocation.MonsterZone, 3);
@@ -3788,6 +3865,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().SleepyAfterKnight(line);
         foreach (ShifterLine line in Enum.GetValues(typeof(ShifterLine)))
             new DarkTimeWizardChecks().DarkUnderShifter(line);
+        foreach (PantherContact line in Enum.GetValues(typeof(PantherContact)))
+            new DarkTimeWizardChecks().ContactAfterDisabledKnight(line);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.NoQueen);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.WithDeployment);
         new DarkTimeWizardChecks().KnightWithLast(KnightLine.DuplicateLast);
