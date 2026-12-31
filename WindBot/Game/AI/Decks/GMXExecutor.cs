@@ -50,6 +50,8 @@ namespace WindBot.Game.AI.Decks
             public const int PrayersOfTheVoicelessVoice = 52472775; // Prayers of the Voiceless Voice
             public const int DynaMondo = 73898890; // Dyna Mondo
             public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
+            public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
+            public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
             public const int HopeHarbinger = 63767246; // Number 38: Hope Harbinger Dragon Titanic Galaxy
         }
 
@@ -57,6 +59,7 @@ namespace WindBot.Game.AI.Decks
         private TargetPrompt pendingTarget;
         private ClientCard pendingMasquerena;
         private int pendingSheepZones;
+        private bool chixiaoSpent;
         private bool normalSpent;
         private bool daneenFieldUsed;
         private bool daneenSearchUsed;
@@ -366,7 +369,12 @@ namespace WindBot.Game.AI.Decks
         private bool CanBanishWithMisc()
         {
             return !miscBanishUsed &&
-                !DefaultCheckWhetherCardIdIsNegated(CardId.Misc) && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Misc) && CanBanishCards();
+        }
+
+        private bool CanBanishCards()
+        {
+            return !resolvedEffectIdList.Contains(_CardId.ArtifactLancea) &&
                 !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) &&
                 !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
         }
@@ -1003,6 +1011,39 @@ namespace WindBot.Game.AI.Decks
                 c.IsFaceup() && c.IsCode(CardId.Raptor) && Bot.Banished.Contains(c));
         }
 
+        private bool CanBanishChengying()
+        {
+            // Chengying can replace effect destruction. Take Chixiao off
+            // the field with Chairman, then use S:P on the defender.
+            return Duel.Turn == 2 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                chixiaoSpent && raptorSearchUsed && normalSpent && appliedActivated && !reportActivated &&
+                !Field(CardId.Dolkka) && CanBanishCards() &&
+                Bot.Banished.Any(c => c.IsCode(CardId.Raptor) && c.IsFaceup()) &&
+                Bot.HasInMonstersZone(CardId.Evolved, faceUp: true) && HaveBackrow(CardId.Report) &&
+                Bot.HasInExtra(CardId.LittleKnight) && !DefaultCheckWhetherCardIdIsNegated(CardId.LittleKnight) &&
+                !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) &&
+                Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Chengying) && c.IsDefense() &&
+                    !DefaultCheckWhetherCardIsNegated(c) && CanTarget(c) && !PendingRemoval(c));
+        }
+
+        private bool PrepareChairman()
+        {
+            if (chairmanRecycleUsed || !CanBanishChengying() || DefaultCheckWhetherNumber41IsActive() ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Chairman) ||
+                Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)) return false;
+            var target = Enemy.GetFaceupMonsters().Where(c => c.IsAttack()).OrderByDescending(c => c.Attack).FirstOrDefault();
+            return target != null && target.IsCode(CardId.Chixiao) && !PendingRemoval(target);
+        }
+
+        private ClientCard ChairmanForChixiao(IEnumerable<ClientCard> cards)
+        {
+            if (Bot.GetMonsterCount() != 2 || !Bot.HasInMonstersZone(CardId.Allos, faceUp: true) ||
+                !Bot.GetSpells().Any(c => c.IsCode(CardId.Report) && c.IsFacedown()) || !PrepareChairman()) return null;
+            return cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                c.IsCode(CardId.Chairman) && Bot.Graveyard.Contains(c) &&
+                Bot.Graveyard.Count(other => other != c && CanRecycle(other)) >= 2);
+        }
+
         private bool AllosEffect()
         {
             if (!Ready()) return false;
@@ -1010,13 +1051,26 @@ namespace WindBot.Game.AI.Decks
                 (AI.SelectingEffectYn && ActivateDescription != Util.GetStringId(CardId.Allos, 1)))
                 return Bot.BattlingMonster != Card || !Card.IsAttack() || !CanAttackOver(Enemy.BattlingMonster, Card.Attack);
             if (!Util.IsTurn1OrMain2() && !Grave(CardId.Evolved) && !CanRebuildWithDaneen() &&
-                RaptorForRecovery(Bot.Banished) == null) return false;
+                RaptorForRecovery(Bot.Banished) == null &&
+                !(IdleMain() && ActivateDescription == Util.GetStringId(CardId.Allos, 1) &&
+                    Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
+                    Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.LittleKnight)) &&
+                    !Card.Attacked && Card != allosWithoutAttack && Card.Attack < Enemy.LifePoints &&
+                    ChairmanForChixiao(Bot.Graveyard) != null)) return false;
             pendingTarget = TargetPrompt.Allos;
             return true;
         }
 
         private IList<ClientCard> ReviveWithAllos(IList<ClientCard> cards, int min, int max)
         {
+            var link = Duel.CurrentChainInfo.LastOrDefault();
+            if (min == 1 && max == 1 && link != null && link.ActivatePlayer == 0 &&
+                link.IsActivateCode(CardId.Allos) && link.ActivateLocation == CardLocation.MonsterZone &&
+                link.ActivateDescription == Util.GetStringId(CardId.Allos, 1))
+            {
+                var chairman = ChairmanForChixiao(cards);
+                if (chairman != null) return new[] { chairman };
+            }
             if (min <= 1 && max == 1 && CanRebuildWithDaneen())
             {
                 var daneen = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(CardId.Daneen));
@@ -1372,6 +1426,10 @@ namespace WindBot.Game.AI.Decks
 
         private bool MakeLittleKnight()
         {
+            if (chairmanRecycleUsed && allosWithoutAttack != null && Bot.GetMonsterCount() == 3 &&
+                Bot.GetFaceupMonsters().Contains(allosWithoutAttack) && CanBanishChengying() &&
+                !Enemy.HasInMonstersZone(CardId.Chixiao, faceUp: true) && LinkPair(CardId.Evolved, CardId.Chairman))
+                return true;
             // After a stopped starter, I:P alone has no second material.
             // Two Main Deck bodies give S:P only its temporary banish.
             if (Duel.Player != 0 || !Util.IsTurn1OrMain2() || !partnerActivated || !Field(CardId.Partner) ||
@@ -1506,6 +1564,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
+            chixiaoSpent = false;
             normalSpent = daneenFieldUsed = daneenSearchUsed = daneenFusionUsed = raptorSearchUsed = false;
             squadConversionUsed = chairmanRecycleUsed = appliedActivated = reportActivated = partnerActivated = false;
             selandeSearchUsed = veloxUsed = miscBanishUsed = savedNormalWithMisc = recoveredWithDaneen = false;
@@ -1540,6 +1599,9 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Chixiao) &&
+                link.ActivateLocation == CardLocation.MonsterZone &&
+                link.ActivateDescription == Util.GetStringId(CardId.Chixiao, 1))) chixiaoSpent = true;
             // The native chain snapshot precedes the cost move. A negated
             // Grave effect still used Misc's once-per-turn and paid the banish.
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Misc) &&
@@ -1849,6 +1911,9 @@ namespace WindBot.Game.AI.Decks
                 // Misc starts the engine. With Partner established, a FIRE
                 // revival target is already supplied by the link materials.
                 if (card.IsCode(CardId.Misc)) cost = 0;
+                else if (fusionId == CardId.Allos && Bot.GetMonsterCount() == 1 &&
+                    card.IsCode(CardId.Chairman, CardId.Selande) && PrepareChairman())
+                    cost = card.IsCode(CardId.Chairman) ? 1 : 2;
                 else if (card.IsCode(Field(CardId.Partner) ? CardId.Chairman : CardId.Selande)) cost = 1;
                 else if (card.IsCode(CardId.Raptor)) cost = 2;
                 else if (card.IsCode(CardId.Daneen)) cost = 3;

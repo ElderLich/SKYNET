@@ -5248,6 +5248,129 @@ internal static class GMXChecks
             menu.AttackableCards[action.Index] == evolved, "Use the offered Evolved attack index, window " + window);
     }
 
+    private enum ChengyingWindow
+    {
+        Live, Reverse, NoReport, ChixiaoLive, OtherTurn, NotBanished, NotOvi,
+        AttackPosition, NoKnight, Negated, NoChairman, MissingTarget, NoBattle, NotSet,
+        AbsentLink, WrongBoss, SkillDrain, CouldWin, MissingActivation, IronWall, Dolkka
+    }
+
+    private static void ClearChengying(ChengyingWindow window)
+    {
+        var f = new Fixture(window == ChengyingWindow.OtherTurn ? 4 : 2);
+        var chixiao = f.Enemy(1, 69248256);
+        var boss = f.Enemy(3, window == ChengyingWindow.WrongBoss ? 84815190 : 96633955);
+        f.Observe(boss, attack: 4600);
+        if (window != ChengyingWindow.AttackPosition) boss.Position = (int)CardPosition.FaceUpDefence;
+        var monk = f.Enemy(6, 32519092);
+        var ovi = f.Add(C.Raptor, L.Hand);
+        f.Normal(ovi, 2);
+        if (window != ChengyingWindow.NotOvi) f.Link(ovi);
+        if (window != ChengyingWindow.ChixiaoLive)
+        {
+            f.Resolve(chixiao, 1);
+            f.Target(ovi);
+        }
+        else f.Duel.SolvingChainIndex = 1;
+        f.End();
+        f.Move(ovi, window == ChengyingWindow.NotBanished ? L.Grave : L.Removed);
+        if (window == ChengyingWindow.SkillDrain) f.Enemy(0, 82732705, L.SpellZone);
+        if (window == ChengyingWindow.IronWall) f.Enemy(0, 30459350, L.SpellZone);
+        if (window == ChengyingWindow.Dolkka) f.Add(C.Dolkka, L.MonsterZone, 4).RawOverlays.Add(C.Squad);
+        if (window == ChengyingWindow.Negated) f.Disable(boss);
+        if (window == ChengyingWindow.NoKnight)
+            foreach (var copy in f.Bot.ExtraDeck.Where(c => c.IsCode(C.LittleKnight)).ToList()) f.Move(copy, L.Removed);
+        var report = window == ChengyingWindow.NoReport ? null : f.Add(C.Report, L.Hand);
+        var evolved = f.Add(C.Evolved, L.MonsterZone, 2);
+        var squad = f.Add(C.Squad, L.Grave);
+        var daneen = f.Add(C.Daneen, L.Grave);
+        var misc = f.Add(C.Misc, L.Grave);
+        var applied = f.Add(C.Applied, L.SpellZone, 2);
+        f.Bot.LifePoints = 800;
+        f.Resolve(applied);
+        var fusion = f.Extra(C.Allos);
+        Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Velox), fusion) == fusion, "Use Applied for ALLOS");
+        var selande = f.Card(C.Selande);
+        var chairman = f.Card(C.Chairman);
+        var dino = f.Card(C.Daneen);
+        var materials = new[] { dino, selande, chairman, f.Card(C.Partner) }
+            .Where(c => window != ChengyingWindow.NoChairman || c != chairman).ToArray();
+        if (window == ChengyingWindow.Reverse) Array.Reverse(materials);
+        bool prepare = window == ChengyingWindow.Live || window == ChengyingWindow.Reverse ||
+            window == ChengyingWindow.MissingTarget || window == ChengyingWindow.NoBattle ||
+            window == ChengyingWindow.NotSet || window == ChengyingWindow.AbsentLink ||
+            window == ChengyingWindow.CouldWin || window == ChengyingWindow.MissingActivation;
+        Check(f.Pick(HintMsg.FusionMaterial, materials) == (prepare ? chairman : selande),
+            "Prepare Chairman only for a live Chengying line, window " + window);
+        if (!prepare) return;
+        Check(f.Pick(HintMsg.FusionMaterial, dino) == dino, "Take the offered deck Dinosaur");
+        var sent = f.Add(C.Chairman, L.Grave);
+        var other = f.Add(C.Daneen, L.Grave);
+        f.Move(fusion, L.MonsterZone, 1);
+        f.End();
+        f.Move(applied, L.Grave);
+        f.Bot.LifePoints = 2300;
+        f.Observe(fusion, attack: 1400);
+        f.Observe(evolved, attack: 1200);
+        if (window != ChengyingWindow.NotSet)
+        {
+            f.Move(report, L.SpellZone, 2);
+            report.Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (window == ChengyingWindow.CouldWin) f.Duel.Fields[1].LifePoints = 1400;
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true,
+            CanBattlePhase = window != ChengyingWindow.NoBattle };
+        if (window != ChengyingWindow.AbsentLink) menu.SpecialSummonableCards.Add(f.Extra(C.LittleKnight));
+        if (window != ChengyingWindow.MissingActivation)
+        {
+            menu.ActivableIndexes.Add(0);
+            menu.ActivableCards.Add(fusion);
+            menu.ActivableDescs.Add(f.Desc(fusion, 1));
+        }
+        var play = f.AI.OnSelectIdleCmd(menu);
+        bool revive = window == ChengyingWindow.Live || window == ChengyingWindow.Reverse ||
+            window == ChengyingWindow.MissingTarget;
+        Check((play.Action == Cmd.Activate) == revive, "Pay the attack for Chairman only after setting Report, window " + window);
+        if (!revive) return;
+        f.Link(fusion, 1);
+        var choices = new[] { misc, daneen, sent, ovi, squad, other }
+            .Where(c => window != ChengyingWindow.MissingTarget || c != sent).ToArray();
+        if (window == ChengyingWindow.Reverse) Array.Reverse(choices);
+        var chosen = f.Pick(HintMsg.SpSummon, choices);
+        Check(window == ChengyingWindow.MissingTarget ? choices.Contains(chosen) : chosen == sent,
+            "ALLOS selects only the offered Chairman while it is available, window " + window);
+        if (window == ChengyingWindow.MissingTarget) return;
+        f.Target(sent);
+        f.Duel.SolvingChainIndex = 1;
+        f.Move(sent, L.MonsterZone, 0);
+        sent.IsSpecialSummoned = true;
+        f.End();
+        Check(f.AI.OnSelectEffectYn(sent, f.Desc(sent, 1)), "Activate the summoned Chairman");
+        f.Link(sent, 1);
+        var pair = f.AI.OnSelectCard(new[] { misc, squad, daneen, other, applied }, 2, 2, HintMsg.ToDeck, false);
+        Check(pair.Count == 2 && pair.Distinct().Count() == 2 && !pair.Contains(misc), "Keep Misc for the follow-up");
+        f.Target(pair.ToArray());
+        f.Duel.SolvingChainIndex = 1;
+        foreach (var card in pair) f.Move(card, L.Deck);
+        Check(f.AI.OnSelectYesNo(f.Desc(sent, 2)) && f.Pick(HintMsg.Destroy, monk, chixiao) == chixiao,
+            "Destroy Chixiao while Chengying is in Defense Position");
+        f.Move(chixiao, L.Grave);
+        f.End();
+        var next = f.Duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        var knight = f.Extra(C.LittleKnight);
+        next.SpecialSummonableCards.Add(knight);
+        Check(f.AI.OnSelectIdleCmd(next).Action == Cmd.SpSummon, "Use the fresh S:P offer");
+        var first = f.Pick(HintMsg.LinkMaterial, fusion, evolved, sent);
+        var second = f.Pick(HintMsg.LinkMaterial, new[] { fusion, evolved, sent }.Where(c => c != first).ToArray());
+        Check(first == evolved && second == sent, "Keep ALLOS for Report");
+        f.Move(sent, L.Grave);
+        f.Move(evolved, L.Grave);
+        f.Move(knight, L.MonsterZone, 6);
+        Check(f.AI.OnSelectEffectYn(knight, f.Desc(knight, 0)), "Use the Fusion-enabled S:P trigger");
+        f.Link(knight, 0);
+        Check(f.Pick(HintMsg.Remove, monk, boss, chixiao) == boss, "Banish the surviving Chengying");
+    }
+
     private enum SheepRemoval
     {
         Live, Reverse, Exact, LowLife, AboveRange, Baronne, Chengying, Stronger, Disabled,
@@ -5756,6 +5879,8 @@ internal static class GMXChecks
             SquadUnderMaxxC(window);
         foreach (EvolvedAttack window in Enum.GetValues(typeof(EvolvedAttack)))
             AttackAfterChairman(window);
+        foreach (ChengyingWindow window in Enum.GetValues(typeof(ChengyingWindow)))
+            ClearChengying(window);
         foreach (SheepRemoval window in Enum.GetValues(typeof(SheepRemoval)))
             ChairmanBeforeQixing(window);
         foreach (ChairmanSearch window in Enum.GetValues(typeof(ChairmanSearch)))
