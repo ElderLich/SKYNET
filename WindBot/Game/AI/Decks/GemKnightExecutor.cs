@@ -69,6 +69,7 @@ namespace WindBot.Game.AI.Decks
             public const int DeepForest = 19954877; // Deep Forest of the Winter Raven
             public const int SpellCanceller = 84636823; // Spell Canceller
             public const int SecretVillage = 68462976; // Secret Village of the Spellcasters
+            public const int MindMirrorForce = 66247039; // Mind Mirror Force
         }
 
         private bool _dispersionSearch, _failedSearch;
@@ -128,6 +129,7 @@ namespace WindBot.Game.AI.Decks
                 Decide();
                 return _stop && !Duel.MainPhase.CanBattlePhase && !Hand(CardId.CalledByTheGrave) && !Hand(CardId.InfiniteImpermanence);
             });
+            AddExecutor(ExecutorType.Summon, SummonBeforeMirror);
             AddExecutor(ExecutorType.GoToBattlePhase, () => { Decide(); return _stop; });
             AddExecutor(ExecutorType.SpellSet, () => _stop && Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence));
             AddExecutor(ExecutorType.Activate, TryPlan);
@@ -2373,6 +2375,45 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectOption(options);
         }
 
+        private ClientCard MirrorAttacker(IEnumerable<ClientCard> offered, bool standby)
+        {
+            if (Duel.Player != 0 || Duel.Turn <= 1 || _normalUsed || _allNoDirect || Enemy.GetMonsterCount() != 0 ||
+                !Bot.MonsterZone.Take(5).Any(c => c == null) ||
+                !Enemy.GetSpells().Any(c => c.IsFacedown()) || !Enemy.HasInGraveyard(CardId.MindMirrorForce) ||
+                _uses.Contains(Lacrima * 16 + 1) || DefaultCheckWhetherCardIdIsNegated(Lacrima) ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Overlay) ||
+                Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                    c.IsCode(CardId.SoulDrain, CardId.Necrovalley))) return null;
+            var bodies = Bot.GetFaceupMonsters();
+            var caesar = bodies.FirstOrDefault(c => c.Id == Caesar && c.IsAttack() && !c.Attacked &&
+                DirectAllowed(c) && c.Overlays.Contains(Lacrima));
+            if (caesar == null || !caesar.Overlays.Contains(Engraver) &&
+                !Bot.Graveyard.Any(c => c.HasRace(CardRace.Fiend) && c.HasAttribute(CardAttribute.Light))) return null;
+
+            // Direct attacks go from lowest ATK to highest. Mind Mirror Force
+            // can stop any tied highest attacker, releasing Lacrima for 1200.
+            int highest = bodies.Max(c => c.Attack);
+            if (caesar.Attack != highest) return null;
+            int damage = 1200 + bodies.Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c) &&
+                c.Attack < highest).Sum(c => Math.Max(0, c.GetAttackPower()));
+            if (damage >= Enemy.LifePoints) return null;
+            // A freshly drawn monster can still show zero ATK in hand. Recheck
+            // the damage gap at the actual summon offer after Duster resolves.
+            return offered.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand && Bot.Hand.Contains(c) &&
+                c.IsCode(CardId.Garnet, CardId.Armadillo) && c.Data != null && c.Data.Attack < highest &&
+                (standby || damage + c.Data.Attack >= Enemy.LifePoints)).OrderByDescending(c => c.Data.Attack).FirstOrDefault();
+        }
+
+        private bool SummonBeforeMirror()
+        {
+            if (!Card.IsCode(CardId.Garnet, CardId.Armadillo) || !Grave(CardId.HarpiesFeatherDuster)) return false;
+            Decide();
+            var menu = Duel.MainPhase;
+            return _stop && Duel.Phase == DuelPhase.Main1 && menu != null && menu.CanBattlePhase &&
+                Duel.CurrentChain.Count == 0 && !_lifetime.IsCancellationRequested &&
+                !Hand(CardId.HarpiesFeatherDuster) && Card == MirrorAttacker(menu.SummonableCards, false);
+        }
+
         private bool CanKeepDuster(ClientCard duster)
         {
             if (duster == null || duster.IsDisabled() || DefaultCheckWhetherCardIsNegated(duster) ||
@@ -2405,6 +2446,11 @@ namespace WindBot.Game.AI.Decks
                 if (CanKeepDuster(duster))
                 {
                     var rest = cards.Where(c => c != duster).Distinct().ToList();
+                    if (rest.Count > min)
+                    {
+                        var attacker = MirrorAttacker(rest, true);
+                        if (attacker != null) rest.Remove(attacker);
+                    }
                     if (rest.Count >= min) return Prefer(rest, min, max, order) ?? rest.Take(min).ToList();
                 }
             }

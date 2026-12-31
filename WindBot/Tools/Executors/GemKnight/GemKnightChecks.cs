@@ -1788,6 +1788,176 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void ShadowFollow()
+    {
+        const int mirror = 66247039;
+        foreach (string state in new[] { "stock", "reversed", "Armadillo", "cleared", "no offer",
+            "no public Mirror", "blocker", "no Lacrima", "reset", "5500", "5501", "7400", "7401" })
+        {
+            var f = new Fixture();
+            int life;
+            if (!int.TryParse(state, out life)) life = 6500;
+            f.Bot.LifePoints = 7000;
+            f.Enemy.LifePoints = life + 1500;
+            if (state != "no public Mirror") f.Enemy.Graveyard.Add(Card(mirror, CardLocation.Grave, 1));
+            if (state == "blocker") f.Threat();
+            for (int i = 0; i < 4; ++i)
+            {
+                var set = f.Enemy.SpellZone[i] = Card(0, CardLocation.SpellZone, 1);
+                set.Sequence = i;
+                set.Position = (int)CardPosition.FaceDownDefence;
+            }
+            f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.CalledByTheGrave, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.Rose, CardLocation.MonsterZone, 0);
+            var caesar = f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone, 1);
+            var engraver = f.Add(C.FiendsmithEngraver, CardLocation.Overlay);
+            var lacrima = f.Add(C.FiendsmithsLacrima, state == "no Lacrima" ? CardLocation.Removed : CardLocation.Overlay);
+            caesar.RawOverlays.Add(engraver.Id);
+            if (state != "no Lacrima") caesar.RawOverlays.Add(lacrima.Id);
+            f.Add(C.LittleKnight, CardLocation.MonsterZone, 3);
+            var shadow = f.Add(C.Shadow, CardLocation.MonsterZone, 4);
+            foreach (int id in new[] { C.Armadillo, C.Dispersion, C.Dispersion, C.Nepyrim, C.Armadillo,
+                C.Seraphinite, C.AshBlossomJoyousSpring, C.Masquerena, C.FiendsmithsSequence })
+                f.Add(id, CardLocation.Grave);
+            var fusion = f.Add(C.Fusion, CardLocation.Grave);
+            var duster = f.Hand(C.HarpiesFeatherDuster);
+            var garnet = f.Hand(state == "Armadillo" ? C.EffectVeiler : C.Garnet);
+            f.Duel.Turn = 3;
+            f.Duel.Phase = DuelPhase.Standby;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            Check(f.AI.OnSelectEffectYn(shadow, -1), "Accept the A Bao draw with possible follow-up in " + state);
+            f.Link(shadow, C.Shadow * 16 + 1, true);
+            foreach (int id in new[] { C.Armadillo, C.Hollow, C.Hollow, C.Fusion, C.Dispersion })
+            {
+                var drawn = f.Hand(id);
+                typeof(ClientCard).GetProperty("Attack").SetValue(drawn, 0, null);
+                f.AI.OnMove(drawn, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            }
+            var normal = state == "Armadillo" ? f.Bot.Hand.Single(c => c.Id == C.Armadillo) : garnet;
+            var offers = f.Bot.Hand.ToArray();
+            if (state == "reversed") Array.Reverse(offers);
+            var returned = f.AI.OnSelectCard(offers, 5, 5, HintMsg.ToDeck, false);
+            bool follow = state != "no public Mirror" && state != "blocker" && state != "no Lacrima";
+            Check(returned.Count == 5 && returned.Distinct().Count() == 5 && returned.All(c => offers.Contains(c)) &&
+                !returned.Contains(duster) && returned.Contains(normal) != follow,
+                "Reserve Duster and evaluate the second slot using the public board in " + state);
+            foreach (var card in returned.ToArray()) f.Pay(card, CardLocation.Deck);
+            f.End(false);
+            if (!follow) continue;
+
+            Fixture.RefreshStats(normal);
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewPhase();
+            var before = Activate(duster, 0);
+            before.CanBattlePhase = true;
+            before.SummonableCards.Add(normal);
+            Fixture.Offer(before, shadow, C.Shadow * 16);
+            Fixture.Offer(before, fusion, C.Fusion * 16 + 1);
+            Check(f.Select(before) == duster, "Try Duster before committing the normal summon in " + state);
+            f.Pay(duster, CardLocation.SpellZone);
+            f.Bot.SpellZone[duster.Sequence = 3] = duster;
+            f.Link(duster, 0, false);
+            if (state == "cleared")
+            {
+                Array.Clear(f.Enemy.SpellZone, 0, f.Enemy.SpellZone.Length);
+                f.End(false);
+                f.Pay(duster, CardLocation.Grave);
+            }
+            else
+            {
+                var trap = f.Enemy.SpellZone[1];
+                trap.SetId(78114463);
+                trap.Position = (int)CardPosition.FaceUpAttack;
+                f.Enemy.LifePoints -= 1500;
+                f.Link(trap, trap.Id * 16, true);
+                f.Pay(duster, CardLocation.Grave);
+                f.AI.OnChainSolved(2);
+                f.End(true, 1);
+                f.Enemy.SpellZone[1] = null;
+                trap.Location = CardLocation.Grave;
+                f.Enemy.Graveyard.Add(trap);
+            }
+            if (state == "reset")
+            {
+                f.Duel.Turn += 2;
+                f.Pay(duster, CardLocation.Removed);
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+            }
+            var after = f.Duel.MainPhase = Activate(shadow, C.Shadow * 16);
+            Fixture.Offer(after, fusion, C.Fusion * 16 + 1);
+            if (state != "no offer") after.SummonableCards.Add(normal);
+            after.CanEndPhase = after.CanBattlePhase = true;
+            var action = f.AI.OnSelectIdleCmd(after);
+            bool summon = state != "cleared" && state != "reset" && state != "no offer" && life > 5500 && life <= 7400;
+            Check(summon ? action.Action == MainPhaseAction.MainAction.Summon && after.SummonableCards[action.Index] == normal :
+                action.Action == MainPhaseAction.MainAction.ToBattlePhase,
+                "Use the offered normal only when it closes the damage gap in " + state);
+            if (state != "stock" && state != "Armadillo") continue;
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+            f.Pay(normal, CardLocation.MonsterZone);
+            f.Bot.MonsterZone[normal.Sequence = 2] = normal;
+            var battle = f.Duel.MainPhase = Activate(fusion, C.Fusion * 16 + 1);
+            battle.CanEndPhase = battle.CanBattlePhase = true;
+            Check(f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                "Enter battle with the extra attacker in " + state);
+            ShadowFollowBattle(f, normal, caesar, lacrima, engraver);
+        }
+    }
+
+    private static void ShadowFollowBattle(Fixture f, ClientCard normal, ClientCard caesar,
+        ClientCard lacrima, ClientCard engraver)
+    {
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewPhase();
+        var battle = f.Duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        for (int i = 0; i < 4; ++i)
+        {
+            battle.AttackableCards.Clear();
+            foreach (var card in f.Bot.GetFaceupMonsters().Where(c => !c.Attacked))
+            {
+                card.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+                battle.AttackableCards.Add(card);
+            }
+            var action = f.AI.OnSelectBattleCmd(battle);
+            Check(action.Action == BattlePhaseAction.BattleAction.Attack, "Continue to the next direct attack");
+            var attacker = battle.AttackableCards[action.Index];
+            Check((attacker.Attack == 2800) == (i == 3), "Attack below the maximum ATK before exposing the board");
+            if (i == 3) break;
+            attacker.Attacked = true;
+            f.Enemy.LifePoints -= attacker.Attack;
+        }
+        Check(normal.Attacked && f.Enemy.LifePoints == 2200 - normal.Attack,
+            "Leave only the final 300 or 500 LP before Mind Mirror Force can stop an attack");
+        var mirror = f.Enemy.SpellZone[2];
+        mirror.SetId(66247039);
+        mirror.Position = (int)CardPosition.FaceUpAttack;
+        f.Link(mirror, mirror.Id * 16, true);
+        foreach (var body in f.Bot.GetFaceupMonsters().Where(c => c.Id != C.LittleKnight).ToArray())
+            f.Pay(body, CardLocation.Grave);
+        caesar.RawOverlays.Clear();
+        f.Pay(lacrima, CardLocation.Grave);
+        f.Pay(engraver, CardLocation.Grave);
+        f.End(false);
+        f.Enemy.SpellZone[2] = null;
+        mirror.Location = CardLocation.Grave;
+        f.Enemy.Graveyard.Add(mirror);
+        int burn = C.FiendsmithsLacrima * 16 + 1;
+        Check(f.AI.OnSelectEffectYn(lacrima, burn), "Use Lacrima after Caesar loses both materials");
+        f.Link(lacrima, burn, false);
+        var sequence = f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsSequence);
+        var fuel = f.AI.OnSelectCard(new[] { engraver, sequence }, 1, 1, HintMsg.ToDeck, false).Single();
+        Check(fuel == engraver || fuel == sequence, "Recycle an offered LIGHT Fiend as Lacrima's cost");
+        f.Pay(fuel, fuel == engraver ? CardLocation.Deck : CardLocation.Extra);
+        if (fuel == sequence) f.Bot.ExtraDeck.Add(sequence);
+        f.End(false);
+        Check(f.Enemy.LifePoints <= 1200 && !f.AI.HaveSelectedCards(), "The resolved 1200 damage covers the remaining LP");
+    }
+
     private static void ShadowStandby()
     {
         foreach (string state in new[] { "550 LP", "5700 LP", "5701 LP", "blocker", "set card", "empty hand", "defence" })
@@ -3996,7 +4166,7 @@ internal static class GemKnightChecks
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
-            ShadowStandby, ShadowDuster, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
+            ShadowStandby, ShadowDuster, ShadowFollow, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
         })
         {
