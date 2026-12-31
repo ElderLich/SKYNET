@@ -21,7 +21,7 @@ internal static class ChimeraChecks
     private const int Ash = 14558127, Called = 24224830, Imperm = 10045474, Duster = 18144506;
     private const int Colossus = 15291624, RaiOh = 71564252, Jowgen = 41855169, VanityRuler = 72634965;
     private const int Chixiao = 69248256, Taia = 56495147, Monk = 32519092, Vishuda = 23431858;
-    private const int Baxia = 83755611, MoYe = 20001443;
+    private const int Baxia = 83755611, MoYe = 20001443, Summit = 93850690;
     private const int Draco = 5041348, Chengying = 96633955;
     private static Deck _deck;
     private static GameAI _ai;
@@ -1414,7 +1414,7 @@ internal static class ChimeraChecks
         _ai.OnDraw(0);
     }
 
-    private static void ResolveTaiaAndDraw(int draw)
+    private static void ResolveTaiaAndDraw(int draw, int sets = 0)
     {
         var enemy = _duel.Fields[1];
         _duel.SolvingChainIndex = 2;
@@ -1424,6 +1424,11 @@ internal static class ChimeraChecks
         enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
         _ai.OnChainSolved(1);
         End();
+        for (int i = 0; i < sets; ++i)
+        {
+            enemy.Hand.RemoveAt(0);
+            _duel.AddCard(CardLocation.SpellZone, 0, 1, i, (int)CardPosition.FaceDownDefence);
+        }
         _duel.Turn = 2;
         _duel.Player = 0;
         _duel.Phase = DuelPhase.Draw;
@@ -1855,6 +1860,117 @@ internal static class ChimeraChecks
         _ai.OnMove(card, 1, (int)origin, 1, (int)CardLocation.Grave);
     }
 
+    private static MainPhase DusterMenu(bool reverse)
+    {
+        var menu = StarterMenu(reverse);
+        foreach (var card in menu.SpellSetableCards.Where(c => c.IsCode(Duster, Called))) Offer(menu, card, 0);
+        return menu;
+    }
+
+    private static void DusterFollowup()
+    {
+        foreach (bool clear in new[] { false, true })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Fresh(Wing, Ash, Poly, Called, Called);
+            SwordsoulBoard(true);
+            var enemy = _duel.Fields[1];
+            Chain(enemy.MonsterZone[0]);
+            ChainDescription(enemy.Graveyard.Single(), 0);
+            Check(AshReply() == -1, "Keep Ash against the Taia mill before the draw");
+            ResolveTaiaAndDraw(clear ? Duster : Poly, 3);
+            if (clear)
+            {
+                var menu = DusterMenu(reverse);
+                var action = _ai.OnSelectIdleCmd(menu);
+                var duster = _bot.Hand.Single(c => c.Id == Duster);
+                Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == duster,
+                    "Use Duster before setting either Called against three unknown Sets");
+                PlayFromHand(duster);
+                ChainDescription(duster, 0);
+                _duel.SolvingChainIndex = 1;
+                EnemyToGrave(enemy.SpellZone[0], 14821890);
+                EnemyToGrave(enemy.SpellZone[1], Imperm);
+                EnemyToGrave(enemy.SpellZone[2], Called);
+                Resolve(false);
+                Send(duster);
+            }
+            int count = clear ? 2 : 1;
+            for (int i = 0; i < count; ++i)
+            {
+                var menu = DusterMenu(reverse);
+                var action = _ai.OnSelectIdleCmd(menu);
+                Check(action.Action == MainPhaseAction.MainAction.SetSpell && menu.SpellSetableCards[action.Index].Id == Called,
+                    "Set Called copy " + (i + 1) + " with " + enemy.GetSpellCount() + " opposing Sets");
+                var copy = menu.SpellSetableCards[action.Index];
+                _bot.Hand.Remove(copy);
+                _duel.AddCard(CardLocation.SpellZone, copy, 0, i, (int)CardPosition.FaceDownDefence, Called);
+                _ai.OnMove(copy, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+            }
+            Check(_ai.OnSelectIdleCmd(DusterMenu(!reverse)).Action == MainPhaseAction.MainAction.ToEndPhase &&
+                _bot.Hand.Any(c => c.Id == Ash) && _bot.GetSpellCount() == count && !_ai.HaveSelectedCards(),
+                "Keep Ash without a third name and expose the second Called only after Duster clears all three Sets");
+        }
+    }
+
+    private static void SummitRevival()
+    {
+        foreach (string state in new[] { "level", "disabled", "Crossout", "Taia", "reset" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            var copies = SwordsoulFollowup(true, reverse);
+            var enemy = _duel.Fields[1];
+            if (state == "Crossout" || state == "reset")
+            {
+                CrossoutCalled();
+                EnemyToGrave(enemy.SpellZone[4], 65681983);
+                End();
+                while (state == "reset" && _duel.Turn < 5)
+                {
+                    ++_duel.Turn;
+                    _duel.Player = _duel.Turn % 2;
+                    _ai.OnNewTurn();
+                    _ai.OnNewPhase();
+                }
+            }
+            var other = enemy.Graveyard.Single(c => c.Id == Taia);
+            _duel.AddCard(CardLocation.Grave, Taia, 1, -1, (int)CardPosition.FaceUpAttack);
+            var target = enemy.Graveyard.Last();
+            if (state == "level")
+            {
+                _duel.AddCard(CardLocation.Removed, Summit, 1, -1, (int)CardPosition.FaceUpAttack);
+                Chain(enemy.Banished.Last(), 1);
+                RecordTarget(enemy.MonsterZone[0]);
+            }
+            else
+            {
+                enemy.Hand.RemoveAt(0);
+                var spell = enemy.SpellZone[0] = Card(Summit, CardLocation.SpellZone, 1);
+                if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(spell, 1, null);
+                Chain(spell);
+                RecordTarget(target);
+            }
+            int reply = _ai.OnSelectChain(copies, new int[2], new bool[2]);
+            if (state != "Taia" && state != "reset")
+            {
+                Check(reply == -1 && !_ai.HaveSelectedCards(), "Keep both Called copies against Summit with " + state);
+                continue;
+            }
+            Check(reply >= 0 && reply < copies.Length, "Chain Called to Sacred Summit's revival with " + state);
+            ActivateCalled(copies[reply], target, reverse);
+            _duel.SolvingChainIndex = 2;
+            BanishFromGrave(target);
+            _ai.OnChainSolved(2);
+            _duel.SolvingChainIndex = 1;
+            _ai.OnChainSolved(1);
+            End();
+            Send(copies[reply]);
+            EnemyToGrave(enemy.SpellZone[0], Summit);
+            Check(enemy.Graveyard.Contains(other) && copies[1 - reply].IsFacedown() && !_ai.HaveSelectedCards(),
+                "Remove only the targeted Taia and preserve the second set copy after Summit");
+        }
+    }
+
     private static void MoYeShuffle()
     {
         foreach (string state in new[] { "Duster", "other target", "shuffle", "draw first", "Crossout" })
@@ -2233,7 +2349,7 @@ internal static class ChimeraChecks
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
             TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
-            MoYeShuffle, BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
+            DusterFollowup, SummitRevival, MoYeShuffle, BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
         })
         {
             try { test(); }

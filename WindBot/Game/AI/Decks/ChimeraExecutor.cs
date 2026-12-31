@@ -54,6 +54,7 @@ namespace WindBot.Game.AI.Decks
             public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
             public const int Taia = 56495147; // Swordsoul of Taia
             public const int MoYe = 20001443; // Swordsoul of Mo Ye
+            public const int SacredSummit = 93850690; // Swordsoul Sacred Summit
             public const int Baxia = 83755611; // Baxia, Brightness of the Yang Zing
             public const int Draco = 5041348; // Draco Berserker of the Tenyi
         }
@@ -72,8 +73,8 @@ namespace WindBot.Game.AI.Decks
             // Spend a threatened set copy before the inherited Ash response.
             // The later revival keeps the usual hand trap priority.
             Executors.Insert(0, new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave,
-                () => Duel.CurrentChainInfo.Count == 2 && AnswerBaxia()));
-            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, () => Duel.CurrentChainInfo.Count == 1 && AnswerBaxia());
+                () => Duel.CurrentChainInfo.Count == 2 && AnswerSwordsoul()));
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, () => Duel.CurrentChainInfo.Count == 1 && AnswerSwordsoul());
             AddExecutor(ExecutorType.Activate, CardId.Coatl, () => Card.Location != CardLocation.Hand && Respond() && Ready());
             AddExecutor(ExecutorType.Activate, CardId.Mirror, MirrorNegate);
             AddExecutor(ExecutorType.Activate, CardId.Dragostapelia, () => NegateOnField(true));
@@ -160,7 +161,7 @@ namespace WindBot.Game.AI.Decks
             if (!base.OnPreActivate(card)) return false;
             if (card.Id == CardId.CalledByTheGrave && Duel.LastChainPlayer == 1)
             {
-                if (BaxiaTarget(card) != null) return true;
+                if (SwordsoulGraveTarget(card) != null) return true;
                 // A redirected discard may leave an unrelated legal target.
                 // Any copy of the activating monster's original name suffices.
                 var link = Duel.CurrentChainInfo.LastOrDefault();
@@ -171,19 +172,24 @@ namespace WindBot.Game.AI.Decks
             return card.Id != CardId.AshBlossomJoyousSpring || card.Location != CardLocation.Hand || !SaveAshForGuardian();
         }
 
-        private ClientCard BaxiaTarget(ClientCard called)
+        private ClientCard SwordsoulGraveTarget(ClientCard called)
         {
             if (called.Location != CardLocation.SpellZone || !called.IsFacedown()) return null;
             var links = Duel.CurrentChainInfo;
             if (links.Count == 1)
             {
-                // Removing the exact revival target prevents the summon even
-                // when Baxia can still destroy its other target.
+                // Summit and Baxia both need the exact monster they targeted.
+                // Baxia can still destroy its other target.
                 var revive = links[0];
-                if (revive.ActivatePlayer != 1 || !revive.IsActivateCode(CardId.Baxia) ||
+                if (revive.ActivatePlayer != 1 || DefaultCheckWhetherCardIsNegated(revive.RelatedCard)) return null;
+                if (revive.IsActivateCode(CardId.SacredSummit))
+                {
+                    if (revive.ActivateLocation != CardLocation.SpellZone ||
+                        revive.ActivateDescription != Util.GetStringId(CardId.SacredSummit, 0) || revive.Targets.Count != 1) return null;
+                }
+                else if (!revive.IsActivateCode(CardId.Baxia) ||
                     revive.ActivateLocation != CardLocation.MonsterZone || revive.ActivateDescription != Util.GetStringId(CardId.Baxia, 1) ||
-                    DefaultCheckWhetherCardIsNegated(revive.RelatedCard) || revive.Targets.Count != 2 ||
-                    !revive.Targets.Any(c => c.Controller == 1 && c.IsOnField())) return null;
+                    revive.Targets.Count != 2 || !revive.Targets.Any(c => c.Controller == 1 && c.IsOnField())) return null;
                 return revive.Targets.FirstOrDefault(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
                     c.IsMonster() && Enemy.Graveyard.Contains(c));
             }
@@ -204,10 +210,10 @@ namespace WindBot.Game.AI.Decks
                 target.OriginalCodeRule == draw.ActivateOriginalCodeRule ? target : null;
         }
 
-        private bool AnswerBaxia()
+        private bool AnswerSwordsoul()
         {
             if (!Respond() || !UniqueFaceupSpell()) return false;
-            var target = BaxiaTarget(Card);
+            var target = SwordsoulGraveTarget(Card);
             if (target == null) return false;
             AI.SelectCard(target);
             return true;
