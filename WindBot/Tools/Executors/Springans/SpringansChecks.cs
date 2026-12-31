@@ -251,6 +251,95 @@ internal static class SpringansChecks
             "Place Golgonda from the Deck without adding to hand");
     }
 
+    private static void TallyAfterVeiler(string scenario)
+    {
+        bool last = scenario == "last" || scenario == "last with spare";
+        bool used = scenario == "spent" || scenario == "reset";
+        int partner = scenario == "Brothers" ? Id.Brothers : Id.Captain;
+        var hand = new[] { Id.Golgonda, Id.Tally, Id.Fraktall, Id.Booty, partner }.ToList();
+        if (last || used) hand.Add(last ? Id.Tally : Id.Golgonda);
+        Start(2, hand.ToArray());
+        duel.AddCard(CardLocation.Grave, Id.InfiniteImpermanence, 0, 0, (int)CardPosition.FaceUpAttack);
+        if (last) LeaveHand(Id.Tally, CardLocation.Grave);
+        if (used)
+        {
+            ClientCard first = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+            ResolveSetup(first, 0);
+            duel.RemoveCard(CardLocation.SpellZone, first, 0, 5);
+            duel.AddCard(CardLocation.Grave, first, 0, bot.Graveyard.Count, first.Position, first.Id);
+            if (scenario == "reset")
+            {
+                duel.Turn = 4;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+        }
+        if (scenario == "no field" || scenario == "last") LeaveHand(Id.Booty, CardLocation.Grave);
+        if (scenario == "no field") LeaveHand(Id.Golgonda, CardLocation.Grave);
+        if (scenario == "last") LeaveHand(partner, CardLocation.Grave);
+        if (scenario == "no host" || scenario == "no Champion")
+            foreach (ClientCard extra in bot.ExtraDeck.Where(c => c.Id == (scenario == "no host" ? Id.Merrymaker : Id.Champion)).ToList())
+                bot.ExtraDeck.Remove(extra);
+        if (scenario == "grave lock") duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 1, 5, (int)CardPosition.FaceUpAttack);
+        Opponent(42097666, 2);
+        duel.AddCard(CardLocation.SpellZone, Id.TrueLight, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        ClientCard fraktall = LeaveHand(Id.Fraktall, CardLocation.MonsterZone, 3);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        duel.AddCard(CardLocation.Grave, Id.Kitt, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack);
+        BeginLink(fraktall, Id.Fraktall * 16 + 1);
+        duel.AddCard(CardLocation.Removed, Id.Nervall, 0, 0, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.Removed, Id.Fraktall, 0, 1, (int)CardPosition.FaceUpAttack);
+        ClientCard veiler = Make(97268402, CardLocation.Hand);
+        veiler.Controller = 1;
+        BeginLink(veiler);
+        duel.AddCard(CardLocation.Grave, veiler, 1, 0, veiler.Position, veiler.Id);
+        duel.CurrentChainInfo.Last().Targets.Add(fraktall);
+        ClientCard tally = bot.Hand.Single(c => c.Id == Id.Tally);
+        Func<int, int> offer = timing => ai.OnSelectChain(new[] { tally }, new[] { Id.Tally * 16 }, new[] { false }, timing);
+        Check(offer(0) == -1, "Do not chain Tally to Veiler, " + scenario);
+        duel.SolvingChainIndex = 2;
+        typeof(ClientCard).GetProperty("Disabled").SetValue(fraktall, 1, null);
+        ai.OnChainSolved(2);
+        duel.NegatedChainIndexList.Add(1);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        bool hold = scenario == "Brothers" || scenario == "Captain" || scenario == "reset" || scenario == "last with spare";
+        Check(offer(32768) == (hold ? -1 : 0) && !ai.HaveSelectedCards(),
+            (hold ? "Save the Tally revival after Veiler" : "Take the immediate Tally search") + ", " + scenario);
+        if (!hold || last) return;
+        MainPhase menu = Menu();
+        if (scenario == "Captain") OfferHandEffect(menu, Id.Golgonda);
+        OfferHandEffect(menu, Id.Tally, Id.Tally * 16);
+        OfferHandEffect(menu, Id.Booty);
+        if (scenario != "Captain") OfferHandEffect(menu, Id.Golgonda);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Golgonda,
+            "Play the offered field after Veiler, " + scenario);
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        BeginLink(field);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(offer(32768) == -1, "Keep Tally available for the discard on field activation, " + scenario);
+
+        // At the later post-search window it is a different copy.
+        LeaveHand(Id.Tally, CardLocation.Grave);
+        ClientCard champion = Body(Id.Champion, 1);
+        champion.RawOverlays.AddRange(new[] { Id.Merrymaker, Id.Rockey });
+        BeginLink(champion, Id.Champion * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        tally = DeckCard(Id.Tally);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.SpringKitt), tally }, 1, 1, HintMsg.AddToHand, false).Single() == tally,
+            "Search the second Tally with Champion, " + scenario);
+        duel.AddCard(CardLocation.Hand, tally, 0, bot.Hand.Count, tally.Position, tally.Id);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(offer(2129920) == 0 && !ai.HaveSelectedCards(), "Use Tally when Champion has materials, " + scenario);
+    }
+
     private static void GolgondaDiscard(bool spare)
     {
         Start(1, Id.Golgonda, Id.Tally, spare ? Id.AshBlossomJoyousSpring : Id.Tally);
@@ -3484,6 +3573,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "Spirit", "no Maiden", "no Light", "disabled", "unknown", "field",
             "revival", "second body", "Ash", "interrupted", "reset" })
             ImpermanenceAfterMaiden(scenario);
+        foreach (string scenario in new[] { "Captain", "Brothers", "no field", "spent", "no host", "no Champion",
+            "grave lock", "last", "last with spare", "reset" })
+            TallyAfterVeiler(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }

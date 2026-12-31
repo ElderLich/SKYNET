@@ -1961,6 +1961,22 @@ namespace WindBot.Game.AI.Decks
                 && DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Tally, CardId.Regulus, CardId.SpringKitt);
         }
 
+        private bool SaveTallyAfterFraktall()
+        {
+            // A quick-play window can open after Fraktall paid and was
+            // negated, before the next idle menu offers the Field Spell.
+            // Keep Tally's shared use for Champion and its materials.
+            if (CurrentTiming == -1 || Card.Location != CardLocation.Hand || Bot.SpellZone[5] != null
+                || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
+                || bearLock || hammerLock || GraveLocked() || Bot.GetMonsterCount() != 1
+                || !Bot.HasInExtra(CardId.Champion) || !Bot.HasInDeck(CardId.SpringKitt)) return false;
+            ClientCard fraktall = Body(CardId.Fraktall);
+            if (fraktall == null || !fraktall.IsDisabled()) return false;
+            if (!Bot.HasInDeck(CardId.Tally) && !Bot.Hand.Any(c => c != Card && SpringCost.Contains(c.Id))) return false;
+            return Bot.Hand.Any(c => c.IsCode(CardId.Golgonda) && OpensGolgonda(c)
+                && !DefaultCheckWhetherCardIsNegated(c) && !DefaultSpellWillBeNegated(c));
+        }
+
         private bool TallyEffect()
         {
             if (!Ready()) return false;
@@ -1978,6 +1994,7 @@ namespace WindBot.Game.AI.Decks
             // Two Level 4s or an available Tri-Brigade line already reach Sargas.
             if (Bot.GetFaceupMonsters().Count(c => c.Level == 4) >= 2 || Field(CardId.Ferrijit)
                 || Field(CardId.Fraktall) && (TriFuel() >= 2 || Field(CardId.Bearbrumm))) return false;
+            if (SaveTallyAfterFraktall()) return false;
             // Golgonda can discard this copy and Sargas can search another.
             if (Card.Location == CardLocation.Hand && Field(CardId.Golgonda)
                 && Bot.HasInExtra(CardId.Merrymaker) && Bot.HasInExtra(CardId.Champion)
