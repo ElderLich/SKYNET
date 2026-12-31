@@ -3435,9 +3435,23 @@ namespace WindBot.Game.AI.Decks
 
         private bool ShieldAgainstHunter(IList<ClientCard> extra)
         {
-            if (Duel.SolvingChainIndex != 1 || Duel.CurrentChainInfo.Count != 1 || Duel.IsCurrentSolvingChainNegated() ||
+            int count = Duel.CurrentChainInfo.Count;
+            if (Duel.SolvingChainIndex != 1 || count < 1 || count > 2 || Duel.IsCurrentSolvingChainNegated() ||
                 Bot.GetFieldCount() != 2)
                 return false;
+
+            // Mind Drain can resolve above Lapi. Require the exact live
+            // trap before using the same defense as an earlier hand lock.
+            if (count == 2)
+            {
+                ChainInfo answer = Duel.CurrentChainInfo[1];
+                ClientCard drain = answer.RelatedCard;
+                if (answer.ActivatePlayer != 1 || answer.ActivateLocation != CardLocation.SpellZone ||
+                    !answer.IsActivateCode(CardId.MindDrain) || Duel.NegatedChainIndexList.Contains(2) ||
+                    drain == null || !Enemy.SpellZone.Contains(drain) || !drain.IsFaceup() ||
+                    !drain.IsCode(CardId.MindDrain) || DefaultCheckWhetherCardIsNegated(drain))
+                    return false;
+            }
 
             ChainInfo link = Duel.CurrentChainInfo[0];
             var pair = LevelSevens();

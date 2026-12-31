@@ -1573,7 +1573,10 @@ internal static class RaiseMoonChecks
         foreach (string state in new[] { "LIGHT", "EARTH", "changed Lapi", "DARK", "DARK mixed", "DARK subset",
             "DARK fallback", "DARK no target", "DARK own target", "DARK expired", "DARK new attacker",
             "DARK new shield", "DARK disabled", "DARK Main2", "DARK extra Set", "DARK already safe",
-            "WIND", "changed attacker",
+            "WIND", "WIND mixed", "WIND chained Drain", "WIND removed Drain", "WIND negated Drain",
+            "WIND replaced Drain", "WIND Blue-Eyes",
+            "WIND chained miss", "WIND other link", "DARK chained Drain", "LIGHT chained Drain",
+            "EARTH chained Drain", "changed attacker",
             "effect", "Beasts", "weak", "too strong", "defense", "no Hunter", "disabled Hunter", "no Drain", "disabled Drain",
             "extra Set", "extra attacker", "own Set", "third material", "other pair", "unoffered",
             "disabled Gradielle", "no Iris", "no Photon", "rank lock", "search", "Main2" })
@@ -1596,17 +1599,20 @@ internal static class RaiseMoonChecks
             }
             duel.Phase = state == "Main2" ? DuelPhase.Main2 : DuelPhase.Main1;
             ai.OnNewPhase();
+            ClientCard trap = null;
             if (state != "no Drain")
             {
-                var trap = EnemyFieldCard(drain, CardLocation.SpellZone, 2);
+                trap = EnemyFieldCard(drain, CardLocation.SpellZone, 2);
                 if (state == "disabled Drain")
                     Disable(trap);
             }
             var blocker = EnemyFieldCard(state == "no Hunter" ? 13974207 : hunter, CardLocation.MonsterZone, 1);
             bool dark = state.StartsWith("DARK");
-            bool attach = dark && state != "DARK no target" && state != "DARK own target";
-            int id = state == "EARTH" || state == "changed Lapi" ? oz : dark ? skull :
-                state == "WIND" ? gaia : state == "effect" ? tyrant : state == "Beasts" ? 7894706 :
+            bool wind = state.StartsWith("WIND");
+            bool attach = dark && state != "DARK no target" && state != "DARK own target" ||
+                state == "WIND mixed" || state == "WIND chained Drain";
+            int id = state.StartsWith("EARTH") || state == "changed Lapi" ? oz : dark ? skull :
+                wind ? gaia : state == "effect" ? tyrant : state == "Beasts" ? 7894706 :
                 state == "weak" ? 62397231 : ultimate;
             var boss = EnemyFieldCard(id, CardLocation.MonsterZone, 2);
             if (state == "defense")
@@ -1618,7 +1624,9 @@ internal static class RaiseMoonChecks
             // A stronger nonmatching Blue-Eyes may also be public after
             // Trade-In. Gaia's two Fusion materials do not cover WIND.
             var grave = id == ultimate ? new[] { BlueEyes, BlueEyes, BlueEyes } :
-                id == oz ? new[] { 42129512, 78613627 } : id == gaia ? new[] { 6368038, 28279543 } :
+                id == oz ? new[] { 42129512, 78613627 } : state == "WIND" ? new[] { 6368038, 28279543 } :
+                id == gaia ? new[] { state == "WIND Blue-Eyes" || state == "WIND chained miss" ?
+                    BlueEyes : 14466224, 6368038, 28279543 } :
                 state == "DARK" ? new[] { 70781052, 74677422 } : attach ? new[] { BlueEyes, 70781052, 74677422 } :
                 dark ? new[] { BlueEyes } : id == 7894706 ? new[] { 69890967, 32491822, 6007213 } : new int[0];
             foreach (int material in grave)
@@ -1650,6 +1658,25 @@ internal static class RaiseMoonChecks
             if (state == "search")
                 Link(Card(RunickTip, CardLocation.SpellZone, 1), 0);
             Link(lapi, 2, true);
+            if (state.EndsWith("chained Drain") || state == "WIND replaced Drain" ||
+                state == "WIND removed Drain" || state == "WIND negated Drain" ||
+                state == "WIND chained miss" || state == "WIND other link")
+            {
+                var answer = state == "WIND other link" ? EnemyFieldCard(25789292, CardLocation.SpellZone, 1) : trap;
+                Link(answer, null, true);
+                if (state == "WIND negated Drain")
+                    duel.NegatedChainIndexList.Add(2);
+                if (state == "WIND removed Drain" || state == "WIND replaced Drain")
+                {
+                    enemy.SpellZone[2] = null;
+                    trap.Location = CardLocation.Grave;
+                    enemy.Graveyard.Add(trap);
+                    if (state == "WIND replaced Drain")
+                        EnemyFieldCard(drain, CardLocation.SpellZone, 2);
+                }
+                ai.OnChainSolved(2);
+                duel.SolvingChainIndex = 1;
+            }
             if (state == "disabled Hunter")
             {
                 Link(EnemyFieldCard(25789292, CardLocation.SpellZone, 1), null, true);
@@ -1666,14 +1693,14 @@ internal static class RaiseMoonChecks
             if (reverse)
                 Array.Reverse(offers);
             int expected = state == "no Hunter" || state == "disabled Hunter" ? Jackpot :
-                state == "LIGHT" || state == "EARTH" || state == "changed Lapi" || attach ? Number76 : Bets;
+                state.StartsWith("LIGHT") || state.StartsWith("EARTH") || state == "changed Lapi" || attach ? Number76 : Bets;
             var chosen = Pick(HintMsg.SpSummon, offers);
             Check("Lapi under Hunter and Mind Drain " + label, offers.Contains(chosen) && chosen.IsCode(expected));
             if (expected != Number76)
                 continue;
 
             // The material prompt follows chain end. Both Level 7s are required.
-            Finish();
+            Finish(remaining: 1);
             var pair = ai.OnSelectCard(reverse ? new[] { partner, lapi } : new[] { lapi, partner },
                 2, 2, HintMsg.XyzMaterial, false);
             var pos = ai.OnSelectPosition(Number76, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
@@ -1706,7 +1733,8 @@ internal static class RaiseMoonChecks
                 ObservedAttribute(boss, CardAttribute.Light);
 
             int reply = ai.OnSelectChain(new[] { shield }, new[] { Desc(Number76, 0) }, new[] { false }, 32768);
-            bool use = state == "DARK" || state == "DARK mixed" || state == "DARK subset" || state == "DARK fallback";
+            bool use = wind || state == "DARK chained Drain" || state == "DARK" || state == "DARK mixed" ||
+                state == "DARK subset" || state == "DARK fallback";
             Check("Use Gradielle only for the missing Attribute " + label,
                 use ? reply == 0 : reply == -1 && !ai.HaveSelectedCards());
             if (attach && !use)
@@ -1720,7 +1748,8 @@ internal static class RaiseMoonChecks
                     Array.Reverse(targets);
                 var selected = Pick(HintMsg.XyzMaterial, targets);
                 Check("Select only among the offered grave targets " + label, targets.Contains(selected) &&
-                    (state == "DARK fallback" ? selected.IsCode(BlueEyes) : selected.IsCode(state == "DARK subset" ? 74677422 : 70781052)) &&
+                    selected.IsCode(wind ? 14466224 : state == "DARK fallback" ? BlueEyes :
+                        state == "DARK subset" ? 74677422 : 70781052) &&
                     !ai.HaveSelectedCards());
                 duel.CurrentChainInfo[0].Targets.Add(selected);
                 duel.SolvingChainIndex = 1;
