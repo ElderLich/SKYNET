@@ -5616,6 +5616,185 @@ internal static class GMXChecks
             menu.AttackableCards[action.Index] == evolved, "Use the offered Evolved attack index, window " + window);
     }
 
+    private enum PartnerMaterial
+    {
+        Live, Reverse, OneDragon, Unspent, NoBattle, SkillDrain, SpentPartner, MissingSelande, Reset
+    }
+
+    private static void KeepPartnerForSelande(PartnerMaterial window)
+    {
+        var f = new Fixture(4);
+        var dragon = f.Enemy(0, C.Fullmetal);
+        f.Enemy(0, C.MaxMetalmorph, L.SpellZone).SetEquipTarget(dragon);
+        f.Observe(dragon, attack: 3800);
+        if (window != PartnerMaterial.OneDragon)
+        {
+            var other = f.Enemy(1, C.Fullmetal);
+            f.Enemy(1, C.MaxMetalmorph, L.SpellZone).SetEquipTarget(other);
+            f.Observe(other, attack: 3800);
+        }
+        if (window == PartnerMaterial.SkillDrain) f.Enemy(2, 82732705, L.SpellZone);
+        var partner = f.Add(C.Partner, L.Hand);
+        var selande = f.Add(C.Selande, L.Hand);
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 2);
+        if (window == PartnerMaterial.SpentPartner)
+        {
+            f.Resolve(partner);
+            f.End();
+        }
+        if (window != PartnerMaterial.Unspent)
+        {
+            f.Link(daneen);
+            f.Resolve(dragon, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+        if (window == PartnerMaterial.Reset)
+        {
+            f.Turn(5, 1);
+            f.Turn(6, 0);
+        }
+        f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = window != PartnerMaterial.NoBattle };
+        f.Resolve(daneen, 1);
+        var allos = f.Extra(C.Allos);
+        var boss = f.Pick(HintMsg.SpSummon, allos);
+        var first = f.Pick(HintMsg.FusionMaterial, daneen);
+        var offered = window == PartnerMaterial.Reverse ? new[] { selande, partner } :
+            window == PartnerMaterial.MissingSelande ? new[] { partner } : new[] { partner, selande };
+        var second = f.Pick(HintMsg.FusionMaterial, offered);
+        bool save = window == PartnerMaterial.Live || window == PartnerMaterial.Reverse;
+        Check(boss == allos && first == daneen && second == (save ? selande : partner) && !f.AI.HaveSelectedCards(),
+            "Use Selande for ALLOS before the Partner revival only with a live route, window " + window);
+    }
+
+    private enum DragonBattle
+    {
+        Live, Reverse, NoEquipOffer, Detached, AlreadyDisabled, Unspent, NoPartner, Oath,
+        AllosDisabled, TooWeak, NoBattle, Baronne, SkillDrain, Reset, StillShielded,
+        OtherEquip, LostEquip, SpentInBattle, LostTarget
+    }
+
+    private static void SelandeBeforeFullmetal(DragonBattle window)
+    {
+        // #489 after the set Chairman absorbed an attack. Fullmetal stopped
+        // Daneen's search. Its Fusion and boost still put ALLOS at 3400.
+        var f = new Fixture(4);
+        var warrior = f.Enemy(0, 74892653);
+        var dragon = f.Enemy(1, C.Fullmetal);
+        var max = f.Enemy(1, C.MaxMetalmorph, L.SpellZone);
+        max.SetEquipTarget(dragon);
+        f.Observe(dragon, attack: 3800);
+        if (window == DragonBattle.Baronne) f.Enemy(3, 84815190);
+        if (window == DragonBattle.SkillDrain) f.Enemy(3, 82732705, L.SpellZone);
+        var allos = f.Add(C.Allos, L.MonsterZone, 2);
+        f.Observe(allos, disabled: window == DragonBattle.AllosDisabled,
+            attack: window == DragonBattle.TooWeak ? 3000 : 3400);
+        var partner = f.Add(C.Partner, L.Hand);
+        if (window != DragonBattle.Unspent)
+        {
+            var daneen = f.Add(C.Daneen);
+            f.Link(daneen);
+            f.Resolve(dragon, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+            f.Move(daneen, L.Grave);
+        }
+        if (window != DragonBattle.NoPartner) f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 1);
+        if (window != DragonBattle.NoPartner) f.End();
+        if (window == DragonBattle.Oath)
+        {
+            f.Resolve(allos, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+        if (window == DragonBattle.Detached) max.SetEquipTarget(null);
+        if (window == DragonBattle.AlreadyDisabled)
+        {
+            f.Disable(max);
+            f.Observe(dragon, attack: 3400);
+        }
+        if (window == DragonBattle.Reset)
+        {
+            f.Turn(5, 1);
+            f.Turn(6, 0);
+        }
+        bool reverse = window == DragonBattle.Reverse;
+        var selande = f.Add(C.Selande, L.MonsterZone, 3);
+        selande.Position = (int)CardPosition.FaceUpDefence;
+        f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = window != DragonBattle.NoBattle };
+        f.Resolve(selande, 2);
+        f.Move(selande, L.Deck);
+        var choices = new[] { partner, allos, warrior, dragon, max }
+            .Where(c => c != max || window != DragonBattle.NoEquipOffer && window != DragonBattle.AlreadyDisabled)
+            .ToArray();
+        if (reverse) Array.Reverse(choices);
+        bool strip = window == DragonBattle.Live || reverse || window == DragonBattle.StillShielded ||
+            window == DragonBattle.OtherEquip || window == DragonBattle.LostEquip ||
+            window == DragonBattle.SpentInBattle || window == DragonBattle.LostTarget;
+        Check(f.Pick(HintMsg.Disable, choices) == (strip ? max : dragon) && !f.AI.HaveSelectedCards(),
+            "Use the offered equip only when ALLOS can break through, window " + window);
+        f.End();
+        if (window == DragonBattle.NoBattle || window == DragonBattle.NoEquipOffer || window == DragonBattle.Baronne ||
+            window == DragonBattle.Detached || window == DragonBattle.AlreadyDisabled) return;
+
+        // Independently model the observed tie and a second, weaker defender.
+        // Never offer the ALLOS that paid its attack for a revival.
+        if (window != DragonBattle.StillShielded)
+        {
+            f.Disable(max);
+            f.Observe(dragon, attack: 3400);
+        }
+        if (window == DragonBattle.LostEquip) max.SetEquipTarget(null);
+        if (window == DragonBattle.OtherEquip)
+        {
+            f.Enemy(4, C.MaxMetalmorph, L.SpellZone).SetEquipTarget(dragon);
+            // The displayed ATK alone cannot prove the other equip is disabled.
+            f.Observe(dragon, attack: 3400);
+        }
+        f.Duel.Phase = DuelPhase.BattleStart;
+        f.AI.OnNewPhase();
+        if (window == DragonBattle.Oath)
+        {
+            allos.RealPower = allos.Attack;
+            dragon.RealPower = dragon.Attack;
+            f.AI.Executor.OnPreBattleBetween(allos, dragon);
+            Check(allos.RealPower == dragon.RealPower, "Do not credit an ALLOS that paid its attack");
+            return;
+        }
+        if (window == DragonBattle.SpentInBattle)
+        {
+            var other = f.Add(C.Allos, L.MonsterZone, 3);
+            f.Resolve(other, 2);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+        var battle = f.Duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+        foreach (var attacker in reverse ? new[] { allos, partner } : new[] { partner, allos })
+        {
+            attacker.ActionIndex[1] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(attacker);
+        }
+        var action = f.AI.OnSelectBattleCmd(battle);
+        if (window == DragonBattle.TooWeak)
+        {
+            Check(action.Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo, "No winning ALLOS attack at 3000");
+            return;
+        }
+        var defenders = window == DragonBattle.LostTarget ? new[] { warrior } :
+            reverse ? new[] { dragon, warrior } : new[] { warrior, dragon };
+        var chosen = f.Pick(HintMsg.AttackTarget, defenders);
+        bool attack = window == DragonBattle.Live || reverse;
+        Check(action.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[action.Index] == allos &&
+            chosen == (attack ? dragon : warrior) && allos.Attack == 3400,
+            "Attack the exposed Fullmetal only on a safe tie, window " + window);
+        if (!attack) return;
+        f.Bot.BattlingMonster = allos;
+        f.Duel.Fields[1].BattlingMonster = dragon;
+        f.Duel.Phase = DuelPhase.Damage;
+        Check(f.AI.OnSelectEffectYn(allos, f.Desc(allos, 2)), "Destroy the unprotected Fullmetal before damage");
+    }
+
     private enum ChairmanSetWindow
     {
         Live, Reverse, OneReport, NoReport, NoOffer, NoEquip, Disabled, Spent, LostPartner,
@@ -6549,6 +6728,10 @@ internal static class GMXChecks
             HandReportFinish(window);
         foreach (EvolvedAttack window in Enum.GetValues(typeof(EvolvedAttack)))
             AttackAfterChairman(window);
+        foreach (PartnerMaterial window in Enum.GetValues(typeof(PartnerMaterial)))
+            KeepPartnerForSelande(window);
+        foreach (DragonBattle window in Enum.GetValues(typeof(DragonBattle)))
+            SelandeBeforeFullmetal(window);
         foreach (ChairmanSetWindow window in Enum.GetValues(typeof(ChairmanSetWindow)))
             SetAfterDruiswurm(window);
         foreach (FullmetalWindow window in Enum.GetValues(typeof(FullmetalWindow)))

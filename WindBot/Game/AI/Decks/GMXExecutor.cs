@@ -66,6 +66,7 @@ namespace WindBot.Game.AI.Decks
         private int pendingSheepZones;
         private ClientCard fourDinoComprex;
         private bool fullmetalSpent;
+        private bool allosBattleUsed;
         private bool chixiaoSpent;
         private bool normalSpent;
         private bool daneenFieldUsed;
@@ -335,6 +336,58 @@ namespace WindBot.Game.AI.Decks
             if (target == null || !target.HasType(CardType.Effect) || DefaultCheckWhetherCardIsNegated(target) ||
                 target.IsShouldNotBeTarget() || target.IsShouldNotBeSpellTrapTarget() || !PreserveAttackers(true)) return false;
             AI.SelectCard(target);
+            return true;
+        }
+
+        private bool KeepPartnerForMax()
+        {
+            // If Seal returned Selande, use it for ALLOS. Partner can then
+            // revive it to disable Max even if hand order changed.
+            return fullmetalSpent && !partnerActivated && !allosBattleUsed && Hand(CardId.Partner) &&
+                Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
+                Duel.MainPhase.CanBattlePhase && Bot.GetMonsterCount() == 1 && Field(CardId.Daneen) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Partner) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Selande) &&
+                !Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true) &&
+                !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) &&
+                Enemy.GetFaceupMonsters().Count(c => c.Attack == 3800 && ShieldedFullmetal(c)) == 2;
+        }
+
+        private bool CanBreakFullmetal(ClientCard allos)
+        {
+            return Duel.Player == 0 && partnerActivated && fullmetalSpent && !allosBattleUsed &&
+                allos.IsCode(CardId.Allos) && allos.IsFaceup() && allos.IsAttack() && !allos.Attacked &&
+                allos != allosWithoutAttack && !DefaultCheckWhetherCardIsNegated(allos) &&
+                !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) &&
+                !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Baronne) &&
+                    !spentSpellNegates.Contains(c) && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
+        private ClientCard MaxForAllos(IEnumerable<ClientCard> choices)
+        {
+            // Negating the dragon leaves Max's protection intact. Strip both
+            // the 400 ATK and the protection before using ALLOS in battle.
+            if (Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase ||
+                RouteLink().ActivateDescription != Util.GetStringId(CardId.Selande, 2) ||
+                Duel.IsCurrentSolvingChainNegated()) return null;
+            return choices.FirstOrDefault(e => e.IsCode(CardId.MaxMetalmorph) && e.Location == CardLocation.SpellZone &&
+                e.EquipTarget != null && Enemy.GetFaceupMonsters().Contains(e.EquipTarget) &&
+                e.EquipTarget.EquipCards.Contains(e) && ShieldedFullmetal(e.EquipTarget) &&
+                Bot.GetFaceupMonsters().Any(c => CanBreakFullmetal(c) && c.Attack == e.EquipTarget.Attack - 400));
+        }
+
+        public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
+        {
+            if (!base.OnPreBattleBetween(attacker, defender)) return false;
+            // Only break an actual tie after observing the disabled equip.
+            // ALLOS destroys the opponent at the start of the Damage Step.
+            if (Duel.Phase >= DuelPhase.BattleStart && Duel.Phase <= DuelPhase.Battle &&
+                attacker.RealPower == defender.RealPower && attacker.Attack == defender.Attack &&
+                defender.IsCode(CardId.Fullmetal) && defender.IsFaceup() && defender.IsAttack() &&
+                CanBreakFullmetal(attacker) && !ShieldedFullmetal(defender) &&
+                defender.EquipCards.Any(e => e.IsCode(CardId.MaxMetalmorph) && e.EquipTarget == defender &&
+                    e.Location == CardLocation.SpellZone && e.IsFaceup() && e.IsDisabled()))
+                attacker.RealPower++;
             return true;
         }
 
@@ -1747,6 +1800,7 @@ namespace WindBot.Game.AI.Decks
         {
             fourDinoComprex = null;
             fullmetalSpent = false;
+            allosBattleUsed = false;
             chixiaoSpent = false;
             normalSpent = daneenFieldUsed = daneenSearchUsed = daneenFusionUsed = raptorSearchUsed = false;
             squadConversionUsed = chairmanRecycleUsed = appliedActivated = reportActivated = partnerActivated = false;
@@ -1785,6 +1839,9 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Chixiao) &&
                 link.ActivateLocation == CardLocation.MonsterZone &&
                 link.ActivateDescription == Util.GetStringId(CardId.Chixiao, 1))) chixiaoSpent = true;
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Allos) &&
+                link.ActivateLocation == CardLocation.MonsterZone &&
+                link.ActivateDescription == Util.GetStringId(CardId.Allos, 2))) allosBattleUsed = true;
             // Fullmetal's activation negate is shared by name across copies.
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Fullmetal) &&
                 link.ActivateLocation == CardLocation.MonsterZone &&
@@ -2141,6 +2198,8 @@ namespace WindBot.Game.AI.Decks
             else if (savedNormalWithMisc && source == CardId.Daneen && fusionId == CardId.Evolved &&
                 card.IsCode(CardId.Raptor)) cost = 4;
             else if (card.IsCode(CardId.Daneen, CardId.Raptor, CardId.Misc)) cost = 5;
+            else if (fusionId == CardId.Allos && source == CardId.Daneen &&
+                card.Location == CardLocation.Hand && card.IsCode(CardId.Selande) && KeepPartnerForMax()) cost = 11;
             else if (card.IsCode(CardId.Partner, CardId.Selande)) cost = 12;
             bool dinosaur = IsDinosaur(card);
             // Three actual Dinosaurs grant targeting protection. Prefer the
@@ -2292,6 +2351,8 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.Disable)
                 {
                     var choices = cards.Where(CanDisable).ToList();
+                    var equip = min == 1 && max == 1 ? MaxForAllos(choices) : null;
+                    if (equip != null) return new[] { equip };
                     var blocker = min == 1 && max == 1 ? SpellNegateBeforeClear(choices) : null;
                     if (blocker != null) return new[] { blocker };
                     return Threat(choices, min, max);
