@@ -1841,6 +1841,105 @@ internal static class GemKnightChecks
     private static void ShadowIronWall() { ShadowLock(30459350); }
     private static void ShadowNecrovalley() { ShadowLock(47355498); }
 
+    private static void ForestReload()
+    {
+        foreach (string state in new[] { "live", "Ash held", "no Lady", "disabled", "Iron Wall", "negated", "reset" })
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 4;
+            f.Bot.LifePoints = 5700;
+            f.Enemy.LifePoints = 3350;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            f.Add(C.InfiniteImpermanence, CardLocation.Grave);
+            f.Add(C.AshBlossomJoyousSpring, CardLocation.Grave, 1);
+            var lady = f.Add(state == "no Lady" ? C.Master : C.Rose, CardLocation.Grave, 2);
+            f.Add(C.InfiniteImpermanence, CardLocation.Grave, 3);
+            f.Add(C.FiendsmithEngraver, CardLocation.Grave, 4);
+            for (int i = 0; i < 3; i++) f.Add(C.Dispersion, CardLocation.Removed, i);
+            var trap = f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 1);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 6);
+            f.Link(phantom, C.Phantom * 16 + 1, true);
+            var rock = SmithBody(f, C.Zirconia, 1);
+            f.End(false);
+            var sequence = SmithBody(f, C.FiendsmithsSequence, 2);
+            f.Link(sequence, C.FiendsmithsSequence * 16, true);
+            f.End(false);
+            f.Pay(sequence, CardLocation.Grave);
+            f.Pay(phantom, CardLocation.Grave);
+            var shadow = SmithBody(f, C.Shadow, 6);
+            var fusion = f.Add(C.Fusion, CardLocation.Grave);
+            f.Link(fusion, C.Fusion * 16 + 1, false);
+            f.Pay(phantom, CardLocation.Removed);
+            f.Pay(fusion, CardLocation.Hand);
+            f.End(false);
+            f.Link(shadow, C.Shadow * 16, false);
+            f.Pay(fusion, CardLocation.Grave);
+            f.End(false);
+            // A Bao spent Fusion to clear Akasuna, then attacked for 2800.
+            shadow.Attacked = true;
+            f.Enemy.LifePoints -= shadow.Attack;
+            f.Duel.Phase = DuelPhase.Main2;
+            f.AI.OnNewPhase();
+            if (state == "Ash held") f.Hand(C.AshBlossomJoyousSpring);
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(shadow, 1, null);
+            if (state == "Iron Wall") f.Bot.SpellZone[0] = Card(30459350, CardLocation.SpellZone, 0);
+            if (state == "reset")
+            {
+                f.Duel.Turn += 2;
+                f.Duel.Phase = DuelPhase.Main1;
+                shadow.Attacked = false;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+            }
+            var menu = Activate(fusion, C.Fusion * 16 + 1);
+            menu.CanBattlePhase = state == "reset";
+            if (state != "live" && state != "negated")
+            {
+                Check(f.Select(menu) == null && f.Bot.Graveyard.Contains(lady) && !f.AI.HaveSelectedCards(),
+                    "Keep the graveyard payment instead of recovering Fusion after battle, " + state);
+                continue;
+            }
+            Check(f.Enemy.LifePoints == 550 && f.Select(menu) == fusion,
+                "Recover Fusion in Main Phase 2 to fund A Bao on the opponent's turn");
+            f.Link(fusion, C.Fusion * 16 + 1, false);
+            Check(f.AI.OnSelectCard(new[] { lady }, 1, 1, HintMsg.Remove, false).Single() == lady,
+                "Banish the offered Lady to pay for the second recovery");
+            f.Pay(lady, CardLocation.Removed);
+            if (state == "live") f.Pay(fusion, CardLocation.Hand);
+            f.End(state == "negated");
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.Duel.Phase = DuelPhase.Main1;
+            shadow.Attacked = false;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var forest = Card(19954877, CardLocation.SpellZone, 1);
+            Fixture.RefreshStats(forest);
+            f.Enemy.SpellZone[forest.Sequence = 5] = forest;
+            f.Link(forest, 0, false);
+            if (state == "negated")
+            {
+                Check(f.Bot.Banished.Contains(lady) && f.Bot.Graveyard.Contains(fusion) && f.Bot.Hand.Count == 0 &&
+                    !f.AI.OnSelectEffectYn(shadow, C.Shadow * 16) && !f.AI.HaveSelectedCards(),
+                    "A negated recovery leaves Lady banished and no discard for A Bao");
+                continue;
+            }
+            Check(f.AI.OnSelectChain(new[] { shadow }, new[] { C.Shadow * 16 }, new[] { false }, 0) == 0,
+                "A Bao is available again when Deep Forest activates on turn five");
+            f.Link(shadow, C.Shadow * 16, false);
+            Check(f.AI.OnSelectCard(f.Bot.Hand.ToList(), 1, 1, HintMsg.Discard, false).Single() == fusion,
+                "Discard the recovered Fusion for A Bao");
+            f.Pay(fusion, CardLocation.Grave);
+            Check(f.AI.OnSelectOption(new[] { C.Shadow * 16 + 3, C.Shadow * 16 + 2 }) == 1,
+                "Select destruction with Fusion already spent");
+            f.Duel.SolvingChainIndex = 2;
+            Check(f.AI.OnSelectCard(new[] { trap, rock, shadow, forest }, 1, 1, HintMsg.Destroy, false).Single() == forest &&
+                f.Bot.SpellZone[1] == trap && trap.IsFacedown(), "Destroy Deep Forest and keep Impermanence set");
+        }
+    }
+
     private static void ForestShadow()
     {
         const int forest = 19954877, terraforming = 73628505;
@@ -3805,7 +3904,7 @@ internal static class GemKnightChecks
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
-            ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ShadowEscape, ShadowDestroy
+            ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
         })
         {
             try { test(); }

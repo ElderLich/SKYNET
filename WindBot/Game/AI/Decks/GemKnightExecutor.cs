@@ -181,6 +181,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.MonsterSet, EmergencyBlock);
             AddExecutor(ExecutorType.Activate, CardId.Crystal, EmergencyCrystal);
             FinishRoutes();
+            AddExecutor(ExecutorType.Activate, CardId.Fusion, RecoverForShadow);
         }
 
         public override void OnNewTurn()
@@ -2297,6 +2298,26 @@ namespace WindBot.Game.AI.Decks
             // Hollowcore plus a LIGHT in hand can restore the negate via Seraphinite.
             return !t.NoBanish && t.Open(CardId.LittleKnight) && !DefaultCheckWhetherCardIdIsNegated(CardId.LittleKnight) &&
                 t.Zone(true, false, CardId.Phantom, CardId.Armadillo) >= 0 && Spend(CardId.Phantom, CardId.Armadillo);
+        }
+
+        private bool RecoverForShadow()
+        {
+            // After setting our traps, recover a discard for Shadow's next
+            // turn. Its quick effect can already have been used this turn.
+            var menu = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main2 || menu == null || !menu.CanEndPhase ||
+                _responding || AI.SelectingEffectYn || Duel.CurrentChain.Count != 0 || _lifetime.IsCancellationRequested ||
+                Card.Location != CardLocation.Grave || Index(Card.Id, ActivateDescription) != 1 ||
+                !menu.ActivableCards.Contains(Card) || !Bot.Graveyard.Contains(Card) || Card.IsDisabled() || !Ready() ||
+                Bot.Hand.Count != 0 || EnemyBoard() || Field(CardId.Master) || Grave(CardId.Crystal)) return false;
+            if (!Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Shadow && !DefaultCheckWhetherCardIsNegated(c)) ||
+                resolvedEffectIdList.Contains(_CardId.ArtifactLancea) ||
+                Bot.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                    c.IsCode(_CardId.ImperialIronWall, CardId.Necrovalley, _CardId.SkillDrain))) return false;
+            var costs = Bot.Graveyard.Where(RecyclableKnight).ToList();
+            if (costs.Count != 1 || costs[0].Id != CardId.Rose) return false;
+            AI.SelectCard(costs[0]);
+            return true;
         }
 
         private bool FusionEffect()
