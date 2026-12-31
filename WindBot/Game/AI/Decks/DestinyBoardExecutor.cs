@@ -1268,6 +1268,25 @@ namespace WindBot.Game.AI.Decks
             revised[index] = late;
             if (MasteryPaymentRemains(cards, revised) && BoardAccessibleAfterDiscard(revised)) pair[index] = late;
         }
+        private ClientCard MuckrakerDiscard(IList<ClientCard> cards, ClientCard malice)
+        {
+            // If Muckraker takes the only Level 8, a stranded Curse can give
+            // Malice a new target for the opponent's next activation.
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Muckraker)
+                || Duel.SolvingChainIndex != 1 || Duel.IsCurrentSolvingChainNegated() || link.Targets.Count != 1) return malice;
+            ClientCard target = link.Targets[0];
+            if (!Bot.Graveyard.Contains(target) || !RevivableFiend(target)
+                || Bot.Graveyard.Any(c => c != target && RevivableFiend(c))) return malice;
+            ClientCard curse = cards.FirstOrDefault(c => c.Id == CardId.Curse);
+            if (curse == null || HasHand(CardId.Necrofear) || Bot.Banished.Count(c => c.IsFaceup() && IsFiend(c)) >= 3
+                || FreeMonsters < 2 || LastMessageZoneNeeded(1) || GraveLocked()
+                || SkillDrainActive() || DefaultCheckWhetherNumber41IsActive() || DefaultCheckWhetherCardIdIsNegated(CardId.Muckraker)
+                || Used(CardId.Malice, 0) || DefaultCheckWhetherCardIsNegated(malice)
+                || DefaultCheckWhetherBotWillBeBanished(malice) || DefaultCheckWhetherBotWillBeBanished(curse)) return malice;
+            double cost = DiscardScore(curse);
+            return cards.Any(c => c != malice && DiscardScore(c) < cost) ? malice : curse;
+        }
         private IList<ClientCard> SelectDiscards(IList<ClientCard> cards, int min, int max, bool cancelable)
         {
             int count = Math.Max(1, min);
@@ -1289,6 +1308,8 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             if (best != null && count == 2 && PromptSource() == CardId.Charity) KeepMasteryForBoard(cards, best);
+            if (best != null && count == 1 && best[0].Id == CardId.Malice && PromptSource() == CardId.Muckraker)
+                best[0] = MuckrakerDiscard(cards, best[0]);
             return Pick(cards, best ?? cards.OrderBy(DiscardScore).Take(count).ToList(), min, max, cancelable, false);
         }
         private double SearchScore(ClientCard c)

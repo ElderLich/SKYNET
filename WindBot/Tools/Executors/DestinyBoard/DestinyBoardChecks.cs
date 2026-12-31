@@ -4627,6 +4627,199 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void StartMuckrakerRevival(Fixture f, ClientCard target)
+    {
+        var muck = f.Bot.MonsterZone[5] ?? f.Add(Muckraker, CardLocation.MonsterZone, 0, 5);
+        Is(ChooseActivation(f, muck), muck, "Muckraker missed a live target");
+        f.Announce(muck, 0);
+        var offered = f.Bot.Graveyard.Where(c => c == target || c.Id == Tour || c.Id == Rhino || c.Id == Doomdog || c.Id == Zorc).ToArray();
+        Is(f.Select(HintMsg.SpSummon, offered), target, "Wrong Muckraker revival target");
+        f.Target(target);
+    }
+
+    private static void MuckrakerPayment()
+    {
+        Run("Muckraker gives the recovered Malice a live Curse after Ruler leaves the graveyard", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = new Fixture();
+                var curse = f.Add(Curse, CardLocation.Hand);
+                var letter = f.Add(LetterN, CardLocation.Hand);
+                var board = f.Add(Board, CardLocation.Hand);
+                foreach (int id in new[] { Doomdog, Tour, Rhino }) f.Add(id, CardLocation.Grave);
+                var malice = f.Add(Malice, CardLocation.Grave);
+                var ruler = f.Add(Ruler, CardLocation.MonsterZone);
+                f.Move(ruler, CardLocation.Grave);
+                f.Add(Cherubini, CardLocation.Grave);
+                f.Add(Muckraker, CardLocation.MonsterZone, 0, 5);
+                Require(f.Activate(malice, 1), "Malice missed its recovery after Ruler was linked");
+                f.EndChain(resolve: link => f.Move(malice, CardLocation.Hand));
+
+                StartMuckrakerRevival(f, ruler);
+                var offered = new[] { curse, letter, board, malice };
+                if (reverse) Array.Reverse(offered);
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.Discard, offered), curse, "Lost Malice while reviving its only target");
+                    f.Move(curse, CardLocation.Grave);
+                    f.Move(ruler, CardLocation.MonsterZone);
+                });
+                Require(f.CanSet(board), "Board was not set after Muckraker");
+                f.Move(board, CardLocation.SpellZone);
+                f.Duel.Turn++;
+                f.Duel.Player = 1;
+                f.Duel.Phase = DuelPhase.Draw;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                Require(f.AI.OnSelectChain(new[] { board }, new[] { -1 }, new bool[1]) == 0,
+                    "Missed the next Board activation");
+                board.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(board, -1);
+                f.EndChain();
+                f.Duel.Phase = DuelPhase.Main1;
+                f.AI.OnNewPhase();
+                f.Chain(f.Add(Pot, CardLocation.SpellZone, 1), -1);
+                Require(f.AI.OnSelectChain(new[] { malice }, new[] { Desc(Malice, 0) }, new bool[1]) == 0,
+                    "Recovered Malice missed the opponent's activation");
+                f.Announce(malice, 0);
+                f.Move(malice, CardLocation.Grave);
+                Is(f.Select(HintMsg.SpSummon, curse), curse, "Malice lost the discarded Curse");
+                f.Target(curse);
+                f.EndChain(resolve: link =>
+                {
+                    if (link != 2) return;
+                    f.Move(curse, CardLocation.MonsterZone);
+                    Set(curse, "Disabled", 1);
+                });
+                Require(f.Bot.MonsterZone.Contains(ruler) && f.Bot.MonsterZone.Contains(curse)
+                    && f.Bot.Hand.Contains(letter) && f.Bot.SpellZone.Contains(board) && f.Queued == 0,
+                    "Lost a revived body or a Board piece");
+            }
+        });
+        Run("An available Curse summon, another revival target or a cheaper payment changes the discard", () =>
+        {
+            foreach (string state in new[] { "Ka", "two banished", "three banished", "one hidden", "Necrofear in hand",
+                "unrevivable Necrofear", "another target", "Rhino", "Banishment" })
+            {
+                var f = new Fixture();
+                var target = f.Add(state == "Ka" ? Ka : Ruler, CardLocation.Grave);
+                var curse = f.Add(Curse, CardLocation.Hand);
+                var malice = f.Add(Malice, CardLocation.Hand);
+                f.Add(Board, CardLocation.Hand);
+                f.Add(LetterN, CardLocation.Hand);
+                if (state == "two banished" || state == "three banished" || state == "one hidden")
+                {
+                    f.Add(Tour, CardLocation.Removed);
+                    f.Add(Doomdog, CardLocation.Removed);
+                    if (state != "two banished")
+                    {
+                        var third = f.Add(Rhino, CardLocation.Removed);
+                        if (state == "one hidden") third.Position = (int)CardPosition.FaceDownDefence;
+                    }
+                }
+                if (state == "Necrofear in hand")
+                {
+                    f.Add(Necrofear, CardLocation.Hand);
+                    foreach (int id in new[] { Tour, Rhino, Doomdog }) f.Add(id, CardLocation.Grave);
+                }
+                if (state == "unrevivable Necrofear") f.Add(Necrofear, CardLocation.Grave);
+                if (state == "another target") f.Add(Zorc, CardLocation.Grave);
+                var expected = state == "Ka" || state == "two banished" || state == "one hidden"
+                    || state == "unrevivable Necrofear" ? curse : malice;
+                if (state == "Rhino") expected = f.Add(Rhino, CardLocation.Hand);
+                if (state == "Banishment") f.Add(Banishment, CardLocation.Hand); // Malice is the earlier equal-cost offer.
+                StartMuckrakerRevival(f, target);
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.Discard, f.Bot.Hand.ToArray()), expected, "Incorrect payment with " + state);
+                });
+                Require(f.Queued == 0, "Left a discard selector with " + state);
+            }
+        });
+        Run("Muckraker checks the resolving target, graveyard redirects and the remaining zone", () =>
+        {
+            foreach (string state in new[] { "Crow", "Shifter", "Necrovalley", "Skill Drain", "one slot", "two slots", "final letter" })
+            {
+                var f = new Fixture();
+                if (state == "one slot" || state == "two slots")
+                    foreach (int id in new[] { Tour, Rhino, Doomdog, Ka }.Take(state == "one slot" ? 4 : 3))
+                        f.Add(id, CardLocation.MonsterZone);
+                if (state == "final letter")
+                {
+                    f.Add(Sanctuary, CardLocation.SpellZone);
+                    f.Add(Board, CardLocation.SpellZone);
+                    foreach (int id in new[] { Judgment, Shield, Sentence, Camouflage })
+                        f.Add(id, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+                    foreach (int id in new[] { LetterI, LetterN, LetterA })
+                        MessageMonster(f.Add(id, CardLocation.MonsterZone));
+                }
+                var ruler = f.Add(Ruler, CardLocation.Grave);
+                var malice = f.Add(Malice, CardLocation.Hand);
+                var curse = f.Add(Curse, CardLocation.Hand);
+                StartMuckrakerRevival(f, ruler);
+                if (state == "Crow") BanishThreat(f, Crow, ruler);
+                if (state == "Shifter")
+                {
+                    var shifter = f.Add(91800273, CardLocation.Hand, 1);
+                    f.Announce(shifter, 0);
+                    f.Move(shifter, CardLocation.Grave);
+                }
+                // Defensive callback snapshots for suppression during resolution.
+                if (state == "Necrovalley") f.Add(47355498, CardLocation.SpellZone, 1, 5);
+                if (state == "Skill Drain") f.Add(82732705, CardLocation.SpellZone, 1);
+                f.EndChain(resolve: link =>
+                {
+                    if (link == 2 && state == "Crow") f.Move(ruler, CardLocation.Removed);
+                    if (link != 1) return;
+                    Is(f.Select(HintMsg.Discard, malice, curse), state == "two slots" ? curse : malice,
+                        "Incorrect conditional discard with " + state);
+                });
+            }
+        });
+        Run("A recovered but already used Malice does not change the payment", () =>
+        {
+            var f = new Fixture();
+            var ruler = f.Add(Ruler, CardLocation.Grave);
+            var cherubini = f.Add(Cherubini, CardLocation.MonsterZone, 0, 5);
+            var malice = f.Add(Malice, CardLocation.Hand);
+            var curse = f.Add(Curse, CardLocation.Hand);
+            var veiler = f.Add(97268402, CardLocation.Hand, 1);
+            f.Announce(veiler, 0);
+            f.Move(veiler, CardLocation.Grave);
+            f.Target(cherubini);
+            Require(f.Activate(malice, 0), "Malice missed an earlier response");
+            f.Move(malice, CardLocation.Grave);
+            Is(f.Select(HintMsg.SpSummon, ruler), ruler, "Malice missed Ruler");
+            f.Target(ruler);
+            f.EndChain(resolve: link =>
+            {
+                if (link != 2) return;
+                f.Move(ruler, CardLocation.MonsterZone);
+                Set(ruler, "Disabled", 1);
+            });
+            f.Move(cherubini, CardLocation.Grave);
+            f.Move(ruler, CardLocation.Grave);
+            Set(ruler, "Disabled", 0);
+            f.Add(Muckraker, CardLocation.MonsterZone, 0, 5);
+            Require(f.Activate(malice, 1), "Malice could not recover after spending its first effect");
+            f.EndChain(resolve: link => f.Move(malice, CardLocation.Hand));
+            StartMuckrakerRevival(f, ruler);
+            f.EndChain(resolve: link =>
+                Is(f.Select(HintMsg.Discard, curse, malice), malice, "Projected a second hand activation"));
+        });
+        Run("Mastery keeps its ordinary payment over Curse", () =>
+        {
+            var f = new Fixture();
+            var mastery = f.Add(Mastery, CardLocation.Hand);
+            var malice = f.Add(Malice, CardLocation.Hand);
+            var curse = f.Add(Curse, CardLocation.Hand);
+            f.Add(Ruler, CardLocation.Grave);
+            Require(f.Activate(mastery, 0), "Mastery activation declined");
+            Is(f.Select(HintMsg.Discard, curse, malice), malice, "Muckraker preference leaked into Mastery");
+        });
+    }
+
     private static void BoardAfterBattle()
     {
         Run("Board stays in hand before combat and is still set after the field is cleared", () =>
@@ -4777,6 +4970,7 @@ internal static class DestinyBoardChecks
             SpentCherubini();
             EarlyShield();
             CharityAccess();
+            MuckrakerPayment();
             ShadowCamouflage();
             WaveResolution();
             BanishmentResponses();
