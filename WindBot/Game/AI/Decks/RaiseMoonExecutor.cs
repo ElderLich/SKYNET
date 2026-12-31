@@ -144,7 +144,7 @@ namespace WindBot.Game.AI.Decks
         private bool _sentAlbion;
 
         private bool _enemyMonsterEffect, _addedWithoutDraw, _twinklingOath;
-        private int _noBattleDamageUntil, _peaceDraws;
+        private int _noBattleDamageUntil, _peaceUntil, _peaceDraws;
         private bool DamagePrevented { get { return _noBattleDamageUntil > 0 && Duel.Turn <= _noBattleDamageUntil; } }
         private int _resonanceUntil;
         private readonly HashSet<ClientCard> _spentHypernova = new HashSet<ClientCard>();
@@ -3354,10 +3354,39 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool VeilerForLights()
+        {
+            if (!_stockMoon || OwnTurn || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
+                AI.SelectingEffectYn || Card.Location != CardLocation.Hand || !Bot.Hand.Contains(Card) ||
+                Duel.Turn <= _peaceUntil || !Ready() || _addedWithoutDraw ||
+                Bot.GetMonsterCount() != 0 || Bot.GetSpellCount() != 1 || !ExtraZoneOpen ||
+                !Bot.HasInExtra(CardId.NoMoreBets) || Enemy.GetMonsterCount() != 2 ||
+                Enemy.GetSpells().Any(c => !c.IsFaceup() || !c.HasType(CardType.Equip)))
+                return false;
+            ClientCard lights = Bot.GetSpells().FirstOrDefault(c => c.IsCode(CardId.BrightLights));
+            if (lights == null || !lights.IsFacedown() || _setThisTurn.Contains(lights) || !Usable(lights))
+                return false;
+
+            // Their Waboku only protects them. Peace covers both sides.
+            // Wait for a single visible attacker that can finish the duel
+            // alone. A boost can also stop the other monster from attacking.
+            var enemies = Enemy.GetFaceupMonsters();
+            ClientCard denko = enemies.FirstOrDefault(DenkoStopsSets);
+            if (denko == null || DefaultCheckWhetherCardIsNegated(denko) || BlocksTargeting(denko) ||
+                denko.IsShouldNotBeMonsterTarget() || !enemies.Any(c => c != denko && c.IsAttack() &&
+                    c.Data != null && !c.HasType(CardType.Effect) && !c.HasOriginalType(CardType.Effect) &&
+                    c.Attack >= Bot.LifePoints))
+                return false;
+
+            // Lights gets a separate offer only if the lock really ends.
+            AI.SelectCard(denko);
+            return true;
+        }
+
         private bool VeilerEffect()
         {
             if (OpenChain)
-                return VeilerForFallen();
+                return VeilerForFallen() || VeilerForLights();
             if (!OpponentLink || !Ready() || (ProtectedBets && IsSearch() && !_continuousSqueeze))
                 return false;
             ClientCard target = Duel.GetCurrentChainCard();
@@ -4103,7 +4132,7 @@ namespace WindBot.Game.AI.Decks
             {
                 _knownTop = _rankSevenUntil = 0;
                 _addedWithoutDraw = _twinklingOath = false;
-                _noBattleDamageUntil = _peaceDraws = 0;
+                _noBattleDamageUntil = _peaceUntil = _peaceDraws = 0;
                 _resonanceUntil = 0;
                 _spentBaronnes.Clear();
                 _modelReady = ValidateMoonList();
@@ -4264,7 +4293,7 @@ namespace WindBot.Game.AI.Decks
                 return;
             }
             if (link.IsActivateCode(CardId.OneDayOfPeace) && _peaceDraws == 3)
-                _noBattleDamageUntil = Duel.Turn + 1;
+                _noBattleDamageUntil = _peaceUntil = Duel.Turn + 1;
             if (link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Waboku))
                 _noBattleDamageUntil = Math.Max(Duel.Turn, _noBattleDamageUntil);
             if (link.ActivatePlayer == 1)

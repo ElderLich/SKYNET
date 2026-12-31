@@ -2910,6 +2910,92 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void VeilerForLights()
+    {
+        const int veiler = 97268402, denko = 13974207, united = 56747793;
+        foreach (string state in new[] { "lethal", "exact", "short", "before boost", "negated", "two Veilers",
+            "defender", "hidden Set", "other lock", "in hand", "different Set", "Main2",
+            "Peace", "their Waboku", "other attacker", "defense", "third" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(veiler, state == "different Set" ? Fallen : Lights, state == "two Veilers" ? veiler : 59438930);
+            var lights = bot.Hand[1];
+            if (state == "their Waboku")
+                duel.Turn = 3;
+            if (state != "in hand")
+                SetSpellAt(lights, 2);
+            NextTurn();
+            if (state == "their Waboku")
+            {
+                Link(Card(12607053, CardLocation.SpellZone, 1), null, true);
+                Finish();
+            }
+            var blocker = EnemyFieldCard(state == "other lock" ? 40672993 : denko, CardLocation.MonsterZone, 0);
+            var dragon = EnemyFieldCard(state == "other attacker" ? 11443677 : BlueEyes, CardLocation.MonsterZone, 1);
+            EnemyFieldCard(united, CardLocation.SpellZone, 0);
+            if (state == "hidden Set")
+                EnemyFieldCard(0, CardLocation.SpellZone, 1);
+            if (state == "defense")
+                dragon.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "third")
+                EnemyFieldCard(14558127, CardLocation.MonsterZone, 2);
+            if (state == "defender")
+                Monster(Sharna, 1).Position = (int)CardPosition.FaceUpDefence;
+            if (state == "Main2")
+                duel.Phase = DuelPhase.Main2;
+            if (state == "Peace")
+            {
+                Link(Card(33782437, CardLocation.SpellZone, 1), null, true);
+                ai.OnDraw(0);
+                ai.OnDraw(1);
+                Finish();
+            }
+            int power = state == "exact" ? 8000 : state == "short" ? 7999 : state == "before boost" ? 4600 : 8700;
+            typeof(ClientCard).GetProperty("Attack").SetValue(dragon, power, null);
+            var offers = bot.Hand.Where(c => c.IsCode(veiler)).ToArray();
+            if (state == "hidden Set")
+                offers = new[] { offers[0], lights };
+            if (reverse)
+                Array.Reverse(offers);
+            int pick = ai.OnSelectChain(offers, offers.Select(c => Desc(c.Id, 0)).ToArray(),
+                new bool[offers.Length], reverse ? 4 : 8421376);
+            bool act = state == "lethal" || state == "exact" || state == "negated" || state == "two Veilers" ||
+                state == "their Waboku";
+            string label = state + " reverse=" + reverse;
+            if (state == "hidden Set")
+            {
+                Check("Use Lights directly when Denko has a Set " + label, pick == Array.IndexOf(offers, lights));
+                continue;
+            }
+            Check("Unlock Lights against direct damage " + label, act ? pick >= 0 && pick < offers.Length :
+                pick == -1 && !ai.HaveSelectedCards());
+            if (!act)
+                continue;
+            var cost = offers[pick];
+            Link(cost, 0);
+            Move(cost, CardLocation.Grave);
+            Check("Target the live Denko " + label, ai.HaveSelectedCards() && Pick(HintMsg.Disable, blocker) == blocker &&
+                !ai.HaveSelectedCards());
+            duel.CurrentChainInfo.Last().Targets.Add(blocker);
+            duel.ChainTargets.Add(blocker);
+            if (state != "negated")
+                Disable(blocker);
+            Finish(state == "negated");
+            Check("Only the selected Veiler was paid " + label, bot.Graveyard.Contains(cost) &&
+                !ai.HaveSelectedCards() && bot.HasInSpellZone(Lights) &&
+                bot.Hand.Count(c => c.IsCode(veiler)) == offers.Length - 1);
+            if (state == "negated")
+                continue;
+            Check("Use the new Lights offer after the disable " + label,
+                ai.OnSelectChain(new[] { lights }, new[] { Desc(Lights, 0) }, new bool[1], 0) == 0);
+            lights.Position = (int)CardPosition.FaceUpAttack;
+            Link(lights, 0, true);
+            Check("Deploy Bets from Lights " + label,
+                Pick(HintMsg.SpSummon, Extra(Jackpot), Extra(Bets)).IsCode(Bets));
+            Finish();
+        }
+    }
+
     private static void VeilerForFallen()
     {
         const int beasts = 7894706, veiler = 97268402, squeeze = 47605577;
@@ -5979,6 +6065,7 @@ internal static class RaiseMoonChecks
         VeilerBeforeMindDrain();
         VeilerAboveCalled();
         VeilerForFallen();
+        VeilerForLights();
         MindDrainShield();
         MindDrainHandLimit();
         DrawPhaseSharna();
