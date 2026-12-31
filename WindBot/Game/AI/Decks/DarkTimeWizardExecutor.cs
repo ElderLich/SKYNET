@@ -1317,6 +1317,17 @@ namespace WindBot.Game.AI.Decks
                         return Prefer(cards, min, max, CardId.Sheep, CardId.Wizard, CardId.Jinzo, _CardId.AshBlossom,
                             CardId.Fisherman, CardId.Knight, CardId.Rocket, CardId.RedEyes);
                     if (hint == HintMsg.ToGrave) return Prefer(cards, min, max, CardId.Robber, CardId.Box, CardId.Dark);
+                    // Clear Phantom before Pain forces Panther and its recruits to attack.
+                    if (hint == HintMsg.SpSummon && min == 1 && max == 1 && !cancelable
+                        && Duel.GetCurrentSolvingChainInfo() != null && Duel.Player == 0
+                        && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
+                        && !_fishermanUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Fisherman)
+                        && Enemy.GetMonsterCount() == 1 && ForcedPhantom() != null)
+                    {
+                        var fisherman = cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(CardId.Fisherman)
+                            && (c.Location == CardLocation.Hand || c.Location == CardLocation.Deck) && !c.IsDisabled());
+                        if (fisherman != null) return new[] { fisherman };
+                    }
                     // A second Fisherman cannot destroy again this turn.
                     if (hint == HintMsg.SpSummon && Duel.Player == 1 && _fishermanUsed && !_knightSearch
                         && DefaultCheckWhetherBotCanSearch() && !DefaultCheckWhetherCardIdIsNegated(CardId.Knight)

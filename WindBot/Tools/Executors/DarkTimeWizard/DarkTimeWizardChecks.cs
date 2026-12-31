@@ -5191,6 +5191,107 @@ internal sealed class DarkTimeWizardChecks
         return fisherman;
     }
 
+    private enum PhantomRecruit
+    {
+        Native, Reversed, Hand, HandEffect, NewTurn, NoPain, DisabledPain, Defence, Ordinary,
+        DisabledPhantom, SecondMonster, NoBattle, Main2, Missing, Disabled, Spent, Negated,
+        CalledBy, Crossout, BeforeResolution, Optional
+    }
+
+    private void PantherUnderPain(PhantomRecruit line)
+    {
+        // openP44 #12-16. The Fisherman released at activation is not the copy in the Deck offer.
+        bool spent = line == PhantomRecruit.Spent || line == PhantomRecruit.Negated || line == PhantomRecruit.NewTurn;
+        var first = Place(Dice, CardLocation.Hand);
+        var left = Place(Magic, CardLocation.Hand, 1);
+        var right = Place(Magic, CardLocation.Hand, 2);
+        var cost = spent ? FishermanRemoval(line != PhantomRecruit.Spent) : Place(Fisherman, CardLocation.Hand, 3);
+        var last = Place(line == PhantomRecruit.Hand ? Fisherman : Dice, CardLocation.Hand, Bot.Hand.Count);
+        if (line == PhantomRecruit.NewTurn)
+        {
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        if (line == PhantomRecruit.Main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        var target = Place(line == PhantomRecruit.Ordinary ? Rocket : 80453041, CardLocation.MonsterZone, 2, 1);
+        if (line == PhantomRecruit.Defence) target.Position = (int)CardPosition.FaceUpDefence;
+        if (line == PhantomRecruit.DisabledPhantom) Set(target, "Disabled", 1);
+        if (line == PhantomRecruit.SecondMonster) Place(BlueEyes, CardLocation.MonsterZone, 1, 1);
+        if (line != PhantomRecruit.NoPain)
+        {
+            var pain = Place(65261141, CardLocation.SpellZone, 2, 1);
+            pain.Position = (int)CardPosition.FaceUp;
+            if (line == PhantomRecruit.DisabledPain) Set(pain, "Disabled", 1);
+        }
+
+        var panther = Place(Panther, CardLocation.MonsterZone, 2);
+        NormalSummon(panther);
+        OpeningMenu().CanBattlePhase = line != PhantomRecruit.NoBattle && line != PhantomRecruit.Main2;
+        if (line == PhantomRecruit.HandEffect)
+        {
+            Chain(Card(92990170, CardLocation.MonsterZone, 1));
+            Chain(cost, Fisherman * 16);
+            End(true); // The hand effect and destruction effect have separate limits.
+        }
+        if (line == PhantomRecruit.Native)
+            Check(_ai.OnSelectChain(new[] { first, left, right, last, panther },
+                new[] { Dice * 16, Magic * 16, Magic * 16, Dice * 16, Panther * 16 }, new bool[5], 64) == 4,
+                "use Panther after the normal summon under Nightmare Pain");
+        Chain(panther, Panther * 16);
+        if (line == PhantomRecruit.Native)
+            Check(Pick(HintMsg.Release, cost) == cost, "release the offered hand Fisherman for Panther");
+        if (spent) Bot.MonsterZone[cost.Sequence] = null;
+        else Bot.Hand.Remove(cost);
+        cost.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(cost);
+        last.Sequence = 3;
+        if (line == PhantomRecruit.Native)
+        {
+            Check(_ai.OnSelectOption(new[] { Panther * 16 + 2, Panther * 16 + 3 }) == 0,
+                "choose Panther's summon option under Pain");
+            Check(_ai.OnSelectChain(new[] { first, last }, new[] { Dice * 16, Dice * 16 }, new bool[2], 0) == -1,
+                "wait on both Dice while Panther recruits");
+        }
+        if (line == PhantomRecruit.CalledBy || line == PhantomRecruit.Crossout)
+        {
+            bool called = line == PhantomRecruit.CalledBy;
+            Chain(Card(called ? 24224830 : 65681983, CardLocation.SpellZone, 1));
+            _duel.SolvingChainIndex = 2;
+            var removed = called ? cost : Card(Fisherman, CardLocation.Removed, 1);
+            if (called) Bot.Graveyard.Remove(removed);
+            removed.Location = CardLocation.Removed;
+            _duel.Fields[removed.Controller].Banished.Add(removed);
+            _ai.OnMove(removed, removed.Controller, (int)(called ? CardLocation.Grave : CardLocation.Deck),
+                removed.Controller, (int)CardLocation.Removed);
+        }
+
+        _duel.SolvingChainIndex = line == PhantomRecruit.BeforeResolution ? 0 : 1;
+        var fish = line == PhantomRecruit.Hand ? last : Card(Fisherman);
+        if (line == PhantomRecruit.Disabled) Set(fish, "Disabled", 1);
+        var offers = new List<ClientCard> { fish, Card(Rocket), Card(Rocket), Card(Rocket),
+            Card(Knight), Card(Knight), Card(Knight), Card(Jinzo) };
+        if (line == PhantomRecruit.Missing) offers.Remove(fish);
+        if (line == PhantomRecruit.Reversed) offers.Reverse();
+        for (int i = 0; i < offers.Count; i++)
+            if (offers[i].Location == CardLocation.Deck) offers[i].Sequence = i;
+        var pick = _ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, line == PhantomRecruit.Optional).Single();
+        bool remove = line == PhantomRecruit.Native || line == PhantomRecruit.Reversed || line == PhantomRecruit.Hand
+            || line == PhantomRecruit.HandEffect || line == PhantomRecruit.NewTurn;
+        Check(offers.Contains(pick) && (remove ? pick == fish : pick.Id == Knight),
+            "recruit " + (remove ? "Fisherman" : "Knight") + " with Panther under " + line);
+        if (line != PhantomRecruit.Native) return;
+        var summoned = Place(Fisherman, CardLocation.MonsterZone, 1);
+        SpecialSummon(summoned);
+        End();
+        FishermanTarget(summoned, target, "the only Phantom after Panther resolves", target);
+        End();
+    }
+
     private enum FishermanLine
     {
         Fresh, HandTrigger, EnemyTrigger, Removed, Negated, SpentKnight, Crossout, DrollPending,
@@ -5729,6 +5830,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().DiceUnderPain(line);
         foreach (PhantomAttack line in Enum.GetValues(typeof(PhantomAttack)))
             new DarkTimeWizardChecks().AttackUnderPain(line);
+        foreach (PhantomRecruit line in Enum.GetValues(typeof(PhantomRecruit)))
+            new DarkTimeWizardChecks().PantherUnderPain(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
