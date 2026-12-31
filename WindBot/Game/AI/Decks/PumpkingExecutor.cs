@@ -802,6 +802,22 @@ namespace WindBot.Game.AI.Decks
             return 45;
         }
 
+        // An empty field cannot supply the Zombie for Delta's token. Lord
+        // can spend Delta instead and summon Changshi to send Bloom.
+        private static bool CanStartWithChangshi(Position p)
+        {
+            return p.DeltaActive && p.Spent(Use.DeltaField) && !p.Rules.EnemyZombie
+                && p.Field.Count == 0 && p.ReadyCalls == 0 && p.Hand.Contains(Changshi)
+                && !p.Hand.Contains(Pumpkin) && !p.Hand.Contains(Reverie) && !p.Hand.Contains(Stare)
+                && (p.Spent(Use.Normal) || !p.Hand.Any(id => Normals.Contains(id)))
+                && !p.Spent(Use.MakeToken | Use.Mill | Use.BloomEffect | Use.PumpkinHand)
+                && !p.Rules.Drain && !p.Rules.Winda && !p.Rules.NoRemove && p.Rules.Search
+                && !p.Rules.Maxx && !p.Rules.Meowls && !p.Rules.Fuwalos
+                && p.CanUse(Changshi) && p.CanUse(Bloom) && p.CanUse(Pumpkin) && p.CanUse(Haunted)
+                && p.Deck.Contains(Bloom) && p.Deck.Contains(Pumpkin) && p.Backrow > 0 && p.Settable() > 0
+                && p.CanSpecial(Changshi, Hand) && p.CanSpecial(Pumpkin, Grave);
+        }
+
         private static IEnumerable<Step> LordChoices(Position p)
         {
             if (!p.CanUse(Lord) || p.Rules.BanishSpell)
@@ -813,6 +829,9 @@ namespace WindBot.Game.AI.Decks
             if (!p.Grave.Contains(Lord) || p.Spent(Use.LordGrave) || !p.CanSpecial(Lord, Hand)
                 || p.Rules.NoGrave || p.Rules.Banish)
                 yield break;
+            if (CanStartWithChangshi(p))
+                yield return new Step(Lord, Grave, Use.LordGrave, Changshi, Hand)
+                    { Pay = Delta, PayFrom = Spell, PayZone = 5 };
             bool spendDelta = p.DeltaActive && (p.CanSpendDelta || p.Spent(Use.MakeToken) || p.Rules.BreakLock);
             bool spendCall = p.OrphanCalls() > 0 || (p.SetCalls > 0 && p.ReadyCalls == 0);
             if (p.MarySpell)
@@ -1480,10 +1499,10 @@ namespace WindBot.Game.AI.Decks
                 case Use.LordGrave:
                     Spend(p, m);
                     Add(p, Lord, Grave);
-                    Deploy(p, Lord, Hand, zombieEffect: true);
-                    Body lord = p.Field.Last();
-                    lord.Power += 1000;
-                    p.Field[p.Field.Count - 1] = lord;
+                    Deploy(p, m.Target, Hand, zombieEffect: true);
+                    Body summoned = p.Field.Last();
+                    summoned.Power += 1000;
+                    p.Field[p.Field.Count - 1] = summoned;
                     break;
                 case Use.LordHand:
                     p.Risk += DiscardLoss(p, m.Pay);
@@ -2146,6 +2165,10 @@ namespace WindBot.Game.AI.Decks
                 if (result != null)
                     pendingEldlichGraveFieldCost = null;
             }
+            if (solving && m.Effect == Use.LordGrave && m.Target == Changshi && m.Pay == Delta
+                && _pending.CostObserved && hint == HintMsg.SpSummon && min == 1 && max == 1
+                && Duel.GetCurrentSolvingChainInfo().ActivateLocation == Grave)
+                result = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == Hand && c.IsCode(Changshi));
             if (!solving && m.Source == Uni && hint == HintMsg.Faceup)
                 result = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == Monster && c.Sequence == m.Slot);
             if (!solving && (m.Source == Haunted || m.Source == Mary || m.Source == Samuel || m.Source == Mezuki)

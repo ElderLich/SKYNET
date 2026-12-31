@@ -1646,6 +1646,71 @@ internal static class PumpkingDeltaChecks
             "Reverie clears the guard on leaving hand and retains Impermanence");
     }
 
+    private enum DeltaLine
+    {
+        Opening, Reordered, Crow, Belle
+    }
+
+    private static void DeltaWithoutNormal(DeltaLine line)
+    {
+        Start();
+        var king = Put(CardId.DoomkingBalerdroch, H);
+        var forgotten = Put(Forgotten, H);
+        var imperm = Put(CardId.InfiniteImpermanence, H);
+        var delta = Put(Delta, H);
+        var changshi = Put(Changshi, H);
+        var menu = Menu();
+        menu.SpellSetableCards.Add(imperm);
+        Offer(menu, forgotten, 7, Forgotten * 16);
+        Offer(menu, delta, 2, Delta * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2,
+            "open Delta for Changshi when no Normal Summon can enable the token");
+        Move(delta, S, 5);
+        AddLink(delta);
+        duel.SolvingChainIndex = 1;
+        Pick(Eldlich, HintMsg.ToGrave, D, Ghost, Snake, Eldlich, Army);
+        var lord = Put(Eldlich, G);
+        Solve(1);
+
+        menu = Menu();
+        Offer(menu, forgotten, 7, Forgotten * 16);
+        Offer(menu, lord, 6, Eldlich * 16 + 1);
+        menu.SpellSetableCards.Add(imperm);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6,
+            "use the offered Lord before replacing Delta with Forgotten");
+        if (line != DeltaLine.Reordered)
+            AddLink(lord, 1);
+        Check(Select(HintMsg.ToGrave, 1, 1, delta).Single() == delta, "pay the live field spell");
+        Move(delta, G);
+        if (line == DeltaLine.Reordered)
+            AddLink(lord, 1);
+        if (line == DeltaLine.Belle)
+        {
+            AddLink(Put(CardId.GhostBelle, G, 0, 1));
+            Solve(2);
+            Solve(1, true);
+            Check(lord.Location == G && delta.Location == G && changshi.Location == H,
+                "negating Lord leaves Delta paid and Changshi in hand");
+            return;
+        }
+        if (line == DeltaLine.Crow)
+        {
+            AddLink(Put(24508238, G, 0, 1));
+            duel.SolvingChainIndex = 2;
+            Move(delta, CardLocation.Removed);
+            Solve(2);
+        }
+        duel.SolvingChainIndex = 1;
+        Move(lord, H);
+        var offered = line == DeltaLine.Reordered ? new[] { changshi, king, lord } : new[] { king, lord, changshi };
+        Check(Select(HintMsg.SpSummon, 1, 1, offered).Single() == changshi,
+            "choose the offered Changshi after returning Lord to hand in " + line);
+        Move(changshi, M);
+        Solve(1);
+    }
+
     private static void DeltaStarter(bool withPumpking)
     {
         Start();
@@ -3790,6 +3855,8 @@ internal static class PumpkingDeltaChecks
         foreach (EarlyHubrow early in Enum.GetValues(typeof(EarlyHubrow)))
             if (early != EarlyHubrow.None)
                 RecoveryAfterStrike(StrikeRecovery.Live, early: early);
+        foreach (DeltaLine line in Enum.GetValues(typeof(DeltaLine)))
+            DeltaWithoutNormal(line);
         DeltaStarter(false);
         DeltaStarter(true);
         DeltaAfterEldlich(false);
