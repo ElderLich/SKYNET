@@ -3748,6 +3748,196 @@ internal static class GMXChecks
             "Choose a Fusion for battle and the next turn after losing the hand, window " + window);
     }
 
+    private static ClientCard StarterChoice(Fixture f, Cmd expected, params ClientCard[] effects)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = f.Duel.Turn > 1 };
+        foreach (var card in f.Bot.Hand.Where(c => c.IsMonster() && c.Level <= 4))
+        {
+            card.ActionIndex[(int)Cmd.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(card);
+        }
+        foreach (var card in effects.Where(c => c != null))
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, card.Location == L.Hand ? 0 : 1));
+        }
+        var play = f.AI.OnSelectIdleCmd(menu);
+        if (play.Action != expected) return null;
+        return expected == Cmd.Summon ? menu.SummonableCards[play.Index] : menu.ActivableCards[play.Index];
+    }
+
+    private enum SpareMisc
+    {
+        Recruit, Ash, Negated, Reset, Single, NoDaneen, Occupied, Set, Locked, NoRecruit, NoSheep,
+        Selande, Partner, Applied, Later, Droll, NoPartner, NoChairman, NoSpare
+    }
+
+    private static void MiscBeforeNormal(SpareMisc window)
+    {
+        // Case 776. Keep the Normal Summon available through the Graveyard
+        // effect. Only the response to that effect separates the two lines.
+        var f = new Fixture(window == SpareMisc.Later ? 2 : 1);
+        var paid = f.Add(C.Misc, L.Hand);
+        var held = window == SpareMisc.NoDaneen ? null : f.Add(C.Daneen, L.Hand);
+        var spare = window == SpareMisc.Single ? null : f.Add(C.Misc, L.Hand);
+        var raptor = f.Add(C.Raptor, L.Hand);
+        int fifth = window == SpareMisc.Selande ? C.Selande : window == SpareMisc.Partner ? C.Partner :
+            window == SpareMisc.Applied ? C.Applied : C.HarpiesFeatherDuster;
+        var starter = f.Add(fifth, L.Hand);
+        if (window == SpareMisc.Single) f.Add(C.InfiniteImpermanence, L.Hand);
+        if (window == SpareMisc.Occupied) f.Add(C.Squad);
+        if (window == SpareMisc.Set)
+            f.Add(C.InfiniteImpermanence, L.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (window == SpareMisc.Locked) f.Enemy(0, 30459350, L.SpellZone);
+        if (window == SpareMisc.NoRecruit)
+            for (int i = 0; i < 2; i++) f.Add(C.Daneen, L.Grave);
+        if (window == SpareMisc.NoSheep) f.Add(C.Sheep, L.Grave);
+        bool followUp = window == SpareMisc.Droll || window == SpareMisc.NoPartner ||
+            window == SpareMisc.NoChairman || window == SpareMisc.NoSpare;
+        if (!followUp && window != SpareMisc.Recruit && window != SpareMisc.Ash &&
+            window != SpareMisc.Negated && window != SpareMisc.Reset)
+        {
+            var other = fifth == C.Applied || fifth == C.Partner ? starter : null;
+            Check(StarterChoice(f, Cmd.Summon, paid, spare, other) == (fifth == C.Selande ? starter : raptor),
+                "Keep the ordinary Normal Summon ahead of Misc, window " + window);
+            return;
+        }
+        if (!followUp) Check(StarterChoice(f, Cmd.Activate, paid, spare) == paid, "Open on hand Misc, window " + window);
+        f.Link(paid);
+        f.Move(paid, L.Grave);
+        f.Duel.SolvingChainIndex = 1;
+        if (window == SpareMisc.Negated) f.Duel.NegatedChainIndexList.Add(1);
+        f.End();
+        if (window == SpareMisc.Negated)
+        {
+            Check(StarterChoice(f, Cmd.Summon, spare, paid) == raptor,
+                "A negated hand Misc does not protect the saved Normal Summon");
+            return;
+        }
+        if (!followUp)
+            Check(StarterChoice(f, Cmd.Activate, paid) == paid && f.AI.OnAnnounceNumber(new[] { 1 }) == 0,
+                "Recruit at Level 1 with the paid Misc while the field is empty, window " + window);
+        if (window == SpareMisc.Recruit)
+        {
+            f.Link(paid, 1);
+            f.Move(paid, L.Removed);
+            f.Duel.SolvingChainIndex = 1;
+            var daneen = f.Add(C.Daneen);
+            f.End();
+            f.Resolve(daneen);
+            f.Search(C.Partner, C.Selande, C.Squad, C.Partner);
+            var partner = f.Add(C.Partner, L.Hand);
+            Check(StarterChoice(f, Cmd.Summon, daneen, partner) == raptor,
+                "Normal Oviraptor before the recruited Daneen can spend a hand material");
+            return;
+        }
+        f.Ash(paid, 1, () => f.Move(paid, L.Removed));
+        if (window == SpareMisc.Reset)
+        {
+            f.Turn(2, 1);
+            f.Turn(3, 0);
+            Check(StarterChoice(f, Cmd.Summon, spare) == raptor, "Forget the stopped recruit on the next turn");
+            return;
+        }
+        if (!followUp)
+            Check(f.Bot.Banished.Contains(paid) && StarterChoice(f, Cmd.Summon) == held,
+                "After Ash stops recruitment, Normal the held Daneen before Oviraptor");
+        f.Normal(held);
+        if (!followUp) Check(f.Activate(held, 1), "Use the Normal Summoned Daneen's Fusion effect");
+        f.Resolve(held, 1);
+        if (!followUp)
+        {
+            f.Pick(HintMsg.SpSummon, f.Extra(C.Evolved));
+            var materials = new[] { spare, held, raptor };
+            var first = f.Pick(HintMsg.FusionMaterial, materials);
+            var second = f.Pick(HintMsg.FusionMaterial, materials.Where(c => c != first).ToArray());
+            Check(first == held && second == raptor || first == raptor && second == held,
+                "Keep the spare Misc by using Daneen and hand Oviraptor");
+        }
+        f.Move(held, L.Grave);
+        f.Move(raptor, L.Grave);
+        var evolved = f.Add(C.Evolved, L.MonsterZone, 2);
+        f.End();
+        f.Link(evolved);
+        f.Resolve(held, 2);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        if (window == SpareMisc.NoPartner)
+        {
+            f.Search(C.Applied, C.Report, C.Applied, C.Chairman);
+            return;
+        }
+        if (window == SpareMisc.NoChairman || window == SpareMisc.NoSpare)
+        {
+            for (int i = 0; i < 3; i++) f.Add(C.Chairman, L.Removed);
+            f.Search(C.Applied, C.Partner, C.Report, C.Applied);
+            RecoveryLink(f, evolved, window == SpareMisc.NoSpare ? spare : null);
+            return;
+        }
+
+        // The Normal Summoned Daneen used its Fusion and boost, but its
+        // Special Summon search remains available when Partner revives it.
+        f.Search(C.Partner, C.Applied, C.Report, C.Partner, C.Chairman);
+        var recovered = f.Add(C.Partner, L.Hand);
+        if (window == SpareMisc.Droll) f.Droll();
+        Check(f.Activate(recovered), "Summon Partner beside Evolved, window " + window);
+        f.Resolve(recovered);
+        f.Move(recovered, L.MonsterZone, 1);
+        f.End();
+        f.Resolve(recovered, 1);
+        Check(f.Pick(HintMsg.SpSummon, raptor, paid, spare, held) == held,
+            "Revive the Normal Summoned Daneen, window " + window);
+        f.Move(held, L.MonsterZone, 3);
+        f.End();
+        if (window == SpareMisc.Droll)
+        {
+            bool search = f.AI.OnSelectChain(new[] { held }, new[] { f.Desc(held, 0) }, new[] { false }, 0) == 0;
+            var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+            menu.SpecialSummonableCards.Add(f.Extra(C.Sheep));
+            Check(!search && f.AI.OnSelectIdleCmd(menu).Action == Cmd.ToEndPhase,
+                "Droll after Partner was added prevents the Chairman search and leaves Sheep without Applied");
+            return;
+        }
+        f.Resolve(held);
+        f.Search(C.Chairman, C.Squad, C.Selande, C.Chairman, C.Partner);
+        var chairman = f.Add(C.Chairman, L.Hand);
+        Check(f.Activate(chairman), "Use Chairman to fetch Applied after reviving Daneen");
+        f.Resolve(chairman);
+        f.Search(C.Applied, C.Applied);
+    }
+
+    private static void RecoveryLink(Fixture f, ClientCard evolved, ClientCard discard)
+    {
+        var applied = f.Add(C.Applied, L.SpellZone);
+        f.Resolve(applied);
+        var selande = f.Add(C.Selande, L.Grave);
+        f.Add(C.Daneen, L.Grave);
+        var allos = f.Add(C.Allos, L.MonsterZone, 1);
+        f.End();
+        f.Move(applied, L.Grave);
+        f.Resolve(allos, 1);
+        f.Target(selande);
+        f.Move(selande, L.MonsterZone, 3);
+        f.End();
+        f.Resolve(selande, 1);
+        f.Search(C.Report, C.Applied, C.Report);
+        f.Add(C.Report, L.Hand);
+        if (discard != null) f.Move(discard, L.Grave);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpecialSummonableCards.Add(f.Extra(C.Masquerena));
+        var play = f.AI.OnSelectIdleCmd(menu);
+        if (discard != null)
+        {
+            Check(play.Action == Cmd.ToEndPhase && !f.AI.HaveSelectedCards(),
+                "Keep Evolved for Report without a spare Dinosaur in hand");
+            return;
+        }
+        var pair = f.AI.OnSelectCard(new[] { allos, evolved, selande }, 2, 2, HintMsg.LinkMaterial, false);
+        Check(play.Action == Cmd.SpSummon && pair.Contains(evolved) && pair.Contains(selande),
+            "Make I:P with Evolved and Selande, leaving ALLOS and the spare Misc for Report");
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -3861,6 +4051,8 @@ internal static class GMXChecks
             PartnerAfterClear(window);
         foreach (EmptyHandFusion window in Enum.GetValues(typeof(EmptyHandFusion)))
             DaneenAfterReincarnation(window);
+        foreach (SpareMisc window in Enum.GetValues(typeof(SpareMisc)))
+            MiscBeforeNormal(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
