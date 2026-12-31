@@ -5752,6 +5752,201 @@ internal static class GMXChecks
         WarriorTie, WarriorAlone, WarriorSpent, WarriorDisabled
     }
 
+    private enum ProtectedFusion
+    {
+        Live, Reverse, NoSet, MissingSquad, FailedConversion, NoFusion, LostRace,
+        NoPartner, NoBattle, NoEquip, Reset, SpentBoost, NoBoss, Redirect, NoDruiswurm
+    }
+
+    private static void ShieldAgainstDruiswurm(ProtectedFusion window)
+    {
+        bool reverse = window == ProtectedFusion.Reverse;
+        // #489, room 9922. T2 Ash stopped Applied and Spheres returned Partner.
+        // T3 Chairman blocked Fullmetal, then two direct attacks left 2700 LP.
+        var f = new Fixture(4);
+        f.Bot.LifePoints = 2700;
+        var partner = f.Add(window == ProtectedFusion.NoPartner ? C.Chairman : C.Partner, L.Hand);
+        var selande = f.Add(C.Selande, L.Hand);
+        f.Add(C.Applied, L.Grave);
+        f.Add(C.Chairman, L.Grave);
+        var chairman = f.Add(C.Chairman, L.Grave);
+        var left = f.Add(C.Report, L.SpellZone, 1);
+        var right = f.Add(C.Report, L.SpellZone, 2);
+        left.Position = right.Position = (int)CardPosition.FaceDownDefence;
+        var darkness = f.Enemy(1, 88264978);
+        var dragon = f.Enemy(2, C.Fullmetal);
+        var magnamhut = f.Enemy(3, 33854624);
+        if (window != ProtectedFusion.NoEquip)
+            f.Enemy(1, C.MaxMetalmorph, L.SpellZone).SetEquipTarget(dragon);
+        f.Observe(dragon, attack: 3800);
+        darkness.IsSpecialSummoned = dragon.IsSpecialSummoned = magnamhut.IsSpecialSummoned = true;
+        if (window != ProtectedFusion.NoSet)
+            f.Duel.AddCard(L.SpellZone, 0, 1, 3, (int)CardPosition.FaceDownDefence);
+
+        // T4 Maxx C resolved. During Selande's effect Druiswurm banished
+        // Chairman and Harmonia destroyed Selande. Her recruit still resolved.
+        f.Duel.Phase = DuelPhase.Draw;
+        f.AI.OnNewPhase();
+        var maxx = f.Enemy(0, 23434538, L.Hand);
+        f.Resolve(maxx);
+        f.Move(maxx, L.Grave);
+        f.End();
+        f.Duel.Phase = DuelPhase.Main1;
+        f.AI.OnNewPhase();
+        f.Normal(selande, 2);
+        f.Resolve(selande);
+        f.Move(chairman, L.Removed);
+        var druiswurm = f.Enemy(0, C.BystialDruiswurm);
+        var harmonia = f.Enemy(4, 70088809);
+        druiswurm.IsSpecialSummoned = harmonia.IsSpecialSummoned = true;
+        f.Move(selande, L.Grave);
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 2);
+        daneen.IsSpecialSummoned = true;
+        f.End();
+        if (window == ProtectedFusion.SpentBoost)
+        {
+            f.Resolve(f.Add(C.Daneen, L.Grave), 2);
+            f.End();
+        }
+        f.Link(daneen);
+        f.Resolve(dragon, 1);
+        f.Duel.NegatedChainIndexList.Add(1);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        f.Bot.LifePoints = 2300;
+        f.End();
+
+        if (window == ProtectedFusion.Reset)
+        {
+            f.Turn(5, 1);
+            f.Turn(6, 0);
+        }
+        if (window == ProtectedFusion.NoBoss) f.Add(C.Comprex, L.Removed);
+        if (window == ProtectedFusion.NoDruiswurm) f.Move(druiswurm, L.Removed);
+        if (window == ProtectedFusion.Redirect) f.Enemy(0, 30241314, L.SpellZone); // Macro Cosmos
+
+        Func<ClientCard[], ClientCard> activate = cards =>
+        {
+            var menu = f.Duel.MainPhase = new MainPhase
+            {
+                CanEndPhase = true, CanBattlePhase = window != ProtectedFusion.NoBattle
+            };
+            if (reverse) Array.Reverse(cards);
+            foreach (var card in cards.Where(c => c != null))
+            {
+                menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+                menu.ActivableCards.Add(card);
+                menu.ActivableDescs.Add(f.Desc(card, card.IsCode(C.Allos, C.Daneen, C.Squad) ? 1 : 0));
+            }
+            var play = f.AI.OnSelectIdleCmd(menu);
+            return play.Action == Cmd.Activate ? menu.ActivableCards[play.Index] : null;
+        };
+        bool recover = window <= ProtectedFusion.LostRace;
+        var chosen = activate(new[] { right, left, window == ProtectedFusion.NoPartner ? null : partner, daneen });
+        Check((recover ? chosen == right || chosen == left : chosen == daneen) && !f.AI.HaveSelectedCards(),
+            "Use set Report before Daneen only with a protected Fusion available, window " + window);
+        if (!recover) return;
+
+        // Test the follow-up independently even on the predecessor.
+        var report = chosen == left ? left : right;
+        f.Resolve(report);
+        var allos = f.Extra(C.Allos);
+        var offer = f.Card(C.Squad);
+        var options = new[] { f.Card(C.Chairman), partner, offer, daneen, f.Card(C.Selande) };
+        if (reverse) Array.Reverse(options);
+        Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Velox), allos) == allos &&
+            f.Pick(HintMsg.FusionMaterial, options) == offer &&
+            f.Pick(HintMsg.FusionMaterial, daneen) == daneen, "ALLOS uses deck Squad and field Daneen");
+        var squad = f.Add(C.Squad, L.Grave);
+        f.Move(daneen, L.Grave);
+        f.Move(allos, L.MonsterZone, 2);
+        allos.IsSpecialSummoned = true;
+        f.Move(report, L.Grave);
+        f.End();
+        Check(!f.AI.OnSelectEffectYn(daneen, f.Desc(daneen, 2)) && activate(new[] { allos, partner }) == partner,
+            "Keep the boost and summon Partner before using ALLOS");
+        f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 1);
+        partner.IsSpecialSummoned = true;
+        f.End();
+        f.Resolve(partner, 1);
+        var revive = new[] { selande, chairman, squad, daneen }
+            .Where(c => c != squad || window != ProtectedFusion.MissingSquad).ToArray();
+        if (reverse) Array.Reverse(revive);
+        Check(f.Pick(HintMsg.SpSummon, revive) == (window == ProtectedFusion.MissingSquad ? selande : squad),
+            "Revive an offered Squad or fall back to Selande, window " + window);
+        if (window == ProtectedFusion.MissingSquad) return;
+        f.Move(squad, L.MonsterZone, 3);
+        squad.Position = (int)CardPosition.FaceUpDefence;
+        squad.IsSpecialSummoned = true;
+        f.End();
+        Check(activate(new[] { allos, squad }) == squad && f.Pick(HintMsg.Target, partner, squad) == squad,
+            "Convert Squad before ALLOS pays its attack");
+        f.Resolve(squad, 1);
+        if (window == ProtectedFusion.FailedConversion)
+        {
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+            Check(activate(new[] { allos }) != allos, "Do not give up the ALLOS attack after a negated conversion");
+            return;
+        }
+        f.ChangeRace(squad);
+        var milled = f.Add(C.Daneen, L.Grave);
+        f.End();
+        Check(!f.AI.OnSelectEffectYn(milled, f.Desc(milled, 2)), "Keep the boost even if Squad mills a Daneen");
+        bool pay = activate(new[] { allos }) == allos;
+        f.Link(allos, 1);
+        var target = pay ? f.Pick(HintMsg.SpSummon, selande, milled, daneen) : null;
+        Check((target == milled || target == daneen) && !f.AI.HaveSelectedCards(),
+            "Recover an offered Daneen using ALLOS, window " + window);
+        if (target == milled) daneen = milled;
+        f.Target(daneen);
+        f.Duel.SolvingChainIndex = 1;
+        f.Move(daneen, L.MonsterZone, 0);
+        daneen.IsSpecialSummoned = true;
+        f.End();
+        Check(activate(new[] { daneen }) == daneen, "Use Daneen's unspent Fusion after the stopped search");
+        f.Resolve(daneen, 1);
+        var boss = f.Extra(C.Comprex);
+        var fusions = new[] { f.Extra(C.Evolved), boss, f.Extra(C.Allos) }
+            .Where(c => c != boss || window != ProtectedFusion.NoFusion).ToArray();
+        if (reverse) Array.Reverse(fusions);
+        var fusion = f.Pick(HintMsg.SpSummon, fusions);
+        Check(fusion == (window == ProtectedFusion.NoFusion ? f.Extra(C.Evolved) : boss),
+            "Use only offered Fusions after the revival, window " + window);
+        if (window == ProtectedFusion.NoFusion) return;
+        var materials = new[] { partner, daneen, allos, squad }.ToList();
+        if (reverse) materials.Reverse();
+        if (fusion == boss)
+            for (int i = 0; i < 3; i++)
+                materials.Remove(f.Pick(HintMsg.FusionMaterial, materials.ToArray()));
+        bool third = materials.Count == 1 && materials[0] != partner;
+        if (window == ProtectedFusion.LostRace) f.Observe(squad);
+        var last = third ? f.AI.OnSelectCard(materials, 0, 1, HintMsg.FusionMaterial, true) : null;
+        Check(third && last != null && (window == ProtectedFusion.LostRace ? last.Count == 0 :
+            last.SequenceEqual(materials)), "Add the third Dinosaur only while the conversion is live, window " + window);
+        if (window == ProtectedFusion.LostRace) return;
+        foreach (var material in new[] { partner, allos, squad, daneen }) f.Move(material, L.Grave);
+        f.Move(boss, L.MonsterZone, 2);
+        boss.IsSpecialSummoned = true;
+        f.End();
+        Check(f.AI.OnSelectEffectYn(daneen, f.Desc(daneen, 2)), "Take the 400 boost on COMPREX");
+        f.Resolve(daneen, 2);
+        f.Observe(boss, attack: 4100);
+        f.End();
+        f.Duel.Phase = DuelPhase.BattleStart;
+        f.AI.OnNewPhase();
+        var battle = f.Duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(boss);
+        var attack = f.AI.OnSelectBattleCmd(battle);
+        var defenders = new[] { druiswurm, darkness, dragon, magnamhut, harmonia };
+        if (reverse) Array.Reverse(defenders);
+        var hit = f.AI.OnSelectCard(defenders, 1, 1, HintMsg.AttackTarget, true).SingleOrDefault();
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack &&
+            hit == (window == ProtectedFusion.NoSet ? dragon : darkness),
+            "Prefer a non-Machine against a possible Time Engine, window " + window);
+    }
+
     private enum ReportBurn
     {
         Live, Reverse, Exact, Above, Defense, Disabled, Absent, Spent, Reset, Pending, NoEquip, Comprex
@@ -7242,6 +7437,8 @@ internal static class GMXChecks
             DefendAfterStardust(window);
         foreach (MetalCover window in Enum.GetValues(typeof(MetalCover)))
             CoverAfterFullmetal(window);
+        foreach (ProtectedFusion window in Enum.GetValues(typeof(ProtectedFusion)))
+            ShieldAgainstDruiswurm(window);
         foreach (ReportBurn window in Enum.GetValues(typeof(ReportBurn)))
             WaitForFullmetal(window);
         foreach (FullmetalBurn window in Enum.GetValues(typeof(FullmetalBurn)))

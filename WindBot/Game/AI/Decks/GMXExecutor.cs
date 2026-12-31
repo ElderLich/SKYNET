@@ -118,6 +118,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Report, () => IdleMain() && Card.Location == CardLocation.Grave &&
                 ActivateDescription == Util.GetStringId(CardId.Report, 1) && Ready() && LiveComprexClear() &&
                 CanSweepWithGraveReport());
+            AddExecutor(ExecutorType.Activate, CardId.Report, ReportForProtection);
             AddExecutor(ExecutorType.Activate, CardId.Report, ReportForSecondAllos);
             AddExecutor(ExecutorType.Summon, CardId.Chairman, () => reportActivated && ChairmanFinishes(Card, 0));
             AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, DusterBeforeStarter);
@@ -148,7 +149,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Squad, SquadEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, KnightUnderDroll);
             AddExecutor(ExecutorType.Summon, CardId.Raptor, () => RecruitedBeforeNormal() && Hand(CardId.Partner));
-            AddExecutor(ExecutorType.Activate, CardId.Daneen, () => Ready() &&
+            AddExecutor(ExecutorType.Activate, CardId.Daneen, () => Ready() && !SaveDaneenBoost() &&
                 (ActivateDescription != Util.GetStringId(CardId.Daneen, 0) || DefaultCheckWhetherBotCanSearch()));
             AddExecutor(ExecutorType.Activate, CardId.Dig, DigEffect);
             AddExecutor(ExecutorType.Activate, CardId.Misc, SpareMiscBeforeNormal);
@@ -402,6 +403,22 @@ namespace WindBot.Game.AI.Decks
                     e.Location == CardLocation.SpellZone && e.IsFaceup() && e.IsDisabled()))
                 attacker.RealPower++;
             return true;
+        }
+
+        public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
+        {
+            // Time Engine can revive a Machine for lethal burn. Test the
+            // back row on a weaker non-Machine before risking Fullmetal.
+            if (attacker.IsCode(CardId.Comprex) && fullmetalSpent && reportActivated && partnerActivated &&
+                squadConversionUsed && Bot.GetMonsterCount() == 1 && Bot.LifePoints <= 3400 &&
+                Enemy.GetSpells().Any(c => c.IsFacedown()) && defenders.Any(c => c.IsFaceup() &&
+                    ShieldedFullmetal(c) && c.Attack < attacker.Attack))
+            {
+                var preferred = defenders.Where(c => c.IsFaceup() && c.IsAttack() && c.Attack < attacker.Attack &&
+                    !c.HasRace(CardRace.Machine) && !c.IsCode(CardId.BystialDruiswurm)).ToList();
+                if (preferred.Count > 0) defenders = preferred.Concat(defenders.Except(preferred)).ToList();
+            }
+            return base.OnSelectAttackTarget(attacker, defenders);
         }
 
         public override ClientCard OnSelectAttacker(IList<ClientCard> attackers, IList<ClientCard> defenders)
@@ -889,6 +906,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location != CardLocation.Hand) return true;
+            if (reportActivated && !partnerActivated && !squadConversionUsed && Field(CardId.Allos) &&
+                Grave(CardId.Squad) && Grave(CardId.Daneen) && NeedProtectedComprex()) return true;
             return !ReserveZoneForAllos() && (HasPartnerFollowUp() || !Field(CardId.Allos) ||
                 Duel.Phase == DuelPhase.Main2 && CanExtendDolkka());
         }
@@ -1310,6 +1329,63 @@ namespace WindBot.Game.AI.Decks
                 !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true);
         }
 
+        private bool NeedProtectedComprex()
+        {
+            // ALLOS with a single boost still loses to Max. Druiswurm can
+            // send an unprotected Fusion away even without attacking it.
+            if (!fullmetalSpent || !daneenSearchUsed || daneenFusionUsed || daneenBoostUsed ||
+                Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null ||
+                !Duel.MainPhase.CanBattlePhase || !Bot.HasInExtra(CardId.Comprex) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Daneen) || DefaultCheckWhetherCardIdIsNegated(CardId.Comprex) ||
+                DefaultCheckWhetherNumber41IsActive() || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) ||
+                Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true) ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)) return false;
+            var threats = Enemy.GetFaceupMonsters();
+            return threats.Count(c => c.IsCode(CardId.Fullmetal)) == 1 &&
+                threats.Any(c => ShieldedFullmetal(c) && c.Attack > 3700) &&
+                threats.Any(c => c.IsCode(CardId.BystialDruiswurm) && c.IsAttack() && c.Attack >= Bot.LifePoints);
+        }
+
+        private bool ReportForProtection()
+        {
+            return IdleMain() && Card.Location == CardLocation.SpellZone && Card.IsFacedown() && !reportActivated &&
+                !squadConversionUsed && !partnerActivated && Hand(CardId.Partner) && Bot.GetMonsterCount() == 1 &&
+                !Bot.Hand.Any(c => c.IsMonster() && !c.IsCode(CardId.Partner) && (c.HasSetcode(0x1dd) || IsDinosaur(c))) &&
+                Bot.HasInExtra(CardId.Allos) && Bot.HasInDeck(CardId.Squad) &&
+                Bot.HasInDeck(CardId.Daneen, CardId.Misc, CardId.Raptor) && Ready() &&
+                !DefaultCheckWhetherSpellActivateWillBeNegated(Card) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Partner) && !DefaultCheckWhetherCardIdIsNegated(CardId.Squad) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Allos) &&
+                !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck) &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Daneen) && IsDinosaur(c) &&
+                    !DefaultCheckWhetherCardIsNegated(c)) && NeedProtectedComprex();
+        }
+
+        private bool SaveDaneenBoost()
+        {
+            // Keep the once-per-turn boost for COMPREX, including when
+            // Squad excavates another Daneen before the final Fusion.
+            return Card.Location == CardLocation.Grave && reportActivated && Grave(CardId.Daneen) &&
+                Bot.HasInMonstersZone(CardId.Allos, notDisabled: true, faceUp: true) &&
+                (Hand(CardId.Partner) && Grave(CardId.Squad) ||
+                    Field(CardId.Partner) && Field(CardId.Squad)) && NeedProtectedComprex();
+        }
+
+        private bool ReviveForProtection()
+        {
+            return reportActivated && partnerActivated && squadConversionUsed && Bot.GetMonsterCount() == 3 &&
+                Field(CardId.Partner) && Field(CardId.Allos) && Grave(CardId.Daneen) &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Squad) && IsDinosaur(c)) && NeedProtectedComprex();
+        }
+
+        private bool ProtectFromDruiswurm()
+        {
+            return reportActivated && partnerActivated && squadConversionUsed && Bot.GetMonsterCount() == 4 &&
+                Field(CardId.Partner) && Field(CardId.Allos) && Field(CardId.Daneen) && Field(CardId.Squad) &&
+                Bot.GetFaceupMonsters().Count(IsDinosaur) == 3 &&
+                Bot.HasInMonstersZone(CardId.Daneen, notDisabled: true, faceUp: true) && NeedProtectedComprex();
+        }
+
         private bool CanBattleLastFullmetal()
         {
             // Selande can recruit the second Daneen and leave ALLOS in
@@ -1378,7 +1454,7 @@ namespace WindBot.Game.AI.Decks
                 return Bot.BattlingMonster != Card || !Card.IsAttack() || !CanAttackOver(attacker, Card.Attack);
             }
             if (IdleMain() && ActivateDescription == Util.GetStringId(CardId.Allos, 1) &&
-                PartnerAgainstFullmetal())
+                (PartnerAgainstFullmetal() || ReviveForProtection()))
             {
                 pendingTarget = TargetPrompt.Allos;
                 return true;
@@ -1403,6 +1479,12 @@ namespace WindBot.Game.AI.Decks
                 link.IsActivateCode(CardId.Allos) && link.ActivateLocation == CardLocation.MonsterZone &&
                 link.ActivateDescription == Util.GetStringId(CardId.Allos, 1))
             {
+                if (ReviveForProtection())
+                {
+                    var revived = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                        c.IsCode(CardId.Daneen) && Bot.Graveyard.Contains(c));
+                    if (revived != null) return new[] { revived };
+                }
                 var chairman = ChairmanForChixiao(cards);
                 if (chairman != null) return new[] { chairman };
             }
@@ -2245,9 +2327,8 @@ namespace WindBot.Game.AI.Decks
             // COMPREX needs a later excavation to clear a board.
             bool sweep = source != CardId.Applied && CanPrepareComprex(source == CardId.Report);
             if (source == CardId.Report && CanFuseForSweep()) sweep = true;
-            if (source == CardId.Daneen && FuseAgainstFullmetal() && !Duel.IsCurrentSolvingChainNegated() &&
-                Duel.GetCurrentSolvingChainInfo().ActivateDescription == Util.GetStringId(CardId.Daneen, 1)) sweep = true;
-            if (source == CardId.Daneen && CanFuseBeforeGraveReport() && !Duel.IsCurrentSolvingChainNegated() &&
+            if (source == CardId.Daneen && !Duel.IsCurrentSolvingChainNegated() &&
+                (FuseAgainstFullmetal() || ProtectFromDruiswurm() || CanFuseBeforeGraveReport()) &&
                 Duel.GetCurrentSolvingChainInfo().ActivateDescription == Util.GetStringId(CardId.Daneen, 1)) sweep = true;
             if (source == CardId.Daneen && squadForComprex != null &&
                 CanLeaveSquad(Duel.GetCurrentSolvingChainInfo().RelatedCard, squadForComprex)) sweep = true;
@@ -2331,6 +2412,8 @@ namespace WindBot.Game.AI.Decks
                     ? field && card.IsCode(CardId.Selande) && card.IsDefense() ||
                         card.Location == CardLocation.Hand && card.IsCode(CardId.Daneen)
                     : card.Location == CardLocation.Hand && card.IsCode(CardId.Misc, CardId.Chairman))) cost = 0;
+            else if (source == CardId.Daneen && fusionId == CardId.Comprex && ProtectFromDruiswurm())
+                cost = field && card.IsCode(CardId.Partner) ? 0 : field && IsDinosaur(card) ? 8 : 30;
             // Saving ALLOS is worth more than the non-Dinosaur cost for Partner.
             else if (source == CardId.Daneen && fusionId == CardId.Comprex && FuseAgainstFullmetal())
                 cost = field && card.IsCode(CardId.Daneen, CardId.Partner) ? 0 :
@@ -2431,6 +2514,23 @@ namespace WindBot.Game.AI.Decks
         private IList<ClientCard> SelectMaterials(int source, IList<ClientCard> cards, int min, int max, bool cancelable)
         {
             if (fusionLink == null || fusionLink != Duel.GetCurrentSolvingChainInfo()) return null;
+            // Partner fills the GMX role. Include the third Dinosaur for
+            // protection and leave no weaker attacker exposed.
+            if (min == 0 && max == 1 && cancelable && source == CardId.Daneen &&
+                fusionId == CardId.Comprex && fusionLink.ActivatePlayer == 0 &&
+                fusionLink.ActivateLocation == CardLocation.MonsterZone &&
+                fusionLink.ActivateDescription == Util.GetStringId(CardId.Daneen, 1) &&
+                selectedMaterials.Count == 3 && ProtectFromDruiswurm() &&
+                selectedMaterials.Any(c => c.IsCode(CardId.Partner)) && selectedMaterials.Count(IsDinosaur) == 2)
+            {
+                var third = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone &&
+                    Bot.GetFaceupMonsters().Contains(c) && IsDinosaur(c) && !selectedMaterials.Contains(c));
+                if (third != null)
+                {
+                    selectedMaterials.Add(third);
+                    return new[] { third };
+                }
+            }
             // Only a fourth Dinosaur grants COMPREX its two extra attacks.
             // Keep Misc in hand even when it precedes the spare Raptor.
             if (min == 0 && max == 1 && cancelable && source == CardId.Daneen &&
@@ -2612,6 +2712,16 @@ namespace WindBot.Game.AI.Decks
             {
                 if (RouteLink().ActivateLocation == CardLocation.Hand)
                     return Prefer(cards, min, max, CardId.Partner, CardId.Daneen, CardId.Selande, CardId.Raptor);
+                if (min == 1 && max == 1 && RouteLink().ActivateLocation == CardLocation.MonsterZone &&
+                    RouteLink().ActivateDescription == Util.GetStringId(CardId.Partner, 1) &&
+                    !Duel.IsCurrentSolvingChainNegated() && reportActivated && !squadConversionUsed &&
+                    Bot.GetMonsterCount() == 2 && Field(CardId.Partner) && Field(CardId.Allos) &&
+                    Grave(CardId.Daneen) && NeedProtectedComprex())
+                {
+                    var squad = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                        c.IsCode(CardId.Squad) && Bot.Graveyard.Contains(c));
+                    if (squad != null) return new[] { squad };
+                }
                 if (min == 1 && max == 1 && RouteLink().ActivateLocation == CardLocation.MonsterZone &&
                     RouteLink().ActivateDescription == Util.GetStringId(CardId.Partner, 1) &&
                     !Duel.IsCurrentSolvingChainNegated() && Field(CardId.Partner) && CanRemoveLastFullmetal())
