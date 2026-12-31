@@ -2846,6 +2846,66 @@ internal static class PumpkingDeltaChecks
             "Stare negates the pending recruit even when Forgotten will send that copy");
     }
 
+    private enum StareWindow
+    {
+        Clear, Reversed, Fenrir, Spent, Disabled, Departed, OtherCopy, Second, Backrow, Higher, Battle, OurTurn,
+        Lethal, Survive
+    }
+
+    private static void ForgottenAfterStare(StareWindow window)
+    {
+        Start();
+        duel.Player = window == StareWindow.OurTurn ? 0 : 1;
+        duel.Turn = 3;
+        ai.OnNewTurn();
+        if (window == StareWindow.Battle)
+            duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        var field = Put(Forgotten, S, 5);
+        var stare = Put(Snake, M, 2);
+        var target = Put(window == StareWindow.Fenrir ? 32909498 : 71413901, M, 1, 1);
+        var offers = window == StareWindow.Reversed ? new[] { field, stare } : new[] { stare, field };
+        int send = Forgotten * 16 + 1;
+        Check(ai.OnSelectChain(offers, offers.Select(c => c.Id * 16 + 1).ToArray(),
+            new[] { false, false }, 32768) == Array.IndexOf(offers, stare),
+            "take Stare before the optional send in " + window);
+        AddLink(stare, 1);
+        Check(Select(HintMsg.Disable, 1, 1, target).Single() == target,
+            "Stare targets the offered attacker in " + window);
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        if (window == StareWindow.Spent)
+            duel.NegatedChainIndexList.Add(1);
+        if (window == StareWindow.Disabled)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(stare, 1);
+        if (window == StareWindow.Departed)
+            Move(stare, G);
+        if (window == StareWindow.OtherCopy)
+        {
+            Move(target, G);
+            target = Put(71413901, M, 1, 1);
+        }
+        if (window == StareWindow.Second)
+            Put(CardId.DarkMagician, M, 3, 1);
+        if (window == StareWindow.Backrow)
+            enemy.SpellZone[1] = new ClientCard(0, S, 1, (int)CardPosition.FaceDown) { Controller = 1 };
+        if (window == StareWindow.Higher)
+            AddLink(Put(25789292, S, 1, 1), description: 0);
+        if (window == StareWindow.Lethal || window == StareWindow.Survive)
+            bot.LifePoints = target.Attack + (window == StareWindow.Survive ? 1 : 0);
+        bool hold = window == StareWindow.Clear || window == StareWindow.Reversed || window == StareWindow.Survive;
+        int choice = ai.OnSelectChain(new[] { field }, new[] { send }, new[] { false }, 0);
+        Check(choice == (hold ? -1 : 0) && !ai.HaveSelectedCards(),
+            "keep the lone attacker under Stare only while the lock is live in " + window);
+        if (!hold)
+            return;
+        Check(!ai.OnSelectEffectYn(field, -1), "also pass the optional single trigger");
+        Solve(1, true);
+        Check(ai.OnSelectEffectYn(field, -1), "the previous Stare does not reserve a later send");
+        AddLink(field, 1);
+        Check(Select(HintMsg.ToGrave, 1, 1, target).Single() == target,
+            "honor a committed send on the only offered monster");
+    }
+
     private enum BreakerWindow
     {
         Disabled, NegatedImperm, FaceDown, SecondBody, Removal, Main2, Direct
@@ -3748,6 +3808,8 @@ internal static class PumpkingDeltaChecks
         RecoverEldlich(true, true);
         EmergencyLock();
         ForgottenTrigger();
+        foreach (StareWindow window in Enum.GetValues(typeof(StareWindow)))
+            ForgottenAfterStare(window);
         foreach (BreakerWindow window in Enum.GetValues(typeof(BreakerWindow)))
             CallAfterImpermanence(window);
         MirrorTargets(false);

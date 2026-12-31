@@ -7877,6 +7877,28 @@ namespace WindBot.Game.AI.Decks
             return Bot.HasInHand(CardId.CallOfTheForgotten) || Bot.HasInSpellZone(CardId.CallOfTheForgotten);
         }
 
+        // Stare also prevents attacks and use as material. Sending the same
+        // monster first would leave an empty field for a free Special Summon.
+        private bool StareCoversLoneAttacker()
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Duel.SolvingChainIndex != 0
+                || Duel.CurrentChainInfo.Count != 1 || Enemy.GetMonsterCount() != 1
+                || Enemy.GetSpellCount() != 0)
+                return false;
+
+            var link = Duel.CurrentChainInfo[0];
+            var stare = link.RelatedCard;
+            if (stare == null || !Bot.MonsterZone.Contains(stare) || !stare.IsFaceup()
+                || link.Targets.Count != 1 || link.ActivateDescription != Util.GetStringId(Stare, 1))
+                return false;
+
+            var target = link.Targets[0];
+            return IsLiveEnemyMonster(target) && Enemy.MonsterZone.Contains(target) && target.IsAttack()
+                && !target.IsDisabled() && !target.IsShouldNotBeTarget() && !target.IsShouldNotBeMonsterTarget()
+                // If Stare is stopped, keep a full attack's worth of LP in reserve.
+                && target.Attack < Bot.LifePoints && !ShouldPreemptWithSnakehair(target) && HasPendingTarget(target, Stare, Monster);
+        }
+
         private bool ForgottenActivate()
         {
             if (IsCardEffectNegated())
@@ -7887,7 +7909,7 @@ namespace WindBot.Game.AI.Decks
                 // A face-up Field Spell offered here can only be responding
                 // to Call of the Haunted. The initial setting effect is separate.
                 if (Card.Controller != 0 || Card.Location != Spell || !Card.IsFaceup()
-                    || Bot.SpellZone[5] != Card || Enemy.GetMonsterCount() == 0)
+                    || Bot.SpellZone[5] != Card || Enemy.GetMonsterCount() == 0 || StareCoversLoneAttacker())
                     return false;
                 _forgottenSend = Card;
                 return true;
