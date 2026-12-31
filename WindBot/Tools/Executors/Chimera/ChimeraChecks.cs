@@ -2973,6 +2973,61 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void DracoOverGazelle()
+    {
+        foreach (string state in new[] { "grave search", "field search", "Berfomet", "Chixiao" })
+        {
+            Fresh(Gazelle, Mirror, Wing, Poly);
+            _duel.Turn = 6;
+            var gazelle = _bot.Hand.First(c => c.Id == Gazelle);
+            var mirror = _bot.Hand.First(c => c.Id == Mirror);
+            if (state == "field search") Deploy(Gazelle, 1, true, gazelle);
+            else Send(gazelle);
+            Send(mirror);
+            var boss = Deploy(Berfomet, 2);
+            var enemy = _duel.Fields[1];
+            var threat = enemy.MonsterZone[0] = Card(state == "Chixiao" ? Chixiao : Draco, CardLocation.MonsterZone, 1);
+            if (state != "field search") Chain(boss);
+            if (state != "Berfomet") Chain(gazelle, state == "field search" ? 0 : 1);
+            Chain(threat, state == "Chixiao" ? 1 : 0);
+            if (state == "Chixiao") _duel.ChainTargets.Add(boss);
+            int answer = _ai.OnSelectChain(new[] { mirror }, new[] { Mirror * 16 + 1 }, new[] { false });
+            bool hold = state == "grave search";
+            Check(answer == (hold ? -1 : 0), "Keep Mirror only for Draco removing the spent Gazelle with " + state);
+            if (!hold) continue;
+
+            _duel.SolvingChainIndex = 3;
+            BanishOwn(gazelle);
+            _ai.OnChainSolved(3);
+            _duel.SolvingChainIndex = 2;
+            var find = Pick(HintMsg.AddToHand, Card(Coatl), Card(Apprentice), Card(Tao));
+            Check(find.Id == Apprentice, "Gazelle searches after Draco banishes it");
+            AddMainToHand(find);
+            _ai.OnChainSolved(2);
+            _duel.SolvingChainIndex = 1;
+            var tao = Pick(HintMsg.ToGrave, Card(Mirror), Card(Tao), Card(Coatl));
+            Check(tao.Id == Tao, "Berfomet sends Tao while Mirror remains in the graveyard");
+            RemoveMain(tao);
+            Send(tao);
+            _ai.OnChainSolved(1);
+            End();
+            Check(Accept(tao), "Tao can revive the saved Illusion");
+            Chain(tao);
+            _duel.SolvingChainIndex = 1;
+            Check(Pick(HintMsg.SpSummon, mirror) == mirror, "Tao selects the preserved Mirror");
+            Resolve(true);
+
+            _duel.Turn++;
+            _duel.Player = 1;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            var taia = enemy.MonsterZone[1] = Card(Taia, CardLocation.MonsterZone, 1);
+            Chain(taia);
+            Check(Accept(mirror, 1), "After Tao is negated and the turn resets Mirror still stops a token");
+            End();
+        }
+    }
+
     private static void Extensions()
     {
         int failures = 0;
@@ -2985,7 +3040,7 @@ internal static class ChimeraChecks
             TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
             DusterFollowup, LongyuanDiscard, LongyuanBurn, SecondTaia, SummitRevival, BaronneRevival,
             MirrorAgainstChixiao, DragiteBeforePoly, SecondMoYe, MoYeShuffle, BaxiaRevival, MoYeAshPriority,
-            DracoNormal, DracoRecovery
+            DracoNormal, DracoRecovery, DracoOverGazelle
         })
         {
             try { test(); }

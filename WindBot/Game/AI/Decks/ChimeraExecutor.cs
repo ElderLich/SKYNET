@@ -1457,7 +1457,18 @@ namespace WindBot.Game.AI.Decks
 
         private bool MirrorNegate()
         {
-            ChainInfo enemy = Duel.CurrentChainInfo.LastOrDefault();
+            var links = Duel.CurrentChainInfo;
+            ChainInfo enemy = links.LastOrDefault();
+            // Draco banishes the activating monster without negating its effect.
+            // Gazelle still searches from its grave link. Keep Mirror for Tao.
+            if (links.Count >= 2 && enemy != null && enemy.ActivatePlayer == 1 && enemy.IsActivateCode(CardId.Draco) &&
+                enemy.ActivateDescription == Util.GetStringId(CardId.Draco, 0))
+            {
+                var previous = links[links.Count - 2];
+                if (previous != null && previous.ActivatePlayer == 0 && previous.IsActivateCode(CardId.Gazelle) &&
+                    previous.ActivateLocation == CardLocation.Grave &&
+                    previous.ActivateDescription == Util.GetStringId(CardId.Gazelle, 1)) return false;
+            }
             return Respond() && Ready() && enemy != null && enemy.ActivateLocation == CardLocation.MonsterZone
                 && (Card.Location == CardLocation.Grave
                 || ActivateDescription == Util.GetStringId(CardId.Mirror, 1));
