@@ -3647,7 +3647,7 @@ namespace WindBot.Game.AI.Decks
                     .OrderByDescending(ThreatValue).FirstOrDefault();
             if (source.IsCode(CardId.Gradielle) && hint == HintMsg.XyzMaterial)
             {
-                ClientCard match = HunterAttachment(source, cards);
+                ClientCard match = Duel.CurrentChainInfo.Count == 1 ? HunterAttachment(source, cards) : null;
                 _hunterAttacker = _hunterGradielle = null;
                 return match ?? cards.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave)
                     .OrderByDescending(c => Duel.CurrentChain.Contains(c) || Duel.ChainTargets.Contains(c))
@@ -4135,7 +4135,11 @@ namespace WindBot.Game.AI.Decks
             _lapiJackpot = null;
             _offeredLapi = null;
             _offeredFallen = false;
-            if (card != _hunterGradielle)
+            // The turn player can act before Gradielle gets an open chain.
+            // Retain only the summoned instance. HunterAttachment rechecks
+            // both monsters, the lock, materials and public grave on the offer.
+            if (card != _hunterGradielle && (player == 0 || _hunterGradielle == null ||
+                !Bot.GetFaceupMonsters().Contains(_hunterGradielle)))
                 _hunterAttacker = _hunterGradielle = null;
             _decision = null;
             if (player != 0)

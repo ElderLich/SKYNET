@@ -1574,7 +1574,8 @@ internal static class RaiseMoonChecks
             "DARK fallback", "DARK no target", "DARK own target", "DARK expired", "DARK new attacker",
             "DARK new shield", "DARK disabled", "DARK Main2", "DARK extra Set", "DARK already safe",
             "WIND", "WIND mixed", "WIND chained Drain", "WIND removed Drain", "WIND negated Drain",
-            "WIND replaced Drain", "WIND Blue-Eyes",
+            "WIND replaced Drain", "WIND Blue-Eyes", "WIND Rush", "DARK Rush", "DARK Rush disabled",
+            "DARK Rush lost lock", "DARK Rush no match", "DARK Rush moved", "DARK Rush next phase",
             "WIND chained miss", "WIND other link", "DARK chained Drain", "LIGHT chained Drain",
             "EARTH chained Drain", "changed attacker",
             "effect", "Beasts", "weak", "too strong", "defense", "no Hunter", "disabled Hunter", "no Drain", "disabled Drain",
@@ -1610,7 +1611,7 @@ internal static class RaiseMoonChecks
             bool dark = state.StartsWith("DARK");
             bool wind = state.StartsWith("WIND");
             bool attach = dark && state != "DARK no target" && state != "DARK own target" ||
-                state == "WIND mixed" || state == "WIND chained Drain";
+                state == "WIND mixed" || state == "WIND chained Drain" || state == "WIND Rush";
             int id = state.StartsWith("EARTH") || state == "changed Lapi" ? oz : dark ? skull :
                 wind ? gaia : state == "effect" ? tyrant : state == "Beasts" ? 7894706 :
                 state == "weak" ? 62397231 : ultimate;
@@ -1715,6 +1716,39 @@ internal static class RaiseMoonChecks
             Move(shield, CardLocation.MonsterZone);
             ObservedAttribute(shield, CardAttribute.Light | CardAttribute.Earth);
 
+            if (state.Contains("Rush"))
+            {
+                var boost = EnemyFieldCard(70046172, CardLocation.SpellZone, 1);
+                Link(boost, null);
+                duel.CurrentChainInfo.Last().Targets.Add(boss);
+                duel.ChainTargets.Add(boss);
+                Check("Wait for Rush before the attachment " + label,
+                    ai.OnSelectChain(new[] { shield }, new[] { Desc(Number76, 0) }, new[] { false }, 0) == -1 &&
+                    !ai.HaveSelectedCards());
+                typeof(ClientCard).GetProperty("Attack").SetValue(boss, boss.Attack + 700, null);
+                enemy.SpellZone[1] = null;
+                boost.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(boost);
+                Finish();
+                if (state == "DARK Rush disabled")
+                    Disable(shield);
+                if (state == "DARK Rush lost lock")
+                    Disable(trap);
+                if (state == "DARK Rush no match")
+                    foreach (var card in enemy.Graveyard.Where(c => c.HasAttribute(CardAttribute.Dark)).ToArray())
+                        enemy.Graveyard.Remove(card);
+                if (state == "DARK Rush moved")
+                {
+                    ai.OnMove(boss, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+                    ai.OnMove(boss, 1, (int)CardLocation.Removed, 1, (int)CardLocation.MonsterZone);
+                }
+                if (state == "DARK Rush next phase")
+                {
+                    duel.Phase = DuelPhase.BattleStart;
+                    ai.OnNewPhase();
+                }
+            }
+
             if (state == "DARK expired")
                 foreach (var card in enemy.Graveyard.Where(c => c.HasAttribute(CardAttribute.Dark)).ToArray())
                     enemy.Graveyard.Remove(card);
@@ -1733,7 +1767,7 @@ internal static class RaiseMoonChecks
                 ObservedAttribute(boss, CardAttribute.Light);
 
             int reply = ai.OnSelectChain(new[] { shield }, new[] { Desc(Number76, 0) }, new[] { false }, 32768);
-            bool use = wind || state == "DARK chained Drain" || state == "DARK" || state == "DARK mixed" ||
+            bool use = wind || state == "DARK Rush" || state == "DARK chained Drain" || state == "DARK" || state == "DARK mixed" ||
                 state == "DARK subset" || state == "DARK fallback";
             Check("Use Gradielle only for the missing Attribute " + label,
                 use ? reply == 0 : reply == -1 && !ai.HaveSelectedCards());
@@ -1742,7 +1776,7 @@ internal static class RaiseMoonChecks
             if (use)
             {
                 Link(shield, 0);
-                var targets = enemy.Graveyard.Where(c => state == "DARK subset" ? !c.IsCode(70781052) :
+                var targets = enemy.Graveyard.Where(c => c.IsMonster()).Where(c => state == "DARK subset" ? !c.IsCode(70781052) :
                     state != "DARK fallback" || c.IsCode(BlueEyes)).ToArray();
                 if (reverse)
                     Array.Reverse(targets);
