@@ -2200,10 +2200,22 @@ internal static class TachyonChecks
         Empty, Survivor, BelowThreshold, AtThreshold, FaceDown, OneFreeZone, TwoFreeZones, NoOffer, FriendlyXyz
     }
 
+    private enum BystialCase
+    {
+        NoTarget, Live, NoLubellion, SpentLubellion, SpentMagnamhut, Interrupted
+    }
+
     private static void SeventhAfterFusion(bool reverse, int normal = Cloud, bool wall = false,
-        bool disabled = false, bool otherXyz = false, bool spent = false, FusionCase test = FusionCase.Empty)
+        bool disabled = false, bool otherXyz = false, bool spent = false, FusionCase test = FusionCase.Empty,
+        BystialCase route = BystialCase.NoTarget)
     {
         Start(3, Seventh, Ash, Counter, normal, Spiral, Infinity);
+        if (route == BystialCase.SpentLubellion || route == BystialCase.SpentMagnamhut)
+        {
+            int id = route == BystialCase.SpentLubellion ? Lubellion : Magnamhut;
+            Link(Make(id, CardLocation.Hand), 0, true);
+            EndLink(true);
+        }
         var seventh = bot.Hand[0];
         var payment = bot.Hand[1];
         var pair = bot.Hand.Skip(4).ToList();
@@ -2252,6 +2264,8 @@ internal static class TachyonChecks
         Move(boss, CardLocation.Grave);
         boss.RawOverlays.Clear();
         foreach (var card in pair) Move(card, CardLocation.Grave);
+        if (route != BystialCase.NoTarget)
+            enemy.Graveyard.Add(Make(69884162, CardLocation.Grave, 1));
         enemy.MonsterZone[0] = Make(22061412, CardLocation.MonsterZone, 1);
         if (test == FusionCase.BelowThreshold || test == FusionCase.AtThreshold)
         {
@@ -2264,14 +2278,18 @@ internal static class TachyonChecks
         duel.SolvingChainIndex = 1;
         var ids = new[] { Primal, Spiral, Lubellion, Infinity };
         if (test == FusionCase.NoOffer) ids = new[] { Lubellion, Primal, Spiral };
+        if (route == BystialCase.NoLubellion) ids = new[] { Primal, Spiral, Infinity };
         if (reverse) Array.Reverse(ids);
         var offered = ids.Select(id => Make(id, CardLocation.Deck)).ToList();
         var chosen = ai.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single();
         bool recover = normal == Seyfert && (!wall || disabled);
         bool pivot = !recover && !otherXyz && !spent && (test == FusionCase.Empty
             || test == FusionCase.Survivor || test == FusionCase.AtThreshold || test == FusionCase.TwoFreeZones);
-        Check(offered.Contains(chosen) && chosen.Id == (pivot ? Infinity : Primal),
-            (pivot ? "Replace stranded Primal with an offered Infinity" : "Keep the planned Primal") + " after fusion, " + test);
+        bool bridge = spent && !otherXyz && (!wall || disabled) && test != FusionCase.FriendlyXyz
+            && (route == BystialCase.Live || route == BystialCase.Interrupted);
+        int wanted = bridge ? Lubellion : pivot ? Infinity : Primal;
+        Check(offered.Contains(chosen) && chosen.Id == wanted,
+            "Seventh after fusion, " + test + ", " + route + " expected " + wanted + " and chose " + chosen.Id);
         Move(chosen, CardLocation.Hand);
         var hand = bot.Hand.ToList();
         if (reverse) hand.Reverse();
@@ -2280,6 +2298,7 @@ internal static class TachyonChecks
         Move(payment, CardLocation.Deck);
         EndLink();
         Move(seventh, CardLocation.Grave);
+        if (bridge) FollowFusionWithLubellion(chosen, reverse, route == BystialCase.Interrupted);
         if (!pivot) return;
         menu = Menu();
         Activate(menu, chosen, Infinity * 16);
@@ -2288,6 +2307,71 @@ internal static class TachyonChecks
         Check(Pick(HintMsg.SpSummon, CardLocation.Deck, Primal, Spiral) == Spiral,
             "Recruit the remaining Spiral after Super Polymerization");
         EndLink();
+    }
+
+    private static void FollowFusionWithLubellion(ClientCard lubellion, bool reverse, bool interrupt)
+    {
+        var menu = Menu();
+        Activate(menu, lubellion, 0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use the searched Lubellion from hand");
+        Link(lubellion, 0, false);
+        Move(lubellion, CardLocation.Grave);
+        if (interrupt)
+        {
+            Link(Make(Ash, CardLocation.Hand, 1), 0, false);
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            EndLink(true);
+            Check(bot.Graveyard.Contains(lubellion) && !bot.HasInHand(Magnamhut) && !ai.HaveSelectedCards(),
+                "Ash stops the add and leaves Lubellion in the GY without a queued target");
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var next = Make(Infinity, CardLocation.Hand);
+            bot.Hand.Add(next);
+            menu = Menu();
+            Activate(menu, next, Infinity * 16);
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Infinity is available again on the next turn");
+            return;
+        }
+
+        duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Druiswurm, Baldrake, Magnamhut) == Magnamhut,
+            "Lubellion searches Magnamhut after 107 is fused away");
+        var mag = Make(Magnamhut, CardLocation.Hand);
+        mag.Sequence = bot.Hand.Count;
+        bot.Hand.Add(mag);
+        EndLink();
+        menu = Menu();
+        Activate(menu, mag, 0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Magnamhut before battle");
+        Link(mag, 0, false);
+        var alius = duel.Fields[1].Graveyard.Single();
+        var offers = bot.Graveyard.Where(c => c.IsMonster() && c.HasAttribute(CardAttribute.Light | CardAttribute.Dark)).ToList();
+        offers.Add(alius);
+        if (reverse) offers.Reverse();
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single() == alius && !ai.HaveSelectedCards(),
+            "Target the opposing Alius and preserve the friendly Dragons");
+        Target(alius);
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.Grave, alius, 1, alius.Sequence);
+        duel.AddCard(CardLocation.Removed, alius, 1, 0, (int)CardPosition.FaceUpAttack, alius.Id);
+        ai.OnMove(alius, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+        Summoned(mag, 0);
+        EndLink();
+        Check(ai.OnSelectEffectYn(mag, -1), "Register the delayed Magnamhut search after banishing Alius");
+        Link(mag, 0, true);
+        EndLink();
+        menu = Menu();
+        menu.SpecialSummonableCards.Add(lubellion);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon
+            && ai.OnSelectCard(new[] { mag }, 1, 1, HintMsg.Release, false).Single() == mag,
+            "Release Magnamhut for Lubellion after registering its search");
+        Move(mag, CardLocation.Grave);
+        Summoned(lubellion, 0);
+        menu = Menu();
+        Activate(menu, lubellion, 0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Lubellion on the field for Regained");
     }
 
     private static void SeyfertRestart(bool survivor, bool reverse, bool interrupt = false)
@@ -2889,6 +2973,17 @@ internal static class TachyonChecks
         InterruptedStarterAndBystials();
         RegainedTargets();
         SeventhReturn();
+        SeventhAfterFusion(false, spent: true, test: FusionCase.Survivor, route: BystialCase.Live);
+        SeventhAfterFusion(true, spent: true, route: BystialCase.Live);
+        SeventhAfterFusion(false, spent: true, wall: true, route: BystialCase.Live);
+        SeventhAfterFusion(true, spent: true, wall: true, disabled: true, route: BystialCase.Live);
+        SeventhAfterFusion(true, spent: true, otherXyz: true, route: BystialCase.Live);
+        SeventhAfterFusion(false, spent: true, test: FusionCase.FriendlyXyz, route: BystialCase.Live);
+        SeventhAfterFusion(false, spent: true, route: BystialCase.NoLubellion);
+        SeventhAfterFusion(true, spent: true, route: BystialCase.SpentLubellion);
+        SeventhAfterFusion(false, spent: true, route: BystialCase.SpentMagnamhut);
+        SeventhAfterFusion(true, spent: true, route: BystialCase.Interrupted);
+        SeventhAfterFusion(false, test: FusionCase.Survivor, route: BystialCase.Live);
         SeventhAfterFusion(false, Seyfert);
         SeventhAfterFusion(true, Seyfert, wall: true, disabled: true);
         SeventhAfterFusion(false, otherXyz: true);

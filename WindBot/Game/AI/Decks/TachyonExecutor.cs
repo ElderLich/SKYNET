@@ -996,11 +996,25 @@ namespace WindBot.Game.AI.Decks
             return Card.Location == CardLocation.Hand && Ready() && CanSummonInfinityPair();
         }
 
+        private bool DragonXyzOnField()
+        {
+            return Duel.Fields.Any(f => f.GetFaceupMonsters().Any(c => c.HasType(CardType.Xyz) && c.HasRace(CardRace.Dragon)));
+        }
+
         private bool CanRestartWithInfinity()
         {
             return !locked && !Hand(CardId.Infinity) && !DefaultCheckWhetherCardIdIsNegated(CardId.Infinity)
-                && CanSummonInfinityPair() && !Duel.Fields.Any(f => f.GetFaceupMonsters()
-                    .Any(c => c.HasType(CardType.Xyz) && c.HasRace(CardRace.Dragon)));
+                && CanSummonInfinityPair() && !DragonXyzOnField();
+        }
+
+        private bool CanRestartWithLubellion()
+        {
+            return _infinityUsed && !locked && !DragonXyzOnField() && Bot.MonsterZone.Take(5).Any(c => c == null)
+                && !lubellionUsed && !lubellionSummoned && !Hand(CardId.Lubellion)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Lubellion)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
+                && !usedBystials.Contains(CardId.Magnamhut) && !DefaultCheckWhetherCardIdIsNegated(CardId.Magnamhut)
+                && Searchable(CardId.Magnamhut) && CanBanishFromGrave() && Enemy.Graveyard.Any(LightOrDark);
         }
 
         private bool CloudEffect()
@@ -1882,6 +1896,11 @@ namespace WindBot.Game.AI.Decks
                     && !(Grave(CardId.Seyfert) && Grave(CardId.Infinity) && CanBanishFromGrave()
                         && !DefaultCheckWhetherCardIdIsNegated(CardId.Seyfert)))
                     target = CardId.Infinity;
+                // With Infinity spent, a public opposing target can still
+                // turn Lubellion into Magnamhut and its End Phase search.
+                else if (target == CardId.Primal && CanRestartWithLubellion()
+                    && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Deck && c.IsCode(CardId.Lubellion)))
+                    target = CardId.Lubellion;
                 IList<ClientCard> result = Prefer(cards, min, max, target, CardId.Infinity, CardId.Seyfert, CardId.Lubellion, CardId.Cloud, CardId.Primal);
                 if (result != null)
                     _seventhKeep = result[0].Id;
