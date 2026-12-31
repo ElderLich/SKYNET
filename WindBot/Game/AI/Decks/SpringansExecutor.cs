@@ -60,6 +60,7 @@ namespace WindBot.Game.AI.Decks
             public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
             public const int Magia = 12381100; // Dragon Master Magia
             public const int Tyrant = 11443677; // Blue-Eyes Tyrant Dragon
+            public const int UltimateSpirit = 89604813; // Blue-Eyes Ultimate Spirit Dragon
             public const int Sifr = 26268488; // Stardust Sifr Divine Dragon
             public const int Majesty = 43219114; // Majesty of the White Dragons
             public const int BlueEyes = 89631139; // Blue-Eyes White Dragon
@@ -113,7 +114,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> spentDragonEffects = new HashSet<ClientCard>();
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bearLock, hammerLock, bearUsed, springUsed;
-        private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed;
+        private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed, enemyUltimateSpiritUsed;
         private bool enemyQixingMonsterUsed, enemyQixingSpellUsed;
         private int summons;
         private ClientCard properMerry;
@@ -968,7 +969,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             normalUsed = fieldUsed = bearLock = hammerLock = bearUsed = springUsed = payingTally = false;
-            enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = false;
+            enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = enemyUltimateSpiritUsed = false;
             enemyQixingMonsterUsed = enemyQixingSpellUsed = false;
             summons = 0;
             hammerForShuraig = null;
@@ -1097,6 +1098,8 @@ namespace WindBot.Game.AI.Decks
                 int id = link.ActivateId;
                 if (link.ActivatePlayer == 0 && CanAttach(id)
                     && link.ActivateDescription == Util.GetStringId(id, id == CardId.Captain ? 0 : 1)) spent.Add(id);
+                if (link.ActivatePlayer == 1 && id == CardId.UltimateSpirit && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(id, 1)) enemyUltimateSpiritUsed = true;
                 if (link.ActivatePlayer == 1 && (id == CardId.Tyrant || id == CardId.Sifr)
                     && link.ActivateLocation == CardLocation.MonsterZone
                     && link.ActivateDescription == Util.GetStringId(id, 0)
@@ -1389,6 +1392,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Champion, ChampionEffect);
             AddExecutor(ExecutorType.Activate, CardId.Tally, TallyEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.GungHo, GungHoSummon);
+            AddExecutor(ExecutorType.Activate, CardId.Golgonda, ProtectGolgonda);
             AddExecutor(ExecutorType.Activate, CardId.GungHo, GungHoEffect);
             AddExecutor(ExecutorType.Activate, CardId.SpringKitt, SpringKittEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, () => Field(CardId.GungHo) && !Field(CardId.Merrymaker)
@@ -1777,6 +1781,20 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        private bool ProtectGolgonda()
+        {
+            // Ultimate Spirit can negate an on-field activation, but not
+            // Gung-Ho's grave trigger. Put the field first once Sifr is spent.
+            if (Duel.Player != 1 || Duel.CurrentChain.Count != 0 || enemyUltimateSpiritUsed
+                || Card.Location != CardLocation.SpellZone || ActivateDescription != Util.GetStringId(CardId.Golgonda, 1)
+                || !Ready() || !Grave(CardId.GungHo)) return false;
+            var dragons = Enemy.GetFaceupMonsters();
+            return dragons.Any(c => c.IsCode(CardId.UltimateSpirit) && !DefaultCheckWhetherCardIsNegated(c))
+                && dragons.Any(c => c.IsCode(CardId.Sifr) && spentDragonEffects.Contains(c))
+                && !dragons.Any(c => c.IsCode(CardId.Sifr) && !spentDragonEffects.Contains(c)
+                    && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
         private bool GolgondaEffect()
         {
             if (!Ready()) return false;
@@ -1807,11 +1825,19 @@ namespace WindBot.Game.AI.Decks
             // Champion may already be returning the strongest monster.
             // Keep Gung-Ho's intervening summon separate from that target.
             var offered = cards.Where(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone && c.IsFaceup()).ToList();
-            if (!Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
+            bool returning = Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
                 && link.IsActivateCode(CardId.Champion) && link.ActivateDescription == Util.GetStringId(CardId.Champion, 2)
-                && link.Targets.Any(offered.Contains))) return null;
+                && link.Targets.Any(offered.Contains));
             var remaining = offered.Where(CanDestroyEnemy).ToList();
             ClientCard tyrant = remaining.FirstOrDefault(c => c.IsAttack() && TyrantCanResetMajesty(c));
+            if (!returning)
+            {
+                // Tyrant can battle each of our monsters and set Majesty.
+                // Keep the usual lock for a larger threat or a lethal Sifr.
+                ClientCard strongest = offered.OrderByDescending(c => c.Attack).FirstOrDefault();
+                if (tyrant == null || strongest == null || !strongest.IsCode(CardId.Sifr)
+                    || strongest.IsAttack() && Bot.LifePoints <= strongest.Attack) return null;
+            }
             return tyrant == null ? Threat(remaining, 1, 1) : new List<ClientCard> { tyrant };
         }
 

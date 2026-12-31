@@ -2024,6 +2024,118 @@ internal static class SpringansChecks
         FinishChain();
     }
 
+    private static void ShieldGolgonda(string scenario)
+    {
+        // Sifr stopped Regulus and destroyed Gung-Ho. Ultimate Spirit can
+        // answer a field activation, but not a Gung-Ho trigger from the GY.
+        Start(2, Id.Golgonda, Id.Fraktall);
+        bot.LifePoints = 8000;
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        ClientCard champion = Body(Id.Champion, 3);
+        ClientCard sifr = Opponent(Id.Sifr, 1);
+        ClientCard tyrant = Opponent(Id.Tyrant, 2);
+        ClientCard ultimate = Opponent(89604813, 3, true);
+        duel.AddCard(CardLocation.Grave, Id.Majesty, 1, 0, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.Grave, Id.BlueEyes, 1, 1, (int)CardPosition.FaceUpAttack);
+        if (scenario == "reset") ResolveSetup(ultimate, 1);
+        duel.Turn = 3;
+        duel.Phase = DuelPhase.Draw;
+        OpposingMain();
+        if (scenario != "live Sifr") ResolveSetup(sifr, 0);
+        bool pending = scenario == "pending";
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(ultimate, 1, null);
+        if (scenario == "spent" || pending)
+        {
+            ResolveSetup(ultimate, 1);
+            typeof(ClientCard).GetProperty("Attack").SetValue(ultimate, 4500, null);
+        }
+        if (!pending) LeaveHand(Id.Fraktall, CardLocation.MonsterZone, 4).Position = (int)CardPosition.FaceUpDefence;
+        ClientCard gung = ExtraGrave(Id.GungHo);
+        var targets = new[] { sifr, tyrant, ultimate };
+        if (pending)
+        {
+            Check(ai.OnSelectChain(new[] { gung, field, champion },
+                new[] { Id.GungHo * 16, Id.Golgonda * 16 + 1, Id.Champion * 16 + 2 },
+                new[] { false, false, false }, 32768) == 2, "Keep Champion first when all three triggers are offered");
+            BeginLink(champion, Id.Champion * 16 + 2);
+            Check(ai.OnSelectCard(targets, 1, 1, HintMsg.Target, false).Single() == ultimate,
+                "Champion still claims the boosted Ultimate Spirit");
+            duel.CurrentChainInfo.Last().Targets.Add(ultimate);
+            duel.ChainTargets.Add(ultimate);
+        }
+        var cards = new[] { gung, field };
+        var descs = new[] { Id.GungHo * 16, Id.Golgonda * 16 + 1 };
+        if (scenario == "reversed")
+        {
+            Array.Reverse(cards);
+            Array.Reverse(descs);
+            Array.Reverse(targets);
+        }
+        bool protect = scenario == "stock" || scenario == "reversed" || scenario == "reset";
+        int index = ai.OnSelectChain(cards, descs, new[] { false, false }, pending ? 0 : 32768);
+        Check(index == Array.IndexOf(cards, protect ? field : gung) && !ai.HaveSelectedCards(),
+            (protect ? "Protect Golgonda with Gung-Ho's grave trigger" : "Keep Gung-Ho first") + ", " + scenario);
+        if (!protect) return;
+        BeginLink(field, Id.Golgonda * 16 + 1);
+        ClientCard target = ai.OnSelectCard(targets, 1, 1, HintMsg.Faceup, false).Single();
+        Check(target == tyrant && !ai.HaveSelectedCards(), "Keep Tyrant from resetting Majesty, " + scenario);
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        Check(ai.OnSelectChain(new[] { gung }, new[] { Id.GungHo * 16 }, new[] { false }, 0) == 0,
+            "Chain Gung-Ho from the GY over Golgonda");
+        BeginLink(gung, Id.GungHo * 16);
+        duel.SolvingChainIndex = 2;
+        ClientCard captain = DeckCard(Id.Captain);
+        Check(ai.OnSelectCard(new[] { captain }, 1, 1, HintMsg.SpSummon, false).Single() == captain,
+            "Keep Captain's summon on Gung-Ho's own link");
+        duel.AddCard(CardLocation.MonsterZone, captain, 0, 1, captain.Position, captain.Id);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        Check(duel.CurrentChainInfo[0].Targets.Single() == target && !ai.HaveSelectedCards(),
+            "Preserve the field target after resolving Gung-Ho");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private static void GolgondaWithoutChampion(string scenario)
+    {
+        // A face-up Xyz left by effect. There is no lower Champion return.
+        Start(2, Id.Golgonda);
+        bot.LifePoints = 8000;
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        ExtraGrave(Id.GungHo);
+        ClientField enemy = duel.Fields[1];
+        ClientCard sifr = Opponent(Id.Sifr, 1, scenario != "lethal" && scenario != "attack");
+        ClientCard tyrant = Opponent(Id.Tyrant, 2, scenario == "defense");
+        if (scenario == "reset") ResolveSetup(tyrant, 0);
+        if (scenario != "own turn")
+        {
+            duel.Turn = 3;
+            duel.Phase = DuelPhase.Draw;
+            OpposingMain();
+        }
+        if (scenario == "lethal") bot.LifePoints = sifr.Attack;
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(tyrant, 1, null);
+        if (scenario == "spent") ResolveSetup(tyrant, 0);
+        if (scenario != "no trap") duel.AddCard(CardLocation.Grave, Id.Majesty, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (scenario == "unknown") duel.AddCard(CardLocation.Hand, 0, 1, 0, 0);
+        else duel.AddCard(CardLocation.Grave, Id.BlueEyes, 1, enemy.Graveyard.Count, (int)CardPosition.FaceUpAttack);
+        if (scenario == "full")
+            for (int i = 0; i < 5; i++) duel.AddCard(CardLocation.SpellZone, 0, 1, i, (int)CardPosition.FaceDownDefence);
+        if (scenario == "Necrovalley") duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 1, 5, (int)CardPosition.FaceUpAttack);
+        Check(ChainOffer(field, 1), "Accept the separate Golgonda restriction, " + scenario);
+        BeginLink(field, Id.Golgonda * 16 + 1);
+        var offers = scenario == "unoffered" ? new[] { sifr } : new[] { sifr, tyrant };
+        if (scenario == "reversed") Array.Reverse(offers);
+        bool restrict = scenario == "stock" || scenario == "reversed" || scenario == "reset" || scenario == "attack";
+        ClientCard expected = restrict ? tyrant : sifr;
+        ClientCard target = ai.OnSelectCard(offers, 1, 1, HintMsg.Faceup, false).Single();
+        Check(target == expected && !ai.HaveSelectedCards(), "Use Golgonda without Champion on " + expected.Name + ", " + scenario);
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private static void TallyRecovery()
     {
         foreach (int loaded in new[] { 1, 2, 0 })
@@ -3111,6 +3223,11 @@ internal static class SpringansChecks
             SifrOpening(scenario);
         foreach (string scenario in new[] { "no removal", "sole", "stock", "reversed", "no trap", "unknown", "spent", "no Tyrant" })
             GolgondaAfterZexal(scenario);
+        foreach (string scenario in new[] { "pending", "disabled", "spent", "live Sifr", "stock", "reversed", "reset" })
+            ShieldGolgonda(scenario);
+        foreach (string scenario in new[] { "no trap", "unknown", "spent", "disabled", "defense", "full",
+            "Necrovalley", "unoffered", "own turn", "lethal", "stock", "reversed", "attack", "reset" })
+            GolgondaWithoutChampion(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
