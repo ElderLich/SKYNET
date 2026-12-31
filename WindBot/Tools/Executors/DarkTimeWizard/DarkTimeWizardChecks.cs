@@ -5292,6 +5292,149 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private enum ContactFinish
+    {
+        Native, Exact, Short, NoPain, NoBoost, NoBattle, Main2, Defence, Covered, Disabled, Attacked,
+        Occupied, HiddenMonster, HiddenBackrow, Swords, NoRelease, PriorRelease, NoReturn, Returned, ThirdBody
+    }
+
+    private void KeepPantherAndFisherman(ContactFinish line)
+    {
+        // openP46 #16-29. Panther paid a release and Fisherman cleared the last monster.
+        bool native = line == ContactFinish.Native;
+        var first = Place(Dice, CardLocation.Hand);
+        Place(Magic, CardLocation.Hand, 1);
+        Place(Magic, CardLocation.Hand, 2);
+        var cost = Place(Fisherman, line == ContactFinish.NoRelease ? CardLocation.Grave : CardLocation.Hand, 3);
+        var second = Place(Dice, CardLocation.Hand, Bot.Hand.Count);
+        var panther = Place(Panther, CardLocation.MonsterZone, 2);
+        NormalSummon(panther);
+        OpeningMenu().CanBattlePhase = true;
+        if (line != ContactFinish.NoPain)
+            Place(65261141, CardLocation.SpellZone, 2, 1).Position = (int)CardPosition.FaceUp;
+        var target = line == ContactFinish.NoReturn ? null : Place(80453041, CardLocation.MonsterZone, 2, 1);
+        if (line != ContactFinish.NoRelease)
+        {
+            Chain(panther, Panther * 16);
+            Bot.Hand.Remove(cost);
+            cost.Location = CardLocation.Grave;
+            cost.Sequence = 0;
+            Bot.Graveyard.Add(cost);
+            _ai.OnMove(cost, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            _duel.SolvingChainIndex = 1;
+            if (line == ContactFinish.PriorRelease)
+            {
+                End();
+                _duel.Turn += 2;
+                _ai.OnNewTurn();
+                _ai.OnNewPhase();
+            }
+        }
+        var fish = Place(Fisherman, CardLocation.MonsterZone, 1);
+        SpecialSummon(fish);
+        if (_duel.CurrentChain.Count != 0) End();
+        if (target != null)
+        {
+            if (native) FishermanTarget(fish, target, "Phantom before direct attacks", target);
+            else Chain(fish, Fisherman * 16 + 1);
+            _duel.SolvingChainIndex = 1;
+            Enemy.MonsterZone[2] = null;
+            target.Location = CardLocation.Grave;
+            Enemy.Graveyard.Add(target);
+            End();
+        }
+        // Use the two observed ATK changes, without generating a roll or setting CanDirectAttack.
+        foreach (var dice in new[] { first, second })
+        {
+            var hand = Bot.Hand.ToArray();
+            for (int i = 0; i < hand.Length; i++) hand[i].Sequence = i;
+            if (native)
+                Check(_ai.OnSelectChain(hand, hand.Select(c => c.Id * 16).ToArray(), new bool[hand.Length],
+                    dice == first ? 8945664 : 8421376) == dice.Sequence, "use the offered Dice after Phantom leaves");
+            Bot.Hand.Remove(dice);
+            if (line != ContactFinish.NoBoost)
+            {
+                dice.Location = CardLocation.SpellZone;
+                dice.Sequence = 2;
+                Bot.SpellZone[2] = dice;
+                Chain(dice, Dice * 16);
+                int boost = dice == first ? 1200 : 2200;
+                foreach (var body in new[] { fish, panther })
+                {
+                    Set(body, "Attack", body.Attack + boost);
+                    Set(body, "Defense", body.Defense + boost);
+                }
+                End();
+                Bot.SpellZone[2] = null;
+            }
+            dice.Location = CardLocation.Grave;
+            dice.Sequence = Bot.Graveyard.Count;
+            Bot.Graveyard.Add(dice);
+        }
+        if (line == ContactFinish.Exact) Enemy.LifePoints = 10650;
+        if (line == ContactFinish.Short) Enemy.LifePoints = 10651;
+        if (line == ContactFinish.Defence) fish.Position = (int)CardPosition.FaceUpDefence;
+        if (line == ContactFinish.Covered) panther.Position = (int)CardPosition.FaceDownDefence;
+        if (line == ContactFinish.Disabled) Set(fish, "Disabled", 1);
+        if (line == ContactFinish.Attacked) panther.Attacked = true;
+        if (line == ContactFinish.Occupied) Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        if (line == ContactFinish.HiddenMonster) Place(0, CardLocation.MonsterZone, 0, 1);
+        if (line == ContactFinish.HiddenBackrow) Place(0, CardLocation.SpellZone, 0, 1);
+        if (line == ContactFinish.Swords) Place(72302403, CardLocation.SpellZone, 0, 1);
+        if (line == ContactFinish.ThirdBody) Place(Rocket, CardLocation.MonsterZone, 3);
+        if (line == ContactFinish.Returned)
+        {
+            Bot.MonsterZone[1] = null;
+            fish.Location = CardLocation.Grave;
+            Bot.Graveyard.Add(fish);
+            _ai.OnMove(fish, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+            Bot.Graveyard.Remove(fish);
+            fish.Location = CardLocation.MonsterZone;
+            Bot.MonsterZone[1] = fish;
+            SpecialSummon(fish);
+        }
+        if (line == ContactFinish.Main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+
+        bool finish = native || line == ContactFinish.Exact || line == ContactFinish.NoPain;
+        for (int sets = 0; sets <= 2; sets++)
+        {
+            for (int i = 0; i < Bot.Hand.Count; i++) Bot.Hand[i].Sequence = i;
+            var main = OpeningMenu(Bot.Hand.ToArray());
+            main.CanBattlePhase = line != ContactFinish.NoBattle && line != ContactFinish.Main2;
+            foreach (var queen in Bot.ExtraDeck.Where(c => c.IsCode(Queen)))
+            {
+                queen.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+                main.SpecialSummonableCards.Add(queen);
+            }
+            var action = _ai.OnSelectIdleCmd(main);
+            if (!finish)
+            {
+                Check(action.Action == MainPhaseAction.MainAction.SpSummon
+                    && main.SpecialSummonableCards[action.Index].IsCode(Queen) && _ai.HaveSelectedCards(),
+                    "preserve the Queen contact when the direct finish is unconfirmed under " + line);
+                return;
+            }
+            if (action.Action == MainPhaseAction.MainAction.ToBattlePhase)
+            {
+                Check(!_ai.HaveSelectedCards(), "enter Battle with Panther and Fisherman and no queued materials under " + line);
+                return;
+            }
+            Check(sets < 2 && action.Action == MainPhaseAction.MainAction.SetSpell
+                && main.SpellSetableCards[action.Index].IsCode(Magic) && !_ai.HaveSelectedCards(),
+                "keep both attackers while setting Last under " + line);
+            var set = main.SpellSetableCards[action.Index];
+            Bot.Hand.Remove(set);
+            set.Location = CardLocation.SpellZone;
+            set.Position = (int)CardPosition.FaceDown;
+            set.Sequence = 2 - sets;
+            Bot.SpellZone[set.Sequence] = set;
+        }
+    }
+
     private enum FishermanLine
     {
         Fresh, HandTrigger, EnemyTrigger, Removed, Negated, SpentKnight, Crossout, DrollPending,
@@ -5832,6 +5975,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().AttackUnderPain(line);
         foreach (PhantomRecruit line in Enum.GetValues(typeof(PhantomRecruit)))
             new DarkTimeWizardChecks().PantherUnderPain(line);
+        foreach (ContactFinish line in Enum.GetValues(typeof(ContactFinish)))
+            new DarkTimeWizardChecks().KeepPantherAndFisherman(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

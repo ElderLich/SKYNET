@@ -64,6 +64,7 @@ namespace WindBot.Game.AI.Decks
         private bool _knightHandUsed;
         private bool _knightSearch;
         private bool _rolledPanther;
+        private bool _pantherReleased;
         private bool _rocketUsed;
         private bool _robberSetUsed;
         private bool _deploymentUsed;
@@ -197,7 +198,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             _searched = _returnDark = _flipped = _knightSearch = _rocketUsed = _robberSetUsed = _deploymentUsed = false;
-            _knightHandUsed = _rolledPanther = _normalUsed = _queenSummoned = false;
+            _knightHandUsed = _rolledPanther = _pantherReleased = _normalUsed = _queenSummoned = false;
             _fishermanHandUsed = _fishermanUsed = false;
             _returningFisherman = null;
             _fusionLink = null;
@@ -500,10 +501,22 @@ namespace WindBot.Game.AI.Decks
             return card.Location == CardLocation.Hand ? 3 : 4;
         }
 
+        private bool PantherAndFishermanCanFinish(IList<ClientCard> materials)
+        {
+            // Fisherman stays until the End Phase. With no Yubel left, Pain
+            // cannot reflect either direct attack. Use the current Dice boosts.
+            return _pantherReleased && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
+                && Bot.GetMonsterCount() == 2 && Enemy.GetMonsterCount() == 0
+                && Enemy.SpellZone.All(c => c == null || (c.IsFaceup() && c.IsCode(CardId.NightmarePain)))
+                && materials.Contains(_returningFisherman) && materials.Any(c => c.IsCode(CardId.Panther))
+                && materials.All(c => c.IsFaceup() && c.IsAttack() && !c.Attacked && !c.IsDisabled() && c.EquipCards.Count == 0)
+                && materials.Sum(c => c.Attack) >= Enemy.LifePoints;
+        }
+
         private bool ContactQueen()
         {
             var choices = Bot.GetMonsters().Where(SpendForQueen).OrderBy(MaterialCost).ToList();
-            if (choices.Count < 2) return false;
+            if (choices.Count < 2 || PantherAndFishermanCanFinish(choices)) return false;
             if (Field(CardId.Panther) && Field(CardId.Knight) && Field(CardId.Rocket)
                 && choices.Count(c => c.HasType(CardType.Token)) < 2) return false;
             AI.SelectMaterials(choices, HintMsg.FusionMaterial);
@@ -732,12 +745,17 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             base.OnChainSolved(chainIndex);
-            // Only a resolved destruction effect registers the End Phase return.
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Fisherman)
-                && link.ActivateLocation == CardLocation.MonsterZone && !Duel.IsCurrentSolvingChainNegated()
-                && link.RelatedCard.Location == CardLocation.MonsterZone && link.RelatedCard.IsFaceup() && !link.RelatedCard.IsDisabled())
-                _returningFisherman = link.RelatedCard;
+            if (link != null && link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
+                && !Duel.IsCurrentSolvingChainNegated())
+            {
+                // Both Panther modes require a release, enabling its attack this turn.
+                if (link.IsActivateCode(CardId.Panther)) _pantherReleased = true;
+                // Only a resolved destruction effect registers the End Phase return.
+                if (link.IsActivateCode(CardId.Fisherman) && link.RelatedCard.Location == CardLocation.MonsterZone
+                    && link.RelatedCard.IsFaceup() && !link.RelatedCard.IsDisabled())
+                    _returningFisherman = link.RelatedCard;
+            }
             // A higher link may have changed the number of open monster zones.
             if (chainIndex > 1 && chainIndex <= Duel.CurrentChainInfo.Count)
             {
