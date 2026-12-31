@@ -297,7 +297,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (id == Pumpkin) return new Step(id, Hand, Use.PumpkinHand);
                 if (id == Stare) return new Step(id, Hand, Use.StareHand);
-                if (id == Reverie) return new Step(id, Hand, Use.ReverieHand);
+                if (id == Reverie) return CanCommitReverie() ? new Step(id, Hand, Use.ReverieHand) : null;
                 if (id == Lord) return new Step(id, Hand, Use.LordHand);
             }
             if (from == Grave)
@@ -2394,6 +2394,7 @@ namespace WindBot.Game.AI.Decks
         private int selectedHublotSendId = 0;
         private int selectedHublotRecoverId = 0;
         private bool selectedHublotRecover = false;
+        private bool _reverieNeedsLethal;
         private int selectedHublotXyzId = 0;
         private int selectedChangshiMillId = 0;
         private int selectedDeltaSendId = 0;
@@ -4880,6 +4881,19 @@ namespace WindBot.Game.AI.Decks
                     && (link.ActivateType == (int)CardType.Spell || link.ActivateType == (int)CardType.Trap));
         }
 
+        private bool HasCheapReverieDiscard()
+        {
+            // A second copy of a hand trap scores 25, a spent one 30.
+            return Bot.Hand.Any(c => !c.IsCode(Reverie) && GetReverieDiscardScore(c, Bot.Hand) <= 30);
+        }
+
+        private bool HasSpareReverieDefense(bool canSetImpermanence)
+        {
+            return Bot.Hand.Where(IsGenericHandTrap).Where(c => !DefaultCheckWhetherCardIsNegated(c)
+                && (canSetImpermanence || !c.IsCode(CardId.InfiniteImpermanence)))
+                .Select(c => c.Id).Distinct().Skip(1).Any();
+        }
+
         // Angel and Hubrow can still make Mary after a failed Xyz Summon.
         // Recover Army to summon from hand, or Reverie if Call is gone.
         private bool CanRecoverForLethal(IList<ClientCard> cards, int attacker)
@@ -4917,9 +4931,8 @@ namespace WindBot.Game.AI.Decks
                 || !p.Extra.Contains(Mad) || !p.CanSpecial(Mad, Extra))
                 return false;
 
-            // A second copy of a hand trap scores 25, a spent one 30.
-            if (attacker == Reverie && (p.Calls != 0 || !Bot.Hand.Any(c => !c.IsCode(Reverie)
-                && GetReverieDiscardScore(c, Bot.Hand) <= 30)))
+            if (attacker == Reverie && (p.Calls != 0
+                || !HasCheapReverieDiscard() && !HasSpareReverieDefense(p.Backrow > 1)))
                 return false;
 
             Body angel = p.Field.FirstOrDefault(b => b.Id == Angel && b.Live && b.Zombie);
@@ -8533,6 +8546,20 @@ namespace WindBot.Game.AI.Decks
             return available;
         }
 
+        private bool CanCommitReverie()
+        {
+            if (!_reverieNeedsLethal)
+                return true;
+            // A unique answer is an activation cost. Check the actual board
+            // after Mary resolves, before committing to the discard.
+            if ((_used & Use.MaryRevive) == 0 || !Bot.HasInSpellZone(Mary, faceUp: true)
+                || !BattlePhaseIsAvailableThisTurn() || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase
+                || !Enemy.IsFieldEmpty() || !HasOpenMainMonsterZone() || !HasSpareReverieDefense(HasOpenSpellZone()))
+                return false;
+            int missing = Enemy.LifePoints - GetPotentialDirectBattleDamage();
+            return missing > 0 && missing <= NamedCard.Get(Reverie).Attack;
+        }
+
         private bool OfficiatingReverieActivate()
         {
             if (IsCardEffectNegated())
@@ -8540,7 +8567,7 @@ namespace WindBot.Game.AI.Decks
 
             if (Card.Location == CardLocation.Hand)
             {
-                if (Duel.Player != 0
+                if (Duel.Player != 0 || !CanCommitReverie()
                     || HasImmediatePumpkingActionPending()
                     || HasConfirmedOpenStateBattleLethal())
                 {
@@ -11541,6 +11568,16 @@ namespace WindBot.Game.AI.Decks
                 bool movedToEnemySpellZone = currentControler == 1
                     && (currentLocation & (int)CardLocation.SpellZone) != 0;
 
+                // The deck has one Reverie. Hand shuffles can change its slot.
+                if (card.IsCode(Reverie))
+                {
+                    if (movedFromOurHand && !movedToOurHand)
+                        _reverieNeedsLethal = false;
+                    if (movedToOurHand && previousControler == 0 && previousLocation == (int)Grave
+                        && selectedHublotRecoverId == Reverie && !changshiHandRescueRouteActive && ResolvingOwnHubrow())
+                        _reverieNeedsLethal = !HasCheapReverieDiscard();
+                }
+
                 bool remainsOnEnemyFieldForSnapshot = currentControler == 1
                     && ((currentLocation & (int)CardLocation.MonsterZone) != 0
                         || (currentLocation & (int)CardLocation.SpellZone) != 0);
@@ -12056,6 +12093,7 @@ namespace WindBot.Game.AI.Decks
             _armySet = null;
             _expected = null;
             _used = Use.None;
+            _reverieNeedsLethal = false;
             _summons = _specials = 0;
             if (Duel.Turn <= 1)
             {

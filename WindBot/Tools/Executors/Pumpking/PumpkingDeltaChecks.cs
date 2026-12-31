@@ -1198,7 +1198,14 @@ internal static class PumpkingDeltaChecks
     private enum LostCall
     {
         SetOnly, BeforeHubrow, Typhoon, UnknownSet, Continuous, EmptyHand, OneBelle,
-        Spent, Negated, NoBattle, Enough, MissedGrave
+        Spent, Negated, NoBattle, Enough, MissedGrave, BelleAndImperm, MaryStopped,
+        NoTrapRoom, Returned, NewTurn
+    }
+
+    private static bool DistinctDefenses(LostCall loss)
+    {
+        return loss == LostCall.BelleAndImperm || loss == LostCall.MaryStopped
+            || loss == LostCall.NoTrapRoom || loss == LostCall.Returned || loss == LostCall.NewTurn;
     }
 
     private enum EarlyHubrow
@@ -1237,10 +1244,10 @@ internal static class PumpkingDeltaChecks
         var liveCall = bot.SpellZone[2] ?? Put(Call, S, early == EarlyHubrow.FaceupFirst ? 0 : 2);
         Move(pumpkin, G);
         Solve(1);
-        if (early == EarlyHubrow.Horn)
+        if (early == EarlyHubrow.Horn || DistinctDefenses(loss))
         {
-            // Earlier resolutions still matter at decision 67. Samuel's
-            // grave effect returned the detached Changshi to the Deck.
+            // These effects were spent before the later battle decisions.
+            // Samuel returned the detached Changshi to the Deck.
             AddLink(C(Ghost, M), 1);
             Solve(1);
             AddLink(C(Changshi, M));
@@ -1257,7 +1264,7 @@ internal static class PumpkingDeltaChecks
         if (loss != LostCall.EmptyHand)
             Put(CardId.GhostBelle, H);
         if (loss != LostCall.EmptyHand && loss != LostCall.OneBelle)
-            Put(CardId.GhostBelle, H);
+            Put(DistinctDefenses(loss) ? CardId.InfiniteImpermanence : CardId.GhostBelle, H);
         Put(CardId.MaxxC, G);
         Put(Snake, G);
         bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Samuel));
@@ -1271,7 +1278,7 @@ internal static class PumpkingDeltaChecks
             Put(Call, S, 1).Position = (int)CardPosition.FaceDown;
         }
         Solve(1);
-        if (early == EarlyHubrow.Horn)
+        if (early == EarlyHubrow.Horn || DistinctDefenses(loss))
         {
             AddLink(C(Fortification, S));
             Solve(1);
@@ -1301,7 +1308,7 @@ internal static class PumpkingDeltaChecks
             foreach (var card in bot.ExtraDeck.Where(c => c.Id == missing).ToArray())
                 bot.ExtraDeck.Remove(card);
         }
-        bool typhoon = loss == LostCall.Typhoon || loss == LostCall.UnknownSet;
+        bool typhoon = loss == LostCall.Typhoon || loss == LostCall.UnknownSet || loss == LostCall.BelleAndImperm;
         if (state == StrikeRecovery.SetCallsOnly && !typhoon)
         {
             if (loss == LostCall.SetOnly)
@@ -1311,6 +1318,13 @@ internal static class PumpkingDeltaChecks
         }
         if (loss == LostCall.UnknownSet)
             enemy.SpellZone[3] = new ClientCard(0, S, 3, (int)CardPosition.FaceDown) { Controller = 1 };
+        if (loss == LostCall.NoTrapRoom)
+        {
+            // Only Mary would fit beside these cards and the remaining Set Call.
+            Put(CardId.VortexOfTime, S, 0).Position = (int)CardPosition.FaceDown;
+            Put(Fortification, S, 3).Position = (int)CardPosition.FaceDown;
+            Put(CardId.DominusImpulse, S, 4).Position = (int)CardPosition.FaceDown;
+        }
         if (state == StrikeRecovery.OpposingSet)
             enemy.SpellZone[2] = new ClientCard(0, S, 2, (int)CardPosition.FaceDown) { Controller = 1 };
         if (state == StrikeRecovery.LastZone || state == StrikeRecovery.NoZone)
@@ -1427,7 +1441,8 @@ internal static class PumpkingDeltaChecks
     private static void ReverieAfterStrike(LostCall loss, ClientCard response)
     {
         var reverie = Put(Reverie, loss == LostCall.MissedGrave ? CardLocation.Removed : G);
-        bool recover = loss == LostCall.SetOnly || loss == LostCall.BeforeHubrow || loss == LostCall.Typhoon;
+        bool recover = loss == LostCall.SetOnly || loss == LostCall.BeforeHubrow || loss == LostCall.Typhoon
+            || (DistinctDefenses(loss) && loss != LostCall.NoTrapRoom);
         Check(ai.OnSelectYesNo(Hubrow * 16 + 3) == recover,
             "Hubrow recovery " + recover + " after losing Call in " + loss);
         if (!recover)
@@ -1441,6 +1456,11 @@ internal static class PumpkingDeltaChecks
         Solve(1);
         if (response != null)
             Move(response, G);
+        if (DistinctDefenses(loss))
+        {
+            ProtectReverieCost(loss, reverie);
+            return;
+        }
         Check(bot.Hand.Count(c => c.IsCode(CardId.GhostBelle)) == 2 && !ai.HaveSelectedCards()
             && (int)typeof(PumpkingExecutor).GetField("selectedHublotRecoverId", Hidden).GetValue(ai.Executor) == 0,
             "Hubrow clears the recovery without preselecting a discard");
@@ -1457,6 +1477,100 @@ internal static class PumpkingDeltaChecks
         Solve(1);
         Check(discard.IsCode(CardId.GhostBelle) && bot.Hand.Single().IsCode(CardId.GhostBelle)
             && !ai.HaveSelectedCards(), "pay exactly one spare Belle and retain the other after Reverie");
+    }
+
+    private static MainPhase MaryAndReverieMenu(ClientCard reverie, ClientCard imperm, ClientCard mary = null)
+    {
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        foreach (var extra in bot.ExtraDeck.Where(c => c.IsCode(CardId.FlyingMary)))
+        {
+            extra.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(extra);
+        }
+        imperm.ActionIndex[4] = 0;
+        menu.SpellSetableCards.Add(imperm);
+        Offer(menu, reverie, 0, Reverie * 16);
+        if (mary != null)
+            Offer(menu, mary, 1, CardId.FlyingMary * 16);
+        return menu;
+    }
+
+    private static void ProtectReverieCost(LostCall loss, ClientCard reverie)
+    {
+        var guard = typeof(PumpkingExecutor).GetField("_reverieNeedsLethal", Hidden);
+        Check((bool)guard.GetValue(ai.Executor) && !ai.HaveSelectedCards() && bot.Hand.Count == 3,
+            "Hubrow's resolved recovery preserves both defenses until lethal is live");
+        if (loss == LostCall.Returned || loss == LostCall.NewTurn)
+        {
+            if (loss == LostCall.Returned)
+            {
+                Move(reverie, G);
+                Move(reverie, H);
+            }
+            else
+            {
+                duel.Turn += 2;
+                ai.OnNewTurn();
+            }
+            Check(!(bool)guard.GetValue(ai.Executor), "clear the recovery guard on " + loss);
+            return;
+        }
+
+        // OnShuffleHand updates card IDs on persistent hand slots.
+        var belle = bot.Hand.Single(c => c.IsCode(CardId.GhostBelle));
+        var imperm = bot.Hand.Single(c => c.IsCode(CardId.InfiniteImpermanence));
+        reverie.SetId(CardId.GhostBelle);
+        belle.SetId(Reverie);
+        reverie = belle;
+        belle = bot.Hand.Single(c => c.IsCode(CardId.GhostBelle));
+
+        var menu = MaryAndReverieMenu(reverie, imperm);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon,
+            "make Mary before spending either distinct hand trap");
+        var angel = bot.MonsterZone[0];
+        var hubrow = bot.MonsterZone[2];
+        Move(angel, G);
+        Move(hubrow, G);
+        bot.ExtraDeck.Remove(menu.SpecialSummonableCards[action.Index]);
+        var mary = Put(CardId.FlyingMary, M, 5);
+        ObserveSpecialSummon(mary);
+        AddLink(angel);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.IsCode(CardId.EldlichTheMadGoldenLord)));
+        ObserveSpecialSummon(Put(CardId.EldlichTheMadGoldenLord, M));
+        Solve(1);
+        action = ai.OnSelectIdleCmd(MaryAndReverieMenu(reverie, imperm, mary));
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "activate Mary with both defenses intact before paying for Reverie");
+        var targets = bot.Graveyard.Where(c => c.IsCode(Hubrow, Eldlich, Ghost, Snake)).Reverse().ToArray();
+        var target = Select(HintMsg.Target, 1, 1, targets).Single();
+        Check(target == hubrow || target.IsCode(Eldlich), "Mary targets an offered attacker for lethal");
+        AddLink(mary);
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        if (loss == LostCall.MaryStopped)
+        {
+            Solve(1, true);
+            action = ai.OnSelectIdleCmd(MaryAndReverieMenu(reverie, imperm));
+            Check(action.Action != MainPhaseAction.MainAction.Activate && bot.Hand.Contains(belle)
+                && bot.Hand.Contains(imperm), "keep both defenses when Mary is stopped");
+            return;
+        }
+        Move(mary, S, 0);
+        Move(target, M, 2);
+        ObserveSpecialSummon(target);
+        Solve(1);
+        action = ai.OnSelectIdleCmd(MaryAndReverieMenu(reverie, imperm));
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            "activate Reverie only after Mary's revival supplies the remaining damage");
+        var discard = Select(HintMsg.Discard, 1, 1, imperm, belle).Single();
+        Check(discard == belle, "discard Belle and preserve the Settable Impermanence");
+        Move(discard, G);
+        AddLink(reverie);
+        Move(reverie, M, 1);
+        Solve(1);
+        Check(bot.Hand.Single() == imperm && !(bool)guard.GetValue(ai.Executor),
+            "Reverie clears the guard on leaving hand and retains Impermanence");
     }
 
     private static void DeltaStarter(bool withPumpking)
