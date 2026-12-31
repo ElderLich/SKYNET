@@ -3896,6 +3896,135 @@ internal static class YummyChecks
         }
     }
 
+    // gf-twin-4700-now #36 and aq-cupsy-4700-now #39. Longyuan was
+    // announced by MSG_CHAINING. No opponent Hand collection is populated.
+    private static void AssistAgainstLongyuan()
+    {
+        const int MoYe = 20001443, Longyuan = 93490856, SwordsoulToken = 93490857;
+        const int ArmedDragon = 89189982, Called = 24224830, AxeRaider = 48305365;
+        int face = (int)CardPosition.FaceUpAttack, down = (int)CardPosition.FaceDownDefence;
+        foreach (string state in new[] { "Cupsy", "Marshmao", "2901", "2900", "Normal used",
+            "prior turn", "other body", "Called", "unknown description", "Main2", "boosted" })
+        {
+            Start(state == "Marshmao" ? Marshmao : Cupsy);
+            var enemy = duel.Fields[1];
+            var mo = enemy.MonsterZone[0] = Card(state == "other body" ? AxeRaider : MoYe, CardLocation.MonsterZone, 1);
+            if (state == "Called")
+            {
+                duel.Turn = 2;
+                ai.OnNewTurn();
+                var called = bot.SpellZone[0] = Card(Called, CardLocation.SpellZone);
+                var older = Card(Longyuan, CardLocation.Grave, 1);
+                enemy.Graveyard.Add(older);
+                ChainWithDescription(called, 0);
+                duel.CurrentChainInfo.Last().Targets.Add(older);
+                duel.SolvingChainIndex = 1;
+                duel.RemoveCard(CardLocation.Grave, older, 1, 0);
+                duel.AddCard(CardLocation.Removed, older, 1, 0, face, Longyuan);
+                ai.OnMove(older, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+                Finish();
+                bot.SpellZone[0] = null;
+                duel.AddCard(CardLocation.Grave, called, 0, 0, face, Called);
+            }
+            if (state == "prior turn")
+            {
+                duel.Player = duel.LastSummonPlayer = 1;
+                duel.SummoningCards.Add(mo);
+                ai.OnSummoning();
+                duel.SummoningCards.Clear();
+            }
+            duel.Turn = 3;
+            duel.Player = 1;
+            duel.Phase = state == "Main2" ? DuelPhase.Main2 : DuelPhase.Main1;
+            duel.LastSummonPlayer = -1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            if (state == "Normal used")
+            {
+                duel.LastSummonPlayer = 1;
+                duel.SummoningCards.Add(mo);
+                ai.OnSummoning();
+                duel.SummoningCards.Clear();
+                duel.LastSummonedCards.Add(mo);
+            }
+            bot.LifePoints = state == "2900" ? 2900 : state == "2901" || state == "boosted" ? 2901 : 4800;
+            if (state == "boosted")
+                ObservedStats(mo, 1800, 1800);
+            DrawHand(Marshmao);
+            duel.AddCard(CardLocation.SpellZone, Assist, 0, 1, (int)CardPosition.FaceUp);
+            duel.AddCard(CardLocation.SpellZone, Surprise, 0, 2, down);
+            var assist = bot.SpellZone[1];
+            var surprise = bot.SpellZone[2];
+            duel.AddCard(CardLocation.Grave, ArmedDragon, 1, 0, face);
+            duel.LastChainLocation = CardLocation.Hand;
+            ChainWithDescription(Card(Longyuan, CardLocation.Hand, 1),
+                state == "unknown description" ? -1 : Longyuan * 16);
+            int pick = ai.OnSelectChain(new[] { assist, surprise },
+                new[] { Assist * 16 + 1, Surprise * 16 }, new bool[2], 0);
+            bool wait = state == "Cupsy" || state == "Marshmao" || state == "2901" || state == "prior turn";
+            Check((wait ? pick < 0 : pick == 0) && !ai.HaveSelectedCards(),
+                "Assist response to the announced hand effect in " + state);
+        }
+
+        // Test the independent offered post-summon window. After payment,
+        // resolution must recheck the public bodies and the actual offers.
+        foreach (string state in new[] { "post", "reverse", "2901", "2900", "boosted", "no token",
+            "non-tuner", "extra set", "other body" })
+        {
+            Start(Marshmao);
+            duel.Turn = 3;
+            duel.Player = 1;
+            duel.Phase = DuelPhase.Main1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.LifePoints = state == "2900" ? 2900 : state == "2901" || state == "boosted" ? 2901 : 4800;
+            var enemy = duel.Fields[1];
+            var mo = enemy.MonsterZone[0] = Card(state == "other body" ? AxeRaider : MoYe, CardLocation.MonsterZone, 1);
+            if (state == "boosted")
+                ObservedStats(mo, 1800, 1800);
+            var strategist = Card(Longyuan, CardLocation.MonsterZone, 1);
+            duel.AddCard(CardLocation.MonsterZone, strategist, 1, 1, face, Longyuan);
+            int tokenId = state == "non-tuner" ? Token : SwordsoulToken;
+            if (state != "no token")
+            {
+                var summoned = Card(tokenId, CardLocation.MonsterZone, 1);
+                duel.AddCard(CardLocation.MonsterZone, summoned, 1, 2, (int)CardPosition.FaceUpDefence, tokenId);
+            }
+            var token = enemy.MonsterZone[2];
+            duel.LastSummonedCards.Add(token ?? strategist);
+            duel.LastSummonPlayer = 1;
+            ai.OnSpSummoned();
+            if (state == "extra set")
+                duel.AddCard(CardLocation.MonsterZone, 0, 1, 3, down);
+            duel.AddCard(CardLocation.Grave, ArmedDragon, 1, 0, face);
+            DrawHand(Marshmao);
+            duel.AddCard(CardLocation.SpellZone, Assist, 0, 1, (int)CardPosition.FaceUp);
+            duel.AddCard(CardLocation.SpellZone, Surprise, 0, 2, down);
+            var assist = bot.SpellZone[1];
+            var surprise = bot.SpellZone[2];
+            var cost = bot.MonsterZone[0];
+            Check(ai.OnSelectChain(new[] { assist, surprise }, new[] { Assist * 16 + 1, Surprise * 16 },
+                new bool[2], 32896) == 0, "use the offered post-summon Assist in " + state);
+            Chain(assist, 1);
+            Check(Select(HintMsg.ToGrave, 1, 1, cost).Single() == cost, "pay for Assist in " + state);
+            foreach (var paid in new[] { assist, cost })
+            {
+                var from = paid.Location;
+                duel.RemoveCard(from, paid, 0, paid.Sequence);
+                duel.AddCard(CardLocation.Grave, paid, 0, bot.Graveyard.Count, face, paid.Id);
+                ai.OnMove(paid, 0, (int)from, 0, (int)CardLocation.Grave);
+            }
+            duel.SolvingChainIndex = 1;
+            var offers = enemy.GetMonsters().Concat(enemy.Graveyard).Concat(new[] { surprise, assist, cost }).ToList();
+            if (state == "reverse")
+                offers.Reverse();
+            bool deny = state == "post" || state == "reverse" || state == "2901";
+            Check(Select(HintMsg.ReturnToHand, 1, 1, offers.ToArray()).Single() == (deny ? token : mo)
+                && !ai.HaveSelectedCards(), "return only a safe offered Tuner token in " + state);
+            Finish();
+        }
+    }
+
     private static void LollipoRevivalResponses()
     {
         const int Belle = 73642296, Called = 24224830, Lollipo = 4215180, Necrovalley = 47355498;
@@ -5119,6 +5248,7 @@ internal static class YummyChecks
             WayAgainstGhostOgre();
             MaterialAgainstGhostOgre();
             LollipoWayForBattle();
+            AssistAgainstLongyuan();
             SaveDronesUnderMaxxC();
             PainBeforeBattle();
             SnatchyAfterSurprise();

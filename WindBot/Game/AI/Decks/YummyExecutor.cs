@@ -59,6 +59,9 @@ namespace WindBot.Game.AI.Decks
             public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
             public const int Kristya = 59509952; // Archlord Kristya
             public const int VanityFiend = 47084486; // Vanity's Fiend
+            public const int MoYe = 20001443; // Swordsoul of Mo Ye
+            public const int Longyuan = 93490856; // Swordsoul Strategist Longyuan
+            public const int SwordsoulToken = 93490857; // Swordsoul Token
             public const int NightmarePain = 65261141; // Nightmare Pain
             public const int Necrovalley = 47355498; // Necrovalley
             public const int Merrli = 74078255; // Tearlaments Merrli
@@ -2548,6 +2551,40 @@ namespace WindBot.Game.AI.Decks
             return links.Count == 1 && cards.Contains(links[0]) ? links[0] : null;
         }
 
+        private bool WaitForLongyuan()
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || _enemyNormalSeen
+                || Duel.SolvingChainIndex != 0 || Duel.CurrentChainInfo.Count != 1
+                || Enemy.GetFieldCount() != 1 || Bot.GetMonsterCount() != 1 || Body(Starters) == null
+                || ActivateDescription != Util.GetStringId(CardId.Assist, 1))
+                return false;
+            ChainInfo link = Duel.CurrentChainInfo[0];
+            ClientCard mo = Enemy.GetFaceupMonsters().FirstOrDefault();
+            return link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Longyuan)
+                && link.ActivateLocation == CardLocation.Hand && !Duel.NegatedChainIndexList.Contains(1)
+                && link.ActivateDescription == Util.GetStringId(CardId.Longyuan, 0)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Longyuan)
+                && mo != null && mo.IsCode(CardId.MoYe) && mo.IsAttack()
+                && Bot.LifePoints > mo.GetAttackPower() + 1200;
+        }
+
+        private ClientCard AssistTuner(IList<ClientCard> cards)
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || _enemyNormalSeen
+                || Enemy.GetFieldCount() != 3 || RouteLink()?.ActivateDescription != Util.GetStringId(CardId.Assist, 1))
+                return null;
+            var board = Enemy.GetFaceupMonsters();
+            ClientCard token = board.FirstOrDefault(c => c.Id == CardId.SwordsoulToken
+                && c.HasType(CardType.Token) && c.IsTuner());
+            // The token is the shared Tuner for both Level 8 and 10. Only
+            // leave both attackers when they cannot already end the duel.
+            if (token == null || !cards.Contains(token) || !board.Any(c => c.IsCode(CardId.MoYe))
+                || !board.Any(c => c.IsCode(CardId.Longyuan)) || board.Count(c => c.IsTuner()) != 1
+                || Bot.LifePoints <= board.Where(c => c != token).Sum(c => c.GetAttackPower()))
+                return null;
+            return token;
+        }
+
         private bool AssistEffect()
         {
             if (!Ready())
@@ -2558,6 +2595,10 @@ namespace WindBot.Game.AI.Decks
                         || (Hand(CardId.Marshmao) && !Bot.HasInHandOrInSpellZone(CardId.Surprise) && !Grave(CardId.Surprise) && Bot.HasInDeck(CardId.Surprise)));
             if (Card.IsFacedown() || Duel.Phase == DuelPhase.Standby)
                 return true;
+            // Mo Ye can be Normal Summoned again. Wait until the hand
+            // effect has resolved before deciding which body to return.
+            if (WaitForLongyuan())
+                return false;
             // At Main End, returning a lone low-level attacker can reopen
             // Main Phase 1 for another summon. Wait for a real battle offer.
             if (Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && CurrentTiming == 4 && !_enemyNormalSeen
@@ -3080,6 +3121,12 @@ namespace WindBot.Game.AI.Decks
                         if (cards.All(c => c.Location == CardLocation.Deck))
                             return Prefer(cards, min, max, Hand(CardId.Surprise) ? CardId.Marshmao : CardId.Surprise, CardId.Marshmao);
                         return Prefer(cards, min, max, CardId.Marshmao, CardId.Cooky, CardId.Lollipo, CardId.Cupsy, CardId.Acroquey, CardId.Mignon);
+                    }
+                    if (hint == HintMsg.ReturnToHand && min == 1 && max == 1)
+                    {
+                        ClientCard tuner = AssistTuner(cards);
+                        if (tuner != null)
+                            return new[] { tuner };
                     }
                     var threat = Threat(cards.Where(c => c.IsOnField()).ToList(), min, max);
                     if (hint == HintMsg.ReturnToHand && min == 1 && max == 1 && threat != null && threat[0].IsCode(CardId.Elf))
