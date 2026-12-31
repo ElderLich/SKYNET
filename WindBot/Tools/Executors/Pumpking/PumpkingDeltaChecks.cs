@@ -3959,6 +3959,80 @@ internal static class PumpkingDeltaChecks
             "summon Army after the Eldlich revival and before Fallen Angel");
     }
 
+    private enum CarrierStart
+    {
+        Clear, Reversed, Negated, NoEquip, NoSpareDelta, NoGrace, NoPumpkingOffer, NoDeltaOffer
+    }
+
+    private static void CarrierWithoutSearchSlot(CarrierStart window)
+    {
+        Start();
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var colossus = Put(Colossus, M, 2, 1);
+        Put(83152482, M, 6, 1);
+        if (window != CarrierStart.NoEquip)
+        {
+            typeof(ClientCard).GetProperty("Attack").SetValue(colossus, 3600);
+            Put(76218313, S, 2, 1).SetEquipTarget(colossus);
+        }
+        Put(Ash, G, 0, 1);
+        Put(CardId.MaxxC, G);
+        var hubrow = Put(Hubrow, H);
+        var delta = Put(Delta, H);
+        Put(window == CarrierStart.NoGrace ? CardId.GhostBelle : CardId.VampireGrace, H);
+        var pumpkin = Put(Ghost, H);
+        var spare = Put(window == CarrierStart.NoSpareDelta ? CardId.DoomkingBalerdroch : Delta, H);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.SummonableCards.Add(hubrow);
+        hubrow.ActionIndex[0] = 0;
+        menu.SpellSetableCards.Add(delta);
+        if (spare.IsCode(Delta))
+            menu.SpellSetableCards.Add(spare);
+        if (window != CarrierStart.NoDeltaOffer && window != CarrierStart.Reversed)
+            Offer(menu, delta, 0, Delta * 16);
+        if (window != CarrierStart.NoPumpkingOffer)
+            Offer(menu, pumpkin, window == CarrierStart.Reversed ? 0 : 1, Ghost * 16);
+        if (window != CarrierStart.NoDeltaOffer && spare.IsCode(Delta))
+            Offer(menu, spare, window == CarrierStart.Reversed ? 1 : 2, Delta * 16);
+        if (window == CarrierStart.Reversed)
+            Offer(menu, delta, 2, Delta * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (window != CarrierStart.Clear && window != CarrierStart.Reversed && window != CarrierStart.Negated)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 0,
+                "keep the ordinary Hubrow fallback in " + window);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate
+            && action.Index == (window == CarrierStart.Reversed ? 0 : 1),
+            "start with the offered Pumpking against equipped Colossus when search expires");
+        AddLink(pumpkin);
+        if (window == CarrierStart.Negated)
+        {
+            Solve(1, true);
+            menu = Menu();
+            menu.CanBattlePhase = true;
+            menu.SummonableCards.Add(hubrow);
+            Offer(menu, delta, 0, Delta * 16);
+            action = ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Summon && bot.Hand.Contains(pumpkin)
+                && bot.GetSpellCount() == 0, "return to Hubrow after denial without setting or discarding");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        Pick(Call, HintMsg.Set, D, Call, Call, Call);
+        var set = Put(Call, S, 2);
+        set.Position = (int)CardPosition.FaceDown;
+        Check(Select(0, 1, 1, bot.Hand.Reverse().ToArray()).Single() == pumpkin,
+            "discard the activating Pumpking only after setting Haunted");
+        Move(pumpkin, G);
+        Check(!CostObserved(), "the opening discard is a resolution movement");
+        Solve(1);
+    }
+
     private static void StareWithoutSearchSlot()
     {
         Start();
@@ -3990,6 +4064,10 @@ internal static class PumpkingDeltaChecks
             SamuelMaterialsControl(true);
             SamuelMaterialsControl(false);
             GraceOpening(true);
+            foreach (CarrierStart window in Enum.GetValues(typeof(CarrierStart)))
+                CarrierWithoutSearchSlot(window);
+            LastZoneForGrace(LastZone.Clear);
+            LastZoneForGrace(LastZone.Reversed);
             GraceOpening(false, offerLegion: false);
             GraceOpening(false, ashSearch: true);
             TributeArmy(ChangshiTribute.AfterMezuki, true);

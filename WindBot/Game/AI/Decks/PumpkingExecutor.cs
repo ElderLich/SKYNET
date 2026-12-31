@@ -1721,19 +1721,45 @@ namespace WindBot.Game.AI.Decks
             return step != null && p.Rules.Offers.Any(step.Matches) ? new Decision { First = step } : null;
         }
 
+        private bool EquippedColossus(Position p)
+        {
+            const int UnionCarrier = 83152482, DragonBuster = 76218313;
+            return p.Enemies == 2 && p.Rules.EnemyBackrow == 1
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(UnionCarrier))
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(_CardId.ThunderDragonColossus)
+                    && !c.IsDisabled() && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()
+                    && c.EquipCards.Any(e => e.Controller == 1 && e.Location == Spell && e.IsFaceup()
+                        && e.EquipTarget == c && e.IsCode(DragonBuster) && !e.IsDisabled()));
+        }
+
+        private Decision PumpkingBeforeHubrow(Position p)
+        {
+            // Start the Call line before using the Normal Summon. With Grace
+            // drawn and a second Delta, Lord can later send the equip host.
+            if (!p.Rules.Battle || p.Field.Count != 0 || Bot.GetSpellCount() != 0
+                || p.Spent(Use.Normal | Use.DeltaField | Use.Recruit | Use.LordGrave | Use.LordHand)
+                || p.Spent(Use.Mill | Use.HubrowMill | Use.ArmySummon) || !p.CanUse(Hubrow) || !p.CanUse(Changshi)
+                || p.Rules.Maxx || p.Rules.Purulia || p.Rules.Fuwalos || p.Rules.Meowls || p.Rules.BanishSpell
+                || !p.Hand.Contains(Grace) || p.Hand.Count(id => id == Delta) < 2
+                || !p.Deck.Contains(Lord) || !p.CanUse(Lord) || !p.CanSpecial(Grace, Hand)
+                || !p.Deck.Contains(Changshi) || !p.CanSpecial(Changshi, DrawPile)
+                || !p.Deck.Contains(Army) || !p.CanSpecial(Army, Grave) || !p.CanUse(Army)
+                || !p.Rules.Offers.Any(o => o != null && o.Source == Hubrow && o.Effect == Use.Normal)
+                || !p.Rules.Offers.Any(o => o != null && o.From == Hand && o.Effect == Use.DeltaField)
+                || !PumpkinOffered(p) || !EquippedColossus(p))
+                return null;
+
+            Step move = Expand(p).FirstOrDefault(m => m.Effect == Use.PumpkinHand);
+            return move != null && p.Rules.Offers.Any(move.Matches) ? new Decision { First = move } : null;
+        }
+
         private Decision LordBeforeLastToken(Position p)
         {
             // Dragon Buster closes the Extra Deck. A token in the last
             // zone would also close Lord's hand summon. Keep Lord in hand
             // by summoning Grace, then send the equip host without destroying it.
-            const int UnionCarrier = 83152482, DragonBuster = 76218313;
             if (!p.Rules.Battle || p.Spent(Use.LordHand) || !p.Hand.Contains(Delta)
-                || p.Enemies != 2 || p.Rules.EnemyBackrow != 1 || !Enemy.GetFaceupMonsters().Any(c => c.IsCode(UnionCarrier))
-                || p.Rules.Banish || p.Rules.BanishSpell || !p.CanUse(Lord)
-                || !Enemy.GetFaceupMonsters().Any(c => c.IsCode(_CardId.ThunderDragonColossus)
-                    && !c.IsDisabled() && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()
-                    && c.EquipCards.Any(e => e.Controller == 1 && e.Location == Spell && e.IsFaceup()
-                        && e.EquipTarget == c && e.IsCode(DragonBuster) && !e.IsDisabled())))
+                || p.Rules.Banish || p.Rules.BanishSpell || !p.CanUse(Lord) || !EquippedColossus(p))
                 return null;
 
             Step move;
@@ -1890,7 +1916,7 @@ namespace WindBot.Game.AI.Decks
                 _decision = Plan(menu, out root);
                 if (_decision == null && root != null && _menu == menu && !_disconnected)
                 {
-                    _decision = RankTenFallback(root);
+                    _decision = RankTenFallback(root) ?? PumpkingBeforeHubrow(root);
                     // Great is registered ahead of Stare and Fortification.
                     // Preserve the draw before returning the only face-up Call.
                     if (_decision == null && root.Enemies == 0 && root.Rules.EnemyBackrow == 0
