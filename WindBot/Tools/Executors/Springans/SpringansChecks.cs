@@ -2815,6 +2815,73 @@ internal static class SpringansChecks
         HammerReservation(2, 1);
     }
 
+    private static void ImpermanenceAfterMaiden(string scenario)
+    {
+        const int sageId = 8240199, maidenId = 17947697, lightId = 62089826, spiritId = 42097666;
+        Start(1, scenario == "Ash" ? new[] { Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring }
+            : new[] { Id.InfiniteImpermanence });
+        OpposingMain();
+        ClientField enemy = duel.Fields[1];
+        if (scenario != "no Maiden")
+            duel.AddCard(CardLocation.Grave, maidenId, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (scenario == "unknown")
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
+        else if (scenario != "no Light")
+        {
+            duel.AddCard(CardLocation.SpellZone, lightId, 1, 2, (int)CardPosition.FaceUpAttack);
+            if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(enemy.SpellZone[2], 1, null);
+        }
+        if (scenario == "revival") duel.AddCard(CardLocation.Grave, Id.BlueEyes, 1, 1, (int)CardPosition.FaceUpAttack);
+        if (scenario == "field") duel.AddCard(CardLocation.SpellZone, 24382602, 1, 5, (int)CardPosition.FaceUpAttack);
+        if (scenario == "second body") Opponent(Id.BlueEyes, 3);
+        ClientCard trap = bot.Hand[0];
+        ClientCard sage = Opponent(sageId, 2);
+        BeginLink(sage);
+        if (scenario == "Ash")
+        {
+            Check(ai.OnSelectChain(new[] { trap, bot.Hand[1] }, new[] { 0, 0 }, new[] { false, false }) == 1
+                && !ai.HaveSelectedCards(), "Keep Ash on Sage when both responses are offered");
+            return;
+        }
+        bool hold = scenario == "Spirit" || scenario == "reset" || scenario == "interrupted";
+        bool accept = ai.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }) == 0;
+        Check(accept != hold && ai.HaveSelectedCards() == accept,
+            (hold ? "Reserve Impermanence after Maiden" : "Keep the normal Impermanence response") + ", " + scenario);
+        if (!hold)
+        {
+            Check(ai.OnSelectCard(enemy.GetFaceupMonsters(), 1, 1, HintMsg.Target, false).Single() == sage,
+                "Negate the offered Sage, " + scenario);
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.MonsterZone, sage, 1, 2);
+        duel.AddCard(CardLocation.Grave, sage, 1, enemy.Graveyard.Count, sage.Position, sage.Id);
+        ai.OnMove(sage, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        if (scenario == "reset")
+        {
+            duel.Turn = 3;
+            OpposingMain();
+        }
+        ClientCard target = scenario == "reset" ? Opponent(sageId, 2) : Opponent(spiritId, 5);
+        BeginLink(target, target.Id == sageId ? 0 : spiritId * 16);
+        Check(ai.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }) == 0,
+            "Release Impermanence for the next eligible effect, " + scenario);
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone, 0);
+        BeginLink(trap);
+        Check(ai.OnSelectCard(new[] { target }, 1, 1, HintMsg.Target, false).Single() == target,
+            "Target the live monster without a stale selection, " + scenario);
+        if (scenario == "interrupted")
+        {
+            duel.NegatedChainIndexList.Add(2);
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            FinishChain();
+            Check(!ai.HaveSelectedCards(), "No pending target after interrupted Impermanence");
+        }
+    }
+
     private static void ResolveImperm(int player, int slot, bool hint, bool negated)
     {
         ClientCard spell = Make(Id.InfiniteImpermanence, CardLocation.SpellZone);
@@ -3414,6 +3481,9 @@ internal static class SpringansChecks
             CaptainUnderChampion(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "early", "spent", "disabled", "unoffered", "interrupted", "reset" })
             KeepTallyAgainstMagia(scenario);
+        foreach (string scenario in new[] { "Spirit", "no Maiden", "no Light", "disabled", "unknown", "field",
+            "revival", "second body", "Ash", "interrupted", "reset" })
+            ImpermanenceAfterMaiden(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }

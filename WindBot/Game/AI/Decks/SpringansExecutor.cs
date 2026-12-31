@@ -64,6 +64,9 @@ namespace WindBot.Game.AI.Decks
             public const int Sifr = 26268488; // Stardust Sifr Divine Dragon
             public const int Majesty = 43219114; // Majesty of the White Dragons
             public const int BlueEyes = 89631139; // Blue-Eyes White Dragon
+            public const int Sage = 8240199; // Sage with Eyes of Blue
+            public const int Maiden = 17947697; // Maiden of White
+            public const int TrueLight = 62089826; // True Light
         }
 
         private static readonly int[] MainList =
@@ -1519,6 +1522,26 @@ namespace WindBot.Game.AI.Decks
                 if (OpensGolgonda(card)) return true;
             }
             return false;
+        }
+
+        public override bool OnPreActivate(ClientCard card)
+        {
+            if (!base.OnPreActivate(card)) return false;
+            // Maiden has already set up True Light. Without a visible
+            // Blue-Eyes to revive, save Impermanence for Spirit with Eyes
+            // of Blue's search for Mausoleum.
+            if (Duel.Player == 1 && Duel.Turn == 1 && Duel.CurrentChain.Count == 1
+                && card.IsCode(CardId.InfiniteImpermanence) && card.Location == CardLocation.Hand
+                && !Hand(CardId.AshBlossomJoyousSpring) && Enemy.GetMonsterCount() == 1
+                && Enemy.SpellZone[5] == null)
+            {
+                ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+                if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Sage)
+                    && link.ActivateLocation == CardLocation.MonsterZone && Enemy.HasInGraveyard(CardId.Maiden)
+                    && !Enemy.Graveyard.Any(c => c.CurrentCode == CardId.BlueEyes)
+                    && Enemy.GetSpells().Any(c => c.IsFaceup() && c.IsCode(CardId.TrueLight) && !c.IsDisabled())) return false;
+            }
+            return true;
         }
 
         private bool OpeningImpermanence()
