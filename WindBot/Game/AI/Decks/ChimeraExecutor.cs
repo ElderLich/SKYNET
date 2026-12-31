@@ -76,7 +76,8 @@ namespace WindBot.Game.AI.Decks
             // The later revival keeps the usual hand trap priority.
             Executors.Insert(0, new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave,
                 () => Duel.CurrentChainInfo.Count == 2 && AnswerSwordsoul()));
-            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, () => Duel.CurrentChainInfo.Count == 1 && AnswerSwordsoul());
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave,
+                () => (Duel.CurrentChainInfo.Count == 1 || Duel.CurrentChainInfo.Count == 3) && AnswerSwordsoul());
             AddExecutor(ExecutorType.Activate, CardId.Coatl, () => Card.Location != CardLocation.Hand && Respond() && Ready());
             AddExecutor(ExecutorType.Activate, CardId.Mirror, MirrorNegate);
             AddExecutor(ExecutorType.Activate, CardId.Dragostapelia, () => NegateOnField(true));
@@ -179,14 +180,36 @@ namespace WindBot.Game.AI.Decks
                 c.IsMonster() && c.OriginalCodeRule == link.ActivateOriginalCodeRule);
         }
 
+        private bool LethalLongyuan(ChainInfo link)
+        {
+            return link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Longyuan) &&
+                link.ActivateLocation == CardLocation.Grave && link.ActivateDescription == Util.GetStringId(CardId.Longyuan, 1) &&
+                Bot.LifePoints > 0 && Bot.LifePoints <= 1200 && !DefaultCheckWhetherCardIdIsNegated(CardId.Longyuan);
+        }
+
         private ClientCard SwordsoulGraveTarget(ClientCard called)
         {
             if (called.Location != CardLocation.SpellZone || !called.IsFacedown()) return null;
             var links = Duel.CurrentChainInfo;
+            if (links.Count == 3)
+            {
+                // A second set copy can still stop lethal damage if Baronne
+                // is negating our first Called on the same chain.
+                var first = links[1];
+                var negate = links[2];
+                if (!LethalLongyuan(links[0]) || first.ActivatePlayer != 0 || !first.IsActivateCode(CardId.CalledByTheGrave) ||
+                    first.RelatedCard == called || first.Targets.Count != 1 ||
+                    first.Targets[0].OriginalCodeRule != links[0].ActivateOriginalCodeRule ||
+                    negate.ActivatePlayer != 1 || !negate.IsActivateCode(CardId.Baronne) ||
+                    negate.ActivateLocation != CardLocation.MonsterZone || negate.ActivateDescription != Util.GetStringId(CardId.Baronne, 1) ||
+                    DefaultCheckWhetherCardIsNegated(negate.RelatedCard)) return null;
+                return MatchingGraveMonster(links[0]);
+            }
             if (links.Count == 1)
             {
                 var link = links[0];
                 if (link.ActivatePlayer != 1) return null;
+                if (LethalLongyuan(link)) return MatchingGraveMonster(link);
                 if (link.IsActivateCode(CardId.Longyuan))
                 {
                     // The hand summon has already paid its discard. A second
@@ -244,7 +267,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool AnswerSwordsoul()
         {
-            if (!Respond() || !UniqueFaceupSpell()) return false;
+            if (!Respond() || (Duel.CurrentChainInfo.Count != 3 && !UniqueFaceupSpell())) return false;
             var target = SwordsoulGraveTarget(Card);
             if (target == null) return false;
             AI.SelectCard(target);

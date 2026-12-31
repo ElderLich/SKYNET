@@ -1977,6 +1977,85 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void LongyuanBurn()
+    {
+        const int Longyuan = 93490856;
+        foreach (string state in new[] { "survive", "unknown", "Crossout", "lethal", "below", "reset", "disabled", "Baronne" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            var copies = SwordsoulFollowup(true, reverse);
+            var enemy = _duel.Fields[1];
+            if (state == "Crossout" || state == "reset")
+            {
+                CrossoutCalled();
+                EnemyToGrave(enemy.SpellZone[4], 65681983);
+                End();
+                while (state == "reset" && _duel.Turn < 5)
+                {
+                    ++_duel.Turn;
+                    _duel.Player = _duel.Turn % 2;
+                    _ai.OnNewTurn();
+                    _ai.OnNewPhase();
+                }
+            }
+
+            _bot.LifePoints = state == "survive" ? 1201 : state == "below" ? 1000 : 1200;
+            _duel.AddCard(CardLocation.Grave, Longyuan, 1, -1, (int)CardPosition.FaceUpAttack);
+            var source = enemy.Graveyard.Last();
+            if (state == "Baronne" || state == "disabled")
+            {
+                const int Baronne = 84815190;
+                _duel.AddCard(CardLocation.MonsterZone, Baronne, 1, 1, (int)CardPosition.FaceUpAttack);
+            }
+            if (state == "unknown") ChainDescription(source, -1);
+            else Chain(source, 1);
+            int reply = _ai.OnSelectChain(copies, new int[2], new bool[2]);
+            if (state == "survive" || state == "unknown" || state == "Crossout")
+            {
+                Check(reply == -1 && !_ai.HaveSelectedCards(), "Hold Called against Longyuan damage with " + state);
+                continue;
+            }
+
+            Check(reply >= 0 && reply < copies.Length, "Chain Called to Longyuan damage at " + _bot.LifePoints + " LP");
+            ActivateCalled(copies[reply], source, reverse);
+            if (state == "Baronne" || state == "disabled")
+            {
+                var baronne = enemy.MonsterZone[1];
+                if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(baronne, 1, null);
+                Chain(baronne, 1);
+                var spare = copies[1 - reply];
+                int retry = _ai.OnSelectChain(new[] { spare }, new int[1], new bool[1]);
+                if (state == "disabled")
+                {
+                    Check(retry == -1 && !_ai.HaveSelectedCards(), "Keep the spare Called through disabled Baronne");
+                }
+                else
+                {
+                    Check(retry == 0, "Answer Baronne's negate with the spare Called to stop lethal burn");
+                    ActivateCalled(spare, source, reverse);
+                    _duel.SolvingChainIndex = 4;
+                    BanishFromGrave(source);
+                    _ai.OnChainSolved(4);
+                    _duel.NegatedChainIndexList.Add(2);
+                }
+                _duel.SolvingChainIndex = 3;
+                _ai.OnChainSolved(3);
+            }
+            _duel.SolvingChainIndex = 2;
+            if (state != "Baronne") BanishFromGrave(source);
+            _ai.OnChainSolved(2);
+            _duel.SolvingChainIndex = 1;
+            _duel.NegatedChainIndexList.Add(1);
+            _ai.OnChainSolved(1);
+            End();
+            Send(copies[reply]);
+            if (state == "Baronne") Send(copies[1 - reply]);
+            Check(enemy.Banished.Contains(source) && !_ai.HaveSelectedCards() &&
+                (state == "Baronne" ? _bot.GetSpellCount() == 0 : copies[1 - reply].IsFacedown()),
+                "Spend the spare Called only through a live Baronne negate with " + state);
+        }
+    }
+
     private static void SecondTaia()
     {
         const int Blackout = 14821890;
@@ -2766,9 +2845,8 @@ internal static class ChimeraChecks
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
             TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
-            DusterFollowup, LongyuanDiscard, SecondTaia, SummitRevival, BaronneRevival, MirrorAgainstChixiao,
-            SecondMoYe, MoYeShuffle,
-            BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
+            DusterFollowup, LongyuanDiscard, LongyuanBurn, SecondTaia, SummitRevival, BaronneRevival,
+            MirrorAgainstChixiao, SecondMoYe, MoYeShuffle, BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
         })
         {
             try { test(); }
