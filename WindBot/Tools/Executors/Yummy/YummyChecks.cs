@@ -3019,6 +3019,173 @@ internal static class YummyChecks
         }
     }
 
+    private static void WayAgainstGhostOgre()
+    {
+        const int Ogre = 59438930, Horn = 50323155, Lollipo = 4215180, Fuwalos = 42141493;
+        const int Ash = 14558127, Veiler = 97268402, Crow = 24508238, Necrovalley = 47355498;
+        foreach (int id in new[] { CupsyWay, LollipoWay })
+        {
+            bool cup = id == CupsyWay;
+            foreach (string state in new[] { "save", "reversed", "different copy", "spent return", "spent trigger",
+                "wrong trigger", "wrong response", "unpaid", "later reply", "negated", "no battle", "no Mignon",
+                "S:P lock", "Necrovalley", "unconfirmed Link", "no Cupsy", "no Marshmao" }.Concat(cup
+                    ? new[] { "no Lollipo Way", "early Lollipo" }
+                    : new[] { "Lollipo reserve", "no reserve", "unconfirmed Way" }))
+            {
+                Start();
+                duel.Turn = 2;
+                var enemy = duel.Fields[1];
+                bool early = state == "early Lollipo";
+                bool reserve = state == "Lollipo reserve";
+                bot.LifePoints = enemy.LifePoints = reserve ? 10600 : 11000;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                Idle(state != "no battle");
+                if (state != "no Mignon")
+                {
+                    var mignon = bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+                    mignon.Sequence = 5;
+                    Chain(mignon, 1);
+                    Finish();
+                }
+                if (state == "Necrovalley")
+                    enemy.SpellZone[5] = Card(Necrovalley, CardLocation.SpellZone, 1);
+                if (state == "S:P lock" || state == "spent return" || state == "spent trigger")
+                {
+                    Chain(Card(state == "S:P lock" ? LittleKnight : id, CardLocation.MonsterZone),
+                        state == "spent return" ? 1 : 0);
+                    Finish();
+                }
+
+                // The first Cupsy Way never completed its summon. Only the later copy is revivable.
+                var grave = new List<int> { Fuwalos, Cupsy, Snatchy, CupsyWay, Marshmao, Snatchy };
+                if (!cup || early)
+                    grave.Add(Assist);
+                if (!cup)
+                    grave.AddRange(new[] { CupsyWay, reserve ? Cooky : Lollipo, Snatchy });
+                if (state == "no Cupsy" || state == "no Marshmao")
+                    grave.Remove(state == "no Cupsy" ? Cupsy : Marshmao);
+                int fourth = cup && !early ? Assist : reserve ? Lollipo : state == "no reserve" ? Ash : Cooky;
+                var seen = grave.Where(i => i != CupsyWay && i != Snatchy).ToList();
+                if (early)
+                    seen.Add(Lollipo);
+                DrawHand(new[] { Surprise, Veiler, Ash, fourth, Mignon }.Concat(seen).ToArray());
+                while (bot.Hand.Count > 4)
+                    bot.Hand.RemoveAt(bot.Hand.Count - 1);
+                var revivable = new List<ClientCard>();
+                bool failed = true;
+                foreach (int name in grave)
+                {
+                    bool extra = name == CupsyWay || name == Snatchy;
+                    var body = Card(name, name == Assist ? CardLocation.Grave : CardLocation.MonsterZone);
+                    if (extra)
+                        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == name));
+                    bool proper = name == Snatchy ? state != "unconfirmed Link"
+                        : name == CupsyWay && !failed && state != "unconfirmed Way";
+                    if (name == CupsyWay)
+                        failed = false;
+                    ObserveMaterial(body, 0, proper);
+                    if (name == Cupsy || name == Marshmao || (name == Lollipo && !reserve))
+                    {
+                        Chain(body, 1);
+                        Finish();
+                    }
+                    duel.AddCard(CardLocation.Grave, body, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, name);
+                    if (name != Fuwalos && name != Assist && (!extra || proper))
+                        revivable.Insert(0, body);
+                }
+                var way = Card(id, CardLocation.MonsterZone);
+                ObserveMaterial(way, 0, true);
+                bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == id));
+                if (state == "no Lollipo Way")
+                    bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == LollipoWay));
+                duel.AddCard(CardLocation.MonsterZone, way, 0, 1, (int)CardPosition.FaceUpAttack, id);
+                ObservedStats(way, cup ? 500 : 1700, way.Data.Defense);
+                if (cup || reserve)
+                    enemy.Graveyard.Add(Card(Horn, CardLocation.Grave, 1));
+                if (early)
+                {
+                    var lollipo = bot.MonsterZone[3] = Card(Lollipo, CardLocation.MonsterZone);
+                    lollipo.Sequence = 3;
+                    Chain(lollipo, 1);
+                    RecordTargets(new[] { enemy.Graveyard[0] });
+                }
+                else
+                    ChainWithDescription(state == "different copy" ? Card(id, CardLocation.MonsterZone) : way,
+                        state == "wrong trigger" ? -1 : id * 16);
+
+                // Ogre sends itself as cost and destroys the source without targeting it.
+                var ogre = Card(Ogre, CardLocation.Hand, 1);
+                ChainWithDescription(ogre, state == "wrong response" ? Ogre * 16 : 0);
+                if (state != "unpaid")
+                {
+                    duel.AddCard(CardLocation.Grave, ogre, 1, enemy.Graveyard.Count, (int)CardPosition.FaceUpAttack, Ogre);
+                    ai.OnMove(ogre, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+                }
+                if (state == "negated")
+                    duel.NegatedChainIndexList.Add(2);
+                if (state == "later reply")
+                {
+                    var crow = Card(Crow, CardLocation.Hand, 1);
+                    Chain(crow, 0);
+                    duel.AddCard(CardLocation.Grave, crow, 1, enemy.Graveyard.Count, (int)CardPosition.FaceUpAttack, Crow);
+                    RecordTargets(new[] { bot.Graveyard[0] });
+                }
+                string label = id + " against Ogre in " + state;
+                if (state == "different copy" || state.StartsWith("spent ", StringComparison.Ordinal)
+                    || state.StartsWith("wrong ", StringComparison.Ordinal)
+                    || state == "unpaid" || state == "negated")
+                {
+                    // Check stale or impossible snapshots directly, outside the offered response list.
+                    var handler = ai.Executor.Executors.Single(e => e.CardId == id && e.Type == ExecutorType.Activate);
+                    ai.Executor.SetCard(ExecutorType.Activate, way, id * 16 + 1);
+                    Check(!handler.Func() && !ai.HaveSelectedCards(), "reject stale " + label);
+                    continue;
+                }
+
+                var offers = new List<ClientCard> { bot.Hand.Single(c => c.Id == Surprise), way };
+                if (!cup || early)
+                    offers.Insert(early ? 2 : 1, bot.Graveyard.Single(c => c.Id == Assist));
+                if (state == "reversed")
+                    offers.Reverse();
+                int choice = ai.OnSelectChain(offers,
+                    offers.Select(c => c.Id * 16 + (c == way ? 1 : c.Id == Assist ? 2 : 0)).ToArray(), new bool[offers.Count], 0);
+                bool save = state == "save" || state == "reversed" || reserve;
+                Check((choice == offers.IndexOf(way)) == save && !ai.HaveSelectedCards(), "choose the threatened " + label);
+                if (!save)
+                    continue;
+
+                Chain(way, 1);
+                duel.RemoveCard(CardLocation.MonsterZone, way, 0, way.Sequence);
+                duel.AddCard(CardLocation.Extra, way, 0, bot.ExtraDeck.Count, (int)CardPosition.FaceDownDefence, id);
+                ai.OnMove(way, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Extra);
+                duel.SolvingChainIndex = 3;
+                if (state == "reversed")
+                    revivable.Reverse();
+                var picks = Select(HintMsg.SpSummon, 1, 2, revivable.ToArray());
+                Check(picks.Any(c => c.Id == Snatchy) && picks.Any(c => c.Id == (cup ? Cupsy : CupsyWay)),
+                    "revive the live pair with " + label);
+                foreach (var pick in picks)
+                {
+                    duel.RemoveCard(CardLocation.Grave, pick, 0, pick.Sequence);
+                    duel.AddCard(CardLocation.MonsterZone, pick, 0, bot.GetMonsterCount(), (int)CardPosition.FaceUpAttack, pick.Id);
+                    ai.OnMove(pick, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+                }
+                ai.OnChainSolved(3);
+                duel.SolvingChainIndex = 2;
+                ai.OnChainSolved(2);
+                duel.SolvingChainIndex = 1;
+                if (!cup)
+                {
+                    var pair = Select(HintMsg.SpSummon, 2, 2, revivable.Except(picks).ToArray());
+                    Check(pair.Any(c => c.Id == Cupsy) && pair.Any(c => c.Id == Marshmao),
+                        "resolve the original revival after " + label);
+                }
+                Finish();
+            }
+        }
+    }
+
     private static void LollipoRevivalResponses()
     {
         const int Belle = 73642296, Called = 24224830, Lollipo = 4215180, Necrovalley = 47355498;
@@ -4239,6 +4406,7 @@ internal static class YummyChecks
             CupsyWayAfterStrike();
             CupsyWayAfterHorn();
             LollipoBeforeBattle();
+            WayAgainstGhostOgre();
             LollipoRevivalResponses();
             CupsyAtResolution();
             CupsyDrawUnderSearchLock();
