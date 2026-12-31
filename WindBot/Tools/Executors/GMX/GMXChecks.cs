@@ -5173,6 +5173,195 @@ internal static class GMXChecks
             "Choose the offered Normal Summon or Squad hand effect under Maxx C, window " + window);
     }
 
+    private enum HandReportWindow
+    {
+        Live, Reverse, FirstPoint, LastPoint, AlreadyEnough, OneShort, NoBattle, NoSummon,
+        MissingReport, NoSecondAllos, Blocker, SpentAttack, Oath, DirectBlocked,
+        LostMaterial, Negated, AlreadyLethalAtSummon, OneShortAtSummon, NoBattleAtSummon
+    }
+
+    private static void HandReportFinish(HandReportWindow window)
+    {
+        // Qixing branch of 790. Only the unknown set remains after Raigeki.
+        bool reverse = window == HandReportWindow.Reverse;
+        var f = new Fixture(3);
+        f.Duel.AddCard(L.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
+        if (window == HandReportWindow.DirectBlocked)
+        {
+            var knight = f.Add(C.LittleKnight, L.MonsterZone, 5);
+            var target = f.Enemy(0, C.Qixing, L.Grave);
+            f.Resolve(knight);
+            f.Target(target);
+            f.Move(target, L.Removed);
+            f.End();
+            f.Move(knight, L.Grave);
+        }
+        var grave = f.Add(C.Report, L.Grave);
+        var chairman = f.Add(C.Chairman, L.Hand);
+        var daneen = f.Add(C.Daneen, L.Hand);
+        f.Add(C.Allos, L.Grave);
+        var applied = f.Add(C.Applied, L.SpellZone, 2);
+        f.Resolve(applied);
+        var boost = f.Add(C.Daneen, L.Grave);
+        var selande = f.Add(C.Selande, L.Grave);
+        var first = f.Add(C.Allos, L.MonsterZone, 2);
+        first.IsSpecialSummoned = true;
+        f.End();
+        f.Move(applied, L.Grave);
+        f.Resolve(boost, 2);
+        f.Observe(first, attack: 3400);
+        f.End();
+        var partner = f.Add(C.Partner, L.Hand);
+        f.Resolve(partner);
+        f.Move(partner, L.MonsterZone, 1);
+        partner.IsSpecialSummoned = true;
+        f.End();
+        f.Resolve(partner, 1);
+        f.Move(selande, L.MonsterZone, 3);
+        selande.Position = (int)CardPosition.FaceUpDefence;
+        selande.IsSpecialSummoned = true;
+        f.End();
+        f.Resolve(selande, 1);
+        var hand = f.Add(C.Report, L.Hand);
+        f.End();
+        f.Bot.LifePoints = reverse ? 2400 : 1800;
+        var enemy = f.Duel.Fields[1];
+        if (window == HandReportWindow.FirstPoint) enemy.LifePoints = 7901;
+        if (window == HandReportWindow.LastPoint) enemy.LifePoints = 8900;
+        if (window == HandReportWindow.AlreadyEnough) enemy.LifePoints = 7900;
+        if (window == HandReportWindow.OneShort) enemy.LifePoints = 8901;
+        if (window == HandReportWindow.NoSecondAllos) f.Move(f.Extra(C.Allos), L.Removed);
+        if (window == HandReportWindow.Blocker)
+            f.Duel.AddCard(L.MonsterZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        if (window == HandReportWindow.SpentAttack) first.Attacked = true;
+        if (window == HandReportWindow.Oath)
+        {
+            f.Resolve(first, 1);
+            f.Target(boost);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+
+        var menu = f.Duel.MainPhase = new MainPhase
+        {
+            CanEndPhase = true, CanBattlePhase = window != HandReportWindow.NoBattle
+        };
+        var normal = reverse ? new[] { chairman, daneen } : new[] { daneen, chairman };
+        foreach (var card in normal)
+        {
+            if (window == HandReportWindow.NoSummon) continue;
+            card.ActionIndex[(int)Cmd.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(card);
+            card.ActionIndex[(int)Cmd.SetMonster] = menu.MonsterSetableCards.Count;
+            menu.MonsterSetableCards.Add(card);
+        }
+        foreach (int id in new[] { C.LittleKnight, C.Wolf, C.Princess, C.Sheep })
+            if (f.Bot.HasInExtra(id)) menu.SpecialSummonableCards.Add(f.Extra(id));
+        menu.SpellSetableCards.Add(hand);
+        var actions = new[] { grave, chairman, first, selande, hand };
+        if (reverse) Array.Reverse(actions);
+        foreach (var card in actions)
+        {
+            if (card == hand && window == HandReportWindow.MissingReport ||
+                card == first && window == HandReportWindow.Oath) continue;
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, card == grave || card == first ? 1 : card == selande ? 2 : 0));
+        }
+        if (window == HandReportWindow.Live)
+            Check(f.AI.OnSelectChain(new[] { hand }, new[] { f.Desc(hand, 0) }, new[] { false }, 0) == -1,
+                "Wait for the Normal Summon offer before using hand Report");
+        var play = f.AI.OnSelectIdleCmd(menu);
+        bool attempt = window == HandReportWindow.Live || reverse || window == HandReportWindow.FirstPoint ||
+            window == HandReportWindow.LastPoint || window == HandReportWindow.LostMaterial ||
+            window == HandReportWindow.Negated || window == HandReportWindow.AlreadyLethalAtSummon ||
+            window == HandReportWindow.OneShortAtSummon || window == HandReportWindow.NoBattleAtSummon;
+        Check(play.Action == Cmd.Activate && menu.ActivableCards[play.Index] == (attempt ? hand : grave) &&
+            !f.AI.HaveSelectedCards(), "Choose the correct Report instance without queued materials, window " + window);
+        if (!attempt) return;
+
+        // Supply the same observed resolution independently of the idle assertion.
+        f.Move(hand, L.SpellZone, 2);
+        f.Resolve(hand);
+        if (window == HandReportWindow.Negated)
+        {
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+            f.Move(hand, L.Grave);
+            menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+            chairman.ActionIndex[(int)Cmd.Summon] = 0;
+            menu.SummonableCards.Add(chairman);
+            Check(f.AI.OnSelectIdleCmd(menu).Action != Cmd.Summon && f.Bot.Hand.Contains(daneen) &&
+                f.Bot.GetMonsters().Contains(selande) && !f.AI.HaveSelectedCards(),
+                "A negated Report cannot make Chairman lethal");
+            var other = f.Add(C.Report, L.SpellZone, 1);
+            other.Position = (int)CardPosition.FaceDownDefence;
+            f.Turn(4, 1);
+            f.Enemy(1, C.Chixiao);
+            other.Position = (int)CardPosition.FaceUpAttack;
+            f.Resolve(other);
+            var allos = f.Extra(C.Allos);
+            var squad = f.Card(C.Squad);
+            Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Velox), allos) == allos &&
+                f.Pick(HintMsg.FusionMaterial, selande, chairman, daneen, squad, first) == squad &&
+                f.Pick(HintMsg.FusionMaterial, first, daneen) == daneen && !f.AI.HaveSelectedCards(),
+                "A later Report can still use the offered deck Squad after a stopped finish");
+            f.End();
+            return;
+        }
+
+        bool lost = window == HandReportWindow.LostMaterial;
+        if (lost) f.Move(selande, L.Removed);
+        var second = f.Extra(C.Allos);
+        var offers = new[] { f.Extra(C.Velox), second, f.Extra(C.Comprex), f.Extra(C.Evolved) };
+        if (reverse) Array.Reverse(offers);
+        Check(f.Pick(HintMsg.SpSummon, offers) == second, "Use a second GMX attacker, window " + window);
+        var materials = new[] { chairman, partner, first, daneen, selande }.Where(c => c.Location != L.Removed).ToList();
+        if (reverse) materials.Reverse();
+        var a = f.Pick(HintMsg.FusionMaterial, materials.ToArray());
+        var rest = materials.Where(c => c != a && (a == first || a == daneen ||
+            c == first || c == daneen)).ToArray();
+        var b = f.Pick(HintMsg.FusionMaterial, rest);
+        if (lost)
+        {
+            Check(materials.Contains(a) && rest.Contains(b) && a != b && !f.AI.HaveSelectedCards(),
+                "Replan using only the actual offers after the defending Selande leaves");
+            f.End();
+            return;
+        }
+        Check(a == selande && b == daneen || a == daneen && b == selande,
+            "Keep Chairman, Partner and boosted ALLOS for battle, window " + window);
+        f.Move(selande, L.Grave);
+        f.Move(daneen, L.Grave);
+        f.Move(second, L.MonsterZone, 3);
+        second.IsSpecialSummoned = true;
+        f.End();
+        f.Move(hand, L.Grave);
+
+        if (window == HandReportWindow.AlreadyLethalAtSummon) enemy.LifePoints = 7900;
+        if (window == HandReportWindow.OneShortAtSummon) enemy.LifePoints = 8901;
+        bool battle = window != HandReportWindow.NoBattleAtSummon;
+        menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = battle };
+        chairman.ActionIndex[(int)Cmd.Summon] = 0;
+        menu.SummonableCards.Add(chairman);
+        menu.MonsterSetableCards.Add(chairman);
+        bool finish = battle && enemy.LifePoints > 7900 && enemy.LifePoints <= 8900;
+        Check((f.AI.OnSelectIdleCmd(menu).Action == Cmd.Summon) == finish && !f.AI.HaveSelectedCards(),
+            "Only normal Chairman when the observed attackers need its damage, window " + window);
+        if (!finish) return;
+        f.Normal(chairman);
+        menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (var card in new[] { first, second })
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, 1));
+        }
+        Check(f.AI.OnSelectIdleCmd(menu).Action == Cmd.ToBattlePhase && !f.AI.HaveSelectedCards() &&
+            first.Attack + second.Attack + partner.Attack + chairman.Attack == 8900,
+            "Keep both ALLOS attacks and enter battle, window " + window);
+    }
+
     private enum EvolvedAttack
     {
         Live, Reverse, Narrow, Tied, Stronger, Dangerous, Hidden, Defence, Multiple, NoBlocker,
@@ -6175,6 +6364,8 @@ internal static class GMXChecks
         ReportBeforeSquad(ReportSweep.NoHit, C.Report);
         foreach (MaxxSquad window in Enum.GetValues(typeof(MaxxSquad)))
             SquadUnderMaxxC(window);
+        foreach (HandReportWindow window in Enum.GetValues(typeof(HandReportWindow)))
+            HandReportFinish(window);
         foreach (EvolvedAttack window in Enum.GetValues(typeof(EvolvedAttack)))
             AttackAfterChairman(window);
         foreach (ChairmanSetWindow window in Enum.GetValues(typeof(ChairmanSetWindow)))

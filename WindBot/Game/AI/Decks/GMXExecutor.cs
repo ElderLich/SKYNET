@@ -107,6 +107,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Partner, BringBackFourthDinosaur);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ImpermBeforeBattle);
             AddExecutor(ExecutorType.GoToBattlePhase, () => PreserveAttackers(false));
+            AddExecutor(ExecutorType.Activate, CardId.Report, ReportForSecondAllos);
+            AddExecutor(ExecutorType.Summon, CardId.Chairman, () => reportActivated && ChairmanFinishes(Card, 0));
             AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, DusterBeforeStarter);
             AddExecutor(ExecutorType.Activate, CardId.Selande, SelandeEffect);
             // Chain Evolved or Partner to Sheep so the revival resolves first.
@@ -562,6 +564,38 @@ namespace WindBot.Game.AI.Decks
                 Duel.MainPhase.CanBattlePhase && normalSpent && Live(CardId.Squad) &&
                 !DefaultCheckWhetherCardIdIsNegated(CardId.Squad) && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Selande));
             return (raptor || selande) && MiscEffect();
+        }
+
+        private bool ChairmanFinishes(ClientCard chairman, int incomingAttack)
+        {
+            // Partner only allows GMX direct attacks. Recount after the Fusion
+            // before committing the Normal Summon to the last points of damage.
+            if (!partnerActivated || normalSpent || directAttackBlocked || !IdleMain() ||
+                Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase ||
+                Enemy.GetMonsterCount() != 0 || Bot.GetMonsterCount() != 3 ||
+                chairman.Location != CardLocation.Hand || !chairman.IsCode(CardId.Chairman)) return false;
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked &&
+                c != allosWithoutAttack && c.HasSetcode(0x1dd)).ToList();
+            if (!attackers.Any(c => c.IsCode(CardId.Partner)) ||
+                attackers.Count(c => c.IsCode(CardId.Allos)) != (incomingAttack > 0 ? 1 : 2)) return false;
+            int pressure = attackers.Sum(c => c.Attack) + incomingAttack;
+            return Enemy.LifePoints > pressure && Enemy.LifePoints <= pressure + chairman.Attack;
+        }
+
+        private bool ReportForSecondAllos()
+        {
+            // Both Report effects share a limit. Fuse the defending Selande
+            // with hand Daneen instead of excavating an unknown GMX card.
+            if (!partnerActivated || reportActivated || Card.Location != CardLocation.Hand ||
+                ActivateDescription != Util.GetStringId(CardId.Report, 0) || !IdleMain() || Duel.MainPhase == null ||
+                !Hand(CardId.Daneen) || !Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Selande) && c.IsDefense()) ||
+                DefaultSpellMustSetFirst() || DefaultSpellWillBeNegated(Card) ||
+                DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            var allos = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.Allos));
+            if (allos == null || allos.Data == null ||
+                !Duel.MainPhase.SummonableCards.Any(c => ChairmanFinishes(c, allos.Data.Attack))) return false;
+            finishingReport = Card;
+            return true;
         }
 
         private bool CanFinishAfterClear(ClientCard report, int raptorAttack)
@@ -2000,6 +2034,8 @@ namespace WindBot.Game.AI.Decks
                 finishWithSecondAllos = CanFinishWithSecondAllos(offered);
                 primary = finishWithSecondAllos ? CardId.Allos : CardId.Evolved;
             }
+            else if (source == CardId.Report && finishingReport != null &&
+                Duel.GetCurrentSolvingChainInfo().RelatedCard == finishingReport) primary = CardId.Allos;
             else if (Field(CardId.Allos) && !Field(CardId.Velox) && Bot.LifePoints > 2000) primary = CardId.Velox;
             var result = Prefer(offered, 1, 1, primary, source == CardId.Daneen ? CardId.Evolved : CardId.Allos,
                 CardId.Allos, CardId.Evolved, CardId.Velox, CardId.Comprex);
@@ -2048,8 +2084,10 @@ namespace WindBot.Game.AI.Decks
                 cost = card.IsCode(CardId.Partner) ? 1 : 2;
             else if (finishWithSecondAllos && field && card.IsCode(CardId.Squad)) cost = 3;
             else if (source == CardId.Report && fusionId == CardId.Allos && finishingReport != null &&
-                fusionLink.RelatedCard == finishingReport && card.Location == CardLocation.Hand &&
-                card.IsCode(CardId.Misc, CardId.Chairman)) cost = 0;
+                fusionLink.RelatedCard == finishingReport && (partnerActivated
+                    ? field && card.IsCode(CardId.Selande) && card.IsDefense() ||
+                        card.Location == CardLocation.Hand && card.IsCode(CardId.Daneen)
+                    : card.Location == CardLocation.Hand && card.IsCode(CardId.Misc, CardId.Chairman))) cost = 0;
             else if (field && card.IsCode(CardId.Misc) && source == CardId.Daneen &&
                 fusionId == CardId.Comprex && partnerActivated && Hand(CardId.Raptor) && BothDragonsProtected())
                 cost = 2;
