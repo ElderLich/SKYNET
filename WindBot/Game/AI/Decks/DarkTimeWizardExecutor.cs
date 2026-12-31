@@ -1137,6 +1137,28 @@ namespace WindBot.Game.AI.Decks
                     && c.Location == CardLocation.Grave && c.Controller == 0));
         }
 
+        private ClientCard SparePanther(IList<ClientCard> cards)
+        {
+            // A hand tribute also enables Panther to attack. Keep Knight and
+            // Rocket through the opponent's response if the recruit has room.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase
+                || !_normalUsed || !_knightSearch || !_rocketUsed || FreeMainZones() < 1
+                || !resolvedEffectIdList.Contains(CardId.Dice) || Enemy.GetMonsterCount() == 0
+                || enemyResolvedEffectIdList.Contains(CardId.ThreateningRoar)
+                || enemyResolvedEffectIdList.Contains(CardId.Waboku) || cards.Count != 3) return null;
+
+            var spare = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                && c.IsCode(CardId.Panther) && Bot.Hand.Contains(c));
+            if (spare == null) return null;
+            var allies = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
+                && c.IsFaceup() && c.IsAttack() && !c.IsDisabled() && !c.Attacked && c.Data != null
+                && Bot.GetMonsters().Contains(c)).ToList();
+            if (!allies.Any(c => c.IsCode(CardId.Knight)) || !allies.Any(c => c.IsCode(CardId.Rocket))) return null;
+            int gain = allies[0].Attack - allies[0].Data.Attack;
+            return gain >= 400 && gain <= 2400 && gain % 200 == 0
+                && allies.All(c => c.Attack - c.Data.Attack == gain) ? spare : null;
+        }
+
         private bool PantherRecruit()
         {
             if (!Ready() || Duel.LastChainPlayer == 0 || SaveLastForContact() || PreservePantherPartner()) return false;
@@ -1563,6 +1585,11 @@ namespace WindBot.Game.AI.Decks
                         && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.IsCode(CardId.Rocket)))
                         return Prefer(cards.Where(c => c.Location == CardLocation.MonsterZone).ToList(),
                             min, max, CardId.Sheep, CardId.Rocket);
+                    if (hint == HintMsg.Release && min == 1 && max == 1 && !cancelable)
+                    {
+                        ClientCard spare = SparePanther(cards);
+                        if (spare != null) return new[] { spare };
+                    }
                     if (hint == HintMsg.Release)
                         return Prefer(cards, min, max, CardId.Sheep, CardId.Wizard, CardId.Jinzo, _CardId.AshBlossom,
                             CardId.Fisherman, CardId.Knight, CardId.Rocket, CardId.RedEyes);

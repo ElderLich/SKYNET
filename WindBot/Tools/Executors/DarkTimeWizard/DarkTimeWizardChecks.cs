@@ -4645,6 +4645,252 @@ internal sealed class DarkTimeWizardChecks
     }
 
 
+    private enum PantherPay
+    {
+        Native, Reversed, Low, High, NoSpare, NoRocket, NoKnight, GraveOnly, NegatedDice,
+        UnboostedKnight, UnboostedRocket, DisabledKnight, KnightDefence, UsedRocket,
+        NoBattle, MainTwo, Opponent, Full, SheepFirst, WizardFirst, FishFirst
+    }
+
+    private static void CheckPantherPay()
+    {
+        foreach (PantherPay line in Enum.GetValues(typeof(PantherPay)))
+            new DarkTimeWizardChecks().PantherCost(line);
+        new DarkTimeWizardChecks().PantherPriorCost(false);
+        new DarkTimeWizardChecks().PantherPriorCost(true);
+        new DarkTimeWizardChecks().ContactWithoutPanther();
+    }
+
+    private void MoveForPanther(ClientCard card, CardLocation destination, int slot = 0)
+    {
+        var old = card.Location;
+        card.LastLocation = old;
+        _duel.RemoveCard(old, card, 0, card.Sequence);
+        _duel.AddCard(destination, card, 0, slot, (int)CardPosition.FaceUpAttack, card.RawId);
+        _ai.OnMove(card, 0, (int)old, 0, (int)destination);
+    }
+
+    private void PantherPriorCost(bool afterLast)
+    {
+        // S_378862960 #36. A graveyard Dice is no proof of a current boost.
+        Set(Place(2347656, CardLocation.MonsterZone, 0, 1), "Attack", 1400);
+        Place(Duster, CardLocation.Grave);
+        Place(Dice, CardLocation.Grave, 1);
+        Bot.Banished.Add(Place(Robber, CardLocation.Removed));
+        Covered(Sleepy, 2);
+        if (afterLast) Bot.Banished.Add(Place(Magic, CardLocation.Removed, 1));
+        var spare = Place(Panther, CardLocation.Hand);
+        var rocket = Place(Rocket, CardLocation.Hand, 1);
+        Chain(rocket, Rocket * 16);
+        MoveForPanther(rocket, CardLocation.MonsterZone, 2);
+        SpecialSummon(rocket);
+        End();
+        var lead = Place(Panther, CardLocation.MonsterZone, 1);
+        NormalSummon(lead);
+        RocketMenu(new ClientCard[0]);
+        Chain(lead, Panther * 16);
+        Check(Pick(HintMsg.Release, spare, rocket) == rocket, afterLast
+            ? "preserve Rocket release after Last while Knight search is live"
+            : "S_378862960 #36 preserve unboosted Rocket release");
+        if (afterLast) return;
+        MoveForPanther(rocket, CardLocation.Grave);
+        _duel.SolvingChainIndex = 1;
+        var recruits = new[] { Card(Fisherman), Card(Fisherman), Card(Rocket), Card(Rocket),
+            Card(Knight), Card(Knight), Card(Knight), Card(Jinzo) };
+        Check(Pick(HintMsg.SpSummon, recruits) == recruits[4], "S_378862960 #39 still recruit the first Knight");
+    }
+
+    private void ContactWithoutPanther()
+    {
+        // S_378863040 #46 was a Queen menu, with no Panther release.
+        var rocket = Place(Rocket, CardLocation.MonsterZone, 1);
+        var knight = Place(Knight, CardLocation.MonsterZone, 2);
+        Covered(Box, 2);
+        Place(Robber, CardLocation.Hand);
+        Place(10045474, CardLocation.Hand, 1);
+        var last = Place(Magic, CardLocation.Hand, 2);
+        var called = Place(24224830, CardLocation.Hand, 3);
+        Place(14558127, CardLocation.Grave);
+        Place(Dark, CardLocation.Grave, 1);
+        Bot.Banished.Add(Place(Robber, CardLocation.Removed));
+        Set(Place(67680512, CardLocation.MonsterZone, 5, 1), "Attack", 300);
+        Place(0, CardLocation.SpellZone, 2, 1);
+        Place(0, CardLocation.SpellZone, 4, 1);
+        // The native menu includes Called because live targets were in the public graveyard.
+        Place(92714517, CardLocation.Grave, 0, 1);
+        Place(1225009, CardLocation.Grave, 1, 1);
+        Place(81497285, CardLocation.Grave, 2, 1);
+        Place(41165831, CardLocation.Grave, 3, 1);
+        Place(24269961, CardLocation.Grave, 4, 1);
+        var menu = RocketMenu(new[] { last, called });
+        menu.ActivableDescs[1] = 0;
+        foreach (var queen in Bot.ExtraDeck.Where(c => c.Id == Queen))
+        {
+            queen.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(queen);
+        }
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SpSummon,
+            "S_378863040 #46 keep Queen before Last on the unrelated Knight and Rocket menu");
+        Check(_ai.OnSelectCard(new[] { rocket, knight }, 1, 1, HintMsg.FusionMaterial, true).Single() == knight
+            && _ai.OnSelectCard(new[] { rocket }, 1, 1, HintMsg.FusionMaterial, true).Single() == rocket,
+            "S_378863040 #47-48 use Knight then Rocket as contact materials");
+    }
+
+    private void PantherCost(PantherPay line)
+    {
+        // S_378863000 #24-49. Positions and boosts are public. Keep both sets unidentified.
+        bool native = line == PantherPay.Native;
+        int boost = line == PantherPay.Low ? 400 : line == PantherPay.High ? 2400 : 1200;
+        var lovely = Place(2347656, CardLocation.MonsterZone, 4, 1);
+        var rage = Place(67680512, CardLocation.MonsterZone, 6, 1);
+        Place(0, CardLocation.SpellZone, 1, 1);
+        Place(0, CardLocation.SpellZone, 3, 1);
+        Place(Jinzo, CardLocation.Grave);
+        var lead = Place(Panther, CardLocation.Hand);
+        var dice = Place(Dice, CardLocation.Hand, 1);
+        var spare = Place(Panther, CardLocation.Hand, 2);
+        var knight = Place(Knight, CardLocation.Hand, 3);
+        var rocket = Place(Rocket, CardLocation.Hand, 4);
+        var main = RocketMenu(new[] { knight, rocket, dice }, lead, spare, rocket);
+        if (native)
+        {
+            var first = _ai.OnSelectIdleCmd(main);
+            Check(first.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[first.Index] == knight,
+                "S_378863000 #24 activate Knight before the normal");
+        }
+        Chain(knight, Knight * 16);
+        if (native)
+            Check(Pick(HintMsg.Confirm, lead, dice, spare, rocket) == rocket, "S_378863000 #25 reveal Rocket");
+        MoveForPanther(knight, CardLocation.MonsterZone, 2);
+        SpecialSummon(knight);
+        End();
+        Bot.Hand.Remove(rocket);
+        Bot.Hand.Insert(1, rocket);
+        for (int i = 0; i < Bot.Hand.Count; ++i) Bot.Hand[i].Sequence = i;
+        Chain(knight, Knight * 16 + 1);
+        // The hand link is masked. Its public graveyard move is visible at #30.
+        Chain(Card(0, CardLocation.Hand, 1), -1);
+        Place(14558127, CardLocation.Grave, 0, 1);
+        if (native)
+            Check(_ai.OnSelectChain(new[] { dice }, new[] { Dice * 16 }, new bool[1], 0) == 0,
+                "S_378863000 #30 use Dice above the opposed Knight search");
+        if (line != PantherPay.GraveOnly)
+        {
+            MoveForPanther(dice, CardLocation.SpellZone, 2);
+            Chain(dice, Dice * 16);
+        }
+        _duel.NegatedChainIndexList.Add(1);
+        End(line == PantherPay.NegatedDice);
+        MoveForPanther(dice, CardLocation.Grave);
+        Set(knight, "Attack", 1700 + boost);
+        Set(lovely, "Attack", Math.Max(0, 2900 - boost));
+        Set(rage, "Attack", Math.Max(0, 1800 - boost));
+        main = RocketMenu(new[] { rocket }, lead, rocket, spare);
+        if (native)
+        {
+            var move = _ai.OnSelectIdleCmd(main);
+            Check(move.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[move.Index] == rocket,
+                "S_378863000 #34 use Rocket before normal Panther");
+        }
+        Chain(rocket, Rocket * 16);
+        if (native)
+        {
+            var sends = new[] { Card(Robber), Card(Robber), Card(Box), Card(Box), Card(Magic), Card(Magic),
+                Card(Magic), Card(Dice), Card(Dark), Card(Dark), Card(Dark), Card(Sleepy), Card(Sleepy), Card(Sleepy) };
+            Check(Pick(HintMsg.ToGrave, sends) == sends[8], "S_378863000 #35 send the first offered Dark");
+        }
+        Place(Dark, CardLocation.Grave, 2);
+        _duel.SolvingChainIndex = 1;
+        MoveForPanther(rocket, CardLocation.MonsterZone, 1);
+        SpecialSummon(rocket);
+        Set(rocket, "Attack", 1500 + boost);
+        if (native)
+            Check(Pick(HintMsg.Faceup, lovely, rage) == lovely, "S_378863000 #40 reduce the 1700 ATK defender");
+        Set(lovely, "Attack", Math.Max(0, lovely.Attack - 1500));
+        End();
+        main = RocketMenu(new ClientCard[0], lead, spare);
+        foreach (var queen in Bot.ExtraDeck.Where(c => c.Id == Queen))
+        {
+            queen.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+            main.SpecialSummonableCards.Add(queen);
+        }
+        if (native)
+        {
+            var normal = _ai.OnSelectIdleCmd(main);
+            Check(normal.Action == MainPhaseAction.MainAction.Summon && main.SummonableCards[normal.Index] == lead,
+                "S_378863000 #42 normal the first Panther before Queen");
+        }
+        MoveForPanther(lead, CardLocation.MonsterZone, 3);
+        NormalSummon(lead);
+        Set(lead, "Attack", 2000 + boost);
+        if (native)
+            Check(_ai.OnSelectChain(new[] { lead }, new[] { Panther * 16 }, new bool[1], 64) == 0,
+                "S_378863000 #45 take the normal summon window");
+
+        // Isolated variations at the cost window. Do not select the activating Panther.
+        var costs = new List<ClientCard> { spare, rocket, knight };
+        ClientCard expected = knight;
+        if (line == PantherPay.NoSpare)
+        {
+            costs.Remove(spare);
+            MoveForPanther(spare, CardLocation.Grave);
+        }
+        if (line == PantherPay.NoRocket)
+        {
+            costs.Remove(rocket);
+            MoveForPanther(rocket, CardLocation.Grave);
+        }
+        if (line == PantherPay.NoKnight)
+        {
+            costs.Remove(knight);
+            MoveForPanther(knight, CardLocation.Grave);
+            expected = rocket;
+        }
+        if (line == PantherPay.UnboostedKnight) Set(knight, "Attack", 1700);
+        if (line == PantherPay.UnboostedRocket) Set(rocket, "Attack", 1500);
+        if (line == PantherPay.DisabledKnight) Set(knight, "Disabled", 1);
+        if (line == PantherPay.KnightDefence) knight.Position = (int)CardPosition.FaceUpDefence;
+        if (line == PantherPay.UsedRocket) rocket.Attacked = true;
+        if (line == PantherPay.NoBattle) main.CanBattlePhase = false;
+        if (line == PantherPay.MainTwo)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        if (line == PantherPay.Opponent)
+        {
+            _duel.Turn = 3;
+            _duel.Player = 1;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        if (line == PantherPay.Full)
+        {
+            costs.Add(Place(Queen, CardLocation.MonsterZone, 0));
+            costs.Add(Place(RedEyes, CardLocation.MonsterZone, 4));
+        }
+        if (line == PantherPay.SheepFirst) costs.Add(expected = Token(0, Sheep));
+        if (line == PantherPay.WizardFirst) costs.Add(expected = Place(Wizard, CardLocation.Hand, 1));
+        if (line == PantherPay.FishFirst) costs.Add(expected = Place(Fisherman, CardLocation.Hand, 1));
+        if (line == PantherPay.Reversed) costs.Reverse();
+        bool keep = native || line == PantherPay.Reversed || line == PantherPay.Low || line == PantherPay.High;
+        if (keep) expected = spare;
+        Chain(lead, Panther * 16);
+        string label = "S_378863000 " + line;
+        var payment = Pick(HintMsg.Release, costs.ToArray());
+        Check(payment == expected && !_ai.HaveSelectedCards(), label + " #46 release " + expected.Name);
+        if (!keep) return;
+        MoveForPanther(payment, CardLocation.Grave);
+        Check(Bot.MonsterZone[1] == rocket && Bot.MonsterZone[2] == knight && Bot.MonsterZone[3] == lead
+            && Bot.Hand.Count == 0 && Bot.Graveyard.Last() == spare,
+            label + " preserve both boosted attackers and the activating Panther");
+        Check(_ai.OnSelectOption(new[] { Panther * 16 + 2, Panther * 16 + 3 }) == 0,
+            label + " choose the summon mode after payment");
+        _duel.SolvingChainIndex = 1;
+        var offers = new[] { Card(Fisherman), Card(Fisherman), Card(Rocket), Card(Rocket), Card(Knight), Card(Knight) };
+        Check(Pick(HintMsg.SpSummon, offers) == offers[0], label + " #49 keep the first offered Fisherman");
+    }
+
     private void ExceedAfterEscape(int partner, bool pressure = false, int otherGrave = 0)
     {
         var knight = Place(Knight, CardLocation.MonsterZone);
@@ -7789,6 +8035,7 @@ internal sealed class DarkTimeWizardChecks
         CheckQueenFinish();
         CheckStopDice();
         CheckHeldTrap();
+        CheckPantherPay();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
