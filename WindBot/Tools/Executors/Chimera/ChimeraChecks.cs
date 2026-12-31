@@ -1913,6 +1913,70 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void SecondTaia()
+    {
+        const int Blackout = 14821890;
+        foreach (string state in new[] { "spent", "disabled", "Crossout", "Blackout", "decoy", "reset" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            var copies = SwordsoulFollowup(true, reverse);
+            var enemy = _duel.Fields[1];
+            var earlier = enemy.Graveyard.Single(c => c.Id == Taia);
+            if (state == "Crossout" || state == "reset")
+            {
+                CrossoutCalled();
+                EnemyToGrave(enemy.SpellZone[4], 65681983);
+                End();
+                if (state == "reset")
+                {
+                    _duel.Turn += 2;
+                    _ai.OnNewTurn();
+                    _ai.OnNewPhase();
+                }
+            }
+            // In the replay only the earlier Taia remains eligible. With a spare
+            // Wyrm, Called is still offered even if Taia itself paid the cost.
+            if (state == "spent" || state == "decoy")
+                _duel.AddCard(CardLocation.Grave, Vishuda, 1, -1, (int)CardPosition.FaceUpAttack);
+            if (state != "spent")
+                _duel.AddCard(CardLocation.Grave, Blackout, 1, -1, (int)CardPosition.FaceUpAttack);
+            var cost = state == "spent" ? earlier : enemy.Graveyard.Last();
+            var second = enemy.MonsterZone[1] = Card(Taia, CardLocation.MonsterZone, 1);
+            second.Sequence = 1;
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(second, 1, null);
+            Chain(second);
+            BanishFromGrave(cost);
+            int reply = _ai.OnSelectChain(copies, new int[2], new bool[2]);
+            if (state == "spent" || state == "disabled" || state == "Crossout")
+            {
+                Check(reply == -1 && !_ai.HaveSelectedCards() && enemy.Banished.Contains(cost),
+                    "Keep both Called copies after Taia pays its cost with " + state);
+                continue;
+            }
+            Check(reply >= 0 && reply < copies.Length, "Chain a set Called to the second Taia with " + state);
+            ActivateCalled(copies[reply], earlier, reverse);
+            _duel.SolvingChainIndex = 2;
+            BanishFromGrave(earlier);
+            _ai.OnChainSolved(2);
+            _duel.SolvingChainIndex = 1;
+            _duel.NegatedChainIndexList.Add(1);
+            _ai.OnChainSolved(1);
+            End();
+            Send(copies[reply]);
+            var spare = copies[1 - reply];
+            Check(spare.IsFacedown() && enemy.Banished.Contains(cost) && enemy.Banished.Contains(earlier),
+                "Keep Blackout banished as payment and remove the earlier Taia with one Called");
+            // Blackout makes its own token on a fresh chain. Only the decoy
+            // case still offers a legal monster for the remaining Called.
+            Chain(cost);
+            if (state == "decoy")
+                Check(_ai.OnSelectChain(new[] { spare }, new int[1], new bool[1]) == -1,
+                    "Do not spend the spare Called on an unrelated Wyrm when Blackout triggers");
+            Resolve(false);
+            Check(!_ai.HaveSelectedCards() && spare.IsFacedown(), "No Taia target carries over to Blackout's token chain");
+        }
+    }
+
     private static void SummitRevival()
     {
         foreach (string state in new[] { "level", "disabled", "Crossout", "Taia", "reset" })
@@ -2470,7 +2534,7 @@ internal static class ChimeraChecks
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
             TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
-            DusterFollowup, SummitRevival, MirrorAgainstChixiao, MoYeShuffle, BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
+            DusterFollowup, SecondTaia, SummitRevival, MirrorAgainstChixiao, MoYeShuffle, BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
         })
         {
             try { test(); }

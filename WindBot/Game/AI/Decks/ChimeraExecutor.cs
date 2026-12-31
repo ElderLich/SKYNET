@@ -178,19 +178,30 @@ namespace WindBot.Game.AI.Decks
             var links = Duel.CurrentChainInfo;
             if (links.Count == 1)
             {
+                var link = links[0];
+                if (link.ActivatePlayer != 1 || DefaultCheckWhetherCardIsNegated(link.RelatedCard)) return null;
+                if (link.IsActivateCode(CardId.Taia))
+                {
+                    // Taia has paid its cost. A remaining copy can stop the token,
+                    // but a banished Blackout can still trigger separately.
+                    if (link.ActivateLocation != CardLocation.MonsterZone ||
+                        link.ActivateDescription != Util.GetStringId(CardId.Taia, 0) ||
+                        link.RelatedCard.Location != CardLocation.MonsterZone || !link.RelatedCard.IsFaceup()) return null;
+                    return Enemy.Graveyard.FirstOrDefault(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
+                        c.IsMonster() && c.OriginalCodeRule == link.ActivateOriginalCodeRule);
+                }
+
                 // Summit and Baxia both need the exact monster they targeted.
                 // Baxia can still destroy its other target.
-                var revive = links[0];
-                if (revive.ActivatePlayer != 1 || DefaultCheckWhetherCardIsNegated(revive.RelatedCard)) return null;
-                if (revive.IsActivateCode(CardId.SacredSummit))
+                if (link.IsActivateCode(CardId.SacredSummit))
                 {
-                    if (revive.ActivateLocation != CardLocation.SpellZone ||
-                        revive.ActivateDescription != Util.GetStringId(CardId.SacredSummit, 0) || revive.Targets.Count != 1) return null;
+                    if (link.ActivateLocation != CardLocation.SpellZone ||
+                        link.ActivateDescription != Util.GetStringId(CardId.SacredSummit, 0) || link.Targets.Count != 1) return null;
                 }
-                else if (!revive.IsActivateCode(CardId.Baxia) ||
-                    revive.ActivateLocation != CardLocation.MonsterZone || revive.ActivateDescription != Util.GetStringId(CardId.Baxia, 1) ||
-                    revive.Targets.Count != 2 || !revive.Targets.Any(c => c.Controller == 1 && c.IsOnField())) return null;
-                return revive.Targets.FirstOrDefault(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
+                else if (!link.IsActivateCode(CardId.Baxia) ||
+                    link.ActivateLocation != CardLocation.MonsterZone || link.ActivateDescription != Util.GetStringId(CardId.Baxia, 1) ||
+                    link.Targets.Count != 2 || !link.Targets.Any(c => c.Controller == 1 && c.IsOnField())) return null;
+                return link.Targets.FirstOrDefault(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
                     c.IsMonster() && Enemy.Graveyard.Contains(c));
             }
 
