@@ -533,7 +533,7 @@ internal static class GemKnightChecks
         }
     }
 
-    private static Fixture AfterAccusation(int opponent, bool noLight = false)
+    private static Fixture AfterAccusation(int opponent, bool noLight = false, bool banish = false)
     {
         // Turn four after Phantom returned Nepyrim and Lazuli, then Lady fell in battle.
         var f = new Fixture();
@@ -586,9 +586,15 @@ internal static class GemKnightChecks
         f.Link(held, C.Dispersion * 16, false);
         trap.SetId(78114463);
         trap.Position = (int)CardPosition.FaceUpAttack;
-        f.Enemy.LifePoints -= 1500;
+        f.Enemy.LifePoints -= banish ? 3000 : 1500;
         f.Link(trap, trap.Id * 16, true);
-        f.Pay(held, CardLocation.Grave);
+        f.Pay(held, banish ? CardLocation.Removed : CardLocation.Grave);
+        if (banish)
+        {
+            // Solemn's second option also banishes the other two copies from the Deck.
+            f.Add(C.Dispersion, CardLocation.Removed);
+            f.Add(C.Dispersion, CardLocation.Removed);
+        }
         f.AI.OnChainSolved(2);
         f.End(true, 1);
         f.Enemy.SpellZone[0] = null;
@@ -815,9 +821,9 @@ internal static class GemKnightChecks
         }
     }
 
-    private static Fixture MoonBeforePhantom(bool mudora, bool noLight)
+    private static Fixture MoonBeforePhantom(bool mudora, bool noLight, bool banish = false)
     {
-        var f = AfterAccusation(38331244, noLight);
+        var f = AfterAccusation(38331244, noLight, banish);
         if (mudora) f.Enemy.Graveyard.Add(Card(99937011, CardLocation.Grave, 1));
         var phantom = f.Bot.MonsterZone[6];
         var arm = f.Bot.MonsterZone[2];
@@ -865,10 +871,10 @@ internal static class GemKnightChecks
         f.End(false);
     }
 
-    private static Fixture ReachSequence(bool mudora, bool protect = false)
+    private static Fixture ReachSequence(bool mudora, bool protect = false, bool banish = false)
     {
-        var f = MoonBeforePhantom(mudora, protect);
-        MoonMaterials(f, protect, protect);
+        var f = MoonBeforePhantom(mudora, protect || banish, banish);
+        MoonMaterials(f, protect, protect || banish);
         var moon = f.Bot.MonsterZone[2];
         var fusion = f.Bot.Graveyard.Single(c => c.Id == C.Fusion);
         var follow = Activate(fusion, C.Fusion * 16 + 1);
@@ -1000,7 +1006,7 @@ internal static class GemKnightChecks
         f.Duel.CurrentChainInfo.Last().Targets.Add(f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsRequiem));
     }
 
-    private static void ResolveMudora(Fixture f)
+    private static void ResolveMudora(Fixture f, int enemyLife = 4850)
     {
         f.Duel.SolvingChainIndex = 2;
         var crimson = f.Bot.Graveyard.Single(c => c.Id == C.LacrimaTheCrimsonTears);
@@ -1012,15 +1018,15 @@ internal static class GemKnightChecks
         // CL1 resolves without a Fusion prompt. Engraver alone cannot make Lacrima.
         f.End(false, 1);
         Check(f.Bot.HasInGraveyard(C.FiendsmithEngraver) && f.Bot.HasInExtra(C.FiendsmithsLacrima) &&
-            f.Enemy.MonsterZone[0].Attack == 3000 && f.Bot.LifePoints == 5700 && f.Enemy.LifePoints == 4850,
+            f.Enemy.MonsterZone[0].Attack == 3000 && f.Bot.LifePoints == 5700 && f.Enemy.LifePoints == enemyLife,
             "Mudora returns Crimson and Requiem without refunding Phantom or weakening Akasuna");
     }
 
-    private static Fixture InterruptedSequence()
+    private static Fixture InterruptedSequence(bool banish = false)
     {
-        var f = ReachSequence(true);
+        var f = ReachSequence(true, banish: banish);
         ChainMudora(f);
-        ResolveMudora(f);
+        ResolveMudora(f, banish ? 3350 : 4850);
         return f;
     }
 
@@ -1088,14 +1094,17 @@ internal static class GemKnightChecks
 
     private static void SequenceGuards()
     {
-        foreach (string state in new[] { "5101 LP", "2800 ATK", "no Veiler", "no recycle", "no battle", "no offer", "next turn" })
+        foreach (string state in new[] { "5101 LP", "2800 ATK", "no recovery", "no recycle", "no battle", "no offer", "next turn" })
         {
             var f = InterruptedSequence();
             if (state == "5101 LP") f.Enemy.LifePoints = 5101;
             if (state == "2800 ATK") typeof(ClientCard).GetProperty("Attack").SetValue(f.Enemy.MonsterZone[0], 2800, null);
             var fusion = f.Bot.Graveyard.Single(c => c.Id == C.Fusion);
-            if (state == "no Veiler")
+            if (state == "no recovery")
+            {
                 foreach (var veiler in f.Bot.Hand.ToArray()) f.Pay(veiler, CardLocation.Grave);
+                f.Pay(fusion, CardLocation.Removed);
+            }
             if (state == "no recycle")
             {
                 f.Pay(f.Bot.Hand.First(), CardLocation.Grave);
@@ -1108,11 +1117,121 @@ internal static class GemKnightChecks
                 f.AI.OnNewTurn();
                 f.AI.OnNewPhase();
             }
-            var menu = Activate(fusion, C.Fusion * 16 + (fusion.Location == CardLocation.Grave ? 1 : 0));
+            var menu = state == "no recovery" ? new MainPhase() :
+                Activate(fusion, C.Fusion * 16 + (fusion.Location == CardLocation.Grave ? 1 : 0));
             menu.CanBattlePhase = state != "no battle";
             var offers = state == "no offer" ? new[] { C.Sprind, C.LittleKnight } : new[] { C.Shadow, C.Sprind, C.LittleKnight };
             Check(f.Select(menu, offers) == null && !f.AI.HaveSelectedCards(),
                 "Keep the Links and leave no queued materials after Sequence with " + state);
+        }
+    }
+
+    private static void ShadowWithoutLight()
+    {
+        foreach (string state in new[] { "Ash", "empty", "negated", "weakened", "disabled", "reset",
+            "Iron Wall", "second blocker", "5601 LP" })
+        {
+            var f = InterruptedSequence(true);
+            var ash = f.Bot.Hand.Single(c => c.Id == C.AshBlossomJoyousSpring);
+            var phantom = f.Bot.MonsterZone[6];
+            var zirconia = f.Bot.MonsterZone[1];
+            var sequence = f.Bot.MonsterZone[2];
+            var wall = f.Enemy.MonsterZone[0];
+            var fusion = f.Bot.Graveyard.Single(c => c.Id == C.Fusion);
+            var lady = f.Bot.Graveyard.Single(c => c.Id == C.Rose);
+            bool empty = state == "empty";
+            if (empty)
+            {
+                // In the third Impermanence variation one spare trap remains set instead of Ash in hand.
+                f.Pay(ash, CardLocation.Deck);
+                f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+            }
+            Check(f.Bot.Banished.Count(c => c.Id == C.Dispersion) == 3 && !f.Bot.HasInGraveyard(C.Hollow),
+                "The 3000 LP Accusation removed all copies of Dispersion and left no Hollowcore negate");
+            var menu = state == "Iron Wall" ? new MainPhase() : Activate(fusion, C.Fusion * 16 + 1);
+            menu.CanBattlePhase = true;
+            var offers = new[] { C.Sprind, C.LittleKnight, C.Shadow, C.MoonOfTheClosedHeaven };
+            if (state == "Iron Wall" || state == "second blocker" || state == "5601 LP")
+            {
+                if (state == "Iron Wall") f.Bot.SpellZone[0] = Card(30459350, CardLocation.SpellZone, 0);
+                if (state == "second blocker") f.Threat(46986414, 1);
+                if (state == "5601 LP") f.Enemy.LifePoints = 5601;
+                Check(f.Select(menu, offers) == null && !f.AI.HaveSelectedCards(),
+                    "Keep both Links when the direct attack or follow-up is unavailable, " + state);
+                continue;
+            }
+            if (empty) Array.Reverse(offers);
+            Check(f.Select(menu, offers) == f.Extra(C.Shadow), "Clear the blocker without a LIGHT in hand, " + state);
+            SmithMaterials(f, sequence, phantom);
+            var shadow = SmithBody(f, C.Shadow, 6);
+            var recover = Activate(fusion, C.Fusion * 16 + 1);
+            if (!empty)
+            {
+                Check(f.AI.OnSelectChain(new[] { shadow }, new[] { C.Shadow * 16 }, new[] { false }) == -1,
+                    "Hold Ash until Fusion can pay for destruction");
+                Fixture.Offer(recover, shadow, C.Shadow * 16);
+            }
+            recover.CanBattlePhase = true;
+            Check(f.Select(recover) == fusion &&
+                f.AI.OnSelectCard(new[] { lady, phantom }, 1, 1, HintMsg.Remove, false).Single() == phantom,
+                "Recover the offered Fusion with spent Phantom");
+            f.Pay(phantom, CardLocation.Removed);
+            f.Link(fusion, C.Fusion * 16 + 1, true);
+            if (state != "negated") f.Pay(fusion, CardLocation.Hand);
+            f.End(state == "negated");
+            if (state == "reset")
+            {
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+            }
+            if (state == "weakened") typeof(ClientCard).GetProperty("Attack").SetValue(shadow, 1500, null);
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(shadow, 1, null);
+            if (!empty && state != "Ash")
+            {
+                Check(!f.AI.OnSelectEffectYn(shadow, C.Shadow * 16) && f.Bot.Hand.Contains(ash) &&
+                    f.Bot.Banished.Contains(phantom) && !f.AI.HaveSelectedCards(),
+                    "Do not spend Ash or refund the recovery cost after " + state);
+                continue;
+            }
+            var pop = Activate(shadow, C.Shadow * 16);
+            pop.CanBattlePhase = true;
+            Check(empty ? f.Select(pop) == shadow :
+                f.AI.OnSelectChain(new[] { shadow }, new[] { C.Shadow * 16 }, new[] { false }) == 0,
+                "Use the recovered discard to remove Akasuna");
+            f.Link(shadow, C.Shadow * 16, false);
+            Check(f.AI.OnSelectCard(f.Bot.Hand.ToList(), 1, 1, HintMsg.Discard, false).Single() == fusion,
+                "Discard Fusion and preserve any remaining Ash");
+            f.Pay(fusion, CardLocation.Grave);
+            var options = new[] { C.Shadow * 16 + 3, C.Shadow * 16 + 2 };
+            if (empty) Array.Reverse(options);
+            Check(f.AI.OnSelectOption(options) == (empty ? 0 : 1), "Choose destruction even after the discard has left hand");
+            f.Duel.SolvingChainIndex = 1;
+            Check(f.AI.OnSelectCard(new[] { shadow, zirconia, wall }, 1, 1, HintMsg.Destroy, false).Single() == wall,
+                "Destroy the 3000 ATK monster and keep both attackers");
+            f.Enemy.MonsterZone[0] = null;
+            wall.Location = CardLocation.Grave;
+            f.Enemy.Graveyard.Add(wall);
+            f.AI.OnMove(wall, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+            f.End(false);
+            var battleMenu = f.Duel.MainPhase = Activate(fusion, C.Fusion * 16 + 1);
+            battleMenu.CanBattlePhase = battleMenu.CanEndPhase = true;
+            Check(f.AI.OnSelectIdleCmd(battleMenu).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                "Leave Lady in the graveyard and enter battle");
+            f.Duel.Phase = DuelPhase.BattleStep;
+            f.AI.OnNewPhase();
+            f.Bot.BattlingMonster = zirconia;
+            Check(!f.AI.OnSelectBattleReplay(), "Zirconia still cannot redirect to a direct attack");
+            f.Bot.BattlingMonster = null;
+            var battle = f.Duel.BattlePhase;
+            battle.CanMainPhaseTwo = true;
+            shadow.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 0;
+            battle.AttackableCards.Add(shadow);
+            var attack = f.AI.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0 &&
+                f.Enemy.LifePoints - shadow.Attack == 550 && (empty ? f.Bot.Hand.Count == 0 &&
+                f.Bot.SpellZone[3].IsFacedown() : f.Bot.Hand.Single() == ash),
+                "Only A Bao attacks directly on turn four, leaving 550 LP");
         }
     }
 
@@ -3420,7 +3539,7 @@ internal static class GemKnightChecks
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
             FiendsmithGuards, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,
-            ProtectSequence, ProtectSequenceGuards,
+            ProtectSequence, ProtectSequenceGuards, ShadowWithoutLight,
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,

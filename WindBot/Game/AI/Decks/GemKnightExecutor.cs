@@ -1824,37 +1824,58 @@ namespace WindBot.Game.AI.Decks
                 AI.SelectingEffectYn || _lifetime.IsCancellationRequested || _allNoDirect || _gemOnly ||
                 !_uses.Contains(Sequence * 16) || _uses.Contains(CardId.Shadow * 16) ||
                 Enemy.GetMonsterCount() != 1 || Enemy.Hand.Count != 0 || Enemy.GetSpellCount() != 0 ||
-                Enemy.LifePoints <= 0 || DrawTax(includeFuwalos: true) || !Hand(CardId.EffectVeiler) ||
+                Enemy.LifePoints <= 0 || DrawTax(includeFuwalos: true) ||
                 Bot.GetMonsterCount() != (linking ? 3 : 2) ||
                 Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || DefaultCheckWhetherCardIdIsNegated(CardId.Shadow))
                 return false;
             var rock = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Zirconia && _noDirect.Contains(c));
+            bool light = Hand(CardId.EffectVeiler);
             var sera = Bot.ExtraDeck.FirstOrDefault(c => c.Id == CardId.Seraphinite);
             var fusion = Bot.Hand.FirstOrDefault(c => c.Id == CardId.Fusion);
             Table t = ReadTable();
             if (rock == null || rock.CurrentCode != rock.Id || t.Wall <= rock.GetAttackPower() ||
-                sera == null || sera.Data == null || t.FreeSpells == 0 || t.Redirect ||
+                light && (sera == null || sera.Data == null || t.FreeSpells == 0) || t.Redirect ||
                 DefaultCheckWhetherCardIdIsNegated(CardId.Fusion)) return false;
             bool recover = !t.NoBanish && !Bot.HasInSpellZone(CardId.Necrovalley, true, true) &&
                 !Enemy.HasInMonstersZone(CardId.ChaosHunter, true, false, true);
-            if (Bot.Hand.Count(c => c.Id != CardId.Fusion) < 2 && (!recover || t.RedirectSpells)) return false;
+            if (light && Bot.Hand.Count(c => c.Id != CardId.Fusion) < 2 && (!recover || t.RedirectSpells)) return false;
             if (linking)
             {
                 if (!Field(Sequence) || !Field(CardId.Phantom) || Card.Data == null ||
-                    t.Zone(true, false, Sequence, CardId.Phantom) < 0 || Card.Data.Attack + sera.Data.Attack < t.EnemyLife)
+                    t.Zone(true, false, Sequence, CardId.Phantom) < 0)
                     return false;
                 if (fusion == null && recover)
                     fusion = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Fusion && Duel.MainPhase.ActivableCards.Contains(c));
+                if (!light) return fusion != null && ShadowPressure(Card.Data.Attack, rock);
+                if (Card.Data.Attack + sera.Data.Attack < t.EnemyLife) return false;
             }
-            else if (!Grave(Sequence) || !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Shadow && !c.IsDisabled() &&
+            else if (!light || !Grave(Sequence) || !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Shadow && !c.IsDisabled() &&
                 c.IsAttack() && !c.Attacked && c.GetAttackPower() + sera.Data.Attack >= t.EnemyLife)) return false;
             return fusion != null && !DefaultCheckWhetherSpellActivateWillBeNegated(fusion);
         }
 
-        private bool ShadowClear()
+        // Without Veiler, spend the recovered Fusion itself. Only Shadow
+        // can attack directly now. Leave either body in range for follow-up.
+        private bool ShadowPressure(int attack, ClientCard rock)
         {
-            return _uses.Contains(Sequence * 16) && Grave(Sequence) && Field(CardId.Shadow) &&
-                Field(CardId.Seraphinite) && BattleWall() > 0 && ShadowLethal(true);
+            return rock != null && rock.IsAttack() && !rock.Attacked && attack > 0 &&
+                Enemy.LifePoints <= attack + Math.Min(attack, rock.GetAttackPower());
+        }
+
+        private bool ShadowClear(bool choosing = false)
+        {
+            if (!_uses.Contains(Sequence * 16) || !Grave(Sequence) || !Field(CardId.Shadow)) return false;
+            if (Field(CardId.Seraphinite)) return BattleWall() > 0 && ShadowLethal(true);
+            // The option prompt follows the discard, so Fusion has already left the hand.
+            if (!choosing && !Hand(CardId.Fusion) || Hand(CardId.EffectVeiler) ||
+                Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || _allNoDirect ||
+                Enemy.GetMonsterCount() != 1 || Enemy.Hand.Count != 0 || Enemy.GetSpellCount() != 0 ||
+                Enemy.LifePoints <= 0 || Bot.GetMonsterCount() != 2) return false;
+            var rock = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Zirconia && _noDirect.Contains(c));
+            var shadow = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Shadow && c.IsAttack() &&
+                !c.Attacked && DirectAllowed(c) && !DefaultCheckWhetherCardIsNegated(c));
+            return shadow != null && ShadowPressure(shadow.GetAttackPower(), rock) && BattleWall() > rock.GetAttackPower();
         }
 
         private bool ShadowRevival()
@@ -2244,7 +2265,7 @@ namespace WindBot.Game.AI.Decks
         {
             int destroy = options.IndexOf(Util.GetStringId(CardId.Shadow, 2));
             int revive = options.IndexOf(Util.GetStringId(CardId.Shadow, 3));
-            if (destroy >= 0 && ShadowClear()) return destroy;
+            if (destroy >= 0 && ShadowClear(true)) return destroy;
             if (revive >= 0 && (destroy < 0 || ShadowRevival() && (Duel.Player == 0 ||
                 Field(CardId.Masquerena) && Grave(Sequence) && Bot.HasInExtra(CardId.LittleKnight)))) return revive;
             if (destroy >= 0) return destroy;
