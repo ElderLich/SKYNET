@@ -1359,7 +1359,14 @@ namespace WindBot.Game.AI.Decks
                         return Grave(CardId.Robber) ? Prefer(cards, min, max, CardId.Box, CardId.Dark, CardId.Robber)
                             : Prefer(cards, min, max, CardId.Robber, CardId.Box, CardId.Dark);
                     }
-                    if (hint == HintMsg.Faceup) return Threat(cards, min, max);
+                    if (hint == HintMsg.Faceup)
+                    {
+                        // Rocket can lose ATK even though it resists destruction.
+                        var reducible = cards.Where(c => c != null && c.Controller == 1
+                            && c.Location == CardLocation.MonsterZone && c.IsFaceup() && c.Attack > 0
+                            && (c.IsDisabled() || !c.IsCode(CardId.Exceed))).ToList();
+                        return Threat(reducible, min, max) ?? Threat(cards, min, max);
+                    }
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Fisherman, CardId.Panther, CardId.Rocket);
                     break;
                 case CardId.Fisherman:

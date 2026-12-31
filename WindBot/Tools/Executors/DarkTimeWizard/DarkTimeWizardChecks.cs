@@ -368,6 +368,71 @@ internal sealed class DarkTimeWizardChecks
         Check(!_ai.OnSelectEffectYn(dark, Dark * 16), "spent flip does not cause a second response");
     }
 
+    private enum RocketReduction { FiveMonsters, Reordered, BelowRobber, Ordinary, DisabledExceed, OnlyExceed }
+
+    private void RocketReductionTarget(RocketReduction line)
+    {
+        bool full = line == RocketReduction.FiveMonsters || line == RocketReduction.Reordered;
+        bool ordinary = line == RocketReduction.Ordinary;
+        bool nested = line == RocketReduction.BelowRobber;
+        // one37 #114 and aimY37 #133-134. Queen has the highest affected ATK.
+        if (full || ordinary)
+        {
+            _duel.Turn = 4;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        var offers = new List<ClientCard>();
+        if (full)
+        {
+            offers.Add(Place(Knight, CardLocation.MonsterZone, 0, 1));
+            offers.Add(Place(Fisherman, CardLocation.MonsterZone, 1, 1));
+        }
+        else if (line != RocketReduction.OnlyExceed) offers.Add(Place(Rocket, CardLocation.MonsterZone, 1, 1));
+        var center = Place(ordinary ? Queen : 17242023, CardLocation.MonsterZone, 2, 1);
+        if (line == RocketReduction.DisabledExceed) Set(center, "Disabled", 1);
+        offers.Add(center);
+        if (full)
+        {
+            offers.Add(Place(Queen, CardLocation.MonsterZone, 3, 1));
+            offers.Add(Place(Rocket, CardLocation.MonsterZone, 4, 1));
+        }
+        if (ordinary) offers.Add(Place(Fisherman, CardLocation.MonsterZone, 3, 1));
+        if (line == RocketReduction.Reordered) offers.Reverse();
+
+        var rocket = Place(Rocket, CardLocation.Hand, full ? 0 : 1);
+        Chain(rocket, Rocket * 16);
+        // Model the paid Deck send. The selection under test comes after the hand summon.
+        if (nested)
+        {
+            // fonly39 #54. Graverobber at link 2 has finished setting Dark.
+            var robber = Place(Robber, CardLocation.Grave, 1);
+            var dark = Place(Dark, CardLocation.Grave, 2);
+            Chain(robber, Robber * 16 + 1);
+            Bot.Graveyard.Remove(robber);
+            robber.Location = CardLocation.Removed;
+            Bot.Banished.Add(robber);
+            _duel.SolvingChainIndex = 2;
+            Bot.Graveyard.Remove(dark);
+            dark.Location = CardLocation.SpellZone;
+            dark.Position = (int)CardPosition.FaceDown;
+            Bot.SpellZone[2] = dark;
+            _ai.OnChainSolved(2);
+        }
+        else Place(ordinary ? Dice : Magic, CardLocation.Grave);
+
+        _duel.SolvingChainIndex = 1;
+        Bot.Hand.Remove(rocket);
+        rocket.Location = CardLocation.MonsterZone;
+        rocket.Sequence = nested ? 0 : ordinary ? 2 : 1;
+        Bot.MonsterZone[rocket.Sequence] = rocket;
+        Check(_ai.OnSelectYesNo(Rocket * 16 + 3), "accept Rocket's reduction after its summon on " + line);
+        var target = Pick(HintMsg.Faceup, offers.ToArray());
+        var expected = full ? Enemy.MonsterZone[3] : nested ? Enemy.MonsterZone[1] : center;
+        Check(target == expected && offers.Contains(target) && !_ai.HaveSelectedCards(),
+            "choose the offered ATK reduction on " + line);
+    }
+
     private void FollowUp()
     {
         var knight = Place(Knight, CardLocation.MonsterZone);
@@ -5277,6 +5342,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().BattleFishermanTarget(true, true);
         foreach (FishermanBoard line in Enum.GetValues(typeof(FishermanBoard)))
             new DarkTimeWizardChecks().FishermanTargetControl(line);
+        foreach (RocketReduction line in Enum.GetValues(typeof(RocketReduction)))
+            new DarkTimeWizardChecks().RocketReductionTarget(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
