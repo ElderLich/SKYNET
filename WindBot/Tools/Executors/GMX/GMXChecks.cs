@@ -3675,6 +3675,79 @@ internal static class GMXChecks
             "Partner revives " + expected.Name + " with the available Report materials, window " + window);
     }
 
+    private enum EmptyHandFusion
+    {
+        Live, Reverse, Equal, Stronger, Defense, Lethal, OneShort, LowLife, NoHit, NoVelox,
+        NoDroll, Hand, Backrow, ExtraBody, TwoOpponents, NoBattle, Later, Evolved789
+    }
+
+    private static void DaneenAfterReincarnation(EmptyHandFusion window)
+    {
+        var f = new Fixture(window == EmptyHandFusion.Later ? 4 : 2);
+        f.Duel.MainPhase = new MainPhase { CanBattlePhase = window != EmptyHandFusion.NoBattle };
+        var selande = f.Add(C.Selande, L.Hand);
+        f.Normal(selande, 2);
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 1);
+        if (window == EmptyHandFusion.Evolved789)
+        {
+            // Ring removed Selande, but the hand and Squad route survived.
+            f.Move(selande, L.Grave);
+            f.ChangeRace(f.Add(C.Squad));
+            f.Add(C.Applied, L.Hand);
+            f.Add(C.Partner, L.Hand);
+            f.Add(C.Raptor, L.Hand);
+            f.Resolve(daneen, 1);
+            Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Allos), f.Extra(C.Velox), f.Extra(C.Evolved)) ==
+                f.Extra(C.Evolved), "Keep Evolved for the Report search after Ring");
+            return;
+        }
+
+        // Case 769. Reincarnation removes the hand after Droll resolves.
+        f.Bot.LifePoints = window == EmptyHandFusion.LowLife ? 2000 : 7200;
+        f.Add(C.InfiniteImpermanence, L.Grave);
+        f.Enemy(5, 35371948, L.SpellZone);
+        bool threshold = window == EmptyHandFusion.Lethal || window == EmptyHandFusion.OneShort;
+        var blocker = f.Enemy(1, threshold ? 69247929 : 35199656);
+        if (window == EmptyHandFusion.Equal) f.Observe(blocker, attack: 2700);
+        if (window == EmptyHandFusion.Stronger) f.Observe(blocker, attack: 2800);
+        if (window == EmptyHandFusion.Defense) blocker.Position = (int)CardPosition.FaceUpDefence;
+        if (window == EmptyHandFusion.TwoOpponents) f.Enemy(0, 61283655);
+        if (threshold)
+        {
+            f.Observe(blocker, attack: 1600);
+            f.Duel.Fields[1].LifePoints = window == EmptyHandFusion.Lethal ? 1800 : 1801;
+        }
+        if (window != EmptyHandFusion.NoDroll)
+        {
+            var trap = f.Enemy(0, 21076084, L.SpellZone);
+            f.Link(trap);
+            var bird = f.Enemy(0, 94145021, L.Hand);
+            f.Resolve(bird);
+            f.Move(bird, L.Grave);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            foreach (int id in new[] { C.Selande, C.Squad, C.Partner, C.Chairman, C.Raptor })
+                f.Move(f.Add(id, L.Hand), L.Removed);
+            f.End();
+            f.Move(trap, L.Grave);
+        }
+        if (window == EmptyHandFusion.Hand) f.Add(C.AshBlossomJoyousSpring, L.Hand);
+        if (window == EmptyHandFusion.Backrow)
+            f.Add(C.InfiniteImpermanence, L.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (window == EmptyHandFusion.ExtraBody) f.Add(C.Partner);
+        if (window == EmptyHandFusion.NoHit)
+            foreach (int id in new[] { C.Selande, C.Squad, C.Partner, C.Chairman, C.Daneen, C.Misc, C.Raptor })
+                for (int n = f.Bot.GetCardCountInDeck(id); n > 0; n--) f.Add(id, L.Grave);
+        f.Resolve(daneen, 1);
+        var offered = f.Bot.ExtraDeck.Where(c => c.IsCode(C.Allos) ||
+            window != EmptyHandFusion.NoVelox && c.IsCode(C.Velox)).OrderBy(c => c.IsCode(C.Velox)).ToArray();
+        if (window == EmptyHandFusion.Reverse) Array.Reverse(offered);
+        bool interrupt = window == EmptyHandFusion.Live || window == EmptyHandFusion.Reverse ||
+            window == EmptyHandFusion.OneShort;
+        Check(f.Pick(HintMsg.SpSummon, offered).IsCode(interrupt ? C.Velox : C.Allos),
+            "Choose a Fusion for battle and the next turn after losing the hand, window " + window);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -3786,6 +3859,8 @@ internal static class GMXChecks
             WolfBeforeDolkka(window);
         foreach (PartnerRevival window in Enum.GetValues(typeof(PartnerRevival)))
             PartnerAfterClear(window);
+        foreach (EmptyHandFusion window in Enum.GetValues(typeof(EmptyHandFusion)))
+            DaneenAfterReincarnation(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

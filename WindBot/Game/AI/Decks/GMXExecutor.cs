@@ -1260,6 +1260,31 @@ namespace WindBot.Game.AI.Decks
             return (race & (int)CardRace.Dinosaur) != 0;
         }
 
+        private bool HasVeloxHit()
+        {
+            return Bot.HasInDeck(CardId.Daneen, CardId.Misc, CardId.Raptor, CardId.Selande,
+                CardId.Squad, CardId.Partner, CardId.Chairman);
+        }
+
+        private bool VeloxAfterHandLoss(IList<ClientCard> offered)
+        {
+            if (Duel.Player != 0 || Duel.Turn != 2 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || !resolvedEffectIdList.Contains(_CardId.LockBird) ||
+                Bot.Hand.Count != 0 || Bot.GetSpellCount() != 0 || Bot.GetMonsterCount() != 2 ||
+                !Field(CardId.Selande) || !Field(CardId.Daneen) || Enemy.GetMonsterCount() != 1 ||
+                offered.Any(c => c.IsCode(CardId.Evolved)) || Bot.LifePoints <= 2000 ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Velox) || !HasVeloxHit()) return false;
+            var velox = offered.FirstOrDefault(c => c.IsCode(CardId.Velox));
+            var allos = offered.FirstOrDefault(c => c.IsCode(CardId.Allos));
+            var blocker = Enemy.GetFaceupMonsters().FirstOrDefault();
+            // VELOX must win the battle on its own and leave us a response
+            // next turn. Keep a possible lethal ALLOS attack with Daneen's boost.
+            return velox?.Data != null && allos?.Data != null && blocker != null && blocker.IsAttack() &&
+                blocker.Attack >= 0 && blocker.Attack < velox.Data.Attack &&
+                !blocker.IsMonsterInvincible() && !blocker.IsMonsterDangerous() &&
+                Enemy.LifePoints > allos.Data.Attack + 400 - blocker.Attack;
+        }
+
         private IList<ClientCard> SelectFusion(int source, IList<ClientCard> cards)
         {
             var offered = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Extra).ToList();
@@ -1270,6 +1295,7 @@ namespace WindBot.Game.AI.Decks
             int primary = CardId.Allos;
             if (sweep) primary = CardId.Comprex;
             else if (interruption) primary = CardId.Velox;
+            else if (source == CardId.Daneen && VeloxAfterHandLoss(offered)) primary = CardId.Velox;
             else if (source == CardId.Daneen && DrollRecovery() && !CanLinkWithApplied())
             {
                 // No Evolved search. A milled Misc supplies the third body
@@ -1278,8 +1304,7 @@ namespace WindBot.Game.AI.Decks
                 // Applied may already have supplied ALLOS. A second copy
                 // shares its battle effect, while VELOX can interrupt next turn.
                 bool second = appliedActivated && Bot.HasInMonstersZone(CardId.Allos, faceUp: true) &&
-                    !DefaultCheckWhetherCardIdIsNegated(CardId.Velox) &&
-                    Bot.HasInDeck(CardId.Daneen, CardId.Misc, CardId.Raptor, CardId.Selande, CardId.Squad, CardId.Partner, CardId.Chairman);
+                    !DefaultCheckWhetherCardIdIsNegated(CardId.Velox) && HasVeloxHit();
                 primary = velox && (second || CanRecruitWithMisc() || !offered.Any(c => c.IsCode(CardId.Allos)))
                     ? CardId.Velox : CardId.Allos;
             }
