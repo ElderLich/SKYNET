@@ -80,6 +80,9 @@ namespace WindBot.Game.AI.Decks
             public const int Terraforming = 73628505; // Terraforming
             public const int AltergeistProtocol = 27541563; // Altergeist Protocol
             public const int Hexstia = 1508649; // Altergeist Hexstia
+            public const int Kycoo = 88240808; // Kycoo the Ghost Destroyer
+            public const int VanitysEmptiness = 5851097; // Vanity's Emptiness
+            public const int SoulDrain = 73599290; // Soul Drain
             public const int GravityBind = 85742772; // Gravity Bind
             public const int MaskOfTheAccursed = 56948373; // Mask of the Accursed
             public const int Waboku = 12607053; // Waboku
@@ -1683,6 +1686,35 @@ namespace WindBot.Game.AI.Decks
             return new[] { CardId.L, CardId.A }.Any(id => HasHand(id) || Bot.HasInDeck(id)
                 || !GraveLocked() && Bot.Graveyard.Any(c => c.Id == id)) ? judgment : sentence;
         }
+        private void KeepNecrofearForDefense(IList<ClientCard> cards, List<ClientCard> pair)
+        {
+            // Rhino and a duplicate Guide can supply two of the three Fiends
+            // now. Keep the Normal Summon and check Rhino's actual mill later.
+            int index = pair.FindIndex(c => c.Id == CardId.Necrofear);
+            if (pair.Count != 2 || index < 0 || pair[1 - index].Id != CardId.Rhino
+                || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || _normalUsed || HasBoard
+                || Bot.GetMonsterCount() != 0 || !MonsterRoom || GraveFiends != 0
+                || Bot.GetSpells().Any(c => c.Id == CardId.Shield)
+                || cards.Count != Bot.Hand.Count || cards.Any(c => !Bot.Hand.Contains(c))
+                || cards.Count(c => c.Id == CardId.TourGuide) < 2
+                || cards.Any(c => !pair.Contains(c) && c.Id != CardId.TourGuide && c.Id != CardId.Judgment && !IsLetter(c))) return;
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Charity)
+                || Duel.IsCurrentSolvingChainNegated() || Used(CardId.Rhino, 0)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Rhino) || !Bot.HasInDeck(CardId.Malice)
+                || GraveLocked() || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                || resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.Kycoo && !c.IsDisabled())
+                || Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled()
+                    && (c.Id == _CardId.ImperialIronWall || c.Id == CardId.SoulDrain
+                    || c.Id == CardId.VanitysEmptiness && c.Controller == 1))) return;
+            var threats = Enemy.GetFaceupMonsters().Where(c => c.Id != 0 && c.IsAttack() && c.Attack > 0).ToList();
+            if (threats.Count == 1
+                && LethalDirectAttack(threats[0]) && pair[index].Data != null
+                && threats[0].Attack - pair[index].Data.Attack < Bot.LifePoints)
+                pair[index] = cards.First(c => c.Id == CardId.TourGuide);
+        }
         private IList<ClientCard> SelectDiscards(IList<ClientCard> cards, int min, int max, bool cancelable)
         {
             int count = Math.Max(1, min);
@@ -1707,6 +1739,7 @@ namespace WindBot.Game.AI.Decks
             {
                 KeepMasteryForBoard(cards, best);
                 if (max == 2) KeepMasteryForKa(cards, best);
+                if (min == 2 && max == 2 && !cancelable) KeepNecrofearForDefense(cards, best);
             }
             if (best != null && count == 1 && best[0].Id == CardId.Malice && PromptSource() == CardId.Muckraker)
                 best[0] = MuckrakerDiscard(cards, best[0]);

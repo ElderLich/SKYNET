@@ -7843,6 +7843,127 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void CharitySpareGuide(bool standard)
+    {
+        Run("Charity preserves original Necrofear and a Normal Summon under lethal attack", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            foreach (string state in new[] { "live", "clear", "two Guides", "disabled Wall", "disabled Macro",
+                "one Guide", "nonlethal", "Vanity", "Kycoo", "second Kycoo", "too large", "set Shield", "second attacker", "defense", "our monster", "Called Rhino", "Lancea", "Wall",
+                "Macro", "Fissure", "Necrovalley", "Soul Drain" })
+            {
+                var f = CharityField();
+                f.Duel.Turn = 4;
+                f.Bot.LifePoints = state == "nonlethal" ? 3001 : 3000;
+                f.Duel.Fields[1].LifePoints = 5500;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                var golem = f.Add(state == "Kycoo" ? 88240808 : 83104731, CardLocation.MonsterZone, 1, 2);
+                if (state == "Kycoo") f.Bot.LifePoints = 1800;
+                if (state == "second Kycoo")
+                    f.Add(88240808, CardLocation.MonsterZone, 1, 0).Position = (int)CardPosition.FaceUpDefence;
+                if (state == "Vanity") f.Add(5851097, CardLocation.SpellZone, 1, 3);
+                if (state == "too large") f.Bot.LifePoints = 800;
+                if (state == "second attacker") f.Add(Warwolf, CardLocation.MonsterZone, 1, 1);
+                if (state == "defense") golem.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "our monster") f.Add(Doomdog, CardLocation.MonsterZone);
+                if (!state.EndsWith("Kycoo")) f.Add(state == "Necrovalley" ? 47355498 : 68462976, CardLocation.SpellZone, 1, 5);
+                var set = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+                if (state != "clear") f.Duel.Fields[1].SpellZone[1] = set;
+                if (state.Contains("Wall") || state.Contains("Macro") || state == "Fissure" || state == "Soul Drain")
+                {
+                    int id = state.Contains("Wall") ? 30459350 : state.Contains("Macro") ? 30241314
+                        : state == "Fissure" ? 81674782 : 73599290;
+                    var floodgate = f.Add(id, CardLocation.SpellZone, 1, 3);
+                    if (state.StartsWith("disabled ")) Set(floodgate, "Disabled", 1);
+                }
+                if (state == "Lancea")
+                {
+                    var lancea = f.Add(34267821, CardLocation.Hand, 1);
+                    f.Announce(lancea, 1);
+                    f.Move(lancea, CardLocation.Grave);
+                    f.EndChain();
+                }
+                if (state == "Called Rhino")
+                {
+                    var spent = f.Add(Rhino, CardLocation.Grave);
+                    var called = f.Add(Called, CardLocation.SpellZone, 1, 3);
+                    f.Chain(called, 0);
+                    f.Target(spent);
+                    f.EndChain(resolve: link => f.Move(spent, CardLocation.Removed));
+                    f.Move(called, CardLocation.Grave);
+                }
+                if (!standard) f.Add(Ka, CardLocation.Removed);
+                if (state == "set Shield")
+                    f.Add(Shield, CardLocation.SpellZone, 0, 0).Position = (int)CardPosition.FaceDownDefence;
+                else f.Add(Shield, CardLocation.Grave);
+                var charity = f.Add(Charity, CardLocation.SpellZone, 0, 2);
+                var original = f.Add(Necrofear, CardLocation.Hand);
+                f.Add(Tour, CardLocation.Hand);
+                f.Add(Judgment, CardLocation.Hand);
+                var rhino = f.Add(Rhino, CardLocation.Hand);
+                f.Add(state == "one Guide" ? LetterA : Tour, CardLocation.Hand);
+                f.Add(state == "one Guide" || state == "two Guides" ? LetterN : Tour, CardLocation.Hand);
+                f.Add(LetterI, CardLocation.Hand);
+                f.Chain(charity, 0, true);
+                var offers = f.Bot.Hand.ToArray();
+                if (reverse) Array.Reverse(offers);
+                var pair = f.Select(HintMsg.Discard, 2, 2, offers);
+                bool preserve = state == "live" || state == "clear" || state == "two Guides" || state.StartsWith("disabled ");
+                Require(pair.Contains(rhino) && (preserve ? pair.Count(c => c.Id == Tour) == 1 : pair.Contains(original))
+                    && f.Queued == 0, "Incorrect Charity pair with " + state);
+                if (state != "live") continue;
+                foreach (var card in pair) f.Move(card, CardLocation.Grave);
+                f.EndChain();
+                f.Move(charity, CardLocation.Grave);
+                Require(f.Bot.Graveyard.Count(c => c.IsMonster()) == 2 && f.Bot.Hand.Count(c => c.Id == Tour) == 2
+                    && f.Bot.Hand.Contains(original), "Counted a banished card or spent the last Guide");
+                Require(f.Activate(rhino, 0), "Missed Rhino's offered trigger");
+                var malice = Card(Malice, CardLocation.Deck);
+                var mill = new List<ClientCard> { malice, Card(Doomdog, CardLocation.Deck), Card(Banishment, CardLocation.Deck),
+                    Card(Ruler, CardLocation.Deck), Card(Ruler, CardLocation.Deck), Card(Zorc, CardLocation.Deck),
+                    Card(Zorc, CardLocation.Deck), Card(Curse, CardLocation.Deck) };
+                if (!standard) mill.Insert(3, Card(Ka, CardLocation.Deck));
+                if (reverse) mill.Reverse();
+                f.EndChain(resolve: link => Is(f.Select(HintMsg.ToGrave, mill.ToArray()), malice, "Lost Rhino's actual Fiend mill"));
+                f.Move(malice, CardLocation.Grave);
+                var main = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+                foreach (var guide in f.Bot.Hand.Where(c => c.Id == Tour))
+                {
+                    guide.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = main.SummonableCards.Count;
+                    main.SummonableCards.Add(guide);
+                }
+                main.SpecialSummonableCards.Add(original);
+                f.Duel.MainPhase = main;
+                var normal = f.AI.OnSelectIdleCmd(main);
+                Require(normal.Action == MainPhaseAction.MainAction.Summon, "Spent the three Fiends before the normal Guide");
+                var tour = main.SummonableCards[normal.Index];
+                f.Move(tour, CardLocation.MonsterZone);
+                Require(f.Activate(tour, 0), "Missed Tour Guide");
+                // The opposing card becomes public only upon activation in response to Guide.
+                set.Position = (int)CardPosition.FaceUpAttack;
+                set.SetId(34717238);
+                f.AppendChain(set, 0);
+                f.EndChain(resolve: link =>
+                {
+                    if (link != 2) return;
+                    f.Duel.NegatedChainIndexList.Add(1);
+                    f.Move(tour, CardLocation.Grave);
+                });
+                f.Move(set, CardLocation.Grave);
+                var next = MuckrakerMenu(f, reverse, new[] { original });
+                Require(next.Action == MainPhaseAction.MainAction.SpSummon
+                    && f.Duel.MainPhase.SpecialSummonableCards[next.Index] == original, "Lost the offered recovery summon");
+                var costs = f.Bot.Graveyard.Where(c => c.IsMonster()).ToArray();
+                if (reverse) Array.Reverse(costs);
+                var paid = f.AI.OnSelectCard(costs, 3, 3, HintMsg.Remove, true);
+                Require(costs.Length == 4 && paid != null && paid.Count == 3 && paid.Distinct().Count() == 3
+                    && paid.All(costs.Contains) && paid.Contains(rhino) && paid.Count(c => c.Id == Tour) == 2
+                    && f.Queued == 0, "Necrofear lost the exact legal three or spent Malice");
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -7919,6 +8040,7 @@ internal static class DestinyBoardChecks
             NecrofearPair();
             NecrofearPairLock();
         }
+        CharitySpareGuide(standard);
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },
