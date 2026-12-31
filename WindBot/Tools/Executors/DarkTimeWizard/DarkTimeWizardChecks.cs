@@ -4330,6 +4330,181 @@ internal sealed class DarkTimeWizardChecks
     }
 
 
+    private enum StopDiceLine
+    {
+        Native, Reversed, LaterDraw, LowLife, Single, PriorGrave, MissingLast, Hand,
+        NoPain, Unknown, DisabledPain, Defence, DisabledPhantom, Ordinary, OtherMonster,
+        MissingPanther, ExtraSpell, IronWall, Shifter, NegatedShifter, InChain,
+        OwnDraw, Standby, Main, WizardChain
+    }
+
+    private static void CheckStopDice()
+    {
+        foreach (StopDiceLine line in Enum.GetValues(typeof(StopDiceLine)))
+            new DarkTimeWizardChecks().StopDiceBeforeSummon(line);
+    }
+
+    private void StopDiceForcedAttack(ClientCard panther, ClientCard phantom, bool low)
+    {
+        // stopP46 #12-40. Ash stopped the summon but did not refund Panther's tribute.
+        Bot.LifePoints = low ? 2200 : 8000;
+        var first = Place(Dice, CardLocation.Hand);
+        var left = Place(Magic, CardLocation.Hand, 1);
+        var right = Place(Magic, CardLocation.Hand, 2);
+        var fish = Place(Fisherman, CardLocation.Hand, 3);
+        var second = Place(Dice, CardLocation.Hand, 4);
+        NormalSummon(panther);
+        OpeningMenu().CanBattlePhase = true;
+        Check(_ai.OnSelectChain(new[] { first, left, right, second, panther },
+            new[] { Dice * 16, Magic * 16, Magic * 16, Dice * 16, Panther * 16 }, new bool[5], 64) == 4,
+            "start with Panther before boosting into Nightmare Pain");
+        Chain(panther, Panther * 16);
+        Check(Pick(HintMsg.Release, fish) == fish, "release the only offered Fisherman before Ash");
+        Bot.Hand.Remove(fish);
+        fish.Location = CardLocation.Grave;
+        fish.Sequence = 0;
+        Bot.Graveyard.Add(fish);
+        second.Sequence = 3;
+        _ai.OnMove(fish, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+        Check(_ai.OnSelectOption(new[] { Panther * 16 + 2, Panther * 16 + 3 }) == 0,
+            "choose Panther's summon mode before the response");
+        Chain(Card(14558127, CardLocation.Hand, 1), 14558127 * 16);
+        Check(_ai.OnSelectChain(new[] { first, second }, new[] { Dice * 16, Dice * 16 }, new bool[2], 0) == -1,
+            "never increase the mandatory reflected damage while Ash is pending");
+        End();
+        foreach (int slot in new[] { 2, 1, 3, 0 })
+        {
+            for (int i = 0; i < Bot.Hand.Count; i++) Bot.Hand[i].Sequence = i;
+            var menu = OpeningMenu(Bot.Hand.Where(c => c.IsCode(Dice)).ToArray());
+            menu.CanBattlePhase = true;
+            menu.CanEndPhase = false;
+            var action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell
+                && menu.SpellSetableCards[action.Index].IsCode(slot == 2 || slot == 1 ? Magic : Dice),
+                "preserve the two Last sets then both Dice before mandatory battle in slot " + slot);
+            var set = menu.SpellSetableCards[action.Index];
+            Bot.Hand.Remove(set);
+            set.Location = CardLocation.SpellZone;
+            set.Sequence = slot;
+            set.Position = (int)CardPosition.FaceDown;
+            Bot.SpellZone[slot] = set;
+        }
+        var only = OpeningMenu();
+        only.CanBattlePhase = true;
+        only.CanEndPhase = false;
+        Check(_ai.OnSelectIdleCmd(only).Action == MainPhaseAction.MainAction.ToBattlePhase,
+            "enter the mandatory battle without boosting Panther");
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = _duel.BattlePhase = new BattlePhase();
+        battle.AttackableCards.Add(panther);
+        var attack = _ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0
+            && Pick(HintMsg.AttackTarget, phantom) == phantom && panther.Attack == 2000,
+            "attack the only legal Phantom with the original 2000 ATK");
+        // Use the observed loss for the next board. At 2200 even the minimum +400 was fatal.
+        Bot.LifePoints -= panther.Attack;
+        _duel.Phase = DuelPhase.Main2;
+        _ai.OnNewPhase();
+        Check(_ai.OnSelectIdleCmd(OpeningMenu()).Action == MainPhaseAction.MainAction.ToEndPhase
+            && Bot.LifePoints == (low ? 200 : 6000), "keep the unboosted post-battle LP");
+    }
+
+    private void StopDiceBeforeSummon(StopDiceLine line)
+    {
+        // stopP46 #41 and s5Dice1 #41. Neither the next summon nor any hidden hand is known.
+        var panther = Place(line == StopDiceLine.MissingPanther ? Rocket : Panther, CardLocation.MonsterZone, 2);
+        var phantom = Place(line == StopDiceLine.Ordinary ? Rocket : 80453041, CardLocation.MonsterZone, 2, 1);
+        if (line == StopDiceLine.Defence) phantom.Position = (int)CardPosition.FaceUpDefence;
+        if (line == StopDiceLine.DisabledPhantom) Set(phantom, "Disabled", 1);
+        if (line == StopDiceLine.OtherMonster) Place(BlueEyes, CardLocation.MonsterZone, 3, 1);
+        if (line != StopDiceLine.NoPain)
+        {
+            var pain = Place(line == StopDiceLine.Unknown ? 0 : 65261141, CardLocation.SpellZone, 2, 1);
+            pain.Position = (int)(line == StopDiceLine.Unknown ? CardPosition.FaceDown : CardPosition.FaceUp);
+            if (line == StopDiceLine.DisabledPain) Set(pain, "Disabled", 1);
+        }
+        if (line == StopDiceLine.ExtraSpell) Place(0, CardLocation.SpellZone, 0, 1);
+        if (line == StopDiceLine.IronWall) Place(30459350, CardLocation.SpellZone, 0, 1);
+        if (line == StopDiceLine.Native || line == StopDiceLine.LowLife)
+            StopDiceForcedAttack(panther, phantom, line == StopDiceLine.LowLife);
+        else
+        {
+            Bot.LifePoints = 6000;
+            Place(Fisherman, CardLocation.Grave);
+            Covered(Dice, 0);
+            Covered(Magic, 1);
+            if (line != StopDiceLine.MissingLast) Covered(Magic, 2);
+            // There are only two Dice in stock. The previous GY copy replaces a set copy.
+            if (line == StopDiceLine.PriorGrave) Place(Dice, CardLocation.Grave, 1);
+            else if (line != StopDiceLine.Single) Covered(Dice, 3);
+            if (line == StopDiceLine.Hand) Place(14558127, CardLocation.Hand);
+        }
+        _duel.Player = line == StopDiceLine.OwnDraw ? 0 : 1;
+        _duel.Turn = line == StopDiceLine.LaterDraw ? 5 : line == StopDiceLine.OwnDraw ? 4 : 3;
+        _duel.Phase = line == StopDiceLine.Standby ? DuelPhase.Standby
+            : line == StopDiceLine.Main || line == StopDiceLine.WizardChain ? DuelPhase.Main1 : DuelPhase.Draw;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        if (line == StopDiceLine.Shifter || line == StopDiceLine.NegatedShifter || line == StopDiceLine.InChain)
+        {
+            Chain(Card(91800273, CardLocation.Grave, 1));
+            if (line != StopDiceLine.InChain) End(line == StopDiceLine.NegatedShifter);
+        }
+        if (line == StopDiceLine.WizardChain)
+        {
+            var monster = Place(Wizard, CardLocation.MonsterZone, 1, 1);
+            NormalSummon(monster);
+            Chain(monster, Wizard * 16);
+        }
+        var offers = new[] { Bot.SpellZone[3], Bot.SpellZone[0] }.Where(c => c != null).ToList();
+        if (line == StopDiceLine.Reversed) offers.Reverse();
+        int timing = _duel.CurrentChain.Count != 0 ? 0 : _duel.Phase == DuelPhase.Standby ? 2
+            : _duel.Phase == DuelPhase.Main1 ? 4 : 2162688;
+        int pick = _ai.OnSelectChain(offers, offers.Select(c => Dice * 16).ToArray(), new bool[offers.Count], timing);
+        bool use = line == StopDiceLine.Native || line == StopDiceLine.Reversed || line == StopDiceLine.LaterDraw
+            || line == StopDiceLine.LowLife || line == StopDiceLine.NegatedShifter;
+        Check(pick == (use ? 0 : -1) && !_ai.HaveSelectedCards(), "choose the Draw Phase Dice expense under " + line);
+        if (line != StopDiceLine.Native) return;
+
+        var used = offers[pick];
+        var spare = offers[1];
+        Check(used == Bot.SpellZone[3] && spare == Bot.SpellZone[0], "activate slot three and retain slot zero");
+        used.Position = (int)CardPosition.FaceUp;
+        Chain(used, Dice * 16);
+        Check(_ai.OnSelectChain(new[] { spare }, new[] { Dice * 16 }, new bool[1], 0) == -1,
+            "do not chain the second Dice over the first");
+        End();
+        Bot.SpellZone[used.Sequence] = null;
+        used.Location = CardLocation.Grave;
+        used.Sequence = Bot.Graveyard.Count;
+        Bot.Graveyard.Add(used);
+        Set(panther, "Attack", 2600);
+        _ai.OnMove(used, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        Check(_ai.OnSelectChain(new[] { spare }, new[] { Dice * 16 }, new bool[1], 8421376) == -1
+            && _ai.OnSelectChain(new[] { spare }, new[] { Dice * 16 }, new bool[1], 1) == -1,
+            "keep the other set Dice after the first reaches the graveyard");
+        _duel.Phase = DuelPhase.Standby;
+        _ai.OnNewPhase();
+        Check(_ai.OnSelectChain(new[] { spare }, new[] { Dice * 16 }, new bool[1], 2) == -1,
+            "still preserve the spare in Standby");
+        _duel.Phase = DuelPhase.Main1;
+        _ai.OnNewPhase();
+        var wizard = Place(Wizard, CardLocation.MonsterZone, 1, 1);
+        Set(wizard, "Attack", 0);
+        NormalSummon(wizard);
+        // s5Dice1 #47 is an effect prompt. #48 confirms the GY link and banish.
+        Check(_ai.OnSelectEffectYn(used, Dice * 16 + 1), "allow the fresh graveyard trigger even against 0 ATK");
+        Chain(used, Dice * 16 + 1);
+        Bot.Graveyard.Remove(used);
+        used.Location = CardLocation.Removed;
+        used.Sequence = 0;
+        Bot.Banished.Add(used);
+        Check(_ai.OnSelectChain(new[] { spare }, new[] { Dice * 16 }, new bool[1], 0) == -1
+            && Bot.SpellZone[0] == spare && !_ai.HaveSelectedCards(), "keep the other Dice through the GY response");
+    }
+
+
     private void ExceedAfterEscape(int partner, bool pressure = false, int otherGrave = 0)
     {
         var knight = Place(Knight, CardLocation.MonsterZone);
@@ -7472,6 +7647,7 @@ internal sealed class DarkTimeWizardChecks
         CheckTaxFinish();
         CheckRocketFinish();
         CheckQueenFinish();
+        CheckStopDice();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

@@ -957,6 +957,18 @@ namespace WindBot.Game.AI.Decks
             // cost only when every opposing monster is already protected.
             if (Card.Location == CardLocation.Grave) return Enemy.GetMonsters().Any(PotentialDestructionTarget);
             if (Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Dice))) return false;
+            // On a lone Panther facing Phantom and Pain, use one of two set
+            // copies before a summon. Keep the second copy for battle.
+            if (Duel.Player == 1 && Duel.Phase == DuelPhase.Draw && Duel.CurrentChain.Count == 0
+                && Card.Controller == 0 && Card.Location == CardLocation.SpellZone && Bot.SpellZone.Contains(Card)
+                && Card.IsFacedown() && !Card.IsDisabled() && !Grave(CardId.Dice) && !ActiveSpellLock()
+                && !DefaultCheckWhetherBotWillBeBanished(Card) && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && Bot.Hand.Count == 0 && Bot.GetMonsterCount() == 1 && Enemy.GetMonsterCount() == 1
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Panther) && c.IsAttack() && !c.IsDisabled())
+                && Enemy.GetSpellCount() == 1 && ForcedPhantom() != null && Bot.GetSpellCount() == 4
+                && Bot.SpellZone.Count(c => c != null && c.IsFacedown() && c.IsCode(CardId.LastTimeMagic)) == 2
+                && Bot.SpellZone.Count(c => c != null && c.IsFacedown() && c.IsCode(CardId.Dice) && !c.IsDisabled()) == 2)
+                return true;
             if (Duel.Player == 1) return InBattle() && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack > 0);
             if (!InBattle() && (Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase)) return false;
 
