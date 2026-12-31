@@ -1971,6 +1971,127 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void ChixiaoNegate(ClientCard target, ClientCard cost)
+    {
+        Chain(_duel.Fields[1].MonsterZone[0], 1);
+        BanishFromGrave(cost);
+        RecordTarget(target);
+        _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1, null);
+        _ai.OnChainSolved(_duel.SolvingChainIndex);
+    }
+
+    private static void MirrorAgainstChixiao()
+    {
+        foreach (string state in new[] { "disabled", "spent", "no cost", "live", "pair", "reset" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            var copies = SwordsoulFollowup(true, reverse);
+            var enemy = _duel.Fields[1];
+            // Summit failed to revive Taia. Its spell is still a public cost for Chixiao.
+            BanishFromGrave(enemy.Graveyard.Single());
+            Send(copies[1]);
+            // The opponent drew and used Summit, keeping two cards before Ash.
+            if (state != "no cost") _duel.AddCard(CardLocation.Grave, Summit, 1, -1, (int)CardPosition.FaceUpAttack);
+            if (state == "pair") Send(_bot.Hand.Single(c => c.Id == Ash));
+            _duel.Player = 0;
+            _duel.Turn = 4;
+            _bot.LifePoints = 4200;
+            _ai.OnNewTurn();
+            if (state == "spent" || state == "reset")
+            {
+                _duel.AddCard(CardLocation.Grave, MoYe, 1, -1, (int)CardPosition.FaceUpAttack);
+                var other = enemy.MonsterZone[1] = Card(Taia, CardLocation.MonsterZone, 1);
+                other.Sequence = 1;
+                ChixiaoNegate(other, enemy.Graveyard.Last());
+                End();
+                if (state == "reset")
+                {
+                    for (int turn = 5; turn <= 6; ++turn)
+                    {
+                        _duel.Turn = turn;
+                        _duel.Player = turn % 2;
+                        _ai.OnNewTurn();
+                    }
+                    typeof(ClientCard).GetProperty("Disabled").SetValue(other, 0, null);
+                }
+            }
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(enemy.MonsterZone[0], 1, null);
+            DrawMain(Mirror);
+            _ai.OnNewPhase();
+            var mirror = Deploy(Mirror, 0, true);
+            if (state == "pair")
+            {
+                var menu = ProbeMenu();
+                Offer(menu, mirror, Mirror * 16);
+                Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+                    "Use the idle Mirror offer with Wing and Polymerization in hand");
+            }
+            else Check(Accept(mirror), "Take Mirror's quick effect before the next idle menu");
+            Chain(mirror);
+            Send(mirror);
+            if (state == "live" || state == "no cost")
+            {
+                var ash = enemy.Hand[0];
+                ash.SetId(Ash);
+                ChainDescription(ash, 0);
+                EnemyToGrave(ash, Ash);
+                Check(_ai.OnSelectChain(new[] { copies[0] }, new int[1], new bool[1]) == 0,
+                    "Spend the remaining Called to protect Mirror after its tribute");
+                ActivateCalled(copies[0], ash, reverse);
+                _duel.SolvingChainIndex = 3;
+                BanishFromGrave(ash);
+                _ai.OnChainSolved(3);
+                _duel.SolvingChainIndex = 2;
+                _duel.NegatedChainIndexList.Add(2);
+                _ai.OnChainSolved(2);
+            }
+            _duel.SolvingChainIndex = 1;
+            var options = new[] { Card(Gazelle), Card(Coatl), Card(Wing) };
+            if (reverse) Array.Reverse(options);
+            var picked = Pick(HintMsg.SpSummon, options);
+            bool risk = state == "live" || state == "reset" || state == "pair";
+            Check(picked.Id == (risk ? Gazelle : Wing), "Choose Mirror's summon against Chixiao with " + state);
+            Deploy(picked.Id, 0, false, picked);
+            _ai.OnChainSolved(1);
+            End();
+            if (copies[0].IsFaceup()) Send(copies[0]);
+            if (state != "live" && state != "pair") continue;
+            Check(Accept(picked), "Offer Gazelle's search before committing Polymerization");
+            Chain(picked);
+            ChixiaoNegate(picked, enemy.Graveyard.Single(c => c.Id == Summit));
+            _duel.SolvingChainIndex = 1;
+            _duel.NegatedChainIndexList.Add(1);
+            _ai.OnChainSolved(1);
+            End();
+            var poly = _bot.Hand.Single(c => c.Id == Poly);
+            var next = ProbeMenu();
+            next.CanBattlePhase = true;
+            Offer(next, poly, 0);
+            Check(_ai.OnSelectIdleCmd(next).Action == MainPhaseAction.MainAction.Activate && !_bot.Hand.Any(c => c.Id == Fusion),
+                "Use the held Polymerization after Chixiao negates Gazelle's search");
+            PlayFromHand(poly);
+            ChainDescription(poly, 0);
+            _duel.SolvingChainIndex = 1;
+            var extra = _bot.ExtraDeck.Where(c => c.IsCode(King, Berfomet) || state == "live" && c.Id == Guardian).ToList();
+            if (reverse) extra.Reverse();
+            var boss = Pick(HintMsg.SpSummon, extra.ToArray());
+            Check(extra.Contains(boss) && boss.Id == King, "Recover into King after the negated search with " + state);
+            var materials = new List<ClientCard> { picked, _bot.Hand.Single(c => c.Id == Wing) };
+            if (reverse) materials.Reverse();
+            var remaining = materials.ToList();
+            foreach (var card in materials)
+                Check(remaining.Remove(Pick(HintMsg.FusionMaterial, remaining.ToArray())), "Select each offered material once");
+            foreach (var card in materials) Send(card);
+            Deploy(boss.Id, 0, false, boss);
+            Resolve(false);
+            Send(poly);
+            Check(_bot.Graveyard.Contains(mirror) && materials.All(_bot.Graveyard.Contains) &&
+                (state != "live" || _bot.Hand.Any(c => c.Id == Ash)) && !_ai.HaveSelectedCards(),
+                "Keep any unspent Ash after paying the tribute and both Fusion materials");
+        }
+    }
+
     private static void MoYeShuffle()
     {
         foreach (string state in new[] { "Duster", "other target", "shuffle", "draw first", "Crossout" })
@@ -2349,7 +2470,7 @@ internal static class ChimeraChecks
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
             TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
-            DusterFollowup, SummitRevival, MoYeShuffle, BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
+            DusterFollowup, SummitRevival, MirrorAgainstChixiao, MoYeShuffle, BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
         })
         {
             try { test(); }

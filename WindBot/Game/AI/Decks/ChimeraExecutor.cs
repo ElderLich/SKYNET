@@ -250,6 +250,9 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            // Both Chixiao effects share one use, even if the link is negated.
+            if (player == 1 && card != null && card.Id == CardId.Chixiao && card.Location == CardLocation.MonsterZone)
+                _uses.Add(CardId.Chixiao * 16);
             if (player != 0 || card == null)
                 return;
             if (card.Location == CardLocation.MonsterZone)
@@ -1439,6 +1442,27 @@ namespace WindBot.Game.AI.Decks
             return !UnderMaxxC() || !Field(CardId.King) && !Field(CardId.Berfomet);
         }
 
+        private bool GazelleThroughChixiao()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
+                _uses.Contains(CardId.Chixiao * 16) || Bot.GetMonsterCount() != 0 || !Hand(CardId.Wing) ||
+                !Bot.HasInExtra(CardId.King) || DefaultSpellMustSetFirst() || DefaultCheckAllAvailableSpellColumnNegated() ||
+                !Bot.Hand.Any(c => c.Id == CardId.Poly && !DefaultSpellWillBeNegated(c))) return false;
+
+            // A second Wing needs its search to resolve unless we already have
+            // a different fusion partner or enough names for Guardian.
+            if (Bot.Hand.Any(c => Race(c, CardRace.Beast | CardRace.Illusion)) ||
+                Bot.Hand.Where(c => c.IsMonster()).Select(c => c.CurrentCode).Distinct().Count() >= 3) return false;
+
+            // Check only public costs. Summit and Blackout are Swordsoul cards too.
+            const int swordsoul = 0x16b;
+            return Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.Chixiao && !DefaultCheckWhetherCardIsNegated(c)) &&
+                Enemy.Graveyard.Any(c => c.HasSetcode(swordsoul) || Race(c, CardRace.Wyrm)) &&
+                !resolvedEffectIdList.Contains(_CardId.ArtifactLancea) &&
+                !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) &&
+                !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+        }
+
         private bool TributeForWing()
         {
             // After a stopped Apprentice, trade the lone spent body for a new
@@ -1729,6 +1753,9 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, CardId.Gazelle);
             if (source == CardId.Coatl && UnderMaxxC() && (Field(CardId.King) || Field(CardId.Berfomet)) &&
                 hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Gazelle, CardId.Mirror, CardId.Wing);
+            if (source == CardId.Mirror && link.ActivateLocation == CardLocation.MonsterZone &&
+                hint == HintMsg.SpSummon && min == 1 && max == 1 && cards.Any(c => c.Id == CardId.Gazelle) &&
+                GazelleThroughChixiao()) return Prefer(cards, min, max, CardId.Gazelle);
             if (_accepted != null && _accepted.Id == source && (source == CardId.Mirror && hint == HintMsg.SpSummon ||
                 source == CardId.Coatl && hint == HintMsg.AddToHand || source == CardId.Gazelle && hint == HintMsg.AddToHand &&
                     link.ActivateLocation != CardLocation.Grave || source == CardId.Apprentice && hint == HintMsg.AddToHand))
