@@ -5086,6 +5086,81 @@ internal static class GMXChecks
             "Choose the offered Normal Summon or Squad hand effect under Maxx C, window " + window);
     }
 
+    private enum EvolvedAttack
+    {
+        Live, Reverse, Narrow, Tied, Stronger, Dangerous, Hidden, Defence, Multiple, NoBlocker,
+        NoPartner, NoChairman, ChairmanGone, MissingEvolved, MissingAllos, Spent, Revival, DirectLock, NewTurn
+    }
+
+    private static void AttackAfterChairman(EvolvedAttack window)
+    {
+        var f = new Fixture(2);
+        var evolved = f.Add(C.Evolved, L.MonsterZone, 1);
+        var allos = f.Add(C.Allos, L.MonsterZone, 2);
+        f.Observe(evolved, attack: 2800);
+        f.Observe(allos, attack: 3400);
+        var partner = f.Add(C.Partner, L.Hand);
+        if (window != EvolvedAttack.NoPartner)
+        {
+            f.Resolve(partner);
+            f.Move(partner, L.MonsterZone, 3);
+            f.End();
+        }
+        var chairman = f.Add(C.Chairman, L.MonsterZone, 0);
+        chairman.Position = (int)CardPosition.FaceUpDefence;
+        if (window != EvolvedAttack.NoChairman)
+        {
+            f.Resolve(chairman, 1);
+            f.End();
+        }
+        if (window == EvolvedAttack.ChairmanGone) f.Move(chairman, L.Grave);
+        if (window == EvolvedAttack.Revival)
+        {
+            f.Resolve(allos, 1);
+            f.End();
+        }
+        if (window == EvolvedAttack.DirectLock)
+        {
+            f.Resolve(f.Add(C.LittleKnight, L.MonsterZone, 5));
+            f.End();
+        }
+        if (window == EvolvedAttack.NewTurn) f.Turn(4, 0);
+        if (window != EvolvedAttack.NoBlocker)
+        {
+            var blocker = f.Enemy(1, window == EvolvedAttack.Dangerous ? 78371393 :
+                (window == EvolvedAttack.Hidden || window == EvolvedAttack.Defence ? 89631139 : 21848500));
+            f.Observe(blocker, attack: window == EvolvedAttack.Tied ? 2800 :
+                window == EvolvedAttack.Stronger ? 2801 : window == EvolvedAttack.Narrow ? 2799 : 2500);
+            if (window == EvolvedAttack.Hidden)
+            {
+                blocker.Position = (int)CardPosition.FaceDownDefence;
+                blocker.SetId(0);
+            }
+            if (window == EvolvedAttack.Defence) blocker.Position = (int)CardPosition.FaceUpDefence;
+            if (window == EvolvedAttack.Multiple) f.Enemy(2);
+        }
+        f.Duel.Phase = DuelPhase.BattleStart;
+        f.AI.OnNewPhase();
+        if (window == EvolvedAttack.Spent) evolved.Attacked = true;
+        var menu = f.Duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+        var order = new[] { allos, partner, evolved };
+        if (window == EvolvedAttack.Reverse) Array.Reverse(order);
+        foreach (var card in order)
+        {
+            if (card.Location != L.MonsterZone || card == evolved && window == EvolvedAttack.MissingEvolved ||
+                card == allos && window == EvolvedAttack.MissingAllos) continue;
+            card.ActionIndex[1] = menu.AttackableCards.Count;
+            menu.AttackableCards.Add(card);
+        }
+        bool use = window == EvolvedAttack.Live || window == EvolvedAttack.Reverse || window == EvolvedAttack.Narrow;
+        var chosen = f.AI.Executor.OnSelectAttacker(menu.AttackableCards, f.Duel.Fields[1].GetMonsters());
+        Check(chosen == (use ? evolved : null), "Evolved first only against a lone safe blocker, window " + window);
+        if (!use) return;
+        var action = f.AI.OnSelectBattleCmd(menu);
+        Check(action.Action == BattlePhaseAction.BattleAction.Attack &&
+            menu.AttackableCards[action.Index] == evolved, "Use the offered Evolved attack index, window " + window);
+    }
+
     private enum ChairmanRevival
     {
         Live, Reordered, Exact, ThreatLeaves, HandOnly, OneTarget, Spent, Called, SkillDrain, NoAttacker,
@@ -5111,7 +5186,7 @@ internal static class GMXChecks
         f.Bot.LifePoints = 7200;
         f.Duel.Fields[1].LifePoints = 8700;
         var smaller = f.Enemy(2, 21848500);
-        var threat = f.Enemy(6, 64211118);
+        var threat = window == ChairmanRevival.Defence ? f.Enemy(1) : f.Enemy(6, 64211118);
         f.Observe(threat, attack: window == ChairmanRevival.Exact ? 7200 :
             window == ChairmanRevival.Nonlethal ? 7199 : 8000);
         if (window == ChairmanRevival.Defence) threat.Position = (int)CardPosition.FaceUpDefence;
@@ -5226,9 +5301,9 @@ internal static class GMXChecks
         f.End();
         Check(f.AI.OnSelectEffectYn(chairman, f.Desc(chairman, 1)),
             "Use the revived Chairman's on-summon effect, window " + window);
-        var costs = new[] { misc, applied, squad, daneen }.Where(c => c.Location == L.Grave).ToArray();
-        if (window == ChairmanRevival.Reordered) Array.Reverse(costs);
-        var pair = f.AI.OnSelectCard(costs, 2, 2, HintMsg.ToDeck, false);
+        var recycle = new[] { misc, applied, squad, daneen }.Where(c => c.Location == L.Grave).ToArray();
+        if (window == ChairmanRevival.Reordered) Array.Reverse(recycle);
+        var pair = f.AI.OnSelectCard(recycle, 2, 2, HintMsg.ToDeck, false);
         Check(pair.Contains(squad) && pair.Contains(daneen),
             "Recycle spent Squad and Daneen after Chairman leaves the Graveyard, window " + window);
         f.Link(chairman, 1);
@@ -5415,6 +5490,8 @@ internal static class GMXChecks
         ReportBeforeSquad(ReportSweep.NoHit, C.Report);
         foreach (MaxxSquad window in Enum.GetValues(typeof(MaxxSquad)))
             SquadUnderMaxxC(window);
+        foreach (EvolvedAttack window in Enum.GetValues(typeof(EvolvedAttack)))
+            AttackAfterChairman(window);
         foreach (ChairmanRevival window in Enum.GetValues(typeof(ChairmanRevival)))
             ChairmanAfterPartner(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");

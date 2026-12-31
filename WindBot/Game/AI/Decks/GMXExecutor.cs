@@ -221,6 +221,28 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        public override ClientCard OnSelectAttacker(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            // Partner locks Evolved out of direct attacks. After Chairman
+            // clears the larger threat, use Evolved on the last blocker and
+            // leave ALLOS available for the next legal attack.
+            if (Duel.Player == 0 && Duel.Turn == 2 && partnerActivated && chairmanRecycleUsed &&
+                !directAttackBlocked && Field(CardId.Partner) && Field(CardId.Chairman) &&
+                defenders.Count == 1 && Enemy.GetMonsterCount() == 1)
+            {
+                var blocker = defenders[0];
+                var evolved = attackers.FirstOrDefault(c => c.IsCode(CardId.Evolved) && c.IsFaceup() &&
+                    c.IsAttack() && !c.Attacked);
+                if (evolved != null && blocker.Data != null && blocker.IsFaceup() && blocker.IsAttack() &&
+                    blocker.Attack >= 0 &&
+                    blocker.Attack < evolved.Attack && !blocker.IsMonsterInvincible() && !blocker.IsMonsterDangerous() &&
+                    attackers.Any(c => c.IsCode(CardId.Allos) && c.IsFaceup() && c.IsAttack() &&
+                        !c.Attacked && c != allosWithoutAttack && c.Attack > evolved.Attack))
+                    return evolved;
+            }
+            return base.OnSelectAttacker(attackers, defenders);
+        }
+
         private bool PreserveAttackers(bool beforeImperm)
         {
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || partnerActivated || directAttackBlocked ||
