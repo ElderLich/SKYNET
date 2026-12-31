@@ -78,6 +78,7 @@ namespace WindBot.Game.AI.Decks
             public const int MagicCylinder = 62279055; // Magic Cylinder
             public const int Swords = 72302403; // Swords of Revealing Light
             public const int Terraforming = 73628505; // Terraforming
+            public const int GhostrickMansion = 99795159; // Ghostrick Mansion
         }
 
         private static readonly int[] Letters = { CardId.I, CardId.N, CardId.A, CardId.L };
@@ -273,6 +274,16 @@ namespace WindBot.Game.AI.Decks
                 || Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.RoyalDecreel && !c.IsDisabled())
                 || Bot.GetMonsters().Concat(Enemy.GetMonsters()).Any(c => c.IsFaceup() && c.Id == (int)Enums.Floodgate.Jinzo && !c.IsDisabled());
         }
+        private bool LethalDirectAttack(ClientCard attacker)
+        {
+            if (Bot.LifePoints <= 0 || attacker.Attack < Bot.LifePoints) return false;
+            if (Bot.LifePoints < Enemy.LifePoints && (Bot.HasInSpellZone(_CardId.ChickenGame, true, true)
+                || Enemy.HasInSpellZone(_CardId.ChickenGame, true, true))) return false;
+            if (!attacker.HasSetcode(0x8d) && (Bot.HasInSpellZone(CardId.GhostrickMansion, true, true)
+                || Enemy.HasInSpellZone(CardId.GhostrickMansion, true, true)))
+                return attacker.Attack / 2 >= Bot.LifePoints;
+            return true;
+        }
         private bool PrepareShield()
         {
             if (Card.Location != CardLocation.SpellZone || Duel.Player != 1 || Duel.CurrentChain.Count != 0) return false;
@@ -285,7 +296,11 @@ namespace WindBot.Game.AI.Decks
                 && Enemy.GetFaceupMonsters().Any(c => c.Id != 0 && c.IsAttack() && c.Attack > 0);
             bool beforeRemoval = (Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby)
                 && Bot.GetMonsters().Any(c => c.IsFaceup() && LevelEightFiend(c) && !_temporaryControl.Contains(c));
-            return (beforeRemoval || beforeAttack) && CanPayShield(beforeAttack);
+            if (beforeRemoval) return CanPayShield(false);
+            if (!beforeAttack) return false;
+            // Keep revival targets unless a visible direct hit could end the duel.
+            bool lethal = Enemy.GetFaceupMonsters().Any(c => c.Id != 0 && c.IsAttack() && LethalDirectAttack(c));
+            return CanPayShield(!lethal);
         }
         private bool CanPayShield(bool cheapOnly)
         {
@@ -306,7 +321,7 @@ namespace WindBot.Game.AI.Decks
                     && Bot.BattlingMonster == null && Bot.GetMonsterCount() == 0
                     && direct != null && direct.Controller == 1 && direct.Location == CardLocation.MonsterZone
                     && direct.IsFaceup() && direct.Id != 0 && direct.IsAttack() && direct.Attack > 0
-                    && CanPayShield(true) && Accept(0);
+                    && CanPayShield(!LethalDirectAttack(direct)) && Accept(0);
             }
             if (Card.IsFacedown()) return (HasBoard || Bot.UnderAttack || Duel.LastChainPlayer == 1 || PrepareShield()) && Accept(-1);
             int effect = EffectIndex(Card.Id, ActivateDescription);

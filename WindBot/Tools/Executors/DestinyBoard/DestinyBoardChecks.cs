@@ -6835,6 +6835,157 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static void ShieldLethal(bool standard)
+    {
+        const int golem = 83104731, elf = 69140098, mystic = 15025844;
+        Run("Shield prepares for a lethal direct attack even when only a revival target remains", () =>
+        {
+            foreach (int lp in new[] { 3000, 2000, 3001 })
+            foreach (string state in new[] { "clear", "defense", "our monster", "no cost", "Iron Wall", "Decree" })
+            {
+                var f = ShieldOpening();
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                f.Bot.LifePoints = lp;
+                var shield = f.Bot.SpellZone[0];
+                var foe = f.Add(golem, CardLocation.MonsterZone, 1);
+                if (state == "defense") foe.Position = (int)CardPosition.FaceUpDefence;
+                if (state == "our monster") f.Add(Rhino, CardLocation.MonsterZone);
+                if (state != "no cost") f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+                if (state == "Iron Wall") f.Add(30459350, CardLocation.SpellZone, 1);
+                if (state == "Decree") f.Add(51452091, CardLocation.SpellZone, 1);
+                bool prepare = state == "clear" && lp <= 3000;
+                Require(f.AI.OnSelectChain(new[] { shield }, new[] { -1 }, new bool[1], 8) == (prepare ? 0 : -1)
+                    && f.Bot.Banished.Count == 0 && f.Queued == 0, "Incorrect opening at " + lp + " LP with " + state);
+            }
+        });
+        Run("Shield checks the declaring attacker before spending the last revival target", () =>
+        {
+            foreach (bool named in new[] { false, true })
+            foreach (int lp in new[] { 1900, 1400, 1901 })
+            {
+                var f = ShieldOpening();
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                f.Bot.LifePoints = lp;
+                var shield = f.Bot.SpellZone[0];
+                shield.Position = (int)CardPosition.FaceUpAttack;
+                f.Add(golem, CardLocation.MonsterZone, 1);
+                var attacker = f.Add(elf, CardLocation.MonsterZone, 1);
+                var fuel = f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+                f.Bot.UnderAttack = true;
+                f.Duel.Fields[1].BattlingMonster = attacker;
+                bool pay = named || lp <= 1900;
+                Require(f.AI.OnSelectEffectYn(shield, named ? Desc(Shield, 0) : -1) == pay
+                    && f.Queued == 0, "Wrong Shield declaration at " + lp + " LP, named " + named);
+                if (!pay) continue;
+                Is(f.Select(HintMsg.Remove, fuel), fuel, "Failed to pay the sole offered revival target");
+                f.Move(fuel, CardLocation.Removed);
+                f.Announce(shield, 0);
+                f.EndChain();
+                Require(f.Bot.Banished.Single() == fuel && f.Queued == 0, "Lost the actual attack payment");
+            }
+        });
+        Run("Shield pays the cheaper card first and rechecks the second direct attack", () =>
+        {
+            foreach (bool reverse in new[] { true, false })
+            foreach (int lp in new[] { 1400, 1901 })
+            {
+                var f = ShieldOpening();
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                f.Bot.LifePoints = lp;
+                var shield = f.Bot.SpellZone[0];
+                var first = f.Add(mystic, CardLocation.MonsterZone, 1);
+                var second = f.Add(elf, CardLocation.MonsterZone, 1);
+                var fuel = f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+                var guide = f.Add(Tour, CardLocation.Grave);
+                Require(f.AI.OnSelectChain(new[] { shield }, new[] { -1 }, new bool[1], 8) == 0,
+                    "Missed Shield with an expendable Guide");
+                shield.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(shield, -1);
+                f.EndChain();
+                f.Bot.UnderAttack = true;
+                f.Duel.Fields[1].BattlingMonster = first;
+                Require(f.AI.OnSelectEffectYn(shield, -1), "Declined Guide for the first attack");
+                Is(f.Select(HintMsg.Remove, reverse ? new[] { guide, fuel } : new[] { fuel, guide }),
+                    guide, "Lost the revival target too early");
+                f.Move(guide, CardLocation.Removed);
+                f.Announce(shield, 0);
+                f.EndChain();
+                f.Duel.Fields[1].BattlingMonster = second;
+                Require(f.AI.OnSelectEffectYn(shield, -1) == (lp <= 1900) && f.Queued == 0,
+                    "Wrong second payment at " + lp + " LP");
+                if (lp <= 1900)
+                {
+                    Is(f.Select(HintMsg.Remove, fuel), fuel, "Reused Guide for the second attack");
+                    f.Move(fuel, CardLocation.Removed);
+                    f.Announce(shield, 0);
+                    f.EndChain();
+                }
+                Require(f.Bot.Banished.Contains(guide) && f.Bot.Banished.Contains(fuel) == (lp <= 1900)
+                    && f.Queued == 0, "Unexpected graveyard after two attacks");
+            }
+        });
+        Run("An interrupted Shield setup does not authorize an unpaid or stale lethal response", () =>
+        {
+            foreach (string change in new[] { "lost cost", "Iron Wall", "lost ATK", "our monster", "lost attacker", "new turn" })
+            {
+                var f = ShieldOpening();
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                f.Bot.LifePoints = 1900;
+                var shield = f.Bot.SpellZone[0];
+                var foe = f.Add(elf, CardLocation.MonsterZone, 1);
+                var fuel = f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+                shield.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(shield, -1);
+                f.EndChain();
+                if (change == "lost cost") f.Move(fuel, CardLocation.Removed);
+                if (change == "Iron Wall") f.Add(30459350, CardLocation.SpellZone, 1);
+                if (change == "lost ATK") Set(foe, "Attack", 1800);
+                if (change == "lost attacker") f.Move(foe, CardLocation.Grave);
+                if (change == "our monster") f.Bot.BattlingMonster = f.Add(Rhino, CardLocation.MonsterZone);
+                if (change == "new turn")
+                {
+                    f.Duel.Turn++;
+                    f.Duel.Player = 0;
+                    f.AI.OnNewTurn();
+                    f.AI.OnNewPhase();
+                }
+                f.Bot.UnderAttack = true;
+                f.Duel.Fields[1].BattlingMonster = foe;
+                Require(!f.AI.OnSelectEffectYn(shield, -1) && f.Queued == 0, "Used stale Shield state after " + change);
+            }
+        });
+        Run("Shield preserves revival under visible damage prevention and checks halved damage", () =>
+        {
+            foreach (int side in new[] { 0, 1 })
+            foreach (int field in new[] { 67616300, 99795159 })
+            foreach (int lp in new[] { 1500, 1501, 3000 })
+            foreach (bool tied in new[] { true, false })
+            {
+                var f = ShieldOpening();
+                f.Duel.Phase = DuelPhase.BattleStart;
+                f.AI.OnNewPhase();
+                f.Bot.LifePoints = lp;
+                f.Duel.Fields[1].LifePoints = tied ? lp : 8000;
+                f.Add(field, CardLocation.SpellZone, side, 5);
+                var attacker = f.Add(golem, CardLocation.MonsterZone, 1);
+                f.Add(standard ? Ruler : Ka, CardLocation.Grave);
+                var shield = f.Bot.SpellZone[0];
+                bool lethal = field == 67616300 ? tied : lp <= 1500;
+                Require(f.AI.OnSelectChain(new[] { shield }, new[] { -1 }, new bool[1], 8) == (lethal ? 0 : -1),
+                    "Misread the public Field Spell at Battle Start");
+                shield.Position = (int)CardPosition.FaceUpAttack;
+                f.Duel.Fields[1].BattlingMonster = attacker;
+                f.Bot.UnderAttack = true;
+                Require(f.AI.OnSelectEffectYn(shield, -1) == lethal && f.Queued == 0,
+                    "Misread direct damage at declaration");
+            }
+        });
+    }
+
     private static string Hash(string path)
     {
         using (var sha = SHA256.Create())
@@ -6900,6 +7051,7 @@ internal static class DestinyBoardChecks
         if (!standard) KeepOpeningRage();
         ShieldForDirectAttack(standard);
         ShieldTrigger(standard);
+        ShieldLethal(standard);
         File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             { "format", "destiny-board-focused-checks-v1" },
