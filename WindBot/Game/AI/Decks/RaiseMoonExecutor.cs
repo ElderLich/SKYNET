@@ -205,6 +205,7 @@ namespace WindBot.Game.AI.Decks
             // Thin the deck before placing a known card on top. Resolve Stars
             // in the grave before a second copy can bury that card.
             AddExecutor(ExecutorType.Activate, CardId.PotOfDesires, DesiresBeforeStars);
+            AddExecutor(ExecutorType.Activate, CardId.City, CityAfterTimeout);
             AddExecutor(ExecutorType.Activate, CardId.FoolishBurialGoods, BurialEffect);
             AddExecutor(ExecutorType.Summon, CardId.Carol, () => _knownTop != 0 && SummonCarol());
             AddExecutor(ExecutorType.Activate, CardId.Stars, StarsDraw);
@@ -739,10 +740,7 @@ namespace WindBot.Game.AI.Decks
             var cities = Bot.SpellZone.Where(c => c != null && c.IsFaceup() && c.IsCode(CardId.City)).ToList();
             var threats = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()).ToList();
             var active = threats.Concat(Bot.GetFaceupMonsters().Where(c => !c.IsDisabled())).ToList();
-            bool forbid = active.Any(c => c.IsCode(CardId.FossilDyna, CardId.VanitysFiend, CardId.Kristya)) ||
-                Enemy.HasInSpellZone(CardId.VanitysEmptiness, true, true) ||
-                Bot.HasInSpellZone(CardId.VanitysEmptiness, true, true);
-            int special = forbid ? 0 : active.Any(c => c.IsCode(CardId.Winda)) ? Math.Max(0, 1 - _specials) : 20;
+            int special = SpecialAllowance(active);
             int tax = _maxxC ? 1 : 0;
             var state = new Position
             {
@@ -2068,8 +2066,12 @@ namespace WindBot.Game.AI.Decks
                         break;
                     foreach (Move step in Expand(node.End))
                     {
-                        if (clock.ElapsedMilliseconds >= SearchMilliseconds || generated >= maxNodes || token.IsCancellationRequested)
-                            return token.IsCancellationRequested || generated == 0 ? null : best;
+                        // Expiry can occur after just one offer. Never publish
+                        // that prefix as the outcome of comparing the actions.
+                        if (clock.ElapsedMilliseconds >= SearchMilliseconds || token.IsCancellationRequested)
+                            return null;
+                        if (generated >= maxNodes)
+                            return best;
                         if (depth == 0 && !offers.Contains(Key(step.Action, step.Source)))
                             continue;
                         if ((node.End.Negated & Bit(step.Source)) != 0 && step.Action != MoonAction.Normal && step.Action != MoonAction.Overlay)
@@ -2094,9 +2096,7 @@ namespace WindBot.Game.AI.Decks
                     break;
                 frontier = candidates.OrderByDescending(c => c.Score).Take(width).ToList();
             }
-            if (generated == 0 && clock.ElapsedMilliseconds >= SearchMilliseconds)
-                return null;
-            return token.IsCancellationRequested ? null : best;
+            return clock.ElapsedMilliseconds >= SearchMilliseconds || token.IsCancellationRequested ? null : best;
         }
 
         private const int SearchMilliseconds = 80;
@@ -2104,6 +2104,9 @@ namespace WindBot.Game.AI.Decks
         private Forecast ChooseLine(MainPhase main)
         {
             var clock = Stopwatch.StartNew();
+            Position previous = _prediction;
+            _prediction = null;
+            _pendingSource = null;
             using (var budget = CancellationTokenSource.CreateLinkedTokenSource(_disconnect.Token))
             {
                 budget.CancelAfter(SearchMilliseconds);
@@ -2114,14 +2117,13 @@ namespace WindBot.Game.AI.Decks
                     if (!entered || clock.ElapsedMilliseconds >= SearchMilliseconds)
                         return null;
                     Position root = Capture();
-                    if (_prediction != null && !AsExpected(_prediction, root))
+                    if (previous != null && !AsExpected(previous, root))
                         Logger.DebugWriteLine("RaiseMoon: observed position changed, rebuilding from the current offers.");
-                    _prediction = null;
-                    _pendingSource = null;
                     HashSet<long> offers = Offers(main);
                     if (offers.Count == 0 || clock.ElapsedMilliseconds >= SearchMilliseconds)
                         return null;
-                    return Search(root, offers, clock, budget.Token);
+                    Forecast plan = Search(root, offers, clock, budget.Token);
+                    return clock.ElapsedMilliseconds >= SearchMilliseconds || budget.IsCancellationRequested ? null : plan;
                 }
                 catch (OperationCanceledException)
                 {
@@ -2583,6 +2585,36 @@ namespace WindBot.Game.AI.Decks
                 return false;
             return Threatened() || (EnemyDeployed() && (Enemy.GetFieldCount() >= 2 ||
                 Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.End));
+        }
+
+        // With no forecast under a live sweep, use the offered City
+        // before spending Goods. A planned Hold still takes priority.
+        private bool CityAfterTimeout()
+        {
+            if (!_stockMoon || !IdleWindow() || _window != Duel.MainPhase || _decision != null ||
+                _disconnect.IsCancellationRequested || !OfferedNow() || !CanAttack || !Duel.MainPhase.CanBattlePhase ||
+                _knownTop != 0 || DrawPenalty || Bot.GetMonsterCount() != 0 || !LiveHypernova() ||
+                Bot.HasInHand(CardId.Stars) || Bot.HasInHand(CardId.Sharna) || !Duel.MainPhase.ActivableCards.Any(c =>
+                    c.Controller == 0 && c.IsCode(CardId.FoolishBurialGoods) && Bot.Hand.Contains(c)))
+                return false;
+            MoonAction action = Describe(Type, Card, ActivateDescription);
+            if (!(action == MoonAction.City && Bot.Hand.Contains(Card) ||
+                action == MoonAction.Redraw && Bot.SpellZone.Contains(Card) && !Card.IsDisabled()))
+                return false;
+            // An occupied Set zone can be a return target. Its identity
+            // and whether the opponent will answer City are both unknown.
+            return CanDraw && !LiveSpellLock(_CardId.SkillDrain) && !DefaultCheckWhetherNumber41IsActive() &&
+                Bot.Hand.Any(c => c.IsCode(CardId.Kulshe) && Usable(c) && CanDrawSummon(c)) &&
+                Enemy.GetSpells().Any(CanReturnByTarget) &&
+                SpecialAllowance(Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled())) > 0 && CityEffect();
+        }
+
+        private int SpecialAllowance(IEnumerable<ClientCard> active)
+        {
+            bool forbid = active.Any(c => c.IsCode(CardId.FossilDyna, CardId.VanitysFiend, CardId.Kristya)) ||
+                Enemy.HasInSpellZone(CardId.VanitysEmptiness, true, true) ||
+                Bot.HasInSpellZone(CardId.VanitysEmptiness, true, true);
+            return forbid ? 0 : active.Any(c => c.IsCode(CardId.Winda)) ? Math.Max(0, 1 - _specials) : 20;
         }
 
         private bool BurialEffect()

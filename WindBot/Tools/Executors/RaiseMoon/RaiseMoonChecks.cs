@@ -6350,6 +6350,178 @@ internal static class RaiseMoonChecks
         }
     }
 
+    // The first generated action improves the root without competing
+    // against City. Expire the same stopwatch inside that offer lookup,
+    // before another candidate is generated and without racing a timer.
+    private sealed class DelayedOffer : System.Collections.Generic.IEqualityComparer<long>
+    {
+        public System.Diagnostics.Stopwatch Clock;
+
+        public bool Equals(long left, long right)
+        {
+            if (left == right && Clock != null && Clock.ElapsedTicks == 0)
+            {
+                Clock.Start();
+                System.Threading.Thread.Sleep(100);
+                Clock.Stop();
+            }
+            return left == right;
+        }
+
+        public int GetHashCode(long key)
+        {
+            return key.GetHashCode();
+        }
+    }
+
+    private static MainPhase SweepOpening(string state)
+    {
+        const int goods = 35726888, squeeze = 47605577;
+        Open(state == "Stars" ? Stars : state == "Sharna" ? Sharna : Cielo,
+            state == "no Beacon" ? 14558127 : Kulshe, Carol, City, goods, squeeze, Lapi);
+        duel.Turn = 2;
+        duel.Phase = DuelPhase.Draw;
+        Monster(9753964, 0, 1);
+        var pater = Monster(27572350, 1, 1);
+        var sweep = Monster(Hypernova, 2, 1);
+        Configure(sweep, Query.Attack, 7000);
+        Monster(state == "Hunter" ? 4130270 : state == "Fossil" ? 42009836 : 3294539, 3, 1);
+        Configure(Monster(RedDragon, 4, 1), Query.Attack, 6000);
+        var defender = Monster(29053656, 6, 1);
+        defender.Position = (int)CardPosition.FaceUpDefence;
+        Configure(defender, Query.Attack, 16600);
+        if (state != "no backrow")
+            EnemyFieldCard(0, CardLocation.SpellZone, 2);
+        var moon = bot.Hand[5];
+        var wing = bot.Hand[6];
+        Link(moon, 0);
+        Move(moon, CardLocation.Grave);
+        Finish();
+        Link(wing, 0);
+        Link(pater, 1);
+        Finish();
+        Move(wing, CardLocation.Grave);
+        if (state == "disabled")
+            Disable(sweep);
+        if (state == "Drain")
+            EnemyFieldCard(68937720, CardLocation.SpellZone, 1);
+        if (state == "tax")
+        {
+            Link(Card(MaxxC, CardLocation.Hand, 1), 0);
+            Finish();
+        }
+        if (state == "Skill Drain")
+            EnemyFieldCard(82732705, CardLocation.SpellZone, 1);
+        duel.Phase = DuelPhase.Main1;
+        Executor.OnNewPhase();
+        var main = Idle();
+        main.CanBattlePhase = state != "no battle";
+        main.SummonableCards.Add(bot.Hand[2]);
+        main.SpellSetableCards.Add(bot.Hand[3]);
+        main.SpellSetableCards.Add(bot.Hand[4]);
+        if (state != "Drain")
+        {
+            if (state == "Stars")
+                Activate(main, bot.Hand[0], Desc(Stars, 0));
+            else if (state == "Sharna")
+                Activate(main, bot.Hand[0], Desc(Sharna, 2));
+            else
+                Activate(main, bot.Hand[0], Desc(Cielo, 1));
+            if (state != "no Beacon")
+                Activate(main, bot.Hand[1], Desc(Kulshe, 2));
+        }
+        if (state == "reverse")
+            Activate(main, bot.Hand[4], 0);
+        if (state != "no City offer")
+            Activate(main, bot.Hand[3], 0);
+        if (state != "reverse")
+            Activate(main, bot.Hand[4], 0);
+        return main;
+    }
+
+    private static void InterruptedSearch()
+    {
+        const System.Reflection.BindingFlags instance = System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Instance;
+        const System.Reflection.BindingFlags shared = System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Static;
+        var main = SweepOpening("live");
+        Type type = Executor.GetType();
+        var root = type.GetMethod("Capture", instance).Invoke(Executor, null);
+        var offers = (System.Collections.Generic.IEnumerable<long>)type.GetMethod("Offers", instance)
+            .Invoke(Executor, new object[] { main });
+        var slow = new DelayedOffer();
+        var keys = new System.Collections.Generic.HashSet<long>(offers, slow);
+        slow.Clock = new System.Diagnostics.Stopwatch();
+        var partial = type.GetMethod("Search", shared).Invoke(null,
+            new object[] { root, keys, slow.Clock, System.Threading.CancellationToken.None });
+        Check("A timed-out opening cannot publish only Goods", slow.Clock.ElapsedMilliseconds >= 80 &&
+            partial == null && Prediction() == null && !ai.HaveSelectedCards());
+
+        var gate = (System.Threading.SemaphoreSlim)type.GetField("SearchSlots", shared).GetValue(null);
+        int permits = gate.CurrentCount;
+        int held = 0;
+        try
+        {
+            while (gate.Wait(0))
+                held++;
+            foreach (string state in new[] { "live", "reverse", "no City offer", "no Beacon",
+                "no backrow", "Drain", "Hunter", "disabled", "tax", "Stars", "Sharna",
+                "Skill Drain", "Fossil", "no battle" })
+            {
+                main = SweepOpening(state);
+                var beacon = bot.Hand[1];
+                var city = bot.Hand[3];
+                var goods = bot.Hand[4];
+                bool remove = state == "live" || state == "reverse";
+                var move = ai.OnSelectIdleCmd(main);
+                Check("Expired search opens with City only for a live return " + state,
+                    move.Action == MainPhaseAction.MainAction.Activate &&
+                    move.Index == main.ActivableCards.IndexOf(remove ? city : goods));
+                Check("No expired forecast or preselection " + state,
+                    Prediction() == null && !ai.HaveSelectedCards() && gate.CurrentCount == 0);
+                if (!remove)
+                    continue;
+                Move(city, CardLocation.SpellZone);
+                Link(city, null);
+                if (state == "reverse")
+                {
+                    Link(enemy.MonsterZone[0], 0);
+                    duel.ChainTargets.Add(city);
+                    Disable(city);
+                }
+                Finish();
+                main = Idle();
+                main.CanBattlePhase = true;
+                main.SummonableCards.Add(bot.Hand[2]);
+                Activate(main, bot.Hand[0], Desc(Cielo, 1));
+                Activate(main, beacon, Desc(Kulshe, 2));
+                Activate(main, goods, 0);
+                Activate(main, city, Desc(City, 0));
+                move = ai.OnSelectIdleCmd(main);
+                Check("Recheck City on a separate offered draw " + state,
+                    state == "live" ? move.Action == MainPhaseAction.MainAction.Activate && move.Index == 3 :
+                    move.Action == MainPhaseAction.MainAction.Activate && move.Index == 2 ||
+                    move.Action == MainPhaseAction.MainAction.Summon && move.Index == 0);
+                if (state != "live")
+                    continue;
+                Link(city, 0, true);
+                Check("City returns the offered Beacon without consuming Goods",
+                    Pick(HintMsg.ToDeck, goods, bot.Hand[0], beacon) == beacon &&
+                    ai.OnSelectOption(new[] { Desc(City, 5), Desc(City, 4) }) == 1);
+                Finish();
+            }
+        }
+        finally
+        {
+            if (held > 0)
+                gate.Release(held);
+        }
+        Check("Busy openings retain the original permits", permits > 0 && gate.CurrentCount == permits);
+        SweepOpening("live");
+        Planned("Full search still compares City and Goods", MainPhaseAction.MainAction.Activate, 2);
+    }
+
     private static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -6423,6 +6595,7 @@ internal static class RaiseMoonChecks
         ReserveJackpotReturn();
         CompetingSwordDraws();
         PlannerIsolation();
+        InterruptedSearch();
         JackpotBeforeCieloDraw();
         CieloBeforeSweep();
         JackpotBattleForZeus();
