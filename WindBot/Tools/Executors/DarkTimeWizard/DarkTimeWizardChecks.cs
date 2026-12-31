@@ -4900,6 +4900,118 @@ internal sealed class DarkTimeWizardChecks
         NoPanther, FishFirst, JinzoFirst, Hit, PriorRocket
     }
 
+    private enum JinzoFinish
+    {
+        Native, Exact, Short, Low, NoTrapBonus, QueenEnough, Reordered, KeepJinzo,
+        Backrow, Extra, Defence, Missing, Other, FaceDown, Spent, Disabled, Equipped, Weak,
+        NoBattle, MainTwo, NoRelease, Stopped, NoNormal, NoRocket, NoDice, Waboku, Roar, Reset
+    }
+
+    private void JinzoBeforeContact(JinzoFinish line)
+    {
+        // In the native line Rocket sent Graverobber, which reset Box.
+        // Knight paid for Panther and Jinzo destroyed both opposing traps.
+        bool keep = line == JinzoFinish.Native || line == JinzoFinish.Exact || line == JinzoFinish.Low
+            || line == JinzoFinish.Reordered;
+        int gain = line == JinzoFinish.Low || line == JinzoFinish.NoTrapBonus ? 1000 : 1400;
+        int bonus = line == JinzoFinish.NoTrapBonus ? 0 : line == JinzoFinish.Low ? 300 : 600;
+        Enemy.LifePoints = line == JinzoFinish.Exact ? 10300 : line == JinzoFinish.Short ? 10301
+            : line == JinzoFinish.QueenEnough ? 7000 : line == JinzoFinish.Reordered ? 7700 : 8000;
+        var lovely = Place(2347656, CardLocation.MonsterZone, 4, 1);
+        Set(lovely, "Attack", Math.Max(0, 1400 - gain));
+        var rage = Place(line == JinzoFinish.Other ? Wizard : 67680512, CardLocation.MonsterZone, 6, 1);
+        Set(rage, "Attack", 1800 - gain);
+        if (line == JinzoFinish.Defence) lovely.Position = (int)CardPosition.FaceUpDefence;
+        if (line == JinzoFinish.FaceDown) lovely.Position = (int)CardPosition.FaceDownDefence;
+        if (line == JinzoFinish.Backrow) Place(0, CardLocation.SpellZone, 2, 1);
+        if (line == JinzoFinish.Extra) Place(0, CardLocation.MonsterZone, 2, 1);
+        if (line == JinzoFinish.Waboku || line == JinzoFinish.Roar)
+        {
+            Chain(Card(line == JinzoFinish.Waboku ? 12607053 : 36361633, CardLocation.SpellZone, 1));
+            End();
+        }
+        var knight = Place(Knight, CardLocation.MonsterZone, 2);
+        SpecialSummon(knight);
+        Chain(knight, Knight * 16 + 1);
+        Chain(Card(0, CardLocation.Hand, 1), -1);
+        Chain(Card(Dice, CardLocation.SpellZone), Dice * 16);
+        _duel.NegatedChainIndexList.Add(1);
+        End(line == JinzoFinish.NoDice);
+        Place(Dice, CardLocation.Grave);
+        var rocket = Place(Rocket, CardLocation.Hand);
+        if (line != JinzoFinish.NoRocket)
+        {
+            Chain(rocket, Rocket * 16);
+            if (line == JinzoFinish.Native)
+            {
+                Bot.Banished.Add(Place(Robber, CardLocation.Removed));
+                Covered(Box, 2);
+            }
+            else Place(Dark, CardLocation.Grave, 1);
+            End();
+        }
+        bool last = line == JinzoFinish.KeepJinzo;
+        Move958(rocket, CardLocation.MonsterZone, line == JinzoFinish.Reordered ? 3 : 1);
+        SpecialSummon(rocket);
+        var panther = Place(Panther, CardLocation.MonsterZone, line == JinzoFinish.Reordered ? 1 : last ? 0 : 3);
+        if (line != JinzoFinish.NoNormal) NormalSummon(panther);
+        else SpecialSummon(panther);
+        if (line != JinzoFinish.NoRelease) Chain(panther, Panther * 16);
+        if (line == JinzoFinish.Native)
+            Check(Pick(HintMsg.Release, rocket, knight) == knight, "Jinzo line pays Knight when no spare Panther is offered");
+        Move958(knight, CardLocation.Grave);
+        if (line == JinzoFinish.Native)
+        {
+            _duel.SolvingChainIndex = 1;
+            var target = Card(Jinzo);
+            Check(Pick(HintMsg.SpSummon, Card(Fisherman), Card(Rocket), Card(Knight), target) == target,
+                "Panther still recruits the offered Jinzo after Knight");
+        }
+        if (line != JinzoFinish.NoRelease) End(line == JinzoFinish.Stopped);
+        var jinzo = Place(line == JinzoFinish.Missing ? Fisherman : Jinzo, CardLocation.MonsterZone, 2);
+        SpecialSummon(jinzo);
+        Set(rocket, "Attack", 1500 + gain);
+        Set(panther, "Attack", 2000 + gain);
+        Set(jinzo, "Attack", 2400 + gain + bonus);
+        if (line == JinzoFinish.Spent) rocket.Attacked = true;
+        if (line == JinzoFinish.Disabled) Set(jinzo, "Disabled", 1);
+        if (line == JinzoFinish.Equipped)
+        {
+            Bot.SpellZone[1] = Card(61127349, CardLocation.SpellZone);
+            Bot.SpellZone[1].SetEquipTarget(rocket);
+        }
+        if (line == JinzoFinish.Weak) Set(rocket, "Attack", 1500);
+        if (line == JinzoFinish.MainTwo)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        if (line == JinzoFinish.Reset)
+        {
+            _duel.Turn = 4;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        var box = line == JinzoFinish.Native ? Place(Box, CardLocation.Hand) : null;
+        var menu = RocketMenu(new ClientCard[0]);
+        menu.CanBattlePhase = line != JinzoFinish.NoBattle && line != JinzoFinish.MainTwo;
+        OfferQueens958(menu);
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (box != null)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell && menu.SpellSetableCards[action.Index] == box
+                && !_ai.HaveSelectedCards(), "Jinzo #57 set Box before contact costs the third attack");
+            Move958(box, CardLocation.SpellZone, 3);
+            menu = RocketMenu(new ClientCard[0]);
+            OfferQueens958(menu);
+            action = _ai.OnSelectIdleCmd(menu);
+        }
+        Check(keep ? action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards()
+            : action.Action == MainPhaseAction.MainAction.SpSummon && menu.SpecialSummonableCards[action.Index].IsCode(Queen),
+            "Preserve three boosted attackers with Jinzo " + line);
+    }
+
+
     private static void CheckQueen958()
     {
         foreach (Revive958 line in Enum.GetValues(typeof(Revive958)))
@@ -8529,6 +8641,8 @@ internal sealed class DarkTimeWizardChecks
         CheckHeldTrap();
         CheckPantherPay();
         CheckQueen958();
+        foreach (JinzoFinish line in Enum.GetValues(typeof(JinzoFinish)))
+            new DarkTimeWizardChecks().JinzoBeforeContact(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

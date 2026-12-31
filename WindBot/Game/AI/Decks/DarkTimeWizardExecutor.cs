@@ -52,6 +52,7 @@ namespace WindBot.Game.AI.Decks
 
             // Other card references
             public const int Sheep = 3129528; // Sacrificial Sheep Token
+            public const int SoulOfRage = 67680512; // Unchained Soul of Rage
             public const int LovelyLabrynth = 2347656; // Lovely Labrynth of the Silver Castle
             public const int NightmarePain = 65261141; // Nightmare Pain
             public const int Linkuriboh = 41999284; // Linkuriboh
@@ -626,11 +627,41 @@ namespace WindBot.Game.AI.Decks
             return total >= Enemy.LifePoints && afterContact < Enemy.LifePoints;
         }
 
+        private bool FinishWithJinzo(IList<ClientCard> materials)
+        {
+            // After Knight paid for Panther, keep three attacks if the actual
+            // contact pair would lose the finish. Queen inherits Dice, but
+            // Jinzo's bonus for traps it destroyed stays with Jinzo.
+            if (!_pantherReleased || !_rocketUsed || !_normalUsed || !resolvedEffectIdList.Contains(CardId.Dice)
+                || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase
+                || Duel.CurrentChain.Count != 0 || enemyResolvedEffectIdList.Contains(CardId.ThreateningRoar)
+                || enemyResolvedEffectIdList.Contains(CardId.Waboku) || Enemy.GetSpellCount() != 0
+                || Enemy.GetMonsterCount() != 2 || Bot.GetMonsterCount() != 3 || materials.Count != 3) return false;
+
+            var defenders = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && c.EquipCards.Count == 0).ToList();
+            if (!defenders.Any(c => c.IsCode(CardId.LovelyLabrynth))
+                || !defenders.Any(c => c.IsCode(CardId.SoulOfRage))) return false;
+            int strongest = defenders.Max(c => c.Attack);
+            if (materials.Any(c => !c.IsFaceup() || !c.IsAttack() || c.IsDisabled() || c.Attacked
+                || c.EquipCards.Count != 0 || c.Data == null || c.Attack <= strongest)) return false;
+            var rocket = materials.FirstOrDefault(c => c.IsCode(CardId.Rocket));
+            if (rocket == null || !materials.Any(c => c.IsCode(CardId.Jinzo))) return false;
+            int gain = rocket.Attack - rocket.Data.Attack;
+            if (gain < 400 || gain > 2400 || gain % 200 != 0
+                || !materials.Any(c => c.IsCode(CardId.Panther) && c.Attack - c.Data.Attack == gain)) return false;
+
+            int total = materials.Sum(c => c.Attack);
+            int needed = Enemy.LifePoints + defenders.Sum(c => c.Attack);
+            int afterContact = total - materials.Take(2).Sum(c => c.Attack) + NamedCard.Get(CardId.Queen).Attack + gain;
+            return total >= needed && afterContact < needed;
+        }
+
         private bool ContactQueen()
         {
             var choices = Bot.GetMonsters().Where(SpendForQueen).OrderBy(MaterialCost).ToList();
             if (choices.Count < 2 || PantherCanFinishBeforeContact(choices)
-                || RocketCanFinishBeforeContact(choices) || FinishThroughLinkuriboh(choices)) return false;
+                || RocketCanFinishBeforeContact(choices) || FinishThroughLinkuriboh(choices)
+                || FinishWithJinzo(choices)) return false;
             if (Field(CardId.Panther) && Field(CardId.Knight) && Field(CardId.Rocket)
                 && choices.Count(c => c.HasType(CardType.Token)) < 2) return false;
             AI.SelectMaterials(choices, HintMsg.FusionMaterial);
