@@ -4820,6 +4820,146 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture UnicornOpening(bool secondMain = false)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        if (secondMain) f.Duel.Phase = DuelPhase.Main2;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        UnknownBackrow(f);
+        return f;
+    }
+
+    private static void UnicornPayment()
+    {
+        Run("Unicorn preserves the opening Sentence through both discard orders and the next L placement", () =>
+        {
+            foreach (string order in new[] { "Sentence first", "Judgment first", "Mastery first", "Spirit chain" })
+            {
+                var f = UnicornOpening();
+                var board = f.Add(Board, CardLocation.Hand);
+                var sentence = f.Add(Sentence, CardLocation.Hand);
+                var judgment = f.Add(Judgment, CardLocation.Hand);
+                var mastery = f.Add(Mastery, CardLocation.Hand);
+                var offered = new[] { board, sentence, judgment, mastery };
+                if (order == "Judgment first") offered = new[] { board, judgment, sentence, mastery };
+                if (order == "Mastery first") Array.Reverse(offered);
+                var previous = f.Add(Mastery, CardLocation.SpellZone);
+                var original = f.Add(Necrofear, CardLocation.Hand);
+                Require(f.Activate(previous, 0), "Earlier Mastery activation declined");
+                Is(f.Select(HintMsg.Discard, f.Bot.Hand.ToArray()), original, "Earlier Mastery spent a trap");
+                f.Move(original, CardLocation.Grave);
+                f.EndChain();
+                f.Move(previous, CardLocation.Grave);
+                var unicorn = f.Add(Unicorn, CardLocation.MonsterZone, 0, 5);
+                bool spirits = order == "Spirit chain";
+                if (spirits)
+                {
+                    // Both recoveries resolve after the Unicorn cost.
+                    f.Add(Ruler, CardLocation.Grave);
+                    f.Announce(f.Add(Banishment, CardLocation.Grave), 1);
+                    f.Announce(f.Add(Malice, CardLocation.Grave), 1);
+                }
+                Require(f.Activate(unicorn, 0), "Unicorn declined a set opposing target");
+                var cost = f.Select(HintMsg.Discard, offered);
+                Is(cost, order == "Mastery first" ? mastery : judgment, "Unicorn payment with " + order);
+                f.Move(cost, CardLocation.Grave);
+                var target = f.Duel.Fields[1].SpellZone[0];
+                Is(f.Select(HintMsg.ToDeck, unicorn, target), target, "The cost displaced Unicorn's target");
+                f.Target(target);
+                f.EndChain(resolve: link =>
+                {
+                    if (!spirits || link == 3) f.Duel.Fields[1].SpellZone[0] = null;
+                    else f.Move(f.Bot.Graveyard.Single(c => c.Id == (link == 2 ? Malice : Banishment)), CardLocation.Hand);
+                });
+                Require(f.CanSet(board), "Unicorn payment prevented setting Board");
+                f.Move(board, CardLocation.SpellZone);
+                Require(f.CanSet(sentence), "The preserved Sentence could not be set");
+                f.Move(sentence, CardLocation.SpellZone);
+                f.Duel.Player = 1;
+                f.Duel.Turn = 3;
+                f.Duel.Phase = DuelPhase.Draw;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                foreach (var trap in new[] { board, sentence })
+                {
+                    Require(f.AI.OnSelectChain(new[] { trap }, new[] { -1 }, new bool[1]) == 0,
+                        "Missed the opening trap activation for " + trap.Id);
+                    trap.Position = (int)CardPosition.FaceUpAttack;
+                    f.Chain(trap, -1);
+                    f.EndChain();
+                }
+                Require(f.Activate(sentence, 1), "Sentence declined an accessible late letter");
+                f.Move(sentence, CardLocation.Grave);
+                f.EndChain(resolve: link =>
+                {
+                    var last = Card(LetterL, CardLocation.Deck);
+                    Is(f.Select(HintMsg.ToField, Card(LetterI, CardLocation.Deck), Card(LetterN, CardLocation.Deck),
+                        Card(LetterA, CardLocation.Deck), last), last, "The retained Sentence missed L");
+                    var placed = f.Add(LetterL, CardLocation.SpellZone);
+                    f.AI.OnMove(placed, 0, (int)CardLocation.Deck, 0, (int)CardLocation.SpellZone);
+                });
+                Require(f.Bot.HasInDeck(LetterI) && f.Queued == 0, "Sentence displaced the natural I or leaked selectors");
+            }
+        });
+        Run("Unicorn respects available Judgment space, existing protection and cheaper payments", () =>
+        {
+            foreach (string state in new[] { "Sanctuary", "held Sanctuary", "no Board", "active Board", "second Sentence",
+                "set Sentence", "no late letter", "Decree", "Jinzo", "Macro", "Rhino", "Phoenix" })
+            {
+                var f = UnicornOpening();
+                if (state == "active Board") f.Add(Board, CardLocation.SpellZone);
+                else if (state != "no Board") f.Add(Board, CardLocation.Hand);
+                var sentence = f.Add(Sentence, CardLocation.Hand);
+                var judgment = f.Add(Judgment, CardLocation.Hand);
+                f.Add(Mastery, CardLocation.Hand);
+                if (state == "Sanctuary") f.Add(Sanctuary, CardLocation.SpellZone);
+                if (state == "held Sanctuary") f.Add(Sanctuary, CardLocation.Hand);
+                if (state == "second Sentence") f.Add(Sentence, CardLocation.Hand);
+                if (state == "set Sentence") f.Add(Sentence, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+                if (state == "no late letter")
+                {
+                    f.Add(LetterL, CardLocation.Removed);
+                    f.Add(LetterA, CardLocation.Removed);
+                }
+                if (state == "Decree") f.Add(51452091, CardLocation.SpellZone, 1);
+                if (state == "Jinzo") f.Add(77585513, CardLocation.MonsterZone, 1);
+                if (state == "Macro") f.Add(30241314, CardLocation.SpellZone, 1);
+                var expected = state == "Rhino" ? f.Add(Rhino, CardLocation.Hand) : sentence;
+                var link = f.Add(state == "Phoenix" ? Phoenix : Unicorn, CardLocation.MonsterZone, 0, 5);
+                Require(f.Activate(link, 0), "No removal activation with " + state);
+                Is(f.Select(HintMsg.Discard, f.Bot.Hand.ToArray()), expected, "Altered the cost with " + state);
+                if (state == "Sanctuary")
+                {
+                    f.Move(sentence, CardLocation.Grave);
+                    f.EndChain();
+                    Require(f.CanSet(judgment), "Sanctuary left the retained Judgment unusable");
+                }
+            }
+        });
+        Run("Unicorn checks the remaining slots for a held or set Board and counts a graveyard L", () =>
+        {
+            foreach (bool set in new[] { false, true })
+            foreach (string state in new[] { "room", "tight", "Necrovalley" })
+            {
+                var f = UnicornOpening(true);
+                var board = f.Add(Board, set ? CardLocation.SpellZone : CardLocation.Hand);
+                if (set) board.Position = (int)CardPosition.FaceDownDefence;
+                var sentence = f.Add(Sentence, CardLocation.Hand);
+                var judgment = f.Add(Judgment, CardLocation.Hand);
+                f.Add(LetterL, CardLocation.Grave);
+                f.Add(LetterA, CardLocation.Removed);
+                if (state == "Necrovalley") f.Add(47355498, CardLocation.SpellZone, 1, 5);
+                foreach (int id in state == "tight" ? new[] { Shield, Mastery, Reborn } : new[] { Shield, Mastery })
+                    f.Add(id, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+                Require(f.Activate(f.Add(Unicorn, CardLocation.MonsterZone, 0, 5), 0), "Unicorn declined in Main 2");
+                Is(f.Select(HintMsg.Discard, f.Bot.Hand.ToArray()), state == "room" ? judgment : sentence,
+                    "Unicorn misread set Board=" + set + " and " + state);
+            }
+        });
+    }
+
     private static void BoardAfterBattle()
     {
         Run("Board stays in hand before combat and is still set after the field is cleared", () =>
@@ -4960,6 +5100,7 @@ internal static class DestinyBoardChecks
         Effects();
         StandardFallback();
         MessageCapacity();
+        UnicornPayment();
         BoardAfterBattle();
         AbominationBurn();
         if (!standard)

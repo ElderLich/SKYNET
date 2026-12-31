@@ -266,9 +266,9 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
-        private bool TrapSuppressed()
+        private bool TrapSuppressed(ClientCard trap = null)
         {
-            return DefaultCheckWhetherCardIsNegated(Card)
+            return DefaultCheckWhetherCardIsNegated(trap ?? Card)
                 || Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.RoyalDecreel && !c.IsDisabled())
                 || Bot.GetMonsters().Concat(Enemy.GetMonsters()).Any(c => c.IsFaceup() && c.Id == (int)Enums.Floodgate.Jinzo && !c.IsDisabled());
         }
@@ -1287,6 +1287,29 @@ namespace WindBot.Game.AI.Decks
             double cost = DiscardScore(curse);
             return cards.Any(c => c != malice && DiscardScore(c) < cost) ? malice : curse;
         }
+        private ClientCard UnicornDiscard(IList<ClientCard> cards, ClientCard sentence)
+        {
+            // Unicorn discards on activation, before selecting a target.
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Unicorn)
+                || link.ActivateLocation != CardLocation.MonsterZone || link.Targets.Count != 0
+                || Duel.SolvingChainIndex != 0 || Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count)
+                || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return sentence;
+            ClientCard judgment = cards.FirstOrDefault(c => c.Id == CardId.Judgment);
+            if (judgment == null || DiscardScore(judgment) != DiscardScore(sentence)) return sentence;
+
+            // Without Sanctuary, Judgment would occupy a reserved letter
+            // slot. Sentence sends itself as cost before placing a letter.
+            var own = Bot.Hand.Concat(Bot.GetSpells()).ToList();
+            if (own.Any(c => c.Id == CardId.Sanctuary) || own.Count(c => c.Id == CardId.Sentence) != 1
+                || own.Count(c => c.Id == CardId.Board) != 1 || LetterCount != 0 || CanSetSupport()
+                || TrapSuppressed(sentence) || DefaultCheckWhetherBotWillBeBanished(CardType.Trap, CardLocation.SpellZone)) return sentence;
+            ClientCard board = own.First(c => c.Id == CardId.Board);
+            if (board.Location == CardLocation.SpellZone && !board.IsFacedown() || DefaultCheckWhetherCardIsNegated(board)
+                || FreeBackrow < (board.Location == CardLocation.Hand ? 3 : 2)) return sentence;
+            return new[] { CardId.L, CardId.A }.Any(id => HasHand(id) || Bot.HasInDeck(id)
+                || !GraveLocked() && Bot.Graveyard.Any(c => c.Id == id)) ? judgment : sentence;
+        }
         private IList<ClientCard> SelectDiscards(IList<ClientCard> cards, int min, int max, bool cancelable)
         {
             int count = Math.Max(1, min);
@@ -1310,6 +1333,8 @@ namespace WindBot.Game.AI.Decks
             if (best != null && count == 2 && PromptSource() == CardId.Charity) KeepMasteryForBoard(cards, best);
             if (best != null && count == 1 && best[0].Id == CardId.Malice && PromptSource() == CardId.Muckraker)
                 best[0] = MuckrakerDiscard(cards, best[0]);
+            if (best != null && min == 1 && max == 1 && best[0].Id == CardId.Sentence && PromptSource() == CardId.Unicorn)
+                best[0] = UnicornDiscard(cards, best[0]);
             return Pick(cards, best ?? cards.OrderBy(DiscardScore).Take(count).ToList(), min, max, cancelable, false);
         }
         private double SearchScore(ClientCard c)
