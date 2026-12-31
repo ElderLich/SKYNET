@@ -1363,7 +1363,15 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Fisherman, CardId.Panther, CardId.Rocket);
                     break;
                 case CardId.Fisherman:
-                    if (hint == HintMsg.Destroy) return Threat(cards, min, max);
+                    if (hint == HintMsg.Destroy)
+                    {
+                        // Exceed ignores opposing activated monster effects, and
+                        // Rocket survives effect destruction. Both can be targeted.
+                        var vulnerable = cards.Where(c => c != null && c.Controller == 1
+                            && c.Location == CardLocation.MonsterZone && (!c.IsFaceup() || c.IsDisabled()
+                                || !c.IsCode(CardId.Exceed, CardId.Rocket))).ToList();
+                        return Threat(vulnerable, min, max) ?? Threat(cards, min, max);
+                    }
                     break;
                 case CardId.Robber:
                     if (hint == HintMsg.ToGrave)

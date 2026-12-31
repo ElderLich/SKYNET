@@ -4644,6 +4644,105 @@ internal sealed class DarkTimeWizardChecks
         End();
     }
 
+    private void FishermanTarget(ClientCard fish, ClientCard expected, string line, params ClientCard[] offers)
+    {
+        Check(_ai.OnSelectEffectYn(fish, Fisherman * 16 + 1), "accept Fisherman's field trigger on " + line);
+        Chain(fish, Fisherman * 16 + 1);
+        // The script targets one monster at activation, before any link resolves.
+        var pick = Pick(HintMsg.Destroy, offers);
+        Check(offers.Contains(pick) && (expected == null || pick == expected) && !_ai.HaveSelectedCards(),
+            "choose the offered Fisherman target on " + line);
+        _duel.CurrentChainInfo.Last().Targets.Add(pick);
+        _duel.ChainTargets.Add(pick);
+    }
+
+    private void BattleFishermanTarget(bool knight, bool reverse)
+    {
+        // double37 #124 and double36 #106. Exceed and Rocket are active.
+        OpponentDraw();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        if (!knight) Place(Exceed, CardLocation.MonsterZone, 1);
+        Place(Queen, CardLocation.MonsterZone, 2);
+        var fish = Place(Fisherman, CardLocation.MonsterZone, knight ? 1 : 3);
+        var boss = Place(17242023, CardLocation.MonsterZone, 2, 1);
+        var rocket = Place(Rocket, CardLocation.MonsterZone, 3, 1);
+        var target = Place(knight ? Knight : Panther, CardLocation.MonsterZone, knight ? 4 : 0, 1);
+        var offers = knight ? new[] { boss, rocket, target } : new[] { target, boss, rocket };
+        if (reverse) Array.Reverse(offers);
+        FishermanTarget(fish, target, target.Name + (reverse ? " in reverse order" : " in battle"), offers);
+    }
+
+    private enum FishermanBoard
+    {
+        Small, Big, OnlyProtected, DisabledExceed, DisabledRocket, Ordinary, Hidden, Known, Rockets, Return
+    }
+
+    private void FishermanTargetControl(FishermanBoard line)
+    {
+        if (line == FishermanBoard.Small || line == FishermanBoard.Big || line == FishermanBoard.OnlyProtected)
+        {
+            // fsmall39 and fbig39 #23, fonly39 #22. Use the actual Main Phase 1 menus.
+            var ours = Place(Fisherman, CardLocation.MonsterZone, 1);
+            Place(Exceed, CardLocation.MonsterZone, 2);
+            int id = line == FishermanBoard.Small ? Wizard : line == FishermanBoard.Big ? Fisherman : Rocket;
+            var target = Place(id, CardLocation.MonsterZone, 1, 1);
+            var other = Place(id == Rocket ? Exceed : Rocket, CardLocation.MonsterZone, 2, 1);
+            FishermanTarget(ours, id == Rocket ? other : target, line.ToString(), target, other);
+            return;
+        }
+
+        OpponentDraw();
+        var fish = Place(Fisherman, CardLocation.MonsterZone, 2);
+        var first = Place(line == FishermanBoard.Rockets || line == FishermanBoard.Return ? Rocket
+            : line == FishermanBoard.Ordinary ? BlueEyes : Exceed, CardLocation.MonsterZone, 1, 1);
+        var second = Place(line == FishermanBoard.Ordinary || line == FishermanBoard.DisabledExceed
+            ? Panther : Rocket, CardLocation.MonsterZone, 2, 1);
+        if (line == FishermanBoard.DisabledExceed) Set(first, "Disabled", 1);
+        if (line == FishermanBoard.DisabledRocket) Set(second, "Disabled", 1);
+        if (line == FishermanBoard.Hidden || line == FishermanBoard.Known)
+        {
+            var unknown = Place(0, CardLocation.MonsterZone, 3, 1);
+            if (line == FishermanBoard.Hidden)
+                FishermanTarget(fish, unknown, "covered monster beside two protected monsters", first, second, unknown);
+            else
+            {
+                var weak = Place(Wizard, CardLocation.MonsterZone, 4, 1);
+                FishermanTarget(fish, weak, "vulnerable face-up monster beside a covered one", unknown, first, weak, second);
+            }
+            return;
+        }
+        if (line == FishermanBoard.DisabledRocket)
+        {
+            var wizard = Place(Wizard, CardLocation.MonsterZone, 0, 1);
+            FishermanTarget(fish, second, "disabled Rocket ahead of Wizard", first, wizard, second);
+            return;
+        }
+        if (line == FishermanBoard.Rockets || line == FishermanBoard.Return)
+        {
+            // aimY37 #53. Both targets resist destruction. The End Phase return
+            // still registers on resolution while Fisherman remains related.
+            var knight = line == FishermanBoard.Return ? Place(Knight, CardLocation.MonsterZone) : null;
+            var magic = line == FishermanBoard.Return ? Covered(Magic, 1) : null;
+            FishermanTarget(fish, null, "two protected Rockets", first, second);
+            End();
+            if (magic == null) return;
+            _duel.Phase = DuelPhase.BattleStart;
+            _ai.OnNewPhase();
+            Check(_ai.OnSelectEffectYn(magic, Magic * 16), "use Last after Fisherman resolved against a protected Rocket");
+            magic.Position = (int)CardPosition.FaceUp;
+            Chain(magic, Magic * 16);
+            _duel.SolvingChainIndex = 1;
+            var exceed = Bot.ExtraDeck.First(c => c.Id == Exceed);
+            Check(Pick(HintMsg.SpSummon, Bot.ExtraDeck.First(c => c.Id == Queen), exceed) == exceed
+                && Pick(HintMsg.FusionMaterial, fish, knight, first, second).Controller == 1
+                && Pick(HintMsg.FusionMaterial, fish, knight) == knight,
+                "preserve the returning Fisherman over the equally costly Knight");
+            return;
+        }
+        FishermanTarget(fish, first, line.ToString(), second, first);
+    }
+
     private ClientCard FishermanRemoval(bool negated)
     {
         var fisherman = Place(Fisherman, CardLocation.MonsterZone, 3);
@@ -5172,6 +5271,12 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().SleepyUnderThreat(line);
         foreach (SheepReplacement line in Enum.GetValues(typeof(SheepReplacement)))
             new DarkTimeWizardChecks().SheepDuringRemoval(line);
+        new DarkTimeWizardChecks().BattleFishermanTarget(false, false);
+        new DarkTimeWizardChecks().BattleFishermanTarget(false, true);
+        new DarkTimeWizardChecks().BattleFishermanTarget(true, false);
+        new DarkTimeWizardChecks().BattleFishermanTarget(true, true);
+        foreach (FishermanBoard line in Enum.GetValues(typeof(FishermanBoard)))
+            new DarkTimeWizardChecks().FishermanTargetControl(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
