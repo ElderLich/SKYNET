@@ -2380,6 +2380,88 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void CityUnderMindDrain()
+    {
+        const int drain = 68937720;
+        foreach (string state in new[] { "active", "disabled", "free draw", "chained", "MST", "absent" })
+        foreach (bool plan in new[] { true, false })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(City, Lapi, Lapi, 97268402);
+            duel.Turn = 2;
+            var city = bot.Hand.First();
+            Move(city, CardLocation.SpellZone);
+            bool free = state == "free draw";
+            if (free)
+                Monster(Bets, 5);
+            var trap = state == "chained" || state == "absent" ? null :
+                EnemyFieldCard(drain, CardLocation.SpellZone, 2);
+            if (trap != null)
+                enemy.LifePoints -= 1000;
+            if (state == "disabled")
+                Disable(trap);
+
+            string label = state + " plan=" + plan + " reverse=" + reverse;
+            bool live = trap == null || trap.IsDisabled();
+            if (plan)
+            {
+                Activate(Idle(), city, Desc(City, 0));
+                Planned("Activate City " + label, MainPhaseAction.MainAction.Activate, 0);
+                var model = Prediction();
+                Check("Only count live City summons " + label,
+                    (int)model.GetType().GetField("Summons").GetValue(model) == (live ? 1 : 0));
+            }
+            else
+                Check("Activate City without planning " + label, Offer(city));
+            if (free)
+            {
+                var modes = new[] { Desc(City, 1), Desc(City, 2) };
+                if (reverse)
+                    Array.Reverse(modes);
+                Check("Keep the free Bets draw " + label, ai.OnSelectOption(modes) == (reverse ? 0 : 1));
+            }
+            // City pays no cost here. Re-evaluate the return after CL2,
+            // whether the opponent applied or removed the restriction.
+            bool interrupted = state == "chained" || state == "MST";
+            Link(city, 0, !interrupted);
+            if (interrupted)
+            {
+                if (state == "chained")
+                {
+                    Link(EnemyFieldCard(drain, CardLocation.SpellZone, 2), null, true);
+                    enemy.LifePoints -= 1000;
+                    live = false;
+                }
+                else
+                {
+                    Link(EnemyFieldCard(5318639, CardLocation.SpellZone, 1), null, true);
+                    duel.CurrentChainInfo.Last().Targets.Add(trap);
+                    enemy.SpellZone[2] = null;
+                    trap.Location = CardLocation.Grave;
+                    enemy.Graveyard.Add(trap);
+                    ai.OnMove(trap, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+                    live = true;
+                }
+                ai.OnChainSolved(2);
+                duel.SolvingChainIndex = 1;
+            }
+            if (!free)
+            {
+                var cards = bot.Hand.ToArray();
+                var opts = new[] { Desc(City, 4), Desc(City, 5) };
+                if (reverse)
+                {
+                    Array.Reverse(cards);
+                    Array.Reverse(opts);
+                }
+                Check("Return a duplicate Lapi " + label, Pick(HintMsg.ToDeck, cards).IsCode(Lapi));
+                Check("Top only for a live Lapi " + label, opts[ai.OnSelectOption(opts)] == Desc(City, live ? 4 : 5));
+            }
+            Finish(remaining: 1);
+            Check("Consume City's prompt once " + label, !ai.HaveSelectedCards() && !Offer(city));
+        }
+    }
+
     private static void FallenSpellLocks()
     {
         const int order = 61740673, fragrance = 58921041;
@@ -4786,6 +4868,7 @@ internal static class RaiseMoonChecks
         VeilerBeforeMindDrain();
         MindDrainShield();
         DrawPhaseSharna();
+        CityUnderMindDrain();
         OgreOrFallen();
         GraveRecovery();
         MatchDecisions();

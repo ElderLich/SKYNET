@@ -297,7 +297,7 @@ namespace WindBot.Game.AI.Decks
             public int TwinklingUsed, ReturnZone, FinishScore, HostIndex;
             public int SpecialsAfterReturn, SetTwinkling, SpellAnswers;
             public int Untargetable, ProtectedFromEffects;
-            public bool LiveSweep, NoBattleDamage, FieldReturnsBlocked, DragonKnight, Village;
+            public bool LiveSweep, NoBattleDamage, FieldReturnsBlocked, DragonKnight, Village, HandLocked;
             public int[] ProtectedPower;
             public bool NegateAfterReturn;
             public bool DisPater, DisPaterAfterReturn, OwnBanished;
@@ -612,6 +612,8 @@ namespace WindBot.Game.AI.Decks
                 c.IsCode(id) && !DefaultCheckWhetherCardIsNegated(c));
         }
 
+        private bool HandEffectsLocked { get { return _stockMoon && LiveSpellLock(CardId.MindDrain); } }
+
         private bool DenkoStopsSets(ClientCard card)
         {
             // Denko checks its controller's face-down back row by position.
@@ -774,6 +776,7 @@ namespace WindBot.Game.AI.Decks
                 Urgent = UrgentRemoval(),
                 Negate = OtherJackpotNegate(threats),
                 Village = VillageLimitsFallen(),
+                HandLocked = HandEffectsLocked,
                 DisPater = threats.Any(ReadyDisPater),
                 OwnBanished = Bot.Banished.Count != 0,
                 FieldReturnsBlocked = FieldReturnsBlocked,
@@ -1017,7 +1020,7 @@ namespace WindBot.Game.AI.Decks
                     yield return new Move(MoonAction.Redraw, CardId.City);
                 foreach (int id in state.Hand.Distinct())
                 {
-                    if (CanRedraw(state, id) && !(id == CardId.Carol && state.Normal))
+                    if (!state.HandLocked && CanRedraw(state, id) && !(id == CardId.Carol && state.Normal))
                         yield return new Move(MoonAction.Redraw, CardId.City, id);
                     else if (!state.OneSided && (state.Hand.Count(c => c == id) > 1 || id == CardId.City ||
                         (id == CardId.BrightLights && state.Trap)))
@@ -2297,7 +2300,7 @@ namespace WindBot.Game.AI.Decks
             if (Bot.GetMonsterCount() != 0)
                 return false;
             bool lights = Bot.HasInHandOrInSpellZone(CardId.BrightLights);
-            if (_stockMoon && LiveSpellLock(CardId.MindDrain) && _noBattleDamageUntil <= Duel.Turn &&
+            if (HandEffectsLocked && _noBattleDamageUntil <= Duel.Turn &&
                 !Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Carol)))
             {
                 // A locked hand cannot interrupt the next direct attacks.
@@ -2586,7 +2589,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanDrawSummon(ClientCard c)
         {
-            return c.IsCode(CardId.Lapi, CardId.Cielo, CardId.Carol, CardId.Sharna, CardId.Kulshe) && !StopHandSummons();
+            return c.IsCode(CardId.Lapi, CardId.Cielo, CardId.Carol, CardId.Sharna, CardId.Kulshe) &&
+                !HandEffectsLocked && !StopHandSummons();
         }
 
         private int HandValue(ClientCard c)
@@ -3411,7 +3415,9 @@ namespace WindBot.Game.AI.Decks
             {
                 ClientCard pick = planned ? cards.FirstOrDefault(c => c.Controller == 0 &&
                     c.Location == CardLocation.Hand && c.IsCode(_pendingMove.Choice)) : null;
-                if (pick == null)
+                // A higher link can switch Mind Drain on or off after
+                // City chose its mode. Recheck before returning the card.
+                if (pick == null || _stockMoon && (_prediction == null || _prediction.HandLocked != HandEffectsLocked))
                     return CityReturn(cards);
                 _cityReturnTop = _pendingMove.Action == MoonAction.Redraw;
                 return pick;
