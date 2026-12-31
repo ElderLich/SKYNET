@@ -1717,6 +1717,84 @@ internal sealed class DarkTimeWizardChecks
         Check(_ai.OnSelectEffectYn(sheep, 96), "use an offered Sheep replacement to protect face-up Box from Duster");
     }
 
+    private enum FishermanZone
+    {
+        Main1, Main2, HandNegated, FieldNegated, NoFisherman, NoSetImperm,
+        NoQueen, NoExceed, TwoFree, Vanilla, Battle, EndPhase, DusterPending
+    }
+
+    private void ReserveFishermanZone(FishermanZone line)
+    {
+        // cancelq32 #112. Only Impermanence and Sleepy are offered on Wizard's summon.
+        _duel.Player = 1;
+        _duel.Turn = 3;
+        _ai.OnNewTurn();
+        Place(Knight, CardLocation.MonsterZone);
+        Place(line == FishermanZone.NoExceed ? Rocket : Exceed, CardLocation.MonsterZone, 1);
+        Place(line == FishermanZone.NoQueen ? Rocket : Queen, CardLocation.MonsterZone, 2);
+        if (line == FishermanZone.FieldNegated) FishermanRemoval(true);
+        else if (line != FishermanZone.TwoFree) Place(Jinzo, CardLocation.MonsterZone, 3);
+        Place(Rocket, CardLocation.Hand);
+        var fish = line == FishermanZone.NoFisherman ? null : Place(Fisherman, CardLocation.Hand, 1);
+        Place(Dark, CardLocation.Hand, 2);
+        var sleepy = Place(Sleepy, CardLocation.SpellZone, 3);
+        sleepy.Position = (int)CardPosition.FaceDownDefence;
+        var offers = new List<ClientCard>();
+        if (line == FishermanZone.NoSetImperm) Place(10045474, CardLocation.Hand);
+        else
+        {
+            for (int i = 2; i >= 1; i--)
+            {
+                var trap = Place(10045474, CardLocation.SpellZone, i);
+                trap.Position = (int)CardPosition.FaceDownDefence;
+                if (line != FishermanZone.Vanilla) offers.Add(trap);
+            }
+        }
+        var foe = Place(line == FishermanZone.Vanilla ? BlueEyes : Wizard, CardLocation.MonsterZone, 0, 1);
+        if (line == FishermanZone.HandNegated)
+        {
+            Chain(foe, Wizard * 16);
+            End(true);
+            Chain(fish, Fisherman * 16);
+            End(true);
+        }
+        _duel.Phase = line == FishermanZone.Main2 ? DuelPhase.Main2 : line == FishermanZone.Battle
+            ? DuelPhase.BattleStart : line == FishermanZone.EndPhase ? DuelPhase.End : DuelPhase.Main1;
+        _ai.OnNewPhase();
+        if (line == FishermanZone.DusterPending) Chain(Place(Duster, CardLocation.SpellZone, 0, 1));
+        offers.Add(sleepy);
+        var descs = offers.Select(c => c == sleepy ? Sleepy * 16 : 0).ToArray();
+        var forced = new bool[offers.Count];
+        bool reserve = line == FishermanZone.Main1 || line == FishermanZone.Main2;
+        int choice = _ai.OnSelectChain(offers, descs, forced, reserve ? 64 : 0);
+        Check(choice == (reserve ? -1 : offers.Count - 1) && !_ai.HaveSelectedCards(),
+            "hold Sleepy in the final zone only for live Fisherman and Imperm on " + line);
+        if (line != FishermanZone.Main1) return;
+
+        Chain(foe, Wizard * 16);
+        Check(_ai.OnSelectChain(offers, descs, forced, 0) == 0, "chain the first Imperm above Wizard");
+        var imperm = offers[0];
+        imperm.Position = (int)CardPosition.FaceUpAttack;
+        Chain(imperm);
+        Check(Pick(HintMsg.Disable, foe) == foe, "target the activating Wizard");
+        _duel.CurrentChainInfo.Last().Targets.Add(foe);
+        _duel.ChainTargets.Add(foe);
+        _duel.SolvingChainIndex = 2;
+        _ai.OnHintZone(0, 0x100 << imperm.Sequence);
+        Set(foe, "Disabled", 1);
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        Bot.SpellZone[imperm.Sequence] = null;
+        imperm.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(imperm);
+        _ai.OnMove(imperm, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        // fight32 #98. A fresh trigger window follows resolution of the monster effect.
+        Check(!_ai.HaveSelectedCards() && Bot.MonsterZone[4] == null
+            && _ai.OnSelectChain(new[] { fish, sleepy }, new[] { Fisherman * 16, Sleepy * 16 },
+                new[] { false, false }, 8421376) == 0 && !_ai.HaveSelectedCards(),
+            "take Fisherman's delayed summon after Imperm while keeping Sleepy set");
+    }
+
     private void ReserveRobberZone(int free)
     {
         _duel.Player = 1;
@@ -4189,6 +4267,8 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().OgreOnKnight(false);
         new DarkTimeWizardChecks().OgreOnKnight(true);
         new DarkTimeWizardChecks().SaveSleepyAndRobber();
+        foreach (FishermanZone line in Enum.GetValues(typeof(FishermanZone)))
+            new DarkTimeWizardChecks().ReserveFishermanZone(line);
         new DarkTimeWizardChecks().ReserveRobberZone(1);
         new DarkTimeWizardChecks().ReserveRobberZone(2);
         new DarkTimeWizardChecks().ReserveRobberZone(4);

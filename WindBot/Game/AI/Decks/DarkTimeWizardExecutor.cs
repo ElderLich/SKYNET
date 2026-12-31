@@ -64,6 +64,7 @@ namespace WindBot.Game.AI.Decks
         private bool _rocketUsed;
         private bool _robberSetUsed;
         private bool _deploymentUsed;
+        private bool _fishermanHandUsed;
         private bool _fishermanUsed;
         private bool _normalUsed;
         private bool _queenSummoned;
@@ -191,7 +192,8 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             _searched = _returnDark = _flipped = _knightSearch = _rocketUsed = _robberSetUsed = _deploymentUsed = false;
-            _knightHandUsed = _rolledPanther = _fishermanUsed = _normalUsed = _queenSummoned = false;
+            _knightHandUsed = _rolledPanther = _normalUsed = _queenSummoned = false;
+            _fishermanHandUsed = _fishermanUsed = false;
             _returningFisherman = null;
             _fusionLink = null;
         }
@@ -225,6 +227,8 @@ namespace WindBot.Game.AI.Decks
                 _robberSetUsed = true;
             if (card.IsCode(CardId.Deployment))
                 _deploymentUsed = true;
+            if (card.IsCode(CardId.Fisherman) && card.Location == CardLocation.Hand)
+                _fishermanHandUsed = true;
             if (card.IsCode(CardId.Fisherman) && card.Location == CardLocation.MonsterZone)
                 _fishermanUsed = true;
             // With only one legal mode, the core need not send SELECT_OPTION.
@@ -640,6 +644,16 @@ namespace WindBot.Game.AI.Decks
                 if (CurrentTiming != -1 && Hand(CardId.Panther) && FreeMainZones() == 5 && LeadWithPanther()) return false;
             }
             else if (Enemy.GetMonsterCount() == 0 && Duel.Phase != DuelPhase.End) return false;
+            // With one zone Sleepy must fill it. Let Impermanence answer a
+            // monster effect and leave room for Fisherman's delayed summon.
+            else if ((Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && FreeMainZones() == 1 && !_fishermanHandUsed && !_fishermanUsed
+                && Hand(CardId.Fisherman) && !DefaultCheckWhetherCardIdIsNegated(CardId.Fisherman)
+                && Bot.HasInMonstersZone(CardId.Queen, notDisabled: true, faceUp: true)
+                && Bot.HasInMonstersZone(CardId.Exceed, notDisabled: true, faceUp: true)
+                && Bot.SpellZone.Any(c => c != null && c.IsFacedown() && c.IsCode(CardId.InfiniteImpermanence)
+                    && !DefaultCheckWhetherCardIsNegated(c))
+                && Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Effect) && !c.IsDisabled())) return false;
             SelectSheepCount();
             return true;
         }
