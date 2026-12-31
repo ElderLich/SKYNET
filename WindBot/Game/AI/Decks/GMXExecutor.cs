@@ -714,17 +714,21 @@ namespace WindBot.Game.AI.Decks
                     link.ActivateLocation == CardLocation.Grave && link.RelatedCard == card);
         }
 
-        // A spare Daneen and two field Dinosaurs can supply Evolved,
+        private bool NeedReportSweep()
+        {
+            return Duel.Turn == 2 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                normalSpent && miscBanishUsed && !partnerActivated && !appliedActivated &&
+                Enemy.GetMonsterCount() >= 2 && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack >= Bot.LifePoints) &&
+                Bot.HasInExtra(CardId.Comprex) && !DefaultCheckWhetherCardIdIsNegated(CardId.Comprex) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Squad) && !DefaultCheckWhetherCardIdIsNegated(CardId.Evolved);
+        }
+
+        // A spare Dinosaur and two field Dinosaurs can supply Evolved,
         // then COMPREX. Save Squad for the excavation after both Fusions.
         private bool CanSweepWithReport()
         {
-            return Duel.Turn == 2 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
-                normalSpent && miscBanishUsed && !squadConversionUsed && !partnerActivated && !appliedActivated &&
-                !HaveBackrow(CardId.Applied) && Hand(CardId.Daneen) && Enemy.GetMonsterCount() >= 2 &&
-                Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack >= Bot.LifePoints) &&
-                Bot.HasInDeck(CardId.Daneen, CardId.Raptor, CardId.Misc) && Bot.HasInDeck(CardId.Squad) &&
-                Bot.HasInExtra(CardId.Comprex) && !DefaultCheckWhetherCardIdIsNegated(CardId.Comprex) &&
-                !DefaultCheckWhetherCardIdIsNegated(CardId.Squad) && !DefaultCheckWhetherCardIdIsNegated(CardId.Evolved);
+            return !squadConversionUsed && !HaveBackrow(CardId.Applied) && (Hand(CardId.Daneen) || Hand(CardId.Raptor)) &&
+                Bot.HasInDeck(CardId.Daneen, CardId.Raptor, CardId.Misc) && Bot.HasInDeck(CardId.Squad) && NeedReportSweep();
         }
 
         private bool CanUseSweepSpell()
@@ -746,8 +750,31 @@ namespace WindBot.Game.AI.Decks
                 CanUseSweepSpell() && CanSweepWithReport();
         }
 
+        private bool CanConvertForSweep()
+        {
+            // With Report already drawn, convert Squad before fusing. Leave
+            // another deck GMX for Report and both kinds of hits for Applied.
+            return Bot.Hand.Count == 1 && Hand(CardId.Report) && !squadConversionUsed && !daneenFusionUsed &&
+                Bot.GetMonsterCount() == 2 && Field(CardId.Raptor) && Field(CardId.Daneen) &&
+                Bot.GetFaceupMonsters().All(IsDinosaur) && Bot.HasInExtra(CardId.Evolved) &&
+                Bot.GetCardCountInDeck(new[] { CardId.Squad }) >= 2 &&
+                Bot.GetCardCountInDeck(new[] { CardId.Daneen, CardId.Raptor, CardId.Misc }) >= 2 &&
+                Bot.GetCardCountInDeck(new[] { CardId.Squad, CardId.Selande, CardId.Chairman, CardId.Partner }) >= 3 &&
+                !HaveBackrow(CardId.Applied) && Searchable(CardId.Applied) && !DefaultCheckWhetherCardIdIsNegated(CardId.Applied) &&
+                NeedReportSweep() && CanUseSweepSpell() && CanExcavate();
+        }
+
         private bool CanFuseForSweep()
         {
+            // Evolved can use either converted Squad or Oviraptor. Require
+            // the other Dinosaur to remain and Applied to be live in hand.
+            if (squadConversionUsed)
+                return daneenFusionUsed && Bot.GetMonsterCount() == 2 && Field(CardId.Evolved) &&
+                    (Field(CardId.Squad) || Field(CardId.Raptor)) && Bot.GetFaceupMonsters().All(IsDinosaur) &&
+                    Bot.Hand.Count == (Hand(CardId.Report) ? 2 : 1) && Bot.HasInDeck(CardId.Squad) &&
+                    Bot.GetCardCountInDeck(new[] { CardId.Squad, CardId.Selande, CardId.Chairman, CardId.Partner }) >= 2 &&
+                    NeedReportSweep() && !Enemy.GetFaceupMonsters().Any(CanAbsorbSpell) &&
+                    Bot.Hand.Any(c => c.IsCode(CardId.Applied) && !DefaultSpellWillBeNegated(c) && CanAttemptApplied(c));
             return daneenFusionUsed && Bot.GetMonsterCount() == 1 &&
                 Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Evolved) && IsDinosaur(c)) &&
                 Hand(CardId.Squad) && Bot.Hand.Count == (Hand(CardId.Report) ? 3 : 2) && CanSweepWithReport();
@@ -1818,7 +1845,7 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Daneen && hint == HintMsg.AddToHand)
             {
-                if (!Hand(CardId.Squad) && CanSearchForSweep())
+                if (!Hand(CardId.Squad) && (CanSearchForSweep() || CanConvertForSweep()))
                     return Prefer(cards, min, max, CardId.Squad, CardId.Partner);
                 if (partnerActivated && Field(CardId.Partner) && CanRecoverThroughChairman())
                     return Prefer(cards, min, max, CardId.Chairman, CardId.Squad, CardId.Partner);

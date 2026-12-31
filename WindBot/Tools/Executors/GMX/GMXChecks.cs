@@ -4697,10 +4697,10 @@ internal static class GMXChecks
         Applied, ConversionSpent, SquadNegated, AntiSpell, Order, Hope, SquadOmitted, Smaller, Single, Later
     }
 
-    private static void ReportBeforeSquad(ReportSweep window)
+    private static void ReportBeforeSquad(ReportSweep window, int reserve = C.Daneen)
     {
         // Case 803. Oviraptor was negated, but remains a Dinosaur for
-        // Daneen. The second Daneen and a deck GMX can pay for COMPREX.
+        // Daneen. A spare Dinosaur and a deck GMX can pay for COMPREX.
         var f = new Fixture(window == ReportSweep.Later ? 4 : 2);
         f.Duel.Fields[1].LifePoints = 5000;
         var threat = f.Enemy(6, 64211118);
@@ -4719,7 +4719,7 @@ internal static class GMXChecks
         f.Add(C.Misc, L.Removed);
         f.Add(C.CalledByTheGrave, L.Removed);
         f.Add(C.Raigeki, L.Removed);
-        var spare = window == ReportSweep.NoSpare ? null : f.Add(C.Daneen, L.Hand);
+        var spare = window == ReportSweep.NoSpare ? null : f.Add(reserve, L.Hand);
         var raptor = f.Add(C.Raptor, L.Hand);
         if (window == ReportSweep.NoNormal) f.Move(raptor, L.MonsterZone, 2);
         else f.Normal(raptor, 2);
@@ -4740,7 +4740,7 @@ internal static class GMXChecks
             f.Add(C.Raptor, L.Grave);
         }
         if (window == ReportSweep.NoReport)
-            for (int i = 0; i < 3; i++) f.Add(C.Report, L.Grave);
+            for (int i = 0; i < 3; i++) f.Add(reserve == C.Report ? C.Applied : C.Report, L.Grave);
         if (window == ReportSweep.NoEvolved)
             for (int i = 0; i < 2; i++) f.Move(f.Extra(C.Evolved), L.Removed);
         if (window == ReportSweep.NoBoss) f.Move(f.Extra(C.Comprex), L.Removed);
@@ -4774,12 +4774,17 @@ internal static class GMXChecks
             .Where(id => id != C.Squad || window != ReportSweep.SquadOmitted).Select(id => f.Card(id)).ToArray();
         if (reverse) Array.Reverse(recruit);
         Check(f.Pick(HintMsg.AddToHand, recruit).IsCode(sweep ? C.Squad : C.Partner),
-            "Daneen takes Squad over Partner only with a live Report sweep, window " + window);
+            "Daneen takes Squad over Partner only with a live Report sweep, reserve " + reserve + ", window " + window);
         if (!sweep) return;
 
         // Supply each expected board independently of the preceding result.
         var squad = f.Add(C.Squad, L.Hand);
         f.End();
+        if (reserve == C.Report)
+        {
+            ConvertBeforeReport(f, window, spare, squad, daneen, raptor, threat);
+            return;
+        }
         if (window == ReportSweep.DaneenStopped) f.Disable(daneen);
         var first = reverse ? SquadOrFusion(f, squad, daneen) : SquadOrFusion(f, daneen, squad);
         Check(first == (window == ReportSweep.DaneenStopped ? squad : daneen) && !f.AI.HaveSelectedCards(),
@@ -4797,7 +4802,7 @@ internal static class GMXChecks
         if (fusion == evolved)
             for (int i = 0; i < 2; i++) bodies.Remove(f.Pick(HintMsg.FusionMaterial, bodies.ToArray()));
         Check(bodies.Count == 1 && bodies[0] == spare,
-            "Spend both field Dinosaurs and keep the hand Daneen, window " + window);
+            "Spend both field Dinosaurs and keep the hand Dinosaur, window " + window);
         f.Move(daneen, L.Grave);
         f.Move(raptor, L.Grave);
         f.Move(evolved, L.MonsterZone, 2);
@@ -4858,7 +4863,7 @@ internal static class GMXChecks
             }
         }
         Check(required.Count == 0,
-            "Use a deck GMX, spare Daneen and Evolved without spending hand Squad, window " + window);
+            "Use a deck GMX, spare Dinosaur and Evolved without spending hand Squad, window " + window);
         f.Move(spare, L.Grave);
         f.Add(C.Squad, L.Grave);
         f.Move(evolved, L.Grave);
@@ -4882,6 +4887,98 @@ internal static class GMXChecks
         f.Link(evolved, 1);
         Check(f.AI.OnSelectChain(new[] { boss }, new[] { f.Desc(boss, 1) }, new[] { false }) == 0,
             "Resolve the COMPREX wipe before Evolved returns, window " + window);
+    }
+
+    private static void ConvertBeforeReport(Fixture f, ReportSweep window, ClientCard report, ClientCard squad,
+        ClientCard daneen, ClientCard raptor, ClientCard threat)
+    {
+        // Case 803 with Report already drawn. Conversion supplies the
+        // missing Dinosaur, so Applied must supply the later excavation.
+        bool reverse = window == ReportSweep.Reverse;
+        var menu = reverse ? new[] { squad, daneen, report } : new[] { report, daneen, squad };
+        Check(SquadOrFusion(f, menu) == squad, "Summon Squad before spending drawn Report, window " + window);
+        f.Resolve(squad);
+        f.Move(squad, L.MonsterZone, 3);
+        f.End();
+        Check(SquadOrFusion(f, menu) == squad && f.Pick(HintMsg.Target, threat, squad) == squad,
+            "Convert Squad before fusing with Daneen, window " + window);
+        bool stopped = window == ReportSweep.LostSpare;
+        if (stopped) StopWithImperm(f, squad, 1);
+        else
+        {
+            f.Resolve(squad, 1);
+            f.Target(squad);
+            f.Add(C.Daneen, L.Grave);
+            f.ChangeRace(squad);
+            f.End();
+        }
+        Check(SquadOrFusion(f, report, daneen) == daneen, "Save drawn Report for the second Fusion, window " + window);
+        f.Resolve(daneen, 1);
+        var boss = f.Extra(C.Comprex);
+        var evolved = f.Extra(C.Evolved);
+        var fusion = f.Pick(HintMsg.SpSummon, f.Extra(C.Allos), boss, evolved, f.Extra(C.Velox));
+        Check(fusion == evolved, "Evolved searches the follow-up for drawn Report, window " + window);
+        // Both valid pairs cost the same. Reverse their order to cover
+        // either surviving Dinosaur without depending on an earlier pick.
+        var pair = new[] { daneen, raptor, squad }.Where(c => c != squad || !stopped).ToList();
+        if (reverse) pair.Reverse();
+        if (fusion == evolved)
+            for (int i = 0; i < 2; i++) pair.Remove(f.Pick(HintMsg.FusionMaterial, pair.ToArray()));
+        var survivor = reverse ? raptor : squad;
+        Check(stopped ? pair.Count == 0 : pair.Count == 1 && pair[0] == survivor,
+            "Spend Daneen with an actual Dinosaur, window " + window);
+        f.Move(daneen, L.Grave);
+        f.Move(reverse ? squad : raptor, L.Grave);
+        f.Move(evolved, L.MonsterZone, 1);
+        f.End();
+        f.Link(evolved);
+        f.Resolve(daneen, 2);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        var offer = f.Card(C.Applied);
+        Check(f.Pick(HintMsg.AddToHand, f.Card(C.Report), f.Card(C.Partner), offer) == offer,
+            "Search Applied with Report already in hand, window " + window);
+        var applied = f.Add(C.Applied, L.Hand);
+        f.End();
+        if (window == ReportSweep.SmallerAtIdle) f.Observe(threat, attack: 7999);
+        bool fallback = stopped || window == ReportSweep.ReportOmitted || window == ReportSweep.SmallerAtIdle;
+        var spells = window == ReportSweep.ReportOmitted ? new[] { applied } :
+            reverse ? new[] { report, applied } : new[] { applied, report };
+        Check(SquadOrFusion(f, spells) == (fallback ? applied : report) && !f.AI.HaveSelectedCards(),
+            "Use drawn Report before Applied only with both Dinosaurs and a lethal attacker, window " + window);
+        if (fallback) return;
+        f.Move(report, L.SpellZone, 2);
+        f.Resolve(report);
+        var allos = f.Extra(C.Allos);
+        var choices = new[] { allos, f.Extra(C.Velox), boss }
+            .Where(c => c != boss || window != ReportSweep.BossOmitted).ToArray();
+        if (reverse) Array.Reverse(choices);
+        fusion = f.Pick(HintMsg.SpSummon, choices);
+        Check(fusion == (window == ReportSweep.BossOmitted ? allos : boss),
+            "Drawn Report chooses COMPREX when offered, window " + window);
+        if (window == ReportSweep.BossOmitted) return;
+        var deckSquad = f.Card(C.Squad);
+        var materials = new[] { f.Card(C.Partner), deckSquad, survivor, evolved }.ToList();
+        if (reverse) materials.Reverse();
+        var required = new[] { deckSquad, survivor, evolved }.ToList();
+        if (fusion == boss)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                var picked = f.Pick(HintMsg.FusionMaterial, materials.ToArray());
+                materials.Remove(picked);
+                required.Remove(picked);
+                if (picked.Location == L.Deck) materials.RemoveAll(c => c.Location == L.Deck);
+            }
+        }
+        Check(required.Count == 0, "Use deck Squad and the two field Dinosaurs, window " + window);
+        f.Add(C.Squad, L.Grave);
+        f.Move(survivor, L.Grave);
+        f.Move(evolved, L.Grave);
+        f.Move(boss, L.MonsterZone, 2);
+        f.End();
+        f.Move(report, L.Grave);
+        Check(f.Activate(applied), "Keep Applied available after drawn Report summons COMPREX, window " + window);
     }
 
     public static int Main(string[] args)
@@ -5015,6 +5112,14 @@ internal static class GMXChecks
             MiscAfterClear(window);
         foreach (ReportSweep window in Enum.GetValues(typeof(ReportSweep)))
             ReportBeforeSquad(window);
+        foreach (ReportSweep window in new[] { ReportSweep.Live, ReportSweep.Reverse, ReportSweep.LostSpare,
+            ReportSweep.ReportOmitted, ReportSweep.NoReport, ReportSweep.LastSquad, ReportSweep.SquadOmitted,
+            ReportSweep.Hope, ReportSweep.SmallerAtIdle, ReportSweep.BossOmitted })
+        {
+            ReportBeforeSquad(window, C.Raptor);
+            ReportBeforeSquad(window, C.Report);
+        }
+        ReportBeforeSquad(ReportSweep.NoHit, C.Report);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }
