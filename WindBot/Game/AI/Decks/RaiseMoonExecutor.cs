@@ -406,6 +406,7 @@ namespace WindBot.Game.AI.Decks
         private int _drawUses, _summons, _specials, _lastTurn;
         private bool _normalUsed, _modelReady, _wipe, _reservedTop, _irisfilBoost;
         private ClientCard _beastsAfterIrisfil, _spellTargetIrisfil;
+        private bool _beastsStoppedIrisfil;
         private ClientCard _hunterAttacker, _hunterGradielle;
         private bool _stockMoon;
         private readonly HashSet<ClientCard> _cityUsed = new HashSet<ClientCard>();
@@ -2994,6 +2995,16 @@ namespace WindBot.Game.AI.Decks
                 (smaller == null || !c.Attacked && c.Attack > smaller.Attack));
         }
 
+        private bool CanRecoverAfterZeus(ClientCard bets)
+        {
+            // Albion can Set Fallen before Bets draws next turn. Count only
+            // the remaining material and cards available to pay those costs.
+            return _beastsStoppedIrisfil && bets.HasXyzMaterial(1) && CanDraw && Bot.Deck.Count > 2 &&
+                _sentAlbion && Bot.Graveyard.Any(c => c.IsCode(CardId.Albion) && Usable(c)) &&
+                Bot.HasInDeck(CardId.FallenVirtuous) && !DefaultCheckWhetherCardIdIsNegated(CardId.FallenVirtuous) &&
+                Bot.HasInExtra(CardId.Ecclesia) && CanSendExtraCost();
+        }
+
         private bool NeedZeusAfterIrisfil(ClientCard stack, ClientCard bets)
         {
             if (!_stockMoon || !OwnTurn || !OpenChain || _irisfilBoost || _beastsAfterIrisfil == null || bets == null ||
@@ -3002,12 +3013,13 @@ namespace WindBot.Game.AI.Decks
                 DefaultCheckWhetherCardIsNegated(_beastsAfterIrisfil))
                 return false;
 
-            // Allow one Set before battle only if Howling and any available
-            // Armor can give ZEUS six materials for three separate payments.
+            // Six materials fund three payments. Against two Sets even
+            // those can fail, so preserve the battle only with recovery.
             int backrow = Enemy.GetSpellCount();
-            if (backrow != 0 && (Duel.Phase != DuelPhase.Main1 || backrow != 1 ||
-                !Enemy.SpellZone.Take(5).Any(c => c != null && c.IsFacedown()) ||
-                !stack.HasXyzMaterial(Bot.HasInExtra(CardId.FullArmor) ? 4 : 5)))
+            if (backrow != 0 && (Duel.Phase != DuelPhase.Main1 || backrow > 2 ||
+                Enemy.SpellZone.Take(5).Count(c => c != null && c.IsFacedown()) != backrow ||
+                !stack.HasXyzMaterial(Bot.HasInExtra(CardId.FullArmor) ? 4 : 5) ||
+                backrow == 2 && !CanRecoverAfterZeus(bets)))
                 return false;
 
             // ZEUS leaves protected Bets in play. Risk only a lone Carol
@@ -4050,7 +4062,7 @@ namespace WindBot.Game.AI.Decks
                 _reservedTop = false;
             _lastTurn = Duel.Turn;
             _drawUses = _summons = _specials = 0;
-            _normalUsed = _wipe = _irisfilBoost = false;
+            _normalUsed = _wipe = _irisfilBoost = _beastsStoppedIrisfil = false;
             _beastsAfterIrisfil = null;
             _hunterAttacker = _hunterGradielle = null;
             _fallenActivated = false;
@@ -4208,7 +4220,10 @@ namespace WindBot.Game.AI.Decks
                         link.Targets.Contains(first.RelatedCard))
                     {
                         if (BeastsDisable(link))
+                        {
+                            _beastsStoppedIrisfil = true;
                             _beastsAfterIrisfil = link.RelatedCard;
+                        }
                         else if (Duel.CurrentChainInfo.Count == 2 && link.ActivateLocation == CardLocation.SpellZone &&
                             (link.ActivateType & (int)CardType.Spell) != 0 && link.HasPosition(CardPosition.FaceUp) &&
                             Enemy.SpellZone.Count(c => c != null && c != link.RelatedCard) <= 1 &&
@@ -4324,8 +4339,11 @@ namespace WindBot.Game.AI.Decks
             // Irisfil's public status after resolution, before it is overlaid.
             if (!_irisfilBoost && _spellTargetIrisfil != null && _spellTargetIrisfil.IsDisabled() &&
                 Bot.GetFaceupMonsters().Contains(_spellTargetIrisfil))
+            {
+                _beastsStoppedIrisfil = false;
                 _beastsAfterIrisfil = Enemy.GetFaceupMonsters().FirstOrDefault(c =>
                     c.IsCode(CardId.SacredBeasts) && !DefaultCheckWhetherCardIsNegated(c));
+            }
             ClearPromptState();
             base.OnChainEnd();
         }

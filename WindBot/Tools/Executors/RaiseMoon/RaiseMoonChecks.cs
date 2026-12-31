@@ -1231,6 +1231,98 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void PrepareZeusRecovery(string state)
+    {
+        // T10 Fallen paid with Albion before the climb. Its second
+        // copy must still be in the deck, and Ecclesia in the Extra.
+        Open(state == "salvo no Fallen" ? new[] { Fallen, Fallen } :
+            state == "salvo ready" ? new[] { Fallen, 47605577 } : new[] { Fallen });
+        duel.Turn = state == "salvo stale" ? 8 : 10;
+        var spent = bot.Hand.First();
+        Move(spent, CardLocation.SpellZone);
+        Link(spent, null);
+        var albion = Dump(Albion);
+        Move(spent, CardLocation.Grave);
+        Finish();
+        if (state == "salvo stale")
+        {
+            NextTurn();
+            NextTurn();
+        }
+        if (state == "salvo removed")
+        {
+            bot.Graveyard.Remove(albion);
+            Move(albion, CardLocation.Removed);
+        }
+        if (state == "salvo no cost")
+            Dump(Ecclesia);
+        if (state == "salvo low deck" || state == "salvo exact")
+        {
+            int left = state == "salvo exact" ? 3 : 2;
+            while (bot.Deck.Count > left)
+                bot.Deck.RemoveAt(bot.Deck.Count - 1);
+            bot.SetInitialDeck(deck.Cards.Where(c => c.Id == Fallen).Take(1)
+                .Concat(deck.Cards.Where(c => c.Id != Fallen).Take(left - 1)));
+        }
+        if (state == "salvo Droll" || state == "salvo Shifter")
+        {
+            Link(Card(state == "salvo Droll" ? Droll : 91800273, CardLocation.Hand, 1), 0);
+            Finish();
+        }
+        if (state == "salvo Crossout")
+        {
+            Link(Card(65681983, CardLocation.SpellZone, 1), null, true);
+            var revealed = Card(Fallen, CardLocation.Removed, 1);
+            enemy.Banished.Add(revealed);
+            ai.OnMove(revealed, 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
+            Finish();
+        }
+    }
+
+    private static void ThirdZeusResponse(string state, ClientCard zeus, ClientCard bets)
+    {
+        // The second Set is unknown until CL6. No fourth payment
+        // exists. Squeeze was in hand before battle in the replay.
+        var last = enemy.SpellZone[1];
+        last.SetId(25789292);
+        last.Position = (int)CardPosition.FaceUpAttack;
+        Link(last, null);
+        duel.CurrentChainInfo.Last().Targets.Add(zeus);
+        duel.ChainTargets.Add(zeus);
+        Check("Stop after three ZEUS payments " + state, duel.CurrentChain.Count == 6 &&
+            zeus.OverlayCount == 0 && (bot.Hand.Count == 0 || ai.OnSelectChain(bot.Hand.ToArray(),
+                new[] { Desc(47605577, 0) }, new[] { false }, 0) == -1) && !ai.HaveSelectedCards());
+        Disable(zeus);
+        foreach (int stopped in new[] { 1, 3, 5 })
+            duel.NegatedChainIndexList.Add(stopped);
+        Finish();
+        foreach (var spell in enemy.GetSpells().ToArray())
+        {
+            enemy.SpellZone[spell.Sequence] = null;
+            spell.Location = CardLocation.Grave;
+            enemy.Graveyard.Add(spell);
+            ai.OnMove(spell, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+        }
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        var albion = bot.Graveyard.Single(c => c.IsCode(Albion));
+        Check("Use Albion after the third denial " + state,
+            ai.OnSelectChain(new[] { albion }, new[] { Desc(Albion, 1) }, new[] { false }, 32) == 0);
+        Link(albion, 1, true);
+        var fallen = Card(Fallen, CardLocation.Deck);
+        Check("Set the remaining Fallen " + state, Pick(HintMsg.OperateCard, fallen) == fallen &&
+            ai.OnSelectOption(new[] { 1190, 1153 }) == 1 && bot.HasInExtra(Ecclesia));
+        SetSpellAt(fallen, 0);
+        Finish();
+        NextTurn();
+        duel.Phase = DuelPhase.Draw;
+        ai.OnNewPhase();
+        var cost = Card(Cielo, CardLocation.Overlay);
+        Check("Use the protected Bets draw without predicting its card " + state, bets.OverlayCount == 1 &&
+            ai.OnSelectChain(new[] { fallen, bets }, new[] { 0, Desc(Bets, 2) }, new[] { false, false }, 2162688) == 1 &&
+            Pick(HintMsg.RemoveXyz, cost) == cost);
+    }
+
     private static void ZeusAfterIrisfil()
     {
         const int beasts = 7894706, denko = 13974207, rod = 40672993;
@@ -1241,9 +1333,16 @@ internal static class RaiseMoonChecks
             "late extra body", "late defense", "late End", "spell Denko", "spell Rod", "spell extra Set",
             "spell thin Set", "spell two Sets", "spell face up", "spell Set no disable", "spell Set negated",
             "spell wrong target", "spell no disable", "spell negated", "spell higher link", "spell absent Beasts",
-            "targeting Trap" })
+            "targeting Trap", "salvo ready", "salvo exact", "salvo stale", "salvo removed",
+            "salvo no Fallen", "salvo no cost", "salvo low deck", "salvo Droll", "salvo Shifter",
+            "salvo Crossout", "salvo empty", "salvo thin", "salvo Field", "salvo face up",
+            "salvo third Set", "salvo spell" })
         {
-            Start();
+            bool salvo = state.StartsWith("salvo ");
+            if (salvo)
+                PrepareZeusRecovery(state);
+            else
+                Start();
             duel.Turn = 10;
             bot.LifePoints = state == "Bets exact" ? 2900 : state == "Carol exact" ? 3600 : state == "short" ? 3601 : 1200;
             var boss = EnemyFieldCard(state == "spell absent Beasts" ? 23995346 : beasts, CardLocation.MonsterZone, 2);
@@ -1252,14 +1351,22 @@ internal static class RaiseMoonChecks
             if (state == "Bets exact")
                 carol.Position = (int)CardPosition.FaceUpDefence;
             var bets = Monster(Bets, state == "unprotected" ? 2 : 5);
-            bets.RawOverlays.Add(Cielo);
+            if (state != "salvo empty")
+                bets.RawOverlays.Add(Cielo);
+            if (state == "salvo ready")
+            {
+                bets.RawOverlays.Add(Lapi);
+                Link(bets, 2);
+                bets.RawOverlays.Remove(Lapi);
+                Finish();
+            }
             bets.Attacked = state == "spent";
             var iris = Monster(Iris, 1);
             bot.ExtraDeck.Remove(Extra(Iris));
 
             // Only a public disable of this boost justifies the alternate
             // line. An unoffered boost or a different Beasts target does not.
-            bool fromSet = state.StartsWith("spell ") || state == "targeting Trap";
+            bool fromSet = state.StartsWith("spell ") || state == "targeting Trap" || state == "salvo spell";
             var target = state == "different target" || state == "spell wrong target" ? carol : iris;
             bool negated = state == "spell negated" || state == "spell Set negated";
             bool disabled = !negated && state != "spell no disable" && state != "spell Set no disable";
@@ -1274,6 +1381,14 @@ internal static class RaiseMoonChecks
                 EnemyFieldCard(0, CardLocation.SpellZone, 3);
             if (state == "spell face up")
                 EnemyFieldCard(68937720, CardLocation.SpellZone, 1);
+            if (salvo)
+            {
+                unknown = EnemyFieldCard(0, CardLocation.SpellZone, 2);
+                EnemyFieldCard(state == "salvo face up" ? 68937720 : 0, CardLocation.SpellZone,
+                    state == "salvo Field" ? 5 : 1);
+                if (state == "salvo third Set")
+                    EnemyFieldCard(0, CardLocation.SpellZone, 3);
+            }
             if (target == iris || fromSet)
                 Link(iris, 1);
             int sourceSlot = spellSet ? 2 : 0;
@@ -1313,7 +1428,7 @@ internal static class RaiseMoonChecks
             if (state == "back row")
                 SetSpellAt(Card(Fallen, CardLocation.Deck), 0);
             bool three = state == "Beasts first" || state == "Chalice first" || state == "five materials" ||
-                state == "spell extra Set";
+                state == "spell extra Set" || state == "salvo ready" || state == "salvo exact";
             if (unknown == null && (three || state == "thin opposing Set" || state == "two Sets"))
                 unknown = EnemyFieldCard(0, CardLocation.SpellZone, state == "Chalice first" ? 4 : 0);
             if (state == "two Sets")
@@ -1332,7 +1447,7 @@ internal static class RaiseMoonChecks
             else
                 photon.RawOverlays.AddRange(new[] { Carol, Carol, Number76, Iris }.Skip(
                     state == "thin" ? 2 : state == "Bets exact" || state == "thin opposing Set" ||
-                    state == "spell thin Set" ? 1 : 0));
+                    state == "spell thin Set" || state == "salvo thin" ? 1 : 0));
             var main = Idle();
             main.CanBattlePhase = state != "no battle";
             main.SpecialSummonableCards.Add(Extra(Armor));
@@ -1429,7 +1544,10 @@ internal static class RaiseMoonChecks
                     Check("Answer a new ZEUS target " + state + " #" + i,
                         ai.OnSelectChain(new[] { zeus }, new[] { Desc(Zeus, 1) }, new[] { false }, 0) == 0);
                 }
-                Finish();
+                if (salvo)
+                    ThirdZeusResponse(state, zeus, bets);
+                else
+                    Finish();
                 continue;
             }
 
