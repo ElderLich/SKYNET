@@ -419,6 +419,26 @@ internal sealed class DarkTimeWizardChecks
             "do not immediately gamble the returning Dark with Knight on the field");
     }
 
+    private void WizardBattleWindow(DuelPhase phase, bool canBattle)
+    {
+        // S_367190147 #60. Keep the two attackers even when Queen is also offered.
+        _duel.Phase = phase;
+        _ai.OnNewPhase();
+        var exceed = Place(Exceed, CardLocation.MonsterZone);
+        var jinzo = Place(Jinzo, CardLocation.MonsterZone, 1);
+        exceed.Attacked = jinzo.Attacked = phase == DuelPhase.Main2;
+        var wizard = Place(Wizard, CardLocation.Hand);
+        Enemy.LifePoints = exceed.Attack + jinzo.Attack + wizard.Attack;
+        var main = OpeningMenu();
+        main.CanBattlePhase = canBattle;
+        main.SummonableCards.Add(wizard);
+        main.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Queen));
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == (canBattle ? MainPhaseAction.MainAction.Summon : MainPhaseAction.MainAction.ToEndPhase)
+            && !_ai.HaveSelectedCards(), canBattle ? "normal summon Wizard for exact lethal alongside Exceed and Jinzo"
+                : "keep Wizard in hand and Exceed with Jinzo when battle is unavailable in " + phase);
+    }
+
     private void ExceedLine()
     {
         var main = _duel.MainPhase;
@@ -3951,6 +3971,9 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().PreserveDark();
         new DarkTimeWizardChecks().TwoTraps();
         new DarkTimeWizardChecks().ExceedLine();
+        new DarkTimeWizardChecks().WizardBattleWindow(DuelPhase.Main2, false);
+        new DarkTimeWizardChecks().WizardBattleWindow(DuelPhase.Main1, false);
+        new DarkTimeWizardChecks().WizardBattleWindow(DuelPhase.Main1, true);
         new DarkTimeWizardChecks().BattleFusion();
         new DarkTimeWizardChecks().DiceSearch();
         new DarkTimeWizardChecks().DiceRecovery();

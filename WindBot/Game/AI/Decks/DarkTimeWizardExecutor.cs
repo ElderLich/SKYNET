@@ -121,7 +121,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Rocket, () => !Field(CardId.Rocket));
             AddExecutor(ExecutorType.Summon, CardId.Fisherman, () => !Field(CardId.Panther) && !Field(CardId.Rocket) && !Field(CardId.Knight));
             AddExecutor(ExecutorType.Summon, CardId.Knight, () => Field(CardId.Wizard) && !_knightSearch);
-            AddExecutor(ExecutorType.Summon, CardId.Wizard, () => Duel.Turn > 1 && Enemy.GetMonsterCount() == 0
+            AddExecutor(ExecutorType.Summon, CardId.Wizard, () => Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
+                && Duel.Turn > 1 && Duel.MainPhase.CanBattlePhase && Enemy.GetMonsterCount() == 0
                 && Bot.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => c.Attack) + Card.Attack >= Enemy.LifePoints);
             AddExecutor(ExecutorType.SpellSet, CardId.LastTimeMagic, DefaultSpellSet);
             AddExecutor(ExecutorType.SpellSet, CardId.Box, DefaultSpellSet);
