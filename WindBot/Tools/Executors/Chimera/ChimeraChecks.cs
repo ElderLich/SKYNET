@@ -2326,6 +2326,68 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void SecondMoYe()
+    {
+        foreach (string state in new[] { "reveal only", "draw", "disabled", "unknown", "Crossout", "token", "reset" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            var copies = SwordsoulFollowup(true, reverse);
+            var enemy = _duel.Fields[1];
+            if (state == "Crossout" || state == "reset")
+            {
+                CrossoutCalled();
+                EnemyToGrave(enemy.SpellZone[4], 65681983);
+                End();
+                while (state == "reset" && _duel.Turn < 5)
+                {
+                    ++_duel.Turn;
+                    _duel.Player = _duel.Turn % 2;
+                    _ai.OnNewTurn();
+                    _ai.OnNewPhase();
+                }
+            }
+            if (state != "reveal only")
+                _duel.AddCard(CardLocation.Grave, MoYe, 1, -1, (int)CardPosition.FaceUpAttack);
+            var earlier = enemy.Graveyard.FirstOrDefault(c => c.Id == MoYe);
+            var source = enemy.MonsterZone[1] = Card(MoYe, CardLocation.MonsterZone, 1);
+            source.Sequence = 1;
+            if (state == "draw")
+            {
+                Send(_bot.Hand.Single(c => c.Id == Ash));
+                EnemyToGrave(source, MoYe);
+                ChainDescription(source, 0);
+            }
+            else
+            {
+                if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(source, 1, null);
+                ChainDescription(source, state == "unknown" ? -1 : MoYe * 16);
+                // ConfirmCards followed by ShuffleHand. The reveal pays the
+                // cost without moving a card into the graveyard.
+                enemy.Hand[0].SetId(state == "reveal only" ? MoYe : Vishuda);
+                foreach (var card in enemy.Hand) card.SetId(0);
+            }
+            int reply = _ai.OnSelectChain(copies, new int[2], new bool[2]);
+            if (state != "token" && state != "reset")
+            {
+                Check(reply == -1 && !_ai.HaveSelectedCards(), "Hold both Called copies against Mo Ye with " + state);
+                continue;
+            }
+            Check(reply >= 0 && reply < copies.Length, "Chain a set Called to the second Mo Ye with " + state);
+            ActivateCalled(copies[reply], earlier, reverse);
+            _duel.SolvingChainIndex = 2;
+            BanishFromGrave(earlier);
+            _ai.OnChainSolved(2);
+            _duel.SolvingChainIndex = 1;
+            _duel.NegatedChainIndexList.Add(1);
+            _ai.OnChainSolved(1);
+            End();
+            Send(copies[reply]);
+            Check(enemy.Banished.Contains(earlier) && enemy.MonsterZone[1] == source &&
+                copies[1 - reply].IsFacedown() && !_ai.HaveSelectedCards(),
+                "Banish the earlier Mo Ye and keep the spare Called after stopping the token");
+        }
+    }
+
     private static void MoYeShuffle()
     {
         foreach (string state in new[] { "Duster", "other target", "shuffle", "draw first", "Crossout" })
@@ -2704,7 +2766,8 @@ internal static class ChimeraChecks
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
             TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
-            DusterFollowup, LongyuanDiscard, SecondTaia, SummitRevival, BaronneRevival, MirrorAgainstChixiao, MoYeShuffle,
+            DusterFollowup, LongyuanDiscard, SecondTaia, SummitRevival, BaronneRevival, MirrorAgainstChixiao,
+            SecondMoYe, MoYeShuffle,
             BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
         })
         {

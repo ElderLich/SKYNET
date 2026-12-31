@@ -197,12 +197,12 @@ namespace WindBot.Game.AI.Decks
                     return MatchingGraveMonster(link);
                 }
                 if (DefaultCheckWhetherCardIsNegated(link.RelatedCard)) return null;
-                if (link.IsActivateCode(CardId.Taia))
+                if (link.IsActivateCode(CardId.Taia, CardId.MoYe))
                 {
-                    // Taia has paid its cost. A remaining copy can stop the token,
-                    // but a banished Blackout can still trigger separately.
+                    // Both token effects need a matching graveyard copy for Called.
+                    // Mo Ye only reveals a card. Taia's banished Blackout can still trigger.
                     if (link.ActivateLocation != CardLocation.MonsterZone ||
-                        link.ActivateDescription != Util.GetStringId(CardId.Taia, 0) ||
+                        link.ActivateDescription != Util.GetStringId(link.ActivateId, 0) ||
                         link.RelatedCard.Location != CardLocation.MonsterZone || !link.RelatedCard.IsFaceup()) return null;
                     return MatchingGraveMonster(link);
                 }
