@@ -1166,6 +1166,157 @@ internal sealed class DarkTimeWizardChecks
         Check(_ai.OnSelectEffectYn(hand, Dice * 16), "keep the hand Dice boost against destruction protection");
     }
 
+    private void DiceAfterVarudras()
+    {
+        // S_597234910 #59-64. Inject the old Panther branch independently of the #54 Last check.
+        var first = Place(Dice, CardLocation.SpellZone, 2);
+        var left = Place(Magic, CardLocation.Hand);
+        var right = Place(Magic, CardLocation.Hand, 1);
+        var fish = Place(Fisherman, CardLocation.Hand, 2);
+        var second = Place(Dice, CardLocation.Hand, 3);
+        var panther = Place(Panther, CardLocation.MonsterZone, 2);
+        NormalSummon(panther);
+        OpeningMenu().CanBattlePhase = true;
+        var requiem = Place(2463794, CardLocation.MonsterZone, 0, 1);
+        Place(80453041, CardLocation.MonsterZone, 1, 1);
+        var varudras = Place(70636044, CardLocation.MonsterZone, 2, 1);
+        Place(67680512, CardLocation.MonsterZone, 3, 1);
+        Place(29479265, CardLocation.MonsterZone, 6, 1);
+        var pain = Place(65261141, CardLocation.SpellZone, 2, 1);
+        Place(93729896, CardLocation.SpellZone, 5, 1);
+
+        Chain(first, Dice * 16);
+        Chain(varudras, 70636044 * 16 + 1);
+        Check(_ai.OnSelectChain(new[] { left, right, second, panther },
+            new[] { Magic * 16, Magic * 16, Dice * 16, Panther * 16 }, new bool[4], 0) == 3,
+            "keep Panther available above Varudras and the first Dice");
+        Chain(panther, Panther * 16);
+        Bot.Hand.Remove(fish);
+        fish.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(fish);
+        second.Sequence = 2;
+        Chain(Card(0, CardLocation.Hand, 1), -1); // The fourth link's identity is not public.
+        Chain(requiem, 2463794 * 16);
+        Enemy.MonsterZone[0] = null;
+        requiem.Location = CardLocation.Grave;
+        Enemy.Graveyard.Add(requiem);
+        Check(_ai.OnSelectChain(new[] { second }, new[] { Dice * 16 }, new[] { false }, 0) == -1,
+            "do not double the pending Dice under Requiem");
+        _duel.SolvingChainIndex = 5;
+        var lacrima = Place(28803166, CardLocation.MonsterZone, 0, 1);
+        lacrima.Position = (int)CardPosition.FaceUpDefence;
+        SpecialSummon(lacrima);
+        _duel.NegatedChainIndexList.Add(1);
+        End();
+        Bot.SpellZone[2] = null;
+        first.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(first);
+        Chain(lacrima, 28803166 * 16);
+        Check(_ai.OnSelectChain(new[] { second }, new[] { Dice * 16 }, new[] { false }, 0) == -1,
+            "decline the sole hand Dice above Lacrima when Phantom is the only permitted attack target");
+        Set(pain, "Disabled", 1);
+        Check(_ai.OnSelectChain(new[] { second }, new[] { Dice * 16 }, new[] { false }, 0) == 0,
+            "the same Lacrima response can boost Panther when Nightmare Pain is disabled");
+        End();
+    }
+
+    private void DiceBesidePanther(bool spent)
+    {
+        // bsideP42 #12 and #15. Panther can still release Fisherman and attack.
+        Place(80453041, CardLocation.MonsterZone, 2, 1);
+        Place(65261141, CardLocation.SpellZone, 2, 1);
+        var panther = Place(Panther, CardLocation.MonsterZone, 2);
+        NormalSummon(panther);
+        if (spent) Set(panther, "Attack", 2400);
+        Place(Dice, spent ? CardLocation.Grave : CardLocation.Hand);
+        Place(Magic, CardLocation.Hand, Bot.Hand.Count);
+        Place(Magic, CardLocation.Hand, Bot.Hand.Count);
+        Place(Fisherman, CardLocation.Hand, Bot.Hand.Count);
+        Place(Dice, CardLocation.Hand, Bot.Hand.Count);
+        var offers = Bot.Hand.Where(c => c.IsSpell()).Concat(new[] { panther }).ToArray();
+        OpeningMenu().CanBattlePhase = true;
+        Check(_ai.OnSelectChain(offers, offers.Select(c => c.Id * 16).ToArray(), new bool[offers.Length], 0)
+            == offers.Length - 1, "allow Panther before adding reflected damage with " + (spent ? "one Dice" : "two Dice"));
+    }
+
+    private void DiceBesideRocket(bool spent)
+    {
+        // brollT42 #15 and #18. Last in the graveyard becomes available at idle.
+        Place(80453041, CardLocation.MonsterZone, 2, 1);
+        Place(65261141, CardLocation.SpellZone, 2, 1);
+        var rocket = Place(Rocket, CardLocation.Hand);
+        var last = Place(Magic, CardLocation.Grave);
+        Chain(rocket, Rocket * 16);
+        Bot.Hand.Remove(rocket);
+        rocket.Location = CardLocation.MonsterZone;
+        rocket.Sequence = 2;
+        Bot.MonsterZone[2] = rocket;
+        SpecialSummon(rocket);
+        End();
+        if (spent) Set(rocket, "Attack", 3500);
+        Place(Dice, spent ? CardLocation.Grave : CardLocation.Hand, spent ? 1 : 0);
+        Place(Dice, CardLocation.Hand, Bot.Hand.Count);
+        Place(Robber, CardLocation.Hand, Bot.Hand.Count);
+        Place(Box, CardLocation.Hand, Bot.Hand.Count);
+        Place(Box, CardLocation.Hand, Bot.Hand.Count);
+        var dice = Bot.Hand.Where(c => c.IsCode(Dice)).ToArray();
+        var main = OpeningMenu(dice.Concat(new[] { last }).ToArray());
+        main.CanBattlePhase = true;
+        main.CanEndPhase = false;
+        Check(_ai.OnSelectChain(dice, dice.Select(c => Dice * 16).ToArray(), new bool[dice.Length], 0) == -1,
+            "decline the reflected Rocket boost with " + dice.Length + " available Dice");
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == last,
+            "use the offered Last roll at idle instead of boosting Rocket under Pain");
+    }
+
+    private enum DicePressure
+    {
+        NoPain, CoveredPain, DisabledPain, Defence, DisabledPhantom, Ordinary, SecondYubel,
+        WizardOnly, OwnBattle, EnemyBattle, Graveyard
+    }
+
+    private void DiceUnderPain(DicePressure line)
+    {
+        var attacker = Place(line == DicePressure.WizardOnly ? Wizard : Rocket, CardLocation.MonsterZone, 2);
+        var target = Place(line == DicePressure.Ordinary ? Rocket : 80453041, CardLocation.MonsterZone, 2, 1);
+        if (line == DicePressure.Defence) target.Position = (int)CardPosition.FaceUpDefence;
+        if (line == DicePressure.DisabledPhantom) Set(target, "Disabled", 1);
+        if (line == DicePressure.SecondYubel)
+            Place(90829280, CardLocation.MonsterZone, 1, 1).Position = (int)CardPosition.FaceUpDefence;
+        if (line != DicePressure.NoPain)
+        {
+            var pain = Place(65261141, CardLocation.SpellZone, 2, 1);
+            if (line == DicePressure.DisabledPain) Set(pain, "Disabled", 1);
+            if (line == DicePressure.CoveredPain) pain.Position = (int)CardPosition.FaceDown;
+        }
+        if (line == DicePressure.EnemyBattle)
+        {
+            _duel.Turn = 3;
+            _duel.Player = 1;
+            _ai.OnNewTurn();
+            Place(BlueEyes, CardLocation.MonsterZone, 3, 1);
+        }
+        if (line == DicePressure.OwnBattle || line == DicePressure.EnemyBattle)
+        {
+            _duel.Phase = DuelPhase.BattleStart;
+            _ai.OnNewPhase();
+        }
+        OpeningMenu().CanBattlePhase = _duel.Phase == DuelPhase.Main1;
+        if (line == DicePressure.Graveyard)
+        {
+            SpecialSummon(target);
+            var grave = Place(Dice, CardLocation.Grave);
+            Check(_ai.OnSelectChain(new[] { grave }, new[] { Dice * 16 + 1 }, new[] { false }, 0) == 0,
+                "graveyard Dice can still destroy a newly summoned Phantom under Pain");
+            return;
+        }
+        var dice = line == DicePressure.EnemyBattle ? Covered(Dice, 2) : Place(Dice, CardLocation.Hand);
+        int expected = line == DicePressure.OwnBattle ? -1 : 0;
+        Check(_ai.OnSelectChain(new[] { dice }, new[] { Dice * 16 }, new[] { false }, 0) == expected,
+            "check optional Dice for " + attacker.Name + " under " + line);
+    }
+
     private void SkullDice()
     {
         _duel.Player = 1;
@@ -5502,6 +5653,13 @@ internal sealed class DarkTimeWizardChecks
         new DarkTimeWizardChecks().HandDiceBoost();
         foreach (FishermanOpening line in Enum.GetValues(typeof(FishermanOpening)))
             new DarkTimeWizardChecks().FishermanUnderPain(line);
+        new DarkTimeWizardChecks().DiceAfterVarudras();
+        new DarkTimeWizardChecks().DiceBesidePanther(false);
+        new DarkTimeWizardChecks().DiceBesidePanther(true);
+        new DarkTimeWizardChecks().DiceBesideRocket(false);
+        new DarkTimeWizardChecks().DiceBesideRocket(true);
+        foreach (DicePressure line in Enum.GetValues(typeof(DicePressure)))
+            new DarkTimeWizardChecks().DiceUnderPain(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

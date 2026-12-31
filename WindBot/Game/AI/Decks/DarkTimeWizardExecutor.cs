@@ -746,15 +746,26 @@ namespace WindBot.Game.AI.Decks
             }
         }
 
+        private ClientCard ForcedPhantom()
+        {
+            if (!Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.NightmarePain)))
+                return null;
+
+            // Pain restricts attacks to face-up Yubel monsters, even on a mixed field.
+            var defenders = Enemy.GetFaceupMonsters().Where(c => c.HasSetcode(0x1a5)).ToList();
+            if (defenders.Count != 1) return null;
+            ClientCard phantom = defenders[0];
+            return phantom.IsCode(CardId.PhantomOfYubel) && phantom.IsAttack() && !phantom.IsDisabled() ? phantom : null;
+        }
+
         private bool ForcedFishermanAttack()
         {
             // With no partner or other play, summoning Fisherman forces a
             // losing attack. Pain reflects the damage and Phantom survives.
-            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
-                && Bot.GetMonsterCount() == 0 && Enemy.GetMonsterCount() == 1
-                && Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.NightmarePain))
-                && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && !c.IsDisabled()
-                    && c.IsCode(CardId.PhantomOfYubel) && c.Attack < Card.Attack)
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase
+                || Bot.GetMonsterCount() != 0 || Enemy.GetMonsterCount() != 1) return false;
+            ClientCard phantom = ForcedPhantom();
+            return phantom != null && phantom.Attack < Card.Attack
                 && !Bot.Hand.Any(c => c != Card && c.IsMonster())
                 && !Duel.MainPhase.SpecialSummonableCards.Any()
                 && Duel.MainPhase.ActivableCards.All(c => c.IsCode(CardId.Dice));
@@ -792,8 +803,13 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave) return Enemy.GetMonsters().Any(PotentialDestructionTarget);
             if (Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Dice))) return false;
             if (Duel.Player == 1) return InBattle() && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack > 0);
-            return (InBattle() || (Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase))
-                && Bot.GetFaceupMonsters().Any(c => c.IsAttack() && (MentionsDark(c) || Enemy.GetMonsterCount() > 0));
+            if (!InBattle() && (Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase)) return false;
+
+            // Boosting an attacker already beating Phantom only adds reflected damage.
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack());
+            ClientCard phantom = ForcedPhantom();
+            if (phantom != null && attackers.Any(c => MentionsDark(c) && c.Attack > phantom.Attack)) return false;
+            return attackers.Any(c => MentionsDark(c) || Enemy.GetMonsterCount() > 0);
         }
 
         // Recompute the downside from public information after every response. Today's
