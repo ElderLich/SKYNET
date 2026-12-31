@@ -52,6 +52,9 @@ namespace WindBot.Game.AI.Decks
             public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
             public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
             public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
+            public const int Fullmetal = 80870883; // Red-Eyes Black Fullmetal Dragon
+            public const int MaxMetalmorph = 89812483; // Max Metalmorph
+            public const int HeavenlySpheres = 24361622; // Hieratic Seal of the Heavenly Spheres
             public const int HopeHarbinger = 63767246; // Number 38: Hope Harbinger Dragon Titanic Galaxy
         }
 
@@ -59,6 +62,8 @@ namespace WindBot.Game.AI.Decks
         private TargetPrompt pendingTarget;
         private ClientCard pendingMasquerena;
         private int pendingSheepZones;
+        private ClientCard fourDinoComprex;
+        private bool fullmetalSpent;
         private bool chixiaoSpent;
         private bool normalSpent;
         private bool daneenFieldUsed;
@@ -97,6 +102,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Velox, VeloxEffect);
             AddExecutor(ExecutorType.Activate, CardId.Report, ReportBeforeLink);
             AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Chairman, ChairmanBeforeSelande);
+            AddExecutor(ExecutorType.Activate, CardId.Partner, BringBackFourthDinosaur);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ImpermBeforeBattle);
             AddExecutor(ExecutorType.GoToBattlePhase, () => PreserveAttackers(false));
             AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, DusterBeforeStarter);
@@ -208,6 +215,85 @@ namespace WindBot.Game.AI.Decks
                 return false;
             AI.SelectCard(target);
             return true;
+        }
+
+        private static bool ShieldedFullmetal(ClientCard monster)
+        {
+            return monster.IsCode(CardId.Fullmetal) && monster.IsAttack() && monster.Attack < 4100 &&
+                monster.EquipCards.Any(equip => equip.IsCode(CardId.MaxMetalmorph) &&
+                    equip.Location == CardLocation.SpellZone && equip.IsFaceup() && !equip.IsDisabled() &&
+                    equip.EquipTarget == monster);
+        }
+
+        private bool ChairmanBeforeSelande()
+        {
+            // Search before committing a monster to Fullmetal's negate and
+            // burn. Keep the original Applied and the normal summon available.
+            var menu = Duel.MainPhase;
+            if (Duel.Turn != 2 || !IdleMain() || Duel.Phase != DuelPhase.Main1 || menu == null ||
+                !menu.CanBattlePhase || fullmetalSpent || normalSpent || appliedActivated || partnerActivated ||
+                Card.Location != CardLocation.Hand || ActivateDescription != Util.GetStringId(CardId.Chairman, 0) ||
+                Bot.GetMonsterCount() != 0 || Bot.GetSpellCount() != 0 || Enemy.GetMonsterCount() != 2 ||
+                !Hand(CardId.Raptor) || !Hand(CardId.Partner) || !Ready() || !DefaultCheckWhetherBotCanSearch() ||
+                Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true) ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck) ||
+                !Bot.HasInDeck(CardId.Applied) || !Bot.HasInDeck(CardId.Daneen) || !Bot.HasInDeck(CardId.Squad) ||
+                !Bot.HasInExtra(CardId.Comprex) || !Bot.HasInExtra(CardId.Allos) || DefaultSpellMustSetFirst() ||
+                !menu.SummonableCards.Any(c => c.IsCode(CardId.Selande) && !DefaultCheckWhetherCardIsNegated(c)) ||
+                !menu.ActivableCards.Any(c => c.IsCode(CardId.Partner) && c.Location == CardLocation.Hand) ||
+                !menu.ActivableCards.Any(c => c.IsCode(CardId.Applied) && c.Location == CardLocation.Hand &&
+                    !DefaultSpellWillBeNegated(c) && CanAttemptApplied(c))) return false;
+            var monsters = Enemy.GetFaceupMonsters();
+            return monsters.Any(c => c.IsCode(CardId.HeavenlySpheres) && c.Sequence >= 5 &&
+                    !DefaultCheckWhetherCardIsNegated(c)) &&
+                monsters.Any(c => ShieldedFullmetal(c) && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
+        private bool FinishWithComprex()
+        {
+            if (fourDinoComprex == null || !IdleMain() || Duel.MainPhase == null ||
+                !Duel.MainPhase.CanBattlePhase || !BothDragonsProtected() || Bot.GetMonsterCount() != 3 ||
+                DefaultCheckWhetherCardIsNegated(fourDinoComprex)) return false;
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked &&
+                c != allosWithoutAttack).ToList();
+            var dragons = Enemy.GetFaceupMonsters();
+            return attackers.Contains(fourDinoComprex) && attackers.Any(c => c.IsCode(CardId.Allos)) &&
+                attackers.Any(c => c.IsCode(CardId.Partner)) &&
+                dragons.All(c => c.Attack < fourDinoComprex.Attack) &&
+                attackers.Sum(c => c.Attack) + 2 * fourDinoComprex.Attack - dragons.Sum(c => c.Attack) >= Enemy.LifePoints;
+        }
+
+        private bool BothDragonsProtected()
+        {
+            return Duel.Turn == 2 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && fullmetalSpent &&
+                !directAttackBlocked && Enemy.GetFaceupMonsters().Count(ShieldedFullmetal) == 2 &&
+                Enemy.GetMonsterCount() == 2;
+        }
+
+        private bool CanExtendComprex()
+        {
+            // Wait for a public level 4 Dinosaur to revive. Conversion
+            // makes it both the GMX material and one of the four Dinosaurs.
+            return BothDragonsProtected() && normalSpent && !daneenFusionUsed && !appliedActivated && squadConversionUsed &&
+                Hand(CardId.Raptor) && (Grave(CardId.Raptor) || Grave(CardId.Misc)) && Hand(CardId.Applied) &&
+                !Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true) &&
+                !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone) &&
+                Bot.HasInExtra(CardId.Allos) && !DefaultCheckWhetherCardIdIsNegated(CardId.Comprex) &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Squad) && IsDinosaur(c)) &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Daneen) && IsDinosaur(c) &&
+                    !DefaultCheckWhetherCardIsNegated(c)) && CanPrepareComprex(false);
+        }
+
+        private bool BringBackFourthDinosaur()
+        {
+            var menu = Duel.MainPhase;
+            return IdleMain() && menu != null && menu.CanBattlePhase && !partnerActivated &&
+                Card.Location == CardLocation.Hand && ActivateDescription == Util.GetStringId(CardId.Partner, 0) &&
+                Bot.GetMonsterCount() == 2 && menu.ActivableCards.Any(c => c.IsCode(CardId.Daneen) &&
+                    c.Location == CardLocation.MonsterZone) &&
+                menu.ActivableCards.Any(c => c.IsCode(CardId.Applied) && c.Location == CardLocation.Hand &&
+                    !DefaultSpellWillBeNegated(c) && CanAttemptApplied(c)) &&
+                CanExtendComprex() && PartnerEffect();
         }
 
         private bool ImpermBeforeBattle()
@@ -523,6 +609,8 @@ namespace WindBot.Game.AI.Decks
                 return Duel.Player == 0 && Duel.CurrentChain.Count == 0 && NeedDaneen() && !Grave(CardId.Misc)
                     && (starter || Field(CardId.Selande) || Field(CardId.Raptor) || Field(CardId.Squad) || Hand(CardId.Squad));
             }
+            // Keep the winning attacks instead of giving another Maxx C draw.
+            if (Card.Location == CardLocation.Grave && FinishWithComprex()) return false;
             if (RecruitRaptorForBattle()) return true;
             // Keep Evolved available to revive when VELOX excavates on the next turn.
             if (!NeedDaneen())
@@ -1158,6 +1246,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanClearWithComprex(ClientCard boss)
         {
+            // The two active Max Metalmorph equips shield both dragons.
+            // Keep Partner and let Applied supply the third attacker.
+            if (partnerActivated && Field(CardId.Partner) && BothDragonsProtected()) return false;
             // Every other monster is destroyed, even our own unused negates.
             return Enemy.GetMonsterCount() > 0 && Enemy.GetMonsterCount() > Bot.GetMonsterCount() - 1 &&
                 !Bot.GetFaceupMonsters().Any(c => c != boss && !c.IsDisabled() && (c.IsCode(CardId.Dolkka) && c.HasXyzMaterial()
@@ -1564,6 +1655,8 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
+            fourDinoComprex = null;
+            fullmetalSpent = false;
             chixiaoSpent = false;
             normalSpent = daneenFieldUsed = daneenSearchUsed = daneenFusionUsed = raptorSearchUsed = false;
             squadConversionUsed = chairmanRecycleUsed = appliedActivated = reportActivated = partnerActivated = false;
@@ -1602,6 +1695,10 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Chixiao) &&
                 link.ActivateLocation == CardLocation.MonsterZone &&
                 link.ActivateDescription == Util.GetStringId(CardId.Chixiao, 1))) chixiaoSpent = true;
+            // Fullmetal's activation negate is shared by name across copies.
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Fullmetal) &&
+                link.ActivateLocation == CardLocation.MonsterZone &&
+                link.ActivateDescription == Util.GetStringId(CardId.Fullmetal, 1))) fullmetalSpent = true;
             // The native chain snapshot precedes the cost move. A negated
             // Grave effect still used Misc's once-per-turn and paid the banish.
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Misc) &&
@@ -1631,11 +1728,19 @@ namespace WindBot.Game.AI.Decks
         public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
         {
             if ((currentPosition & (int)CardPosition.FaceDown) != 0) spentSpellNegates.Remove(card);
+            if (card == fourDinoComprex && (currentPosition & (int)CardPosition.FaceDown) != 0)
+                fourDinoComprex = null;
             base.OnPosChange(card, previousPosition, currentPosition);
         }
 
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
         {
+            if (card == fourDinoComprex && (currentControler != 0 || currentLocation != (int)CardLocation.MonsterZone))
+                fourDinoComprex = null;
+            if (currentControler == 0 && previousLocation == (int)CardLocation.Extra &&
+                currentLocation == (int)CardLocation.MonsterZone && card.IsCode(CardId.Comprex) &&
+                fusionId == CardId.Comprex && selectedMaterials.Count == 4 && fusionLink != null &&
+                fusionLink == Duel.GetCurrentSolvingChainInfo()) fourDinoComprex = card;
             if (card == usedComprex && currentLocation != (int)CardLocation.MonsterZone) usedComprex = null;
             if (card == allosWithoutAttack && currentLocation != (int)CardLocation.MonsterZone) allosWithoutAttack = null;
             if (currentLocation != (int)CardLocation.MonsterZone) spentSpellNegates.Remove(card);
@@ -1927,6 +2032,9 @@ namespace WindBot.Game.AI.Decks
             else if (source == CardId.Report && fusionId == CardId.Allos && finishingReport != null &&
                 fusionLink.RelatedCard == finishingReport && card.Location == CardLocation.Hand &&
                 card.IsCode(CardId.Misc, CardId.Chairman)) cost = 0;
+            else if (field && card.IsCode(CardId.Misc) && source == CardId.Daneen &&
+                fusionId == CardId.Comprex && partnerActivated && Hand(CardId.Raptor) && BothDragonsProtected())
+                cost = 2;
             else if (card == squadForComprex && source == CardId.Daneen && fusionId == CardId.Comprex) cost = 30;
             else if (deck) cost = card.IsCode(CardId.Squad) ? 0 : 1;
             else if (card.IsExtraCard()) cost = Util.IsChainTarget(card) ? 3 : 30;
@@ -2018,6 +2126,28 @@ namespace WindBot.Game.AI.Decks
         private IList<ClientCard> SelectMaterials(int source, IList<ClientCard> cards, int min, int max, bool cancelable)
         {
             if (fusionLink == null || fusionLink != Duel.GetCurrentSolvingChainInfo()) return null;
+            // Only a fourth Dinosaur grants COMPREX its two extra attacks.
+            // Keep Misc in hand even when it precedes the spare Raptor.
+            if (min == 0 && max == 1 && cancelable && source == CardId.Daneen &&
+                fusionId == CardId.Comprex && fusionLink.ActivatePlayer == 0 &&
+                fusionLink.ActivateLocation == CardLocation.MonsterZone &&
+                fusionLink.ActivateDescription == Util.GetStringId(CardId.Daneen, 1) &&
+                selectedMaterials.Count == 3 && partnerActivated && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Partner) && c.IsAttack() && !c.Attacked) &&
+                !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone) &&
+                selectedMaterials.All(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone && IsDinosaur(c)) &&
+                selectedMaterials.Any(c => c.IsCode(CardId.Raptor, CardId.Misc)) &&
+                selectedMaterials.Any(c => c.IsCode(CardId.Squad)) &&
+                selectedMaterials.Any(c => c.IsCode(CardId.Daneen)) && BothDragonsProtected())
+            {
+                var fourth = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                    c.IsCode(CardId.Raptor) && IsDinosaur(c) && !selectedMaterials.Contains(c));
+                if (fourth != null)
+                {
+                    selectedMaterials.Add(fourth);
+                    return new[] { fourth };
+                }
+            }
             if (min == 0 && cancelable) return new List<ClientCard>();
             if (min < 1 || min > max) return null;
             int count = fusionId == CardId.Comprex ? 3 : 2;
@@ -2166,6 +2296,14 @@ namespace WindBot.Game.AI.Decks
             {
                 if (RouteLink().ActivateLocation == CardLocation.Hand)
                     return Prefer(cards, min, max, CardId.Partner, CardId.Daneen, CardId.Selande, CardId.Raptor);
+                if (min == 1 && max == 1 && RouteLink().ActivateLocation == CardLocation.MonsterZone &&
+                    RouteLink().ActivateDescription == Util.GetStringId(CardId.Partner, 1) &&
+                    partnerActivated && Field(CardId.Partner) && Bot.GetMonsterCount() == 3 && CanExtendComprex())
+                {
+                    var raptor = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                        c.IsCode(CardId.Raptor, CardId.Misc)).OrderByDescending(c => c.IsCode(CardId.Raptor)).FirstOrDefault();
+                    if (raptor != null) return new[] { raptor };
+                }
                 if (min == 1 && max == 1 && RouteLink().ActivateLocation == CardLocation.MonsterZone &&
                     Bot.GetMonsterCount() == 1 && Hand(CardId.Squad) && CanRecoverWithSquad())
                 {

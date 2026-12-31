@@ -5248,6 +5248,156 @@ internal static class GMXChecks
             menu.AttackableCards[action.Index] == evolved, "Use the offered Evolved attack index, window " + window);
     }
 
+    private enum FullmetalWindow
+    {
+        Live, Reverse, NoSeal, NoChairman, NoEquip, NoStarter, NoSpell, NoPartner, NoOvi,
+        NoBattle, Fresh, Reset, NoMill, NoConversion, NoGraveOffer, Misc, Wall, NoFourth,
+        OtherMonster, DisabledEquip, Defense, Removed, Weaker, OnlyMisc, NoDeckAccess
+    }
+
+    private static MainPhase FullmetalMenu(Fixture f, bool battle, params ClientCard[] cards)
+    {
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = battle };
+        foreach (var card in cards.Where(c => c != null))
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(f.Desc(card, card.IsCode(C.Daneen) ? 1 : 0));
+        }
+        return menu;
+    }
+
+    private static void FourDinosaurs(FullmetalWindow window)
+    {
+        var f = new Fixture(2);
+        var seal = window == FullmetalWindow.NoSeal ? null : f.Enemy(6, 24361622);
+        var first = f.Enemy(2, 80870883);
+        var one = f.Enemy(0, 89812483, L.SpellZone);
+        if (window != FullmetalWindow.NoEquip) one.SetEquipTarget(first);
+        f.Observe(first, attack: window == FullmetalWindow.NoEquip ? 3400 : 3800);
+        if (window == FullmetalWindow.Wall) f.Enemy(3, 30459350, L.SpellZone);
+        if (window == FullmetalWindow.NoDeckAccess) f.Enemy(3, 47355498, L.SpellZone);
+        var applied = window == FullmetalWindow.NoSpell ? null : f.Add(C.Applied, L.Hand);
+        var hand = window == FullmetalWindow.NoOvi ? null : f.Add(C.Raptor, L.Hand);
+        var chairman = window == FullmetalWindow.NoChairman ? null : f.Add(C.Chairman, L.Hand);
+        var selande = f.Add(C.Selande, L.Hand);
+        var partner = window == FullmetalWindow.NoPartner ? null : f.Add(C.Partner, L.Hand);
+        f.Add(C.InfiniteImpermanence, L.Hand);
+        var menu = FullmetalMenu(f, window != FullmetalWindow.NoBattle, applied, chairman, partner);
+        if (window != FullmetalWindow.NoStarter) menu.SummonableCards.Add(selande);
+        if (hand != null) menu.SummonableCards.Add(hand);
+        var action = f.AI.OnSelectIdleCmd(menu);
+        bool trySearch = window != FullmetalWindow.NoSeal && window != FullmetalWindow.NoEquip &&
+            window != FullmetalWindow.NoStarter && window != FullmetalWindow.NoChairman &&
+            window != FullmetalWindow.NoOvi && window != FullmetalWindow.NoPartner &&
+            window != FullmetalWindow.NoBattle && window != FullmetalWindow.NoSpell &&
+            window != FullmetalWindow.NoDeckAccess;
+        bool tookChairman = action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == chairman;
+        Check(tookChairman == trySearch, "Search first only against Seal and Fullmetal, window " + window);
+        if (!trySearch) return;
+        if (window != FullmetalWindow.Fresh)
+        {
+            f.Link(chairman);
+            f.Resolve(first, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.End();
+        }
+        if (window == FullmetalWindow.Reset) f.Turn(2, 0);
+        f.Normal(selande, 2);
+        f.Move(seal, L.Grave);
+        f.Move(selande, L.Hand);
+        var daneen = f.Add(C.Daneen, L.MonsterZone, 2);
+        var second = f.Enemy(1, 80870883);
+        var two = f.Enemy(1, 89812483, L.SpellZone);
+        two.SetEquipTarget(second);
+        f.Observe(second, attack: 3800);
+        var squad = f.Add(C.Squad, L.MonsterZone, 1);
+        f.Resolve(squad, 1);
+        f.Target(squad);
+        if (window != FullmetalWindow.NoConversion) f.ChangeRace(squad);
+        if (window == FullmetalWindow.NoConversion) f.Duel.NegatedChainIndexList.Add(1);
+        var mill = window == FullmetalWindow.NoMill ? null :
+            f.Add(window == FullmetalWindow.Misc ? C.Misc : C.Raptor, L.Grave);
+        f.End();
+        menu = FullmetalMenu(f, true, applied, partner, daneen);
+        action = f.AI.OnSelectIdleCmd(menu);
+        bool extend = window != FullmetalWindow.Fresh && window != FullmetalWindow.Reset &&
+            window != FullmetalWindow.NoConversion && window != FullmetalWindow.NoMill;
+        Check((action.Action == Cmd.Activate && menu.ActivableCards[action.Index] == partner) == extend,
+            "Extend with Partner only after conversion and a real mill, window " + window);
+        if (!extend) return;
+        f.Resolve(partner);
+        Check(f.Pick(HintMsg.SpSummon, hand, partner, selande, chairman) == partner, "Summon Partner from hand");
+        f.Move(partner, L.MonsterZone, 3);
+        partner.IsSpecialSummoned = true;
+        f.End();
+        f.Resolve(partner, 1);
+        var spentMisc = window == FullmetalWindow.Live ? f.Add(C.Misc, L.Grave) : null;
+        var choices = new[] { spentMisc, hand, chairman, selande, mill }.Where(c => c != null &&
+            (window != FullmetalWindow.NoGraveOffer || c != mill)).ToArray();
+        if (window == FullmetalWindow.Reverse) Array.Reverse(choices);
+        var revive = f.Pick(HintMsg.SpSummon, choices);
+        Check(window == FullmetalWindow.NoGraveOffer ? revive == hand : revive == mill,
+            "Revive the actual offered Grave Dinosaur, window " + window);
+        if (window == FullmetalWindow.NoGraveOffer) return;
+        f.Move(mill, L.MonsterZone, 0);
+        mill.IsSpecialSummoned = true;
+        mill.Position = (int)CardPosition.FaceUpDefence;
+        f.End();
+        var misc = window == FullmetalWindow.Misc ? null : f.Add(C.Misc, L.Hand);
+        var boss = f.Extra(C.Comprex);
+        f.Resolve(daneen, 1);
+        Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Allos), boss, f.Extra(C.Evolved)) == boss,
+            "Offer COMPREX before a live Applied");
+        var materials = new[] { hand, chairman, partner, misc, mill, squad, daneen, selande }.Where(c => c != null).ToList();
+        if (window == FullmetalWindow.Reverse) materials.Reverse();
+        for (int i = 0; i < 3; i++)
+            materials.Remove(f.Pick(HintMsg.FusionMaterial, materials.ToArray()));
+        Check(!materials.Contains(mill) && !materials.Contains(squad) && !materials.Contains(daneen) &&
+            materials.Contains(hand), "Keep hand Oviraptor for the optional prompt, window " + window);
+        if (window == FullmetalWindow.OtherMonster) f.Enemy(0, 6637331);
+        if (window == FullmetalWindow.DisabledEquip) f.Disable(two);
+        if (window == FullmetalWindow.Defense) second.Position = (int)CardPosition.FaceUpDefence;
+        if (window == FullmetalWindow.Removed) two.SetEquipTarget(null);
+        if (window == FullmetalWindow.Weaker) f.Observe(second, attack: 4100);
+        if (window == FullmetalWindow.OnlyMisc || window == FullmetalWindow.NoFourth) materials.Remove(hand);
+        if (window == FullmetalWindow.OnlyMisc) materials.RemoveAll(c => c != misc);
+        if (misc != null && window != FullmetalWindow.Reverse)
+        {
+            materials.Remove(misc);
+            materials.Insert(0, misc);
+        }
+        var selected = f.AI.OnSelectCard(materials, 0, 1, HintMsg.FusionMaterial, true);
+        bool fourth = window == FullmetalWindow.Live || window == FullmetalWindow.Reverse ||
+            window == FullmetalWindow.Wall || window == FullmetalWindow.Misc;
+        Check(fourth ? selected.Count == 1 && selected[0] == hand : selected.Count == 0,
+            "Spend only a fourth offered Oviraptor, window " + window);
+        if (!fourth) return;
+        materials.Remove(hand);
+        Check(f.AI.OnSelectCard(materials, 0, 1, HintMsg.FusionMaterial, true).Count == 0, "Never spend the fifth");
+        foreach (var card in new[] { mill, squad, daneen, hand }) f.Move(card, L.Grave);
+        f.Move(boss, L.MonsterZone, 2);
+        boss.IsSpecialSummoned = true;
+        f.End();
+        f.Observe(boss, attack: 4100);
+        f.Move(applied, L.SpellZone, 1);
+        f.Resolve(applied);
+        Check(f.AI.OnSelectYesNo(f.Desc(applied, 1)), "Accept Applied instead of wiping Partner");
+        var allos = f.Extra(C.Allos);
+        Check(f.Pick(HintMsg.SpSummon, f.Extra(C.Velox), allos) == allos, "Add the ALLOS attacker");
+        f.Move(allos, L.MonsterZone, 1);
+        f.End();
+        f.Move(applied, L.Grave);
+        Check(!f.AI.OnSelectEffectYn(boss, f.Desc(boss, 1)), "Keep Partner and ALLOS against two shielded dragons");
+        if (window == FullmetalWindow.Misc)
+        {
+            menu = FullmetalMenu(f, true, mill);
+            menu.ActivableDescs[0] = f.Desc(mill, 1);
+            Check(f.AI.OnSelectIdleCmd(menu).Action == Cmd.ToBattlePhase,
+                "Preserve the three COMPREX attacks before grave Misc");
+        }
+    }
+
     private enum ChengyingWindow
     {
         Live, Reverse, NoReport, ChixiaoLive, OtherTurn, NotBanished, NotOvi,
@@ -5879,6 +6029,8 @@ internal static class GMXChecks
             SquadUnderMaxxC(window);
         foreach (EvolvedAttack window in Enum.GetValues(typeof(EvolvedAttack)))
             AttackAfterChairman(window);
+        foreach (FullmetalWindow window in Enum.GetValues(typeof(FullmetalWindow)))
+            FourDinosaurs(window);
         foreach (ChengyingWindow window in Enum.GetValues(typeof(ChengyingWindow)))
             ClearChengying(window);
         foreach (SheepRemoval window in Enum.GetValues(typeof(SheepRemoval)))
