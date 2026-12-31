@@ -1069,6 +1069,141 @@ internal sealed class DarkTimeWizardChecks
             "keep normal Fisherman after Queen's recovery is negated");
     }
 
+    private enum FirewallLine
+    {
+        Arena, RedRansom, WhiteBinder, DisabledSupport, Vertical, Reversed, OneWay, Unlinked,
+        DisabledFirewall, DisabledHearts, HiddenFuel, UnrelatedFuel, MissingLast, NoSet,
+        FreshKnight, FreshDeployment, OwnMonster, OtherActivation, ExtraMonster, NoPanther, SpellLock, Main2
+    }
+
+    private ClientCard OpposingLink(int id, int slot, int marker)
+    {
+        var card = Place(id, CardLocation.MonsterZone, slot, 1);
+        Set(card, "LinkMarker", marker);
+        return card;
+    }
+
+    private void FirewallNormal(FirewallLine line)
+    {
+        // S_627487394 #71, wall52b and wallP #49. Knight, Sleepy and Deployment were stopped.
+        bool arena = line == FirewallLine.Arena;
+        bool horizontal = arena || line == FirewallLine.RedRansom || line == FirewallLine.WhiteBinder
+            || line == FirewallLine.DisabledSupport;
+        Enemy.LifePoints = arena ? 6600 : 4700;
+        Chain(Card(23434538, CardLocation.Hand, 1));
+        End();
+        var firewall = OpposingLink(5043010, horizontal ? 3 : 6, 170);
+        int slot = horizontal || line == FirewallLine.Unlinked || line == FirewallLine.OneWay ? 1 : 3;
+        var hearts = OpposingLink(21848500, slot, 133);
+        if (arena || line == FirewallLine.RedRansom) OpposingLink(68059897, 2, 42);
+        if (line == FirewallLine.DisabledSupport) Set(OpposingLink(68059897, 2, 42), "Disabled", 1);
+        if (arena || line == FirewallLine.WhiteBinder) OpposingLink(95454996, 4, 168);
+        if (line == FirewallLine.OneWay) OpposingLink(68059897, 3, 42); // Firewall points down, Ransom has no up arrow.
+        if (arena)
+        {
+            Place(20938824, CardLocation.MonsterZone, 0, 1);
+            Set(OpposingLink(39138610, 6, 47), "Attack", 3300);
+            Place(0, CardLocation.SpellZone, 1, 1);
+            foreach (int id in new[] { 32061192, 69272449, 96676583, 30342076 })
+                Enemy.Banished.Add(Card(id, CardLocation.Removed, 1));
+        }
+        Place(68337209, CardLocation.SpellZone, 5, 1).Position = (int)CardPosition.FaceUp;
+        int fuel = line == FirewallLine.HiddenFuel ? 0 : line == FirewallLine.UnrelatedFuel ? 30342076 : 93453053;
+        Enemy.Banished.Add(Card(fuel, CardLocation.Removed, 1));
+        if (line == FirewallLine.DisabledFirewall) Set(firewall, "Disabled", 1);
+        if (line == FirewallLine.DisabledHearts) Set(hearts, "Disabled", 1);
+        if (line == FirewallLine.SpellLock) Place(AntiSpell, CardLocation.SpellZone, 0, 1);
+
+        if (line != FirewallLine.FreshKnight)
+        {
+            var knight = Place(Knight, CardLocation.Hand);
+            Chain(knight, Knight * 16);
+            Chain(Card(arena ? 40366667 : 40605147, CardLocation.SpellZone, 1), arena ? 40366667 * 16 : 0);
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+            Bot.Hand.Remove(knight);
+            knight.Location = arena ? CardLocation.Removed : CardLocation.Grave;
+            if (arena) Bot.Banished.Add(knight);
+            else Bot.Graveyard.Add(knight);
+        }
+        var sleepy = Place(Sleepy, arena ? CardLocation.Removed : CardLocation.Grave, arena ? 0 : Bot.Graveyard.Count);
+        if (arena)
+        {
+            Bot.Banished.Insert(0, sleepy);
+            Bot.Banished[1].Sequence = 1;
+        }
+        if (line != FirewallLine.FreshDeployment)
+        {
+            var deployment = Place(Deployment, CardLocation.SpellZone, 2);
+            Chain(deployment);
+            Chain(Card(0, CardLocation.Hand, 1), -1);
+            Place(14558127, CardLocation.Grave, 0, 1);
+            _duel.NegatedChainIndexList.Add(1);
+            End();
+            Bot.SpellZone[2] = null;
+            deployment.Location = CardLocation.Grave;
+            deployment.Sequence = Bot.Graveyard.Count;
+            Bot.Graveyard.Add(deployment);
+        }
+        if (line == FirewallLine.Main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        if (line == FirewallLine.OwnMonster) Place(Fisherman, CardLocation.MonsterZone);
+        var ids = arena ? new[] { Panther, Wizard, Magic } : line == FirewallLine.Reversed
+            ? new[] { Magic, Wizard, Panther } : new[] { Panther, Magic, Wizard };
+        foreach (int id in ids)
+            if (line != FirewallLine.MissingLast || id != Magic) Place(id, CardLocation.Hand, Bot.Hand.Count);
+        var panther = Bot.Hand.Single(c => c.IsCode(Panther));
+        var wizard = Bot.Hand.Single(c => c.IsCode(Wizard));
+        var activations = new List<ClientCard>();
+        if (line == FirewallLine.ExtraMonster)
+        {
+            Place(Jinzo, CardLocation.Hand, Bot.Hand.Count);
+            activations.Add(Bot.Hand.Single(c => c.IsCode(Magic)));
+        }
+        if (line == FirewallLine.OtherActivation) activations.Add(Place(Dice, CardLocation.Hand, Bot.Hand.Count));
+        var menu = RocketMenu(activations, Bot.Hand.Where(c => c == wizard
+            || (c == panther && line != FirewallLine.NoPanther)).ToArray());
+        if (line == FirewallLine.NoSet) menu.SpellSetableCards.Clear();
+        var choice = _ai.OnSelectIdleCmd(menu);
+        bool prefer = horizontal || line == FirewallLine.Vertical || line == FirewallLine.Reversed;
+        var expected = prefer ? panther : wizard;
+        Check(choice.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[choice.Index] == expected
+            && !_ai.HaveSelectedCards(), "normal " + expected.Name + " against Firewall under " + line);
+        if (line != FirewallLine.Reversed) return;
+
+        // wallP #52-56. Firewall returns Panther after it has paid Wizard.
+        Bot.Hand.Remove(panther);
+        panther.Location = CardLocation.MonsterZone;
+        panther.Sequence = 2;
+        Bot.MonsterZone[2] = panther;
+        NormalSummon(panther);
+        Check(_ai.OnSelectChain(new[] { panther }, new[] { Panther * 16 }, new[] { false }, 64) == 0,
+            "use Panther in the summon window against Firewall");
+        Chain(panther, Panther * 16);
+        Check(Pick(HintMsg.Release, wizard) == wizard, "release the only offered Wizard against Firewall");
+        Bot.Hand.Remove(wizard);
+        wizard.Location = CardLocation.Grave;
+        wizard.Sequence = Bot.Graveyard.Count;
+        Bot.Graveyard.Add(wizard);
+        Check(_ai.OnSelectOption(new[] { Panther * 16 + 2, Panther * 16 + 3 }) == 0,
+            "choose Panther's summon mode before Firewall responds");
+        Chain(firewall, 5043010 * 16);
+        _duel.CurrentChainInfo.Last().Targets.Add(panther);
+        _duel.ChainTargets.Add(panther);
+        Bot.MonsterZone[2] = null;
+        panther.Location = CardLocation.Hand;
+        Bot.Hand.Insert(0, panther);
+        for (int i = 0; i < Bot.Hand.Count; i++) Bot.Hand[i].Sequence = i;
+        _ai.OnMove(panther, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Hand);
+        _duel.SolvingChainIndex = 1;
+        var deck = new[] { Fisherman, Fisherman, Rocket, Rocket, Rocket, Knight, Knight, Jinzo }.Select(id => Card(id)).ToArray();
+        for (int i = 0; i < deck.Length; i++) deck[i].Sequence = i;
+        Check(Pick(HintMsg.SpSummon, deck) == deck[5], "recruit the offered deck Knight after Firewall returns Panther");
+    }
+
     private void PreserveDark()
     {
         var knight = Place(Knight, CardLocation.Hand);
@@ -6690,6 +6825,8 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().PantherBeforeWizard(line);
         new DarkTimeWizardChecks().MalissWizardControl();
         new DarkTimeWizardChecks().QueenBeforeFisherman();
+        foreach (FirewallLine line in Enum.GetValues(typeof(FirewallLine)))
+            new DarkTimeWizardChecks().FirewallNormal(line);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

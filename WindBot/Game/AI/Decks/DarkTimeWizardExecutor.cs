@@ -60,6 +60,7 @@ namespace WindBot.Game.AI.Decks
             public const int KingsSarcophagus = 16528181; // King's Sarcophagus
             public const int WallsOfTheImperialTomb = 26984177; // Walls of the Imperial Tomb
             public const int Apollousa = 4280258; // Apollousa, Bow of the Goddess
+            public const int FirewallDragon = 5043010; // Firewall Dragon
             public const int HeartsCrypter = 21848500; // Maliss ＜Q＞ Hearts Crypter
         }
 
@@ -853,22 +854,34 @@ namespace WindBot.Game.AI.Decks
 
         private bool PantherBeforeWizard()
         {
-            // Crypter can banish Wizard before its ignition. Once Apollousa is
-            // spent, Panther can release Wizard and recruit Knight even if removed.
+            // Crypter can banish Wizard before its ignition. Panther can still
+            // recruit Knight if removed after releasing Wizard.
             if (Duel.Phase != DuelPhase.Main1 || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
-                || Bot.GetMonsterCount() != 0 || !_rocketUsed || !Hand(CardId.Rocket) || !Hand(CardId.Knight)
-                || _fishermanHandUsed || _fishermanUsed || !Hand(CardId.Fisherman)
-                || DefaultCheckWhetherCardIdIsNegated(CardId.Fisherman) || !Ready() || !RecoverKnightWithPanther()
+                || Bot.GetMonsterCount() != 0 || !Ready() || !RecoverKnightWithPanther() || ActiveSpellLock()
                 || !Bot.Hand.Contains(Card) || !Duel.MainPhase.SummonableCards.Contains(Card)
-                || !Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Wizard) && Bot.Hand.Contains(c))
-                || ActiveSpellLock() || !Duel.MainPhase.ActivableCards.Any(c => c.Location == CardLocation.Hand
-                    && c.IsCode(CardId.LastTimeMagic) && Bot.Hand.Contains(c) && !DefaultCheckWhetherCardIsNegated(c)))
+                || !Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Wizard) && Bot.Hand.Contains(c)))
                 return false;
 
             var visible = Enemy.GetFaceupMonsters();
-            return visible.Any(c => c.IsCode(CardId.Apollousa) && c.Attack == 0 && !DefaultCheckWhetherCardIsNegated(c))
-                && visible.Any(c => c.IsCode(CardId.HeartsCrypter) && !DefaultCheckWhetherCardIsNegated(c))
-                && Enemy.Banished.Any(c => c.IsFaceup() && c.HasSetcode(0x1bf));
+            if (!visible.Any(c => c.IsCode(CardId.HeartsCrypter) && !DefaultCheckWhetherCardIsNegated(c))
+                || !Enemy.Banished.Any(c => c.IsFaceup() && c.HasSetcode(0x1bf))) return false;
+
+            if (Duel.MainPhase.ActivableCards.Count > 0)
+                return _rocketUsed && Hand(CardId.Rocket) && Hand(CardId.Knight)
+                    && !_fishermanHandUsed && !_fishermanUsed && Hand(CardId.Fisherman)
+                    && !DefaultCheckWhetherCardIdIsNegated(CardId.Fisherman)
+                    && Duel.MainPhase.ActivableCards.Any(c => c.Location == CardLocation.Hand
+                        && c.IsCode(CardId.LastTimeMagic) && Bot.Hand.Contains(c) && !DefaultCheckWhetherCardIsNegated(c))
+                    && visible.Any(c => c.IsCode(CardId.Apollousa) && c.Attack == 0 && !DefaultCheckWhetherCardIsNegated(c));
+
+            // After Deployment, Last is only settable. A co-linked Firewall
+            // can return Wizard immediately, before it gets a chance to roll.
+            return _deploymentUsed && Bot.Hand.Count(c => c.IsMonster()) == 2
+                && Duel.MainPhase.SpellSetableCards.Any(c => c.Location == CardLocation.Hand
+                    && c.IsCode(CardId.LastTimeMagic) && Bot.Hand.Contains(c))
+                && visible.Any(wall => wall.IsCode(CardId.FirewallDragon) && !DefaultCheckWhetherCardIsNegated(wall)
+                    && visible.Any(c => c != wall && (wall.GetLinkedZones() & (1 << c.Sequence)) != 0
+                        && (c.GetLinkedZones() & (1 << wall.Sequence)) != 0));
         }
 
         private bool NormalRocketBeforeWizard()
