@@ -3626,6 +3626,100 @@ internal static class YummyChecks
         }
     }
 
+    private static void ReserveBothSets()
+    {
+        const int MaxxC = 23434538, MoYe = 20001443;
+        foreach (string state in new[] { "early", "between", "late", "reversed", "burn", "survive", "no Assist", "no Surprise", "one copy",
+            "negated", "low LP", "extra set", "other starter", "reset" })
+        {
+            Start();
+            duel.Turn = 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(Surprise, Marshmao, Assist, state == "one copy" ? 27204311 : Marshmao);
+            var enemy = duel.Fields[1];
+            enemy.MonsterZone[0] = Card(MoYe, CardLocation.MonsterZone, 1);
+            var maxx = Card(MaxxC, CardLocation.Hand, 1);
+            Chain(maxx, 0);
+            duel.AddCard(CardLocation.Grave, maxx, 1, 0, (int)CardPosition.FaceUpAttack, MaxxC);
+            ai.OnMove(maxx, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+            Finish(state == "negated");
+            if (state == "low LP")
+                enemy.LifePoints = 1700;
+            if (state == "burn" || state == "survive")
+                bot.LifePoints = state == "burn" ? 2800 : 2801;
+            if (state == "extra set")
+                duel.AddCard(CardLocation.SpellZone, 0, 1, 2, (int)CardPosition.FaceDownDefence);
+            if (state == "other starter")
+                bot.Hand.Add(Card(Cupsy, CardLocation.Hand));
+            int cancelAt = state == "between" ? 1 : state == "late" ? 2 : 0;
+            for (int step = 0; step < 3; step++)
+            {
+                var main = Idle(true);
+                foreach (var card in bot.Hand.Where(c => c.IsMonster()))
+                {
+                    if (card.Id == 27204311)
+                        continue;
+                    card.ActionIndex[0] = main.SummonableCards.Count;
+                    main.SummonableCards.Add(card);
+                    card.ActionIndex[3] = main.MonsterSetableCards.Count;
+                    main.MonsterSetableCards.Add(card);
+                }
+                foreach (var card in bot.Hand.OrderBy(c => state == "reversed" ? -c.Id : c.Id))
+                {
+                    if ((card.Id == Assist && state != "no Assist") || (card.Id == Surprise && state != "no Surprise"))
+                    {
+                        card.ActionIndex[4] = main.SpellSetableCards.Count;
+                        main.SpellSetableCards.Add(card);
+                    }
+                    if (card.Id == Marshmao || card.Id == Surprise)
+                    {
+                        main.ActivableIndexes.Add(main.ActivableCards.Count);
+                        main.ActivableCards.Add(card);
+                        main.ActivableDescs.Add(card.Id * 16);
+                    }
+                }
+                if (step == cancelAt)
+                    ((System.Threading.CancellationTokenSource)PlannerField("_lifetime")).Cancel();
+                var action = ai.OnSelectIdleCmd(main);
+                bool defend = state == "early" || state == "between" || state == "late"
+                    || state == "reversed" || state == "survive" || state == "reset";
+                if (!defend)
+                {
+                    Check(action.Action == MainPhaseAction.MainAction.Activate || action.Action == MainPhaseAction.MainAction.Summon,
+                        "keep the offered starter without both defenses in " + state);
+                    break;
+                }
+                Check(!ai.HaveSelectedCards() && PlannerField("_pending") == null, "no pending defense target in " + state);
+                if (step == 2)
+                {
+                    Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && bot.Hand.Count(c => c.Id == Marshmao) == 2,
+                        "pass with both defenses under Maxx C in " + state);
+                    break;
+                }
+                int id = step == 0 ? Surprise : Assist;
+                Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index].Id == id,
+                    "keep both Marshmaos behind the offered sets in " + state);
+                var set = main.SpellSetableCards[action.Index];
+                duel.RemoveCard(CardLocation.Hand, set, 0, set.Sequence);
+                duel.AddCard(CardLocation.SpellZone, set, 0, step, (int)CardPosition.FaceDownDefence, id);
+                ai.OnMove(set, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+            }
+            if (state == "reset")
+            {
+                duel.Turn += 2;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                var main = Idle(true);
+                main.ActivableCards.Add(bot.Hand[0]);
+                main.ActivableIndexes.Add(0);
+                main.ActivableDescs.Add(Marshmao * 16);
+                Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+                    "Marshmao resumes after Maxx C expires");
+            }
+        }
+    }
+
     private static void HoldAssistAfterNormal(ClientCard beast, int cancelAt)
     {
         var spare = bot.Hand.Where(c => c.Id == Marshmao).ToArray();
@@ -5683,6 +5777,7 @@ internal static class YummyChecks
             SnatchyAfterSurprise();
             AssistAtBattleStart();
             SurpriseAtBattleStart();
+            ReserveBothSets();
             AssistUnderMaxxC();
             AssistTaxRestrictions();
             LollipoRevivalResponses();

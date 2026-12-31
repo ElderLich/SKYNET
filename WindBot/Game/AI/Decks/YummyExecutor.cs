@@ -1643,20 +1643,21 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private bool CanSetAssist()
+        private bool CanSetAssist(int reserved = 0)
         {
             // DefaultSpellSet leaves the fifth zone open.
             var sets = Duel.MainPhase.SpellSetableCards.Where(c => c.Controller == 0
                 && c.Location == CardLocation.Hand && Bot.Hand.Contains(c));
-            return sets.Any(c => c.Id == CardId.Assist) && Bot.GetSpellCountWithoutField()
+            return sets.Any(c => c.Id == CardId.Assist) && reserved + Bot.GetSpellCountWithoutField()
                 + sets.Count(c => c.IsTrap() || c.Id == _CardId.CalledByTheGrave) <= 4;
         }
 
-        private bool AssistDefense()
+        private bool AssistDefense(bool withSurprise = false)
         {
             // Surprise can supply the missing Assist payment at Battle Start.
             // In that case leave both starters in hand for the next turn.
-            if (Bot.HasInHandOrInSpellZone(CardId.Surprise) || !enemyResolvedEffectIdList.Contains(CardId.MaxxC)
+            if (Bot.HasInHandOrInSpellZone(CardId.Surprise) != withSurprise
+                || !enemyResolvedEffectIdList.Contains(CardId.MaxxC)
                 || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia) || Enemy.GetFieldCount() != 1
                 || Bot.Hand.Any(c => (c.IsCode(Starters) && c.Id != CardId.Marshmao)
                     || c.IsCode(CardId.OneForOne, CardId.Drones, CardId.Engage))
@@ -1668,10 +1669,32 @@ namespace WindBot.Game.AI.Decks
                 || (!threat.IsDisabled() && (threat.IsMonsterDangerous() || threat.IsFloodgate() || threat.IsMonsterInvincible())))
                 return false;
 
+            // With no face-up Assist payment, Surprise supplies one blocker.
+            // Against Mo Ye, leave room for Longyuan's possible 1200 burn
+            // before the remaining attack, even after Assist gains 100.
+            if (withSurprise && threat.IsCode(CardId.MoYe) && threat.IsAttack()
+                && Bot.LifePoints + 100 <= threat.GetAttackPower() + 1200)
+                return false;
             // Leave the battle line available near lethal. Mignon boosts both
             // Snatchy and Marshmao, including for any opposing LIGHT Beast.
             int bonus = threat.HasAttribute(CardAttribute.Light) && threat.HasRace(CardRace.Beast) ? 500 : 0;
             return Enemy.LifePoints > 1600 + 1800 + bonus - (threat.IsAttack() ? threat.GetAttackPower() : 0);
+        }
+
+        // A missed search can occur before either set or after both. Recheck
+        // the two defenses on each packet instead of spending a Marshmao.
+        private bool ReserveAssistAndSurprise()
+        {
+            if (_normalSpent || Bot.GetMonsterCount() != 0 || !AssistDefense(true)
+                || Bot.Hand.Count(c => c.Id == CardId.Marshmao) < 2 || _surpriseRevived
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Surprise) || SpecialSummonsBlocked())
+                return false;
+            bool set = Bot.SpellZone.Any(c => c != null && c.Id == CardId.Surprise && c.IsFacedown());
+            if (!set && !Duel.MainPhase.SpellSetableCards.Any(c => c.Controller == 0
+                && c.Location == CardLocation.Hand && c.Id == CardId.Surprise && Bot.Hand.Contains(c)))
+                return false;
+            return CanSetAssist(set ? 0 : 1)
+                || Bot.SpellZone.Any(c => c != null && c.Id == CardId.Assist && c.IsFacedown());
         }
 
         private bool PlanOffer()
@@ -1712,6 +1735,9 @@ namespace WindBot.Game.AI.Decks
                 Decision decision = _decision;
                 if (decision != null && _packet == Duel.MainPhase && decision.First == null
                     && decision.Alternatives > 0 && IsIdleOffer())
+                    return false;
+                if ((decision == null || _packet != Duel.MainPhase) && (id == CardId.Marshmao || id == CardId.Surprise)
+                    && IsIdleOffer() && ReserveAssistAndSurprise())
                     return false;
                 // A missed search deadline must not trade the face-up Assist
                 // cost for a paid Snatchy or a second Marshmao.
