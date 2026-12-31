@@ -180,6 +180,29 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
+        {
+            if (cardId == CardId.Fisherman && Duel.Player == 1 && InBattle()
+                && !AI.HaveSelectedPosition() && positions.Contains(CardPosition.FaceUpDefence))
+            {
+                // Barrier keeps Fisherman from targeting the stronger LIGHT Ritual.
+                // Even a disabled Ritual can still attack.
+                var link = Duel.GetCurrentSolvingChainInfo();
+                if (link != null && link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.IsActivateCode(CardId.Exceed) && !Duel.IsCurrentSolvingChainNegated()
+                    && Bot.GetFaceupMonsters().Any(c => c == link.RelatedCard && c.IsCode(CardId.Exceed) && !c.IsDisabled())
+                    && Enemy.SpellZone.Any(c => c != null && c.IsFaceup() && !c.IsDisabled()
+                        && c.IsCode(_CardId.BarrierOfTheVoicelessVoice))
+                    && Enemy.GetFaceupMonsters().Any(ritual => ritual.IsAttack() && !ritual.Attacked
+                        && ritual.HasType(CardType.Ritual) && ritual.HasAttribute(CardAttribute.Light)
+                        && ritual.Attack > NamedCard.Get(CardId.Fisherman).Attack
+                        && Enemy.MonsterZone.Concat(Enemy.SpellZone).Any(lo => lo != null && lo != ritual
+                            && lo.IsFaceup() && lo.CurrentCode == _CardId.LoThePrayersOfTheVoicelessVoice)))
+                    return CardPosition.FaceUpDefence;
+            }
+            return base.OnSelectPosition(cardId, positions);
+        }
+
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
             if (player == 0 && location == CardLocation.SpellZone)

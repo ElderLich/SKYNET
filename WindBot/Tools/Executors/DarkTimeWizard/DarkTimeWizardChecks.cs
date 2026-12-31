@@ -3969,6 +3969,71 @@ internal sealed class DarkTimeWizardChecks
                 : "protect Knight from a resolving Raigeki Break above an unrelated Duster");
     }
 
+    private enum FishermanPosition
+    {
+        BattleStart, Reversed, QueuedAttack, AttackOnly, OwnBattle, MainPhase, DisabledBarrier,
+        NoLo, NonRitual, Defence, EqualAttack, Negated, DisabledExceed, OtherSource, OtherMonster
+    }
+
+    private void ReviveBehindBarrier(FishermanPosition line)
+    {
+        // ash0 #62-66. Prayers is below Exceed. Only the existing 2050 ATK Ritual is visible.
+        _duel.Player = line == FishermanPosition.OwnBattle ? 0 : 1;
+        _duel.Phase = line == FishermanPosition.MainPhase ? DuelPhase.Main1 : DuelPhase.BattleStart;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var barrier = Place(98477480, CardLocation.SpellZone, 2, 1);
+        if (line == FishermanPosition.DisabledBarrier) Set(barrier, "Disabled", 1);
+        if (line != FishermanPosition.NoLo)
+            Place(25801745, CardLocation.MonsterZone, 1, 1).Position = (int)CardPosition.FaceUpDefence;
+        var enemy = Card(line == FishermanPosition.NonRitual ? BlueEyes : 10774240, CardLocation.MonsterZone, 1);
+        var attack = CardPosition.FaceUpAttack;
+        var defence = CardPosition.FaceUpDefence;
+        _duel.AddCard(CardLocation.MonsterZone, enemy, 1, 2,
+            (int)(line == FishermanPosition.Defence ? defence : attack), enemy.RawId);
+        // Impermanence stopped Guardian's own boost, but Barrier still protects it.
+        if (line != FishermanPosition.NonRitual) Set(enemy, "Disabled", 1);
+        if (line == FishermanPosition.EqualAttack) Set(enemy, "Attack", NamedCard.Get(Fisherman).Attack);
+
+        Place(Queen, CardLocation.MonsterZone, 2);
+        var rocket = Place(Rocket, CardLocation.Grave);
+        var fish = Place(Fisherman, CardLocation.Grave, 1);
+        var exceed = Bot.ExtraDeck.First(c => c.IsCode(Exceed));
+        Move958(exceed, CardLocation.MonsterZone, 1);
+        SpecialSummon(exceed);
+        if (line == FishermanPosition.OtherSource)
+            Chain(Place(Robber, CardLocation.SpellZone), Robber * 16);
+        else
+        {
+            var prayers = Place(52472775, CardLocation.Grave, 0, 1);
+            Chain(prayers);
+            Move958(prayers, CardLocation.Removed);
+            if (line == FishermanPosition.BattleStart || line == FishermanPosition.Reversed)
+                Check(_ai.OnSelectChain(new[] { exceed }, new[] { Exceed * 16 }, new bool[1], 0) == 0,
+                    "accept Exceed above the pending Ritual summon");
+            Chain(exceed, Exceed * 16);
+        }
+        _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        if (line == FishermanPosition.Negated) _duel.NegatedChainIndexList.Add(_duel.SolvingChainIndex);
+        if (line == FishermanPosition.DisabledExceed) Set(exceed, "Disabled", 1);
+        if (line == FishermanPosition.BattleStart || line == FishermanPosition.Reversed)
+        {
+            var offers = line == FishermanPosition.BattleStart ? new[] { fish, rocket } : new[] { rocket, fish };
+            Check(Pick(HintMsg.SpSummon, offers) == fish, "preserve Exceed's choice of the offered Fisherman");
+        }
+        if (line == FishermanPosition.QueuedAttack) _ai.SelectPosition(attack);
+        var positions = line == FishermanPosition.AttackOnly ? new[] { attack }
+            : line == FishermanPosition.Reversed ? new[] { defence, attack } : new[] { attack, defence };
+        int id = line == FishermanPosition.OtherMonster ? Rocket : Fisherman;
+        bool protect = line == FishermanPosition.BattleStart || line == FishermanPosition.Reversed;
+        Check(_ai.OnSelectPosition(id, positions) == (protect ? defence : attack) && !_ai.HaveSelectedPosition(),
+            "choose defence only for Exceed's exposed Fisherman under " + line);
+        if (!protect) return;
+        End();
+        Check(_ai.OnSelectPosition(Fisherman, new[] { attack, defence }) == attack && !_ai.HaveSelectedPosition(),
+            "no position preference survives the Exceed chain");
+    }
+
     private enum FishermanRevival
     {
         Stock, HandFirst, GraveFirst, HandOnly, GraveOnly, Valley, CrowTakesFish, CrowTakesDragon,
@@ -8860,6 +8925,8 @@ internal sealed class DarkTimeWizardChecks
         foreach (RobberFallback line in Enum.GetValues(typeof(RobberFallback)))
             new DarkTimeWizardChecks().RobberAfterLast(line);
         CheckFishermanRevival();
+        foreach (FishermanPosition line in Enum.GetValues(typeof(FishermanPosition)))
+            new DarkTimeWizardChecks().ReviveBehindBarrier(line);
         CheckTaxFinish();
         CheckRocketFinish();
         CheckQueenFinish();
