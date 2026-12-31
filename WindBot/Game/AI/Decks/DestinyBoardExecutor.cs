@@ -298,11 +298,31 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
+        private ClientCard StrandedBoard()
+        {
+            // Keep a GY Board available for any remaining Mastery search.
+            // With no search left, recycling it buys one draw before committing.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
+                || !Bot.DeckTrackingActive || Bot.Deck.Count < 2 || Bot.HasInDeck(CardId.Mastery)
+                || !DefaultCheckWhetherBotCanDraw() || DefaultCheckWhetherCardIdIsNegated(CardId.Mastery) || GraveLocked()
+                || Bot.Hand.Concat(Bot.GetSpells()).Any(c => c.Id == CardId.Mastery || IsBoardPiece(c))
+                || Bot.GetMonsters().Any(IsLetter) || Bot.Graveyard.Any(IsLetter)) return null;
+            var boards = Bot.Graveyard.Where(c => c.Id == CardId.Board).ToList();
+            return boards.Count == 1 ? boards[0] : null;
+        }
+        private bool CanRecycleStrandedBoard()
+        {
+            return MatchesEffect(1) && Bot.Graveyard.Contains(Card) && StrandedBoard() != null
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.Id == _CardId.ImperialIronWall && !c.IsDisabled());
+        }
         private bool MasteryEffect()
         {
             if (Card.Location == CardLocation.Grave)
-                return DefaultCheckWhetherBotCanDraw() && !Used(CardId.Mastery, 1) && Bot.Graveyard.Concat(Bot.Hand).Any(c => IsBoardPiece(c)
-                    && (c.Id != CardId.Board || HasBoard || Bot.Hand.Count(x => x.Id == CardId.Board) > 1)) && Accept(1);
+                return DefaultCheckWhetherBotCanDraw() && !Used(CardId.Mastery, 1)
+                    && (Bot.Graveyard.Concat(Bot.Hand).Any(c => IsBoardPiece(c)
+                        && (c.Id != CardId.Board || HasBoard || Bot.Hand.Count(x => x.Id == CardId.Board) > 1))
+                        || CanRecycleStrandedBoard()) && Accept(1);
             if (Used(CardId.Mastery, 0) || Bot.Hand.Count < 2) return false;
             if (!DefaultCheckWhetherBotCanSearch() && !Bot.Graveyard.Any(c => c.Id == CardId.Board || IsFiend(c) && Level(c) == 8)) return false;
             return Accept(0);
@@ -1495,6 +1515,15 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.ToDeck || cards.All(IsBoardPiece))
                 {
                     if (hint == HintMsg.AddToHand) return Pick(cards, cards.OrderByDescending(SearchScore), min, max, cancelable, false);
+                    // The banish was paid at activation. Recheck the surviving
+                    // Board and draw route on this exact GY link.
+                    ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                    if (hint == HintMsg.ToDeck && cards.Count == 1 && cards[0].Id == CardId.Board && max >= 1
+                        && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Mastery)
+                        && link.ActivateLocation == CardLocation.Grave && link.ActivateDescription == Util.GetStringId(CardId.Mastery, 1)
+                        && !Duel.IsCurrentSolvingChainNegated() && Used(CardId.Mastery, 1)
+                        && Bot.Banished.Contains(link.RelatedCard) && cards[0] == StrandedBoard())
+                        return new List<ClientCard> { cards[0] };
                     var distinct = cards.Where(c => c.Id != CardId.Board || HasBoard || Bot.Hand.Count(x => x.Id == CardId.Board) > 1)
                         .GroupBy(c => c.Id).Select(g => g.OrderBy(c => c.Location == CardLocation.Grave ? 0 : 1).First());
                     return Pick(cards, distinct, min, max, cancelable, true);

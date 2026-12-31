@@ -4960,6 +4960,192 @@ internal static class DestinyBoardChecks
         });
     }
 
+    private static Fixture LostBoard(int remainingMasteries = 0)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 3;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        int copies = MainDeck.Count(id => id == Mastery) - remainingMasteries;
+        for (int i = 0; i < copies; i++) f.Add(Mastery, CardLocation.Grave);
+        f.Add(Board, CardLocation.Grave);
+        return f;
+    }
+
+    private static MainPhaseAction MasteryMenu(Fixture f, params ClientCard[] cards)
+    {
+        var main = new MainPhase { CanEndPhase = true, CanBattlePhase = f.Duel.Phase == DuelPhase.Main1 };
+        foreach (var card in cards)
+        {
+            main.ActivableCards.Add(card);
+            main.ActivableDescs.Add(Desc(Mastery, card.Location == CardLocation.Grave ? 1 : 0));
+            main.ActivableIndexes.Add(main.ActivableIndexes.Count);
+        }
+        foreach (var card in f.Bot.Hand.Where(c => c.Id == Tour))
+        {
+            main.SummonableCards.Add(card);
+        }
+        f.Duel.MainPhase = main;
+        return f.AI.OnSelectIdleCmd(main);
+    }
+
+    private static void StrandedBoard()
+    {
+        Run("Mastery keeps the live Board search then recycles before the lone Guide if the search fails", () =>
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var f = LostBoard(1);
+                f.Duel.Turn = 4;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                var old = f.Bot.Graveyard.First(c => c.Id == Mastery);
+                var board = f.Bot.Graveyard.Single(c => c.Id == Board);
+                var judgment = f.Add(Judgment, CardLocation.Hand);
+                var held = f.Add(Mastery, CardLocation.Hand);
+                var guide = f.Add(Tour, CardLocation.Hand);
+                var offers = reverse ? new[] { old, held } : new[] { held, old };
+                var first = MasteryMenu(f, offers);
+                Require(first.Action == MainPhaseAction.MainAction.Activate && offers[first.Index] == held,
+                    "Recycled before the available Board search");
+                f.Move(held, CardLocation.SpellZone);
+                held.Position = (int)CardPosition.FaceUpAttack;
+                f.Announce(held, 0);
+                Is(f.Select(HintMsg.Discard, judgment, guide), judgment, "Mastery discarded Guide");
+                f.Move(judgment, CardLocation.Grave);
+                f.EndChain(true);
+                f.Move(held, CardLocation.Grave);
+                // Only the older copy is offered after the search.
+                var next = MasteryMenu(f, old);
+                Require(next.Action == MainPhaseAction.MainAction.Activate && next.Index == 0,
+                    "Summoned Guide before recycling the stranded Board");
+                f.Announce(old, 1);
+                f.Move(old, CardLocation.Removed);
+                f.EndChain(resolve: link =>
+                {
+                    Is(f.Select(HintMsg.ToDeck, board), board, "Mastery missed the only graveyard Board");
+                    f.Move(board, CardLocation.Deck);
+                });
+                Require(f.Bot.Banished.Contains(old) && f.Bot.Graveyard.Contains(held) && f.Bot.Hand.Contains(guide)
+                    && !f.Bot.Graveyard.Contains(board) && f.Queued == 0, "Incorrect payment, Board or retained Guide");
+            }
+        });
+        Run("Two graveyard Masteries permit a draw before Guide only if no third search remains", () =>
+        {
+            var f = LostBoard(MainDeck.Count(id => id == Mastery) - 2);
+            f.Add(Sanctuary, CardLocation.Grave);
+            bool standard = MainDeck.Contains(Foolish);
+            if (!standard) f.Add(Ka, CardLocation.Hand);
+            f.Add(Ruler, CardLocation.Hand);
+            f.Add(Tour, CardLocation.Hand);
+            var offers = f.Bot.Graveyard.Where(c => c.Id == Mastery).ToArray();
+            var action = MasteryMenu(f, offers);
+            Require(action.Action == (standard ? MainPhaseAction.MainAction.Summon : MainPhaseAction.MainAction.Activate)
+                && f.Queued == 0, "Miscalculated the number of remaining searches");
+            if (standard) return;
+            var source = offers[action.Index];
+            f.Announce(source, 1);
+            f.Move(source, CardLocation.Removed);
+            f.EndChain(true);
+            Require(!f.Activate(offers.Single(c => c != source), 1) && f.Queued == 0,
+                "A negated draw was retried with the other Mastery");
+        });
+        Run("Mastery preserves Board access and respects draw, graveyard and banish locks", () =>
+        {
+            foreach (string state in new[] { "deck", "hand", "set", "held Board", "set Board", "two fallen",
+                "Droll", "Necrovalley", "Iron Wall", "Lancea", "one card", "two cards", "Main 2" })
+            {
+                var f = LostBoard(state == "deck" || state == "hand" || state == "set" ? 1 : 0);
+                var source = f.Bot.Graveyard.First(c => c.Id == Mastery);
+                if (state == "hand") f.Add(Mastery, CardLocation.Hand);
+                if (state == "held Board") f.Add(Board, CardLocation.Hand);
+                if (state == "set" || state == "set Board")
+                    f.Add(state == "set" ? Mastery : Board, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+                if (state == "two fallen") f.Add(Board, CardLocation.Grave);
+                if (state == "Necrovalley") f.Add(47355498, CardLocation.SpellZone, 1, 5);
+                if (state == "Iron Wall") f.Add(30459350, CardLocation.SpellZone, 1);
+                if (state == "Lancea" || state == "Droll")
+                {
+                    var stop = f.Add(state == "Lancea" ? 34267821 : 94145021, CardLocation.Hand, 1);
+                    f.Announce(stop, state == "Lancea" ? 1 : 0);
+                    f.Move(stop, CardLocation.Grave);
+                    f.EndChain();
+                }
+                if (state == "one card" || state == "two cards")
+                {
+                    int left = state == "one card" ? 1 : 2;
+                    var remaining = MainDeck.Where(id => id != Mastery).ToList();
+                    remaining.Remove(Board);
+                    foreach (int id in remaining.Skip(left)) f.Add(id, CardLocation.Removed);
+                    Require(f.Bot.Deck.Count == left, "Incorrect low-deck fixture");
+                }
+                if (state == "Main 2")
+                {
+                    f.Duel.Phase = DuelPhase.Main2;
+                    f.AI.OnNewPhase();
+                }
+                bool live = state == "two cards" || state == "Main 2";
+                Require(f.Activate(source, 1) == live && f.Queued == 0, "Incorrect Board recycle with " + state);
+            }
+        });
+        Run("Mastery recycles a real letter before a stranded Board and retains the active Board exception", () =>
+        {
+            foreach (string state in new[] { "hand", "grave", "active Board" })
+            {
+                var f = LostBoard();
+                var source = f.Bot.Graveyard.First(c => c.Id == Mastery);
+                var board = f.Bot.Graveyard.Single(c => c.Id == Board);
+                bool active = state == "active Board";
+                var other = active ? f.Add(Board, CardLocation.SpellZone)
+                    : f.Add(LetterL, state == "hand" ? CardLocation.Hand : CardLocation.Grave);
+                Require(f.Activate(source, 1), "Existing Mastery recycle declined for " + state);
+                f.Move(source, CardLocation.Removed);
+                f.EndChain(resolve: link =>
+                {
+                    if (active) Is(f.Select(HintMsg.ToDeck, board), board, "Did not return a spare Board");
+                    else
+                    {
+                        var selected = f.Select(HintMsg.ToDeck, 1, 2, board, other);
+                        Require(selected.Count == 1 && selected[0] == other, "Added Board to a live letter draw");
+                    }
+                });
+            }
+        });
+        Run("Only the resolving graveyard Mastery may return the surviving Board after paying its cost", () =>
+        {
+            foreach (string state in new[] { "paid", "Lancea after cost", "Crow", "unpaid", "negated", "same name", "new Board" })
+            {
+                var f = LostBoard();
+                var source = f.Bot.Graveyard.First(c => c.Id == Mastery);
+                var board = f.Bot.Graveyard.Single(c => c.Id == Board);
+                Require(f.Activate(source, 1), "Mastery missed the opening draw for " + state);
+                if (state != "unpaid") f.Move(source, CardLocation.Removed);
+                if (state == "Crow") BanishThreat(f, Crow, board);
+                if (state == "Lancea after cost")
+                {
+                    var lancea = f.Add(34267821, CardLocation.Hand, 1);
+                    f.Announce(lancea, 1);
+                    f.Move(lancea, CardLocation.Grave);
+                }
+                f.EndChain(state == "negated", link =>
+                {
+                    if (link == 2 && state == "Crow") f.Move(board, CardLocation.Removed);
+                    if (link != 1) return;
+                    // Defensive probes use a cancelable callback so mandatory fallback
+                    // cannot mask a stale choice. Lua need not issue these prompts.
+                    if (state == "new Board") f.Add(Board, CardLocation.Hand);
+                    var offer = state == "same name" ? Card(Board, CardLocation.Grave) : board;
+                    var answer = f.Executor.OnSelectCard(new[] { offer }, 1, 1, HintMsg.ToDeck, true);
+                    bool valid = state == "paid" || state == "Lancea after cost";
+                    Require(answer != null && (valid ? answer.Count == 1 && answer[0] == board : answer.Count == 0),
+                        "Incorrect post-cost Mastery choice with " + state);
+                });
+                Require(f.Queued == 0 && !f.Activate(f.Bot.Graveyard.Last(c => c.Id == Mastery), 1),
+                    "A spent or disrupted draw left another selection with " + state);
+            }
+        });
+    }
+
     private static void BoardAfterBattle()
     {
         Run("Board stays in hand before combat and is still set after the field is cleared", () =>
@@ -5101,6 +5287,7 @@ internal static class DestinyBoardChecks
         StandardFallback();
         MessageCapacity();
         UnicornPayment();
+        StrandedBoard();
         BoardAfterBattle();
         AbominationBurn();
         if (!standard)
