@@ -3610,6 +3610,71 @@ internal static class GMXChecks
             "Take the fresh Dolkka offer before spending Report, window " + window);
     }
 
+    private enum PartnerRevival
+    {
+        Cleared, Reverse, NoOffer, NoReport, HandDino, FieldDino, LowLife, Sheep796, Evolved816
+    }
+
+    private static void PartnerAfterClear(PartnerRevival window)
+    {
+        // Case 836. Squad sent an unused Oviraptor to the Graveyard.
+        // After Nibiru, the revived Dinosaur can fuel Report even if
+        // Oviraptor's search is negated.
+        bool sheep = window == PartnerRevival.Sheep796;
+        bool evolved = window == PartnerRevival.Evolved816;
+        var f = new Fixture();
+        f.Bot.LifePoints = window == PartnerRevival.LowLife ? 2000 : sheep ? 6800 : evolved ? 5200 : 4800;
+        var normal = f.Add(evolved ? C.Raptor : C.Selande, L.Hand);
+        f.Normal(normal, 2);
+        if (!sheep) f.Disable(normal);
+        var applied = f.Add(C.Applied, L.SpellZone);
+        f.Resolve(applied);
+        var misc = f.Add(C.Misc, L.Grave);
+        var allos = f.Add(C.Allos, L.MonsterZone, 4);
+        f.End();
+        f.Move(applied, L.Grave);
+        f.Link(misc, 1);
+        f.Move(misc, L.Removed);
+        f.Duel.SolvingChainIndex = 1;
+        var daneen = f.Add(C.Daneen);
+        f.End();
+        f.Resolve(daneen, 1);
+        f.Move(daneen, L.Grave);
+        var squad = f.Add(C.Squad, L.Grave);
+        f.Add(C.Evolved, evolved ? L.MonsterZone : L.Grave, 3);
+        f.End();
+        if (!evolved) f.Move(normal, L.Grave);
+        var selande = evolved ? f.Add(C.Selande, L.Grave) : normal;
+        var raptor = sheep ? null : f.Add(C.Raptor, L.Grave);
+        var chairman = sheep || evolved ? null : f.Add(C.Chairman, L.Grave);
+        if (window != PartnerRevival.NoReport) f.Add(C.Report, L.Hand);
+        if (sheep) f.Add(C.Sheep, L.MonsterZone, 6);
+        else if (!evolved)
+        {
+            if (window != PartnerRevival.FieldDino) f.Move(allos, L.Grave);
+            var token = f.Card(27204312, L.MonsterZone);
+            f.Duel.AddCard(L.MonsterZone, token, 0, 2, (int)CardPosition.FaceUpDefence, token.RawId);
+            f.Enemy(0, 27204311);
+        }
+        var spare = sheep || window == PartnerRevival.HandDino ? f.Add(C.Misc, L.Hand)
+            : evolved ? f.Add(C.Daneen, L.Hand) : null;
+        var partner = f.Add(C.Partner, L.Hand);
+        f.Resolve(partner);
+        if (evolved) Check(f.Pick(HintMsg.SpSummon, spare, partner) == partner,
+            "Partner's separate hand effect still summons itself before Daneen");
+        f.Move(partner, L.MonsterZone, 1);
+        f.End();
+        if (sheep) f.Link(f.Bot.MonsterZone[6]);
+        f.Resolve(partner, 1);
+        var offered = new[] { spare, selande, squad, daneen, chairman, raptor, misc }
+            .Where(c => c != null && (window != PartnerRevival.NoOffer || c != raptor)).ToArray();
+        if (window == PartnerRevival.Reverse) Array.Reverse(offered);
+        var expected = window == PartnerRevival.Cleared || window == PartnerRevival.Reverse ? raptor
+            : evolved ? daneen : selande;
+        Check(f.Pick(HintMsg.SpSummon, offered) == expected,
+            "Partner revives " + expected.Name + " with the available Report materials, window " + window);
+    }
+
     public static int Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -3719,6 +3784,8 @@ internal static class GMXChecks
             DolkkaBeforeApplied(window);
         foreach (WolfResponseWindow window in Enum.GetValues(typeof(WolfResponseWindow)))
             WolfBeforeDolkka(window);
+        foreach (PartnerRevival window in Enum.GetValues(typeof(PartnerRevival)))
+            PartnerAfterClear(window);
         Console.WriteLine("Passed " + (checks - failures) + " of " + checks + " GMX callback and stock checks.");
         return failures == 0 ? 0 : 1;
     }

@@ -1515,6 +1515,17 @@ namespace WindBot.Game.AI.Decks
                 }
                 if (Field(CardId.Sheep) && Field(CardId.Allos))
                     return Prefer(cards, min, max, CardId.Selande, CardId.Raptor, CardId.Misc, CardId.Daneen);
+                // After a board clear, Oviraptor supplies Report's missing
+                // Dinosaur even if its own search is negated.
+                if (min <= 1 && max == 1 && Duel.Player == 0 && Duel.Turn == 1 && appliedActivated &&
+                    !reportActivated && RouteLink().ActivateLocation == CardLocation.MonsterZone &&
+                    Bot.HasInMonstersZone(CardId.Partner, faceUp: true) && CanSetUpVelox(false) &&
+                    !Bot.Hand.Concat(Bot.GetFaceupMonsters()).Any(IsDinosaur))
+                {
+                    var raptor = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                        c.IsCode(CardId.Raptor));
+                    if (raptor != null) return new[] { raptor };
+                }
             }
             // After a stopped Selande, Partner can bring out Oviraptor
             // instead of a duplicate Selande and restart through Misc.
