@@ -548,7 +548,8 @@ namespace WindBot.Game.AI.Decks
         private bool ContactQueen()
         {
             var choices = Bot.GetMonsters().Where(SpendForQueen).OrderBy(MaterialCost).ToList();
-            if (choices.Count < 2 || PantherCanFinishBeforeContact(choices)) return false;
+            if (choices.Count < 2 || PantherCanFinishBeforeContact(choices)
+                || RocketCanFinishBeforeContact(choices)) return false;
             if (Field(CardId.Panther) && Field(CardId.Knight) && Field(CardId.Rocket)
                 && choices.Count(c => c.HasType(CardType.Token)) < 2) return false;
             AI.SelectMaterials(choices, HintMsg.FusionMaterial);
@@ -1194,23 +1195,43 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool ClearForDirectAttacks()
+        {
+            // Underground restricts direct attacks only while its controller has a Maliss Link.
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
+                && !enemyResolvedEffectIdList.Contains(CardId.ThreateningRoar) && !enemyResolvedEffectIdList.Contains(CardId.Waboku)
+                && Enemy.GetMonsterCount() == 0
+                && Enemy.SpellZone.All(c => c == null || (c.IsFaceup() && c.IsCode(CardId.MalissInUnderground)));
+        }
+
+        private static bool ReadyAtPrintedAttack(ClientCard card)
+        {
+            return card.IsFaceup() && card.IsAttack() && !card.Attacked && !card.IsDisabled()
+                && card.EquipCards.Count == 0 && card.Data != null && card.Attack == card.Data.Attack;
+        }
+
         private bool CanFinishUnderMaxxC()
         {
             // Fisherman returns at End. If both attacks already finish, avoid
             // giving the opponent extra draws for a revival and a Fusion.
-            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase
-                || Duel.CurrentChain.Count != 0 || _returningFisherman == null
+            if (Duel.CurrentChain.Count != 0 || _returningFisherman == null
                 || !enemyResolvedEffectIdList.Contains(_CardId.MaxxC) || !DefaultCheckWhetherEnemyCanDraw()
-                || enemyResolvedEffectIdList.Contains(CardId.ThreateningRoar) || enemyResolvedEffectIdList.Contains(CardId.Waboku)
-                || Enemy.Deck.Count <= 2 || Enemy.GetMonsterCount() != 0) return false;
-
-            // Underground restricts direct attacks only while its controller has a Maliss Link.
-            if (Enemy.SpellZone.Any(c => c != null && (!c.IsFaceup() || !c.IsCode(CardId.MalissInUnderground)))) return false;
+                || Enemy.Deck.Count <= 2 || !ClearForDirectAttacks()) return false;
             var attackers = Bot.GetMonsters();
             return attackers.Count == 2 && attackers.Contains(_returningFisherman)
                 && attackers.Any(c => c.IsCode(CardId.Exceed))
-                && attackers.All(c => c.IsFaceup() && c.IsAttack() && !c.Attacked && !c.IsDisabled()
-                    && c.EquipCards.Count == 0 && c.Data != null && c.Attack == c.Data.Attack)
+                && attackers.All(ReadyAtPrintedAttack) && attackers.Sum(c => c.Attack) >= Enemy.LifePoints;
+        }
+
+        private bool RocketCanFinishBeforeContact(IList<ClientCard> materials)
+        {
+            // Exceed needed Rocket for damage. Trading it and Fisherman for
+            // Queen would drop the three direct attacks from 6750 to 6000.
+            if (materials.Count != 2 || !materials.Contains(_returningFisherman)
+                || !materials.Any(c => c.IsCode(CardId.Rocket)) || !ClearForDirectAttacks()) return false;
+            var attackers = Bot.GetMonsters();
+            return attackers.Count == 3 && attackers.All(ReadyAtPrintedAttack)
+                && attackers.Any(c => c.IsCode(CardId.Exceed) && c.Attack + NamedCard.Get(CardId.Queen).Attack < Enemy.LifePoints)
                 && attackers.Sum(c => c.Attack) >= Enemy.LifePoints;
         }
 

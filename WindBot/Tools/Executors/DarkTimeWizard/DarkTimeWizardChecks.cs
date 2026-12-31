@@ -4092,6 +4092,124 @@ internal sealed class DarkTimeWizardChecks
             "take the offered Battle Phase with 5250 and both hand monsters under " + line);
     }
 
+    private enum RocketFinish
+    {
+        Native, Empty, LastSet, JustAboveQueen, Exact, QueenExact, Short, Roar, Waboku, Defender,
+        HiddenMonster, HiddenSet, Swords, LostReturn, Disabled, Attacked, Defence, Modified, NoBattle, Main2
+    }
+
+    private static void CheckRocketFinish()
+    {
+        foreach (RocketFinish line in Enum.GetValues(typeof(RocketFinish)))
+            new DarkTimeWizardChecks().RocketBeforeQueen(line);
+    }
+
+    private void RocketBeforeQueen(RocketFinish line)
+    {
+        // Vary LP at the taxHold2 #77 recruit and #81 contact menus. Exceed plus Queen has only 6000.
+        Enemy.LifePoints = 6150;
+        if (line == RocketFinish.JustAboveQueen) Enemy.LifePoints = 6001;
+        if (line == RocketFinish.QueenExact) Enemy.LifePoints = 6000;
+        if (line == RocketFinish.Exact) Enemy.LifePoints = 6750;
+        if (line == RocketFinish.Short) Enemy.LifePoints = 6751;
+        _duel.MainPhase.CanBattlePhase = true;
+        Chain(Card(23434538, CardLocation.Hand, 1));
+        End();
+        if (line == RocketFinish.Roar || line == RocketFinish.Waboku)
+        {
+            Chain(Card(line == RocketFinish.Roar ? 36361633 : 12607053, CardLocation.SpellZone, 1));
+            End();
+        }
+        if (line != RocketFinish.Empty)
+            Place(68337209, CardLocation.SpellZone, 5, 1).Position = (int)CardPosition.FaceUp;
+        var magic = line == RocketFinish.LastSet ? Covered(Magic, 1) : Place(Magic, CardLocation.Hand);
+        var rocket = Place(Rocket, CardLocation.Hand, Bot.Hand.Count);
+        var spare = Place(Knight, CardLocation.Hand, Bot.Hand.Count);
+        Chain(spare, Knight * 16);
+        End(true);
+        Chain(rocket, Rocket * 16);
+        End(true);
+        var panther = Place(Panther, CardLocation.MonsterZone);
+        NormalSummon(panther);
+        Bot.MonsterZone[0] = null;
+        panther.Location = CardLocation.Removed;
+        Bot.Banished.Add(panther);
+        var wizard = Place(Wizard, CardLocation.Grave);
+        var knight = Place(Knight, CardLocation.MonsterZone, 2);
+        Chain(knight, Knight * 16 + 1);
+        End();
+        var fish = FishermanRemoval(line == RocketFinish.LostReturn);
+        Covered(Dark, 2);
+        Bot.MonsterZone[2] = null;
+        knight.Location = CardLocation.Grave;
+        knight.Sequence = Bot.Graveyard.Count;
+        Bot.Graveyard.Add(knight);
+        var boss = Place(Exceed, CardLocation.MonsterZone, 2);
+        SpecialSummon(boss);
+        Check(_ai.OnSelectEffectYn(boss, Exceed * 16), "5250 still needs Exceed's recruit under " + line);
+        Chain(boss, Exceed * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, rocket, spare, knight, wizard) == rocket,
+            "summon the offered hand Rocket ahead of spent Knight under " + line);
+        Bot.Hand.Remove(rocket);
+        spare.Sequence = Bot.Hand.Count - 1;
+        rocket.Location = CardLocation.MonsterZone;
+        rocket.Sequence = 1;
+        Bot.MonsterZone[1] = rocket;
+        SpecialSummon(rocket);
+        End();
+
+        if (line == RocketFinish.Defender) Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        if (line == RocketFinish.HiddenMonster) Place(0, CardLocation.MonsterZone, 0, 1);
+        if (line == RocketFinish.HiddenSet) Place(0, CardLocation.SpellZone, 0, 1);
+        if (line == RocketFinish.Swords) Place(72302403, CardLocation.SpellZone, 0, 1);
+        if (line == RocketFinish.Disabled) Set(rocket, "Disabled", 1);
+        if (line == RocketFinish.Attacked) rocket.Attacked = true;
+        if (line == RocketFinish.Defence) fish.Position = (int)CardPosition.FaceUpDefence;
+        if (line == RocketFinish.Modified) Set(rocket, "Attack", 1600);
+        if (line == RocketFinish.Main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+
+        bool finish = line == RocketFinish.Native || line == RocketFinish.Empty || line == RocketFinish.LastSet
+            || line == RocketFinish.JustAboveQueen || line == RocketFinish.Exact;
+        for (int i = 0; i < 2; i++)
+        {
+            var main = Bot.Hand.Contains(magic) ? OpeningMenu(magic) : OpeningMenu();
+            main.CanBattlePhase = line != RocketFinish.NoBattle && line != RocketFinish.Main2;
+            foreach (var queen in Bot.ExtraDeck.Where(c => c.IsCode(Queen)))
+            {
+                queen.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = main.SpecialSummonableCards.Count;
+                main.SpecialSummonableCards.Add(queen);
+            }
+            var action = _ai.OnSelectIdleCmd(main);
+            if (!finish)
+            {
+                Check(action.Action == MainPhaseAction.MainAction.SpSummon
+                    && main.SpecialSummonableCards[action.Index].IsCode(Queen) && _ai.HaveSelectedCards(),
+                    "preserve contact Queen outside Rocket's direct finish under " + line);
+                return;
+            }
+            if (!Bot.Hand.Contains(magic))
+            {
+                Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards()
+                    && Bot.Hand.Contains(spare) && Bot.MonsterZone[1] == rocket && Bot.MonsterZone[2] == boss
+                    && Bot.MonsterZone[3] == fish, "keep all three attackers through the next Queen offer under " + line);
+                return;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[action.Index] == magic
+                && !_ai.HaveSelectedCards(), "set Last before the 6750 direct attacks under " + line);
+            Bot.Hand.Remove(magic);
+            spare.Sequence = 0;
+            magic.Location = CardLocation.SpellZone;
+            magic.Position = (int)CardPosition.FaceDown;
+            magic.Sequence = 1;
+            Bot.SpellZone[1] = magic;
+        }
+    }
+
     private void ExceedAfterEscape(int partner, bool pressure = false, int otherGrave = 0)
     {
         var knight = Place(Knight, CardLocation.MonsterZone);
@@ -7232,6 +7350,7 @@ internal sealed class DarkTimeWizardChecks
             new DarkTimeWizardChecks().RobberAfterLast(line);
         CheckFishermanRevival();
         CheckTaxFinish();
+        CheckRocketFinish();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
