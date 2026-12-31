@@ -2910,6 +2910,80 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void VeilerForLightsAboveCalled()
+    {
+        const int veiler = 97268402, denko = 13974207, united = 56747793, calledId = 24224830;
+        foreach (string state in new[] { "Called", "other cost", "no longer targeted", "different removal",
+            "negated", "gone", "new Denko", "extra spell", "not lethal", "lost Lights" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(veiler, Lights, veiler, Sharna);
+            var lights = bot.Hand[1];
+            SetSpellAt(lights, 2);
+            var other = bot.Hand.Last();
+            Move(other, CardLocation.Grave);
+            NextTurn();
+            var blocker = EnemyFieldCard(denko, CardLocation.MonsterZone, 0);
+            var dragon = EnemyFieldCard(BlueEyes, CardLocation.MonsterZone, 1);
+            EnemyFieldCard(united, CardLocation.SpellZone, 0);
+            typeof(ClientCard).GetProperty("Attack").SetValue(dragon, 8700, null);
+            var offers = bot.Hand.ToArray();
+            if (reverse)
+                Array.Reverse(offers);
+            string label = state + " reverse=" + reverse;
+            int pick = ai.OnSelectChain(offers, new[] { Desc(veiler, 0), Desc(veiler, 0) }, new bool[2], 8421376);
+            Check("Offer both Veilers before Called " + label, pick >= 0 && pick < 2);
+            var first = offers[pick];
+            var second = offers[1 - pick];
+            Link(first, 0);
+            Move(first, CardLocation.Grave);
+            Check("Target Denko before Called " + label, ai.HaveSelectedCards() &&
+                Pick(HintMsg.Disable, blocker) == blocker && !ai.HaveSelectedCards());
+            duel.CurrentChainInfo.Last().Targets.Add(blocker);
+            Check("Keep the spare until Called targets the cost " + label,
+                ai.OnSelectChain(new[] { second }, new[] { Desc(veiler, 0) }, new bool[1], 0) == -1 &&
+                !ai.HaveSelectedCards());
+
+            var called = EnemyFieldCard(state == "different removal" ? 30284022 : calledId, CardLocation.SpellZone, 1);
+            Link(called, null);
+            if (state != "no longer targeted")
+                duel.CurrentChainInfo.Last().Targets.Add(state == "other cost" ? other : first);
+            if (state == "negated")
+                duel.NegatedChainIndexList.Add(2);
+            if (state == "gone")
+                bot.Graveyard.Remove(first);
+            if (state == "new Denko")
+                Monster(denko, 0, 1);
+            if (state == "extra spell")
+                EnemyFieldCard(0, CardLocation.SpellZone, 3);
+            if (state == "not lethal")
+                typeof(ClientCard).GetProperty("Attack").SetValue(dragon, 4600, null);
+            if (state == "lost Lights")
+                bot.SpellZone[2] = null;
+            int reply = ai.OnSelectChain(new[] { second }, new[] { Desc(veiler, 0) }, new bool[1], 0);
+            Check("Keep Lights live above Called " + label, state == "Called" ?
+                reply == 0 && ai.HaveSelectedCards() : reply == -1 && !ai.HaveSelectedCards());
+            if (state != "Called")
+                continue;
+
+            Link(second, 0, true);
+            Move(second, CardLocation.Grave);
+            Check("Retarget the same Denko " + label, Pick(HintMsg.Disable, blocker) == blocker &&
+                !ai.HaveSelectedCards());
+            duel.CurrentChainInfo.Last().Targets.Add(blocker);
+            Disable(blocker);
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            bot.Graveyard.Remove(first);
+            Move(first, CardLocation.Removed);
+            duel.NegatedChainIndexList.Add(1);
+            Finish(remaining: 2);
+            Check("Take a fresh Lights offer after Called " + label, blocker.IsDisabled() &&
+                bot.Banished.Contains(first) && bot.Graveyard.Contains(second) &&
+                ai.OnSelectChain(new[] { lights }, new[] { Desc(Lights, 0) }, new bool[1], 0) == 0);
+        }
+    }
+
     private static void VeilerForLights()
     {
         const int veiler = 97268402, denko = 13974207, united = 56747793;
@@ -6066,6 +6140,7 @@ internal static class RaiseMoonChecks
         VeilerAboveCalled();
         VeilerForFallen();
         VeilerForLights();
+        VeilerForLightsAboveCalled();
         MindDrainShield();
         MindDrainHandLimit();
         DrawPhaseSharna();

@@ -3312,9 +3312,9 @@ namespace WindBot.Game.AI.Decks
         private ClientCard VeilerAboveCalled()
         {
             // Called has targeted the paid Veiler but has not banished it.
-            // A second copy can still resolve before both Called and Drain.
+            // A second copy can still resolve before Called.
             int count = Duel.CurrentChainInfo.Count;
-            if (!_stockMoon || count < 3 || count > 4 || !Bot.Hand.Contains(Card) ||
+            if (!_stockMoon || count < 2 || count > 4 || !Bot.Hand.Contains(Card) ||
                 Duel.NegatedChainIndexList.Contains(count) || Duel.NegatedChainIndexList.Contains(count - 1))
                 return null;
             ChainInfo called = Duel.CurrentChainInfo[count - 1];
@@ -3329,6 +3329,18 @@ namespace WindBot.Game.AI.Decks
                 paid == null || paid == Card || paid.Location != CardLocation.Grave ||
                 !Bot.Graveyard.Contains(paid) || called.Targets[0] != paid)
                 return null;
+            if (count == 2)
+            {
+                // Only ignore this exact pending Quick-Play Spell while
+                // rechecking the Denko and attacker from the first offer.
+                ClientCard spell = called.RelatedCard;
+                if (spell.Controller != 1 || spell.Location != CardLocation.SpellZone ||
+                    !spell.IsCode(_CardId.CalledByTheGrave) ||
+                    infiniteImpermanenceNegatedColumns.Contains(4 - spell.Sequence))
+                    return null;
+                ClientCard denko = VeilerTargetForLights(spell);
+                return first.Targets[0] == denko ? denko : null;
+            }
             ClientCard drain = Duel.CurrentChainInfo[count - 3].RelatedCard;
             if (drain == null || !Enemy.SpellZone.Contains(drain))
                 return null;
@@ -3354,18 +3366,18 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private bool VeilerForLights()
+        private ClientCard VeilerTargetForLights(ClientCard pendingCalled)
         {
             if (!_stockMoon || OwnTurn || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
                 AI.SelectingEffectYn || Card.Location != CardLocation.Hand || !Bot.Hand.Contains(Card) ||
                 Duel.Turn <= _peaceUntil || !Ready() || _addedWithoutDraw ||
                 Bot.GetMonsterCount() != 0 || Bot.GetSpellCount() != 1 || !ExtraZoneOpen ||
                 !Bot.HasInExtra(CardId.NoMoreBets) || Enemy.GetMonsterCount() != 2 ||
-                Enemy.GetSpells().Any(c => !c.IsFaceup() || !c.HasType(CardType.Equip)))
-                return false;
+                Enemy.GetSpells().Any(c => c != pendingCalled && (!c.IsFaceup() || !c.HasType(CardType.Equip))))
+                return null;
             ClientCard lights = Bot.GetSpells().FirstOrDefault(c => c.IsCode(CardId.BrightLights));
             if (lights == null || !lights.IsFacedown() || _setThisTurn.Contains(lights) || !Usable(lights))
-                return false;
+                return null;
 
             // Their Waboku only protects them. Peace covers both sides.
             // Wait for a single visible attacker that can finish the duel
@@ -3376,17 +3388,24 @@ namespace WindBot.Game.AI.Decks
                 denko.IsShouldNotBeMonsterTarget() || !enemies.Any(c => c != denko && c.IsAttack() &&
                     c.Data != null && !c.HasType(CardType.Effect) && !c.HasOriginalType(CardType.Effect) &&
                     c.Attack >= Bot.LifePoints))
-                return false;
+                return null;
 
             // Lights gets a separate offer only if the lock really ends.
-            AI.SelectCard(denko);
-            return true;
+            return denko;
         }
 
         private bool VeilerEffect()
         {
             if (OpenChain)
-                return VeilerForFallen() || VeilerForLights();
+            {
+                if (VeilerForFallen())
+                    return true;
+                ClientCard denko = VeilerTargetForLights(null);
+                if (denko == null)
+                    return false;
+                AI.SelectCard(denko);
+                return true;
+            }
             if (!OpponentLink || !Ready() || (ProtectedBets && IsSearch() && !_continuousSqueeze))
                 return false;
             ClientCard target = Duel.GetCurrentChainCard();
