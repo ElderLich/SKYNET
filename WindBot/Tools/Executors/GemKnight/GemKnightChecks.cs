@@ -185,6 +185,11 @@ internal static class GemKnightChecks
             Duel.SolvingChainIndex = index;
             if (negated) Duel.NegatedChainIndexList.Add(index);
             AI.OnChainSolved(index);
+            FinishChain();
+        }
+
+        internal void FinishChain()
+        {
             AI.OnChainEnd();
             Duel.CurrentChain.Clear();
             Duel.CurrentChainInfo.Clear();
@@ -1790,16 +1795,28 @@ internal static class GemKnightChecks
 
     private static void ShadowFollow()
     {
-        const int mirror = 66247039;
-        foreach (string state in new[] { "stock", "reversed", "Armadillo", "cleared", "no offer",
-            "no public Mirror", "blocker", "no Lacrima", "reset", "5500", "5501", "7400", "7401" })
+        ShadowFollowUp(false, "stock", "reversed", "Armadillo", "cleared", "no offer",
+            "no public Mirror", "blocker", "no Lacrima", "reset", "5500", "5501", "7400", "7401");
+    }
+
+    private static void ShadowPlain()
+    {
+        ShadowFollowUp(true, "stock", "reversed", "resolved", "Jar of Greed", "Call of the Haunted",
+            "no public Mirror", "no Zirconia", "no spell offer", "no offer", "reset", "7200", "7201");
+    }
+
+    private static void ShadowFollowUp(bool plain, params string[] states)
+    {
+        foreach (string state in states)
         {
             var f = new Fixture();
             int life;
             if (!int.TryParse(state, out life)) life = 6500;
             f.Bot.LifePoints = 7000;
             f.Enemy.LifePoints = life + 1500;
-            if (state != "no public Mirror") f.Enemy.Graveyard.Add(Card(mirror, CardLocation.Grave, 1));
+            if (state != "no public Mirror") f.Enemy.Graveyard.Add(Card(C.MindMirrorForce, CardLocation.Grave, 1));
+            if (state == "Call of the Haunted") f.Enemy.Graveyard.Add(Card(89631139, CardLocation.Grave, 1));
+            if (state == "no Zirconia") f.Add(C.Zirconia, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
             if (state == "blocker") f.Threat();
             for (int i = 0; i < 4; ++i)
             {
@@ -1821,7 +1838,12 @@ internal static class GemKnightChecks
                 C.Seraphinite, C.AshBlossomJoyousSpring, C.Masquerena, C.FiendsmithsSequence })
                 f.Add(id, CardLocation.Grave);
             var fusion = f.Add(C.Fusion, CardLocation.Grave);
-            var duster = f.Hand(C.HarpiesFeatherDuster);
+            if (plain)
+            {
+                f.Add(C.Phantom, CardLocation.Removed);
+                f.Add(C.Nepyrim, CardLocation.Removed);
+            }
+            f.Hand(plain ? C.EffectVeiler : C.HarpiesFeatherDuster);
             var garnet = f.Hand(state == "Armadillo" ? C.EffectVeiler : C.Garnet);
             f.Duel.Turn = 3;
             f.Duel.Phase = DuelPhase.Standby;
@@ -1835,35 +1857,68 @@ internal static class GemKnightChecks
                 typeof(ClientCard).GetProperty("Attack").SetValue(drawn, 0, null);
                 f.AI.OnMove(drawn, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
             }
-            var normal = state == "Armadillo" ? f.Bot.Hand.Single(c => c.Id == C.Armadillo) : garnet;
+            var normal = plain || state == "Armadillo" ? f.Bot.Hand.Single(c => c.Id == C.Armadillo) : garnet;
+            var spell = f.Bot.Hand.Single(c => c.Id == (plain ? C.Dispersion : C.HarpiesFeatherDuster));
             var offers = f.Bot.Hand.ToArray();
             if (state == "reversed") Array.Reverse(offers);
             var returned = f.AI.OnSelectCard(offers, 5, 5, HintMsg.ToDeck, false);
-            bool follow = state != "no public Mirror" && state != "blocker" && state != "no Lacrima";
+            bool follow = state != "no public Mirror" && state != "blocker" && state != "no Lacrima" && state != "no Zirconia";
             Check(returned.Count == 5 && returned.Distinct().Count() == 5 && returned.All(c => offers.Contains(c)) &&
-                !returned.Contains(duster) && returned.Contains(normal) != follow,
-                "Reserve Duster and evaluate the second slot using the public board in " + state);
+                !returned.Contains(spell) && returned.Contains(normal) != follow && !f.AI.HaveSelectedCards(),
+                (plain ? "Keep Dispersion and reserve Armadillo only for a live Zirconia line in " :
+                    "Reserve Duster and evaluate the second slot using the public board in ") + state);
             foreach (var card in returned.ToArray()) f.Pay(card, CardLocation.Deck);
             f.End(false);
-            if (!follow) continue;
+            if (!follow && !plain) continue;
 
-            Fixture.RefreshStats(normal);
             f.Duel.Phase = DuelPhase.Main1;
             f.AI.OnNewPhase();
-            var before = Activate(duster, 0);
-            before.CanBattlePhase = true;
-            before.SummonableCards.Add(normal);
+            int desc = plain ? C.Dispersion * 16 : 0;
+            var before = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+            if (state != "reversed" && state != "no spell offer") Fixture.Offer(before, spell, desc);
             Fixture.Offer(before, shadow, C.Shadow * 16);
             Fixture.Offer(before, fusion, C.Fusion * 16 + 1);
-            Check(f.Select(before) == duster, "Try Duster before committing the normal summon in " + state);
-            f.Pay(duster, CardLocation.SpellZone);
-            f.Bot.SpellZone[duster.Sequence = 3] = duster;
-            f.Link(duster, 0, false);
+            if (state == "reversed") Fixture.Offer(before, spell, desc);
+            if (!follow)
+            {
+                var hollow = f.Bot.Hand.Single(c => c.Id == C.Hollow);
+                Fixture.RefreshStats(hollow);
+                Fixture.Offer(before, hollow, C.Hollow * 16);
+                before.SummonableCards.Add(hollow);
+                Check(f.AI.OnSelectIdleCmd(before).Action == MainPhaseAction.MainAction.ToBattlePhase &&
+                    !f.AI.HaveSelectedCards(), "Take the open battle without spending Dispersion in " + state);
+                continue;
+            }
+            Fixture.RefreshStats(normal);
+            before.SummonableCards.Add(normal);
+            if (state == "no spell offer")
+            {
+                Check(f.AI.OnSelectIdleCmd(before).Action == MainPhaseAction.MainAction.ToBattlePhase &&
+                    !f.AI.HaveSelectedCards(), "Hold Armadillo when Dispersion is unavailable before battle");
+                continue;
+            }
+            Check(f.Select(before) == spell && !f.AI.HaveSelectedCards(),
+                "Try " + spell.Name + " before committing the normal summon in " + state);
+            f.Pay(spell, CardLocation.SpellZone);
+            f.Bot.SpellZone[spell.Sequence = 3] = spell;
+            if (plain)
+            {
+                var options = new[] { desc + 2, desc + 1 };
+                if (state == "reversed") Array.Reverse(options);
+                Check(options[f.AI.OnSelectOption(options)] == desc + 1 && !f.AI.HaveSelectedCards(),
+                    "Choose the offered Fusion without preselecting materials in " + state);
+            }
+            f.Link(spell, desc, false);
+            if (state == "resolved" || state == "Jar of Greed" || state == "Call of the Haunted")
+            {
+                ShadowPlainFusion(f, spell, normal, state);
+                continue;
+            }
             if (state == "cleared")
             {
                 Array.Clear(f.Enemy.SpellZone, 0, f.Enemy.SpellZone.Length);
                 f.End(false);
-                f.Pay(duster, CardLocation.Grave);
+                f.Pay(spell, CardLocation.Grave);
             }
             else
             {
@@ -1872,9 +1927,13 @@ internal static class GemKnightChecks
                 trap.Position = (int)CardPosition.FaceUpAttack;
                 f.Enemy.LifePoints -= 1500;
                 f.Link(trap, trap.Id * 16, true);
-                f.Pay(duster, CardLocation.Grave);
+                bool skip = plain && state != "reversed";
+                if (skip) f.Duel.NegatedChainIndexList.Add(1);
+                f.Pay(spell, CardLocation.Grave);
                 f.AI.OnChainSolved(2);
-                f.End(true, 1);
+                // A negated activation can go straight from CL2 to chain end.
+                if (skip) f.FinishChain();
+                else f.End(true, 1);
                 f.Enemy.SpellZone[1] = null;
                 trap.Location = CardLocation.Grave;
                 f.Enemy.Graveyard.Add(trap);
@@ -1882,7 +1941,7 @@ internal static class GemKnightChecks
             if (state == "reset")
             {
                 f.Duel.Turn += 2;
-                f.Pay(duster, CardLocation.Removed);
+                if (!plain) f.Pay(spell, CardLocation.Removed);
                 f.AI.OnNewTurn();
                 f.AI.OnNewPhase();
             }
@@ -1891,10 +1950,11 @@ internal static class GemKnightChecks
             if (state != "no offer") after.SummonableCards.Add(normal);
             after.CanEndPhase = after.CanBattlePhase = true;
             var action = f.AI.OnSelectIdleCmd(after);
-            bool summon = state != "cleared" && state != "reset" && state != "no offer" && life > 5500 && life <= 7400;
+            bool summon = state != "cleared" && state != "reset" && state != "no offer" &&
+                life > 5500 && life <= 5500 + normal.Attack;
             Check(summon ? action.Action == MainPhaseAction.MainAction.Summon && after.SummonableCards[action.Index] == normal :
                 action.Action == MainPhaseAction.MainAction.ToBattlePhase,
-                "Use the offered normal only when it closes the damage gap in " + state);
+                "Use the offered normal only when it closes the damage gap after " + spell.Name + " in " + state);
             if (state != "stock" && state != "Armadillo") continue;
             f.Duel.LastSummonPlayer = 0;
             f.AI.OnSummoning();
@@ -1906,6 +1966,57 @@ internal static class GemKnightChecks
                 "Enter battle with the extra attacker in " + state);
             ShadowFollowBattle(f, normal, caesar, lacrima, engraver);
         }
+    }
+
+    private static void ShadowPlainFusion(Fixture f, ClientCard spell, ClientCard arm, string state)
+    {
+        bool blocked = state == "Call of the Haunted";
+        if (state != "resolved")
+        {
+            var trap = f.Enemy.SpellZone[0];
+            trap.SetId(blocked ? 97077563 : 83968380);
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(trap, 0, true);
+            if (blocked)
+            {
+                var dragon = f.Enemy.Graveyard.Single(c => c.Id == 89631139);
+                f.Enemy.Graveyard.Remove(dragon);
+                dragon.Location = CardLocation.MonsterZone;
+                Fixture.RefreshStats(dragon);
+                f.Enemy.MonsterZone[0] = dragon;
+            }
+            else f.Enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
+            f.AI.OnChainSolved(2);
+        }
+        f.Duel.SolvingChainIndex = 1;
+        var offers = new[] { f.Extra(C.Seraphinite), f.Extra(C.Zirconia), f.Extra(C.Master) };
+        if (state != "resolved") Array.Reverse(offers);
+        var target = f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(target == f.Extra(blocked ? C.Seraphinite : C.Zirconia) && !f.AI.HaveSelectedCards(),
+            "Recheck the board on Dispersion's resolving link in " + state);
+        if (blocked) return;
+
+        // Two separate material prompts. Lady and the spare Seraphinite are both legal.
+        var pool = new[] { C.Garnet, C.Nepyrim, C.Quartz, C.Quartz, C.Quartz, C.Hollow, C.Hollow, C.Hollow }
+            .Select(id => Card(id, CardLocation.Deck, 0)).ToList();
+        for (int i = 0; i < pool.Count; ++i) pool[i].Sequence = i;
+        pool.AddRange(new[] { arm, f.Bot.MonsterZone[0], f.Extra(C.Seraphinite) });
+        if (state != "resolved") pool.Reverse();
+        Check(f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single() == arm,
+            "Use the offered Armadillo as the Rock in " + state);
+        pool.Remove(arm);
+        var knight = f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single();
+        Check(pool.Contains(knight) && knight.Location == CardLocation.Deck && knight.Id == C.Hollow &&
+            !f.AI.HaveSelectedCards(), "Send an offered Hollowcore without losing Lady or Seraphinite in " + state);
+        f.Pay(arm, CardLocation.Grave);
+        f.Add(knight.Id, CardLocation.Grave);
+        var zirconia = SmithBody(f, C.Zirconia, 2);
+        f.End(false, 1);
+        f.Pay(spell, CardLocation.Grave);
+        var battle = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        Check(f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase &&
+            f.Bot.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack < zirconia.Attack).Sum(c => c.Attack) == 9900,
+            "Both 2800 attackers can strike before the highest ATK monster in " + state);
     }
 
     private static void ShadowFollowBattle(Fixture f, ClientCard normal, ClientCard caesar,
@@ -4166,7 +4277,7 @@ internal static class GemKnightChecks
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
-            ShadowStandby, ShadowDuster, ShadowFollow, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
+            ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
         })
         {
