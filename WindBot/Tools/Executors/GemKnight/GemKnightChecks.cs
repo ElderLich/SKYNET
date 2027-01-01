@@ -1801,21 +1801,30 @@ internal static class GemKnightChecks
 
     private static void ShadowPlain()
     {
-        ShadowFollowUp(C.Zirconia, "stock", "reversed", "resolved", "Jar of Greed", "Call of the Haunted",
+        ShadowFollowUp(C.Armadillo, "stock", "reversed", "resolved", "Jar of Greed", "Call of the Haunted",
             "no public Mirror", "no Zirconia", "no spell offer", "no offer", "reset", "7200", "7201");
     }
 
     private static void ShadowGarnet()
     {
-        ShadowFollowUp(C.Master, "stock", "reversed", "resolved", "Jar of Greed", "Call of the Haunted",
+        ShadowFollowUp(C.Garnet, "stock", "reversed", "resolved", "Jar of Greed", "Call of the Haunted",
             "no public Mirror", "no Master", "one Knight", "two Knights", "compacted slots", "no spell offer", "no offer", "reset",
             "7400", "7401");
+    }
+
+    private static void ShadowFairies()
+    {
+        ShadowFollowUp(C.Quartz, "stock", "reversed", "resolved", "Jar of Greed", "Mind Crush",
+            "no public Mirror", "no spell offer", "no offer", "reset", "7000", "7001");
+        ShadowFollowUp(C.Nepyrim, "stock", "reversed", "resolved", "Jar of Greed", "both Fairies",
+            "no public Mirror", "no spell offer", "no offer", "reset", "7050", "7051");
     }
 
     private static void ShadowFollowUp(int route, params string[] states)
     {
         bool plain = route != C.HarpiesFeatherDuster;
-        bool master = route == C.Master;
+        bool master = plain && route != C.Armadillo;
+        bool fairy = route == C.Quartz || route == C.Nepyrim;
         foreach (string state in states)
         {
             var f = new Fixture();
@@ -1826,6 +1835,7 @@ internal static class GemKnightChecks
             if (state != "no public Mirror") f.Enemy.Graveyard.Add(Card(C.MindMirrorForce, CardLocation.Grave, 1));
             else if (master) f.Enemy.Graveyard.Add(Card(78114463, CardLocation.Grave, 1));
             if (state == "Call of the Haunted") f.Enemy.Graveyard.Add(Card(89631139, CardLocation.Grave, 1));
+            if (state == "Mind Crush") f.Enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
             if (state == "no Zirconia") f.Add(C.Zirconia, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
             if (state == "no Master") f.Add(C.Master, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
             if (state == "blocker") f.Threat();
@@ -1865,35 +1875,45 @@ internal static class GemKnightChecks
                 if (state == "one Knight") f.Add(C.Hollow, CardLocation.Removed);
             }
             f.Hand(plain ? C.EffectVeiler : C.HarpiesFeatherDuster);
-            var garnet = f.Hand(state == "Armadillo" ? C.EffectVeiler : C.Garnet);
+            f.Hand(fairy ? C.InfiniteImpermanence : state == "Armadillo" ? C.EffectVeiler : C.Garnet);
             f.Duel.Turn = 3;
             f.Duel.Phase = DuelPhase.Standby;
             f.AI.OnNewTurn();
             f.AI.OnNewPhase();
             Check(f.AI.OnSelectEffectYn(shadow, -1), "Accept the A Bao draw with possible follow-up in " + state);
             f.Link(shadow, C.Shadow * 16 + 1, true);
-            foreach (int id in new[] { master ? C.InfiniteImpermanence : C.Armadillo,
-                limited ? C.EffectVeiler : C.Hollow, limited ? C.MaxxC : C.Hollow, C.Fusion, C.Dispersion })
+            var draws = fairy ? new[] { C.Hollow, state == "both Fairies" ? C.Quartz : C.Hollow, C.Fusion, C.Dispersion, route } :
+                new[] { master ? C.InfiniteImpermanence : C.Armadillo,
+                    limited ? C.EffectVeiler : C.Hollow, limited ? C.MaxxC : C.Hollow, C.Fusion, C.Dispersion };
+            foreach (int id in draws)
             {
                 var drawn = f.Hand(id);
                 typeof(ClientCard).GetProperty("Attack").SetValue(drawn, 0, null);
                 f.AI.OnMove(drawn, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
             }
-            var normal = route == C.Zirconia || state == "Armadillo" ? f.Bot.Hand.Single(c => c.Id == C.Armadillo) : garnet;
+            int attacker = plain ? route : state == "Armadillo" ? C.Armadillo : C.Garnet;
+            var normal = f.Bot.Hand.Single(c => c.Id == attacker);
             var spell = f.Bot.Hand.Single(c => c.Id == (plain ? C.Dispersion : C.HarpiesFeatherDuster));
             var offers = f.Bot.Hand.ToArray();
             if (state == "reversed") Array.Reverse(offers);
             var returned = f.AI.OnSelectCard(offers, 5, 5, HintMsg.ToDeck, false);
             bool follow = state != "no public Mirror" && state != "blocker" && state != "no Lacrima" &&
                 state != "no Zirconia" && state != "no Master" && state != "one Knight";
+            // The ordinary return order already keeps Nepyrim when it is offered last.
+            bool keepNormal = follow || route == C.Nepyrim;
             Check(returned.Count == 5 && returned.Distinct().Count() == 5 && returned.All(c => offers.Contains(c)) &&
-                !returned.Contains(spell) && returned.Contains(normal) != follow && !f.AI.HaveSelectedCards(),
-                (master ? "Keep Dispersion and reserve Garnet only for a live Master Diamond line in " :
+                !returned.Contains(spell) && returned.Contains(normal) != keepNormal && !f.AI.HaveSelectedCards(),
+                (fairy ? "Keep the correct Dispersion partner with " + normal.Name + " in " :
+                    master ? "Keep Dispersion and reserve Garnet only for a live Master Diamond line in " :
                     plain ? "Keep Dispersion and reserve Armadillo only for a live Zirconia line in " :
                     "Reserve Duster and evaluate the second slot using the public board in ") + state);
             if (master && state == "no public Mirror")
-                Check(returned.SequenceEqual(new[] { 1, 5, 0, 2, 3 }.Select(i => offers[i])),
-                    "Return the original five cards and keep Hollowcore and Dispersion without a public Mirror");
+            {
+                var order = route == C.Nepyrim ? new[] { 4, 0, 1, 2, 3 } :
+                    route == C.Quartz ? new[] { 6, 4, 0, 1, 2 } : new[] { 1, 5, 0, 2, 3 };
+                Check(returned.SequenceEqual(order.Select(i => offers[i])),
+                    "Preserve the ordinary five returns without a public Mirror for " + normal.Name);
+            }
             foreach (var card in returned.ToArray()) f.Pay(card, CardLocation.Deck);
             f.End(false);
             if (!follow && !plain) continue;
@@ -1908,7 +1928,7 @@ internal static class GemKnightChecks
             if (state == "reversed") Fixture.Offer(before, spell, desc);
             if (!follow)
             {
-                var held = f.Bot.Hand.Single(c => c.Id == (limited ? C.MaxxC : C.Hollow));
+                var held = keepNormal ? normal : f.Bot.Hand.Single(c => c.Id == (limited ? C.MaxxC : C.Hollow));
                 Fixture.RefreshStats(held);
                 if (held.Id == C.Hollow) Fixture.Offer(before, held, C.Hollow * 16);
                 before.SummonableCards.Add(held);
@@ -1937,7 +1957,7 @@ internal static class GemKnightChecks
             }
             f.Link(spell, desc, false);
             if (state == "resolved" || state == "two Knights" || state == "compacted slots" ||
-                state == "Jar of Greed" || state == "Call of the Haunted")
+                state == "Jar of Greed" || state == "Call of the Haunted" || state == "Mind Crush")
             {
                 ShadowPlainFusion(f, spell, normal, state);
                 continue;
@@ -1998,12 +2018,13 @@ internal static class GemKnightChecks
 
     private static void ShadowPlainFusion(Fixture f, ClientCard spell, ClientCard normal, string state)
     {
-        bool master = normal.Id == C.Garnet;
+        bool master = normal.Id != C.Armadillo;
         bool blocked = state == "Call of the Haunted";
-        if (state == "Jar of Greed" || blocked)
+        bool discard = state == "Mind Crush";
+        if (state == "Jar of Greed" || blocked || discard)
         {
             var trap = f.Enemy.SpellZone[0];
-            trap.SetId(blocked ? 97077563 : 83968380);
+            trap.SetId(discard ? 15800838 : blocked ? 97077563 : 83968380);
             trap.Position = (int)CardPosition.FaceUpAttack;
             f.Link(trap, 0, true);
             if (blocked)
@@ -2014,6 +2035,7 @@ internal static class GemKnightChecks
                 Fixture.RefreshStats(dragon);
                 f.Enemy.MonsterZone[0] = dragon;
             }
+            else if (discard) f.Pay(normal, CardLocation.Grave);
             else f.Enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
             f.AI.OnChainSolved(2);
         }
@@ -2023,7 +2045,7 @@ internal static class GemKnightChecks
         if (state == "two Knights") offers.Remove(f.Extra(C.Seraphinite));
         if (state != "resolved") offers.Reverse();
         var target = f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
-        Check(target == f.Extra(blocked ? C.Seraphinite : master ? C.Master : C.Zirconia) && !f.AI.HaveSelectedCards(),
+        Check(target == f.Extra(blocked || discard ? C.Seraphinite : master ? C.Master : C.Zirconia) && !f.AI.HaveSelectedCards(),
             "Recheck the board on Dispersion's resolving link in " + state);
         if (blocked) return;
 
@@ -2031,6 +2053,18 @@ internal static class GemKnightChecks
         var pool = new[] { C.Garnet, C.Nepyrim, C.Quartz, C.Hollow }
             .SelectMany(id => Enumerable.Range(0, f.Bot.GetCardCountInDeck(id)).Select(i => Card(id, CardLocation.Deck, 0))).ToList();
         for (int i = 0; i < pool.Count; ++i) pool[i].Sequence = i;
+        if (discard)
+        {
+            // Mind Crush discarded Quartz. Master would now require Lady.
+            pool.Add(f.Bot.MonsterZone[0]);
+            var light = f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single();
+            pool.Remove(light);
+            var partner = f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single();
+            Check(f.Bot.Graveyard.Contains(normal) && light.Id == C.Nepyrim && light.Location == CardLocation.Deck &&
+                partner.Location == CardLocation.Deck && !f.AI.HaveSelectedCards(),
+                "Use two offered Deck materials for Seraphinite after losing the hand material");
+            return;
+        }
         pool.AddRange(new[] { normal, f.Bot.MonsterZone[0], f.Extra(C.Seraphinite) });
         if (state == "Jar of Greed") pool.Reverse();
         Check(f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single() == normal,
@@ -2084,7 +2118,7 @@ internal static class GemKnightChecks
             f.Enemy.LifePoints -= attacker.Attack;
         }
         Check(normal.Attacked && f.Enemy.LifePoints == 2200 - normal.Attack,
-            "Leave only the final 300 or 500 LP before Mind Mirror Force can stop an attack");
+            "Leave " + (2200 - normal.Attack) + " LP before Mind Mirror Force can stop an attack");
         var mirror = f.Enemy.SpellZone[2];
         mirror.SetId(66247039);
         mirror.Position = (int)CardPosition.FaceUpAttack;
@@ -4318,7 +4352,8 @@ internal static class GemKnightChecks
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
-            ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
+            ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies,
+            ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
         })
         {
