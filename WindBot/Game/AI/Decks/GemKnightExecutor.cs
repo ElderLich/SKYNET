@@ -75,7 +75,9 @@ namespace WindBot.Game.AI.Decks
         private bool _dispersionSearch, _failedSearch;
         private ClientCard _mirrorDispersion;
         private bool _mirrorDispersionNegated;
-        private ChainInfo _fusion, _zirconia, _recycledMaster, _returnedNepyrim;
+        private bool _mirrorGarnetPicked;
+        private int _mirrorDeckPicks;
+        private ChainInfo _fusion, _zirconia, _recycledMaster, _mirrorMaster, _returnedNepyrim;
         private int _firstMaterial;
         private readonly List<ClientCard> _diamondSelected = new List<ClientCard>();
 
@@ -201,7 +203,9 @@ namespace WindBot.Game.AI.Decks
             _quartz = _copy = _sentForCopy = _tractLurrie = null;
             _mirrorDispersion = null;
             _mirrorDispersionNegated = false;
-            _zirconia = _recycledMaster = _returnedNepyrim = null;
+            _mirrorGarnetPicked = false;
+            _mirrorDeckPicks = 0;
+            _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
             _summons = _pending = _targetStage = _mode = 0;
             _uses.Clear();
             _diamondSelected.Clear();
@@ -210,7 +214,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
-            _fusion = _zirconia = _recycledMaster = _returnedNepyrim = null;
+            _fusion = _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
             _diamondSelected.Clear();
             _firstMaterial = 0;
             _quartz = _sentForCopy = _tractLurrie = null;
@@ -222,6 +226,8 @@ namespace WindBot.Game.AI.Decks
                     link.ActivateLocation == CardLocation.SpellZone && link.IsActivateCode(CardId.Dispersion) &&
                     link.RelatedCard == _mirrorDispersion);
             _mirrorDispersion = null;
+            _mirrorGarnetPicked = false;
+            _mirrorDeckPicks = 0;
             _announcedZones = 0;
             _zoneLinks.Clear();
             _mode = _pending = _targetStage = 0;
@@ -2419,17 +2425,19 @@ namespace WindBot.Game.AI.Decks
 
         private static readonly int[] DeckKnights = { CardId.Hollow, CardId.Garnet, CardId.Quartz, CardId.Nepyrim };
 
-        // A higher-ATK Zirconia lets every current attacker swing before
-        // Mirror can respond. Keep those attackers by fusing from hand and Deck.
-        private ClientCard MirrorRock(IEnumerable<ClientCard> offered)
+        // A higher-ATK Fusion lets every current attacker swing before Mirror
+        // can respond. Prefer Armadillo plus one Deck Knight for Zirconia.
+        // Without Armadillo, Garnet and two Deck Knights make Master Diamond.
+        private ClientCard MirrorMaterial(IEnumerable<ClientCard> offered)
         {
-            if (_dispersionFusion || !Grave(CardId.Fusion) || !Bot.HasInDeck(DeckKnights) ||
+            bool rock = Hand(CardId.Armadillo);
+            if (_dispersionFusion || !Grave(CardId.Fusion) || Bot.GetCardCountInDeck(DeckKnights) < (rock ? 1 : 2) ||
                 DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck) || !EnoughDirectDamage())
                 return null;
-            var zirconia = Bot.ExtraDeck.FirstOrDefault(c => c.Id == CardId.Zirconia);
-            if (zirconia == null || zirconia.Data == null || Bot.GetFaceupMonsters().Any(c => c.Attack >= zirconia.Data.Attack))
+            var fusion = Bot.ExtraDeck.FirstOrDefault(c => c.Id == (rock ? CardId.Zirconia : CardId.Master));
+            if (fusion == null || fusion.Data == null || Bot.GetFaceupMonsters().Any(c => c.Attack >= fusion.Data.Attack))
                 return null;
-            return MirrorAttacker(offered.Where(c => c.Id == CardId.Armadillo), true);
+            return MirrorAttacker(offered.Where(c => c.Id == (rock ? CardId.Armadillo : CardId.Garnet)), true);
         }
 
         private bool DispersionBeforeMirror()
@@ -2439,25 +2447,47 @@ namespace WindBot.Game.AI.Decks
                 Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || _lifetime.IsCancellationRequested ||
                 Card.Location != CardLocation.Hand || !Bot.Hand.Contains(Card) || !menu.ActivableCards.Contains(Card) ||
                 ActivateDescription != Util.GetStringId(CardId.Dispersion, 0) || Hand(CardId.HarpiesFeatherDuster) ||
-                !CanKeepSpell(Card) || MirrorRock(menu.SummonableCards) == null) return false;
+                !CanKeepSpell(Card) || MirrorMaterial(menu.SummonableCards) == null) return false;
             _mode = 1;
             _mirrorDispersion = Card;
             return true;
         }
 
-        private IList<ClientCard> SelectMirrorFusion(IList<ClientCard> cards, int min, int max, int hint)
+        private IList<ClientCard> SelectMirrorFusion(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
             var link = Duel.GetCurrentSolvingChainInfo();
             if (link == null || link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.SpellZone ||
                 !link.IsActivateCode(CardId.Dispersion) || link.RelatedCard != _mirrorDispersion ||
                 Duel.IsCurrentSolvingChainNegated()) return null;
-            if (hint == HintMsg.SpSummon && min == 1 && max == 1 && MirrorRock(Bot.Hand) != null)
+            if (hint == HintMsg.SpSummon && min == 1 && max == 1)
             {
+                var material = MirrorMaterial(Bot.Hand);
+                if (material == null) return null;
                 var target = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra &&
-                    c.Id == CardId.Zirconia);
+                    c.Id == (material.Id == CardId.Armadillo ? CardId.Zirconia : CardId.Master));
                 if (target == null) return null;
-                _zirconia = link;
+                if (target.Id == CardId.Master) _mirrorMaster = link;
+                else _zirconia = link;
                 return new[] { target };
+            }
+            if (hint == HintMsg.FusionMaterial && link == _mirrorMaster)
+            {
+                // Deck slots are renumbered between forward offers. Track only
+                // how many materials came from each location on this link.
+                if (_mirrorGarnetPicked && _mirrorDeckPicks == 2 && min == 0 && cancelable)
+                    return new ClientCard[0];
+                int count = Math.Max(1, min);
+                if (count > max) return null;
+                var garnet = _mirrorGarnetPicked ? null : cards.FirstOrDefault(c => c.Controller == 0 &&
+                    c.Location == CardLocation.Hand && c.Id == CardId.Garnet && Bot.Hand.Contains(c));
+                var picks = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Deck && DeckKnights.Contains(c.Id))
+                    .Distinct().OrderBy(c => Array.IndexOf(DeckKnights, c.Id)).Take(2 - _mirrorDeckPicks).ToList();
+                if (garnet != null) picks.Insert(0, garnet);
+                if (picks.Count < count) return null;
+                picks = picks.Take(count).ToList();
+                if (garnet != null) _mirrorGarnetPicked = true;
+                _mirrorDeckPicks += picks.Count(c => c.Location == CardLocation.Deck);
+                return picks;
             }
             if (hint != HintMsg.FusionMaterial || link != _zirconia) return null;
             var rock = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
@@ -2469,8 +2499,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool SummonBeforeMirror()
         {
-            if (!Card.IsCode(CardId.Garnet, CardId.Armadillo) || !Grave(CardId.HarpiesFeatherDuster) &&
-                !(_mirrorDispersionNegated && Card.Id == CardId.Armadillo)) return false;
+            if (!Card.IsCode(CardId.Garnet, CardId.Armadillo) ||
+                !Grave(CardId.HarpiesFeatherDuster) && !_mirrorDispersionNegated) return false;
             Decide();
             var menu = Duel.MainPhase;
             return _stop && Duel.Phase == DuelPhase.Main1 && menu != null && menu.CanBattlePhase &&
@@ -2519,10 +2549,10 @@ namespace WindBot.Game.AI.Decks
                 if (duster == null && cards.Count >= min + 2)
                 {
                     var spell = cards.FirstOrDefault(c => c.Id == CardId.Dispersion);
-                    var rock = CanKeepSpell(spell) ? MirrorRock(cards) : null;
-                    if (rock != null)
+                    var material = CanKeepSpell(spell) ? MirrorMaterial(cards) : null;
+                    if (material != null)
                     {
-                        var rest = cards.Where(c => c != spell && c != rock).Distinct().ToList();
+                        var rest = cards.Where(c => c != spell && c != material).Distinct().ToList();
                         if (rest.Count >= min) return Prefer(rest, min, max, order) ?? rest.Take(min).ToList();
                     }
                 }
@@ -2539,7 +2569,7 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.AddToHand) _mode = 2;
                 if (_mirrorDispersion != null)
                 {
-                    var mirror = SelectMirrorFusion(cards, min, max, hint);
+                    var mirror = SelectMirrorFusion(cards, min, max, hint, cancelable);
                     if (mirror != null) return mirror;
                 }
                 if ((hint == HintMsg.SpSummon || hint == HintMsg.FusionMaterial) && PreservePhantomPair())
