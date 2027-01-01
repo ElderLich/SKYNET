@@ -2427,6 +2427,19 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Booty:
                     return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Golgonda);
                 case CardId.Watch:
+                    // If the field summon was cleared, Kitt can revive the Rockey
+                    // Merrymaker sent. That Rockey can return Kitt to hand.
+                    if (hint == HintMsg.ToGrave && min == 1 && max == 1 && Duel.GetCurrentSolvingChainInfo() != null
+                        && fieldUsed && !normalUsed && !springUsed && !bearLock && !hammerLock
+                        && Bot.GetMonsterCount() == 0 && Hand(CardId.Rockey) && Grave(CardId.Rockey)
+                        && !GraveLocked() && !DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt)
+                        && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                        && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC))
+                    {
+                        ClientCard kitt = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                            && c.IsCode(CardId.SpringKitt));
+                        if (kitt != null) return new List<ClientCard> { kitt };
+                    }
                     return hint == HintMsg.ToGrave ? Prefer(cards, min, max, CardId.Captain, CardId.Rockey, CardId.Brothers)
                         : Prefer(cards, min, max, CardId.Golgonda, CardId.Rockey, CardId.SpringKitt, CardId.Brothers);
                 case CardId.Merrymaker:
