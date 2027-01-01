@@ -1108,6 +1108,10 @@ namespace WindBot.Game.AI.Decks
             foreach (ChainInfo link in Duel.CurrentChainInfo)
             {
                 int id = link.ActivateId;
+                // A negated activation can skip OnChainSolved. Golgonda's
+                // ignition still spent its use and the discard.
+                if (link.ActivatePlayer == 0 && id == CardId.Golgonda && link.ActivateLocation == CardLocation.SpellZone
+                    && link.ActivateDescription == Util.GetStringId(id, 0)) fieldUsed = true;
                 // Placing Booty and locking a monster do not spend the
                 // ignition. Count that attempt even if it was negated.
                 if (link.ActivatePlayer == 0 && id == CardId.Booty && link.ActivateLocation == CardLocation.SpellZone
@@ -1195,15 +1199,32 @@ namespace WindBot.Game.AI.Decks
 
         private bool WatchFinish()
         {
-            if (normalUsed || Hand(CardId.Rockey) || !RockeyFinishes(Attack(CardId.Rockey))
-                || !Ready() || !Bot.DeckTrackingActive || !Bot.MonsterZone.Take(5).Any(c => c == null)
-                || !Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.Level <= 4)
-                || !Bot.HasInSpellZone(CardId.Golgonda, true, true) || !Searchable(CardId.Rockey)
+            return !normalUsed && !Hand(CardId.Rockey) && RockeyFinishes(Attack(CardId.Rockey))
+                && Bot.MonsterZone.Take(5).Any(c => c == null)
+                && Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.Level <= 4)
+                && CanWatchForRockey();
+        }
+
+        private bool CanWatchForRockey()
+        {
+            if (!Ready() || !Bot.DeckTrackingActive || !Bot.HasInSpellZone(CardId.Golgonda, true, true) || !Searchable(CardId.Rockey)
                 || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
                 || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)) return false;
             // Watch's alternate effect needs a second Springans to send.
             return Bot.GetCardCountInDeck(CardId.Rockey) > 1
                 || Bot.HasInDeck(CardId.SpringKitt, CardId.Brothers, CardId.Captain);
+        }
+
+        private bool WatchAfterGolgonda()
+        {
+            // After the field effect is stopped, Watch can still find a
+            // normal summon and put a recovery target in the GY.
+            return fieldUsed && !normalUsed && Bot.GetMonsterCount() == 0 && Duel.Player == 0
+                && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && CurrentTiming == -1 && Duel.CurrentChain.Count == 0 && !AI.SelectingEffectYn
+                && Card.Controller == 0 && Card.Location == CardLocation.Hand && !spent.Contains(CardId.Watch)
+                && Duel.MainPhase != null && Duel.MainPhase.ActivableCards.Contains(Card)
+                && !disconnected.IsCancellationRequested && !DefaultSpellWillBeNegated(Card) && CanWatchForRockey();
         }
 
         private bool CanClose()
@@ -1457,6 +1478,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Kitt, NormalTri);
             AddExecutor(ExecutorType.Summon, CardId.Nervall, NormalTri);
             AddExecutor(ExecutorType.Summon, CardId.Kerass, () => TriFuel() >= 2 && !FinishingLink());
+            AddExecutor(ExecutorType.Activate, CardId.Watch, WatchAfterGolgonda);
             AddExecutor(ExecutorType.SpellSet, CardId.Hammer, () => !Bot.HasInSpellZone(CardId.Hammer));
             AddExecutor(ExecutorType.MonsterSet, CardId.Kitt, RecoverySet);
             AddExecutor(ExecutorType.MonsterSet, CardId.Nervall, RecoverySet);

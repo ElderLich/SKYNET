@@ -251,6 +251,110 @@ internal static class SpringansChecks
             "Place Golgonda from the Deck without adding to hand");
     }
 
+    private static void WatchAfterGolgonda(string scenario)
+    {
+        // A previous line used Champion, Gung-Ho and one Merrymaker.
+        var grave = new[] { Id.Brothers, Id.SpringKitt, Id.Captain }.ToList();
+        if (scenario == "last monster") grave.AddRange(new[] { Id.SpringKitt, Id.Rockey });
+        Start(4, new[] { Id.Watch, Id.Booty, Id.Golgonda }.Concat(grave).ToArray());
+        foreach (int id in grave) LeaveHand(id, CardLocation.Grave);
+        ExtraGrave(Id.Merrymaker);
+        ExtraGrave(Id.Champion);
+        ExtraGrave(Id.GungHo);
+        bot.LifePoints = 7300;
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        ClientCard ultimate = Opponent(Id.UltimateSpirit, 1);
+        Opponent(Id.Sifr, 3);
+        ClientCard blazar = scenario == "Blazar" ? Opponent(21123811, 2) : null;
+        bool reversed = scenario == "reversed";
+        MainPhase menu = Menu();
+        if (reversed) OfferEffect(menu, field, Id.Golgonda * 16);
+        OfferHandEffect(menu, Id.Booty);
+        OfferHandEffect(menu, Id.Watch);
+        if (!reversed) OfferEffect(menu, field, Id.Golgonda * 16);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == field && !ai.HaveSelectedCards(),
+            "Keep the live Golgonda ignition ahead of Watch, " + scenario);
+        if (!reversed) BeginLink(field, Id.Golgonda * 16);
+        var costs = bot.Hand.ToArray();
+        if (reversed) Array.Reverse(costs);
+        ClientCard booty = bot.Hand.Single(c => c.Id == Id.Booty);
+        Check(ai.OnSelectCard(costs, 1, 1, HintMsg.Discard, false).Single() == booty && !ai.HaveSelectedCards(),
+            "Pay Booty and preserve Watch for the surviving field, " + scenario);
+        LeaveHand(Id.Booty, CardLocation.Grave);
+        if (reversed) BeginLink(field, Id.Golgonda * 16);
+        BeginLink(ultimate, Id.UltimateSpirit * 16 + 1);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(2);
+        // A negated activation can end without a solved callback for link one.
+        FinishChain();
+        if (scenario == "reset")
+        {
+            duel.Turn = 6;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        menu = Menu();
+        OfferHandEffect(menu, Id.Watch);
+        if (scenario == "reset") OfferEffect(menu, field, Id.Golgonda * 16);
+        move = ai.OnSelectIdleCmd(menu);
+        if (scenario == "reset")
+        {
+            Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == field && !ai.HaveSelectedCards(),
+                "Use the refreshed field with Watch as its sole discard");
+            return;
+        }
+        if (scenario == "last monster")
+        {
+            // Watch could search a spare Golgonda but cannot add and send two monsters.
+            Check(move.Action != Action.Activate && !ai.HaveSelectedCards(),
+                "Save Watch when only its redundant field search is available");
+            return;
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Watch && !ai.HaveSelectedCards(),
+            "Use Watch after Ultimate Spirit stopped the paid Golgonda, " + scenario);
+        ClientCard watch = LeaveHand(Id.Watch, CardLocation.SpellZone);
+        BeginLink(watch);
+        if (blazar != null)
+        {
+            BeginLink(blazar, blazar.Id * 16);
+            duel.RemoveCard(CardLocation.MonsterZone, blazar, 1, blazar.Sequence);
+            duel.AddCard(CardLocation.Removed, blazar, 1, 0, blazar.Position, blazar.Id);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            duel.RemoveCard(CardLocation.SpellZone, watch, 0, watch.Sequence);
+            duel.AddCard(CardLocation.Grave, watch, 0, bot.Graveyard.Count, watch.Position, watch.Id);
+            ai.OnChainSolved(2);
+            FinishChain();
+            Check(bot.Hand.Count == 0 && bot.Graveyard.Contains(booty) && bot.GetFieldSpellCard() == field
+                && !ai.HaveSelectedCards(), "Blazar stops Watch without returning the payment or queuing a search");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectYesNo(Id.Watch * 16), "Choose Watch's monster search on the surviving field, " + scenario);
+        var options = new[] { DeckCard(Id.SpringKitt), DeckCard(Id.Rockey), DeckCard(Id.Rockey) };
+        if (reversed) Array.Reverse(options);
+        ClientCard found = ai.OnSelectCard(options, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(options.Contains(found) && found.Id == Id.Rockey && !ai.HaveSelectedCards(),
+            "Add an offered Rockey with Watch, " + scenario);
+        duel.AddCard(CardLocation.Hand, found, 0, 0, found.Position, found.Id);
+        ai.OnMove(found, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        var remaining = options.Where(c => c != found).ToArray();
+        ClientCard sent = ai.OnSelectCard(remaining, 1, 1, HintMsg.ToGrave, false).Single();
+        Check(sent == remaining.Single(c => c.Id == Id.Rockey) && !ai.HaveSelectedCards(),
+            "Send the other offered Rockey without reusing the search, " + scenario);
+        duel.AddCard(CardLocation.Grave, sent, 0, bot.Graveyard.Count, sent.Position, sent.Id);
+        ai.OnMove(sent, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        Normal(menu, Id.Rockey);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Summon && menu.SummonableCards[move.Index] == found && !ai.HaveSelectedCards(),
+            "Normal Summon Watch's Rockey with Springans Kitt in the graveyard, " + scenario);
+    }
+
     private static void TallyAfterVeiler(string scenario)
     {
         bool watch = scenario.StartsWith("Watch");
@@ -3690,6 +3794,8 @@ internal static class SpringansChecks
         FraktallLine(false);
         FraktallLine(true);
         FieldAccess();
+        foreach (string scenario in new[] { "stock", "reversed", "last monster", "Blazar", "reset" })
+            WatchAfterGolgonda(scenario);
         GolgondaDiscard(true);
         GolgondaDiscard(false);
         KerassOpening();
