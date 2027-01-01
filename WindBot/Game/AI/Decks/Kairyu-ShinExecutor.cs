@@ -287,6 +287,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> _spentNegates = new HashSet<int>();
         private readonly Dictionary<ClientCard, int> _declaredAttacks = new Dictionary<ClientCard, int>();
         private ClientCard _observedAttacker;
+        private bool _defenderLeftAfterBattle;
         private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
         private readonly object _requestLock = new object();
         private CancellationTokenSource _request;
@@ -1321,6 +1322,7 @@ namespace WindBot.Game.AI.Decks
         {
             _declaredAttacks.Clear();
             _observedAttacker = null;
+            _defenderLeftAfterBattle = false;
         }
 
         private void ObserveAttack()
@@ -1330,8 +1332,9 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player != 1 || Duel.Phase < DuelPhase.BattleStart || Duel.Phase > DuelPhase.Battle)
                 return;
             ClientCard attacker = Enemy.BattlingMonster;
-            if (attacker == _observedAttacker)
+            if (attacker == _observedAttacker && (!_defenderLeftAfterBattle || !Bot.UnderAttack))
                 return;
+            _defenderLeftAfterBattle = false;
             _observedAttacker = attacker;
             if (attacker == null || attacker.Controller != 1 || attacker.Location != CardLocation.MonsterZone || !attacker.IsFaceup())
                 return;
@@ -1525,6 +1528,8 @@ namespace WindBot.Game.AI.Decks
                 return true; // Mandatory start-of-Damage-Step destruction.
             if (!HasUmi())
                 return false;
+            if (AI.SelectingEffectYn)
+                ObserveAttack(); // This prompt skips OnSelectChain.
             ClientCard rescue;
             if (PendingKraken(out rescue) != null)
                 return rescue != null;
@@ -1975,7 +1980,15 @@ namespace WindBot.Game.AI.Decks
             ObserveAttack();
             if (card != null && previousLocation == (int)CardLocation.MonsterZone
                 && currentLocation != (int)CardLocation.MonsterZone)
+            {
                 _declaredAttacks.Remove(card);
+                // Battle clears UnderAttack before the defender leaves. The same
+                // attacker can declare again without an intervening prompt. A
+                // chain removing the target before damage only allows a replay.
+                if (_observedAttacker != null && card == Bot.BattlingMonster
+                    && !Bot.UnderAttack && Duel.CurrentChain.Count == 0)
+                    _defenderLeftAfterBattle = true;
+            }
             RetireMenu();
             if (_pending != null && card != null && previousControler == 0 && currentControler == 0
                 && card.Id == _pending.First.Payment && (CardLocation)previousLocation == _pending.First.PayFrom

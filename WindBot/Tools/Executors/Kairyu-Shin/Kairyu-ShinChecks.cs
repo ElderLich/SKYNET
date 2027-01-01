@@ -1894,10 +1894,15 @@ internal sealed class KairyuShinChecks
 
     private void OjamaTrio()
     {
-        // Ojama Trio gives three LIGHT tokens. Their destruction burns the previous controller for 300.
-        for (int i = 0; i < 3; ++i)
+        OjamaTokens(29843092, 3);
+    }
+
+    private void OjamaTokens(int firstId, int count)
+    {
+        // Duo and Trio give LIGHT tokens. Destruction burns the previous controller for 300.
+        for (int i = 0; i < count; ++i)
         {
-            var token = Card(29843092 + i, CardLocation.MonsterZone, 1);
+            var token = Card(firstId + i, CardLocation.MonsterZone, 1);
             token.Controller = 0;
             token.Position = (int)CardPosition.FaceUpDefence;
             token.Sequence = i + 2;
@@ -2066,6 +2071,89 @@ internal sealed class KairyuShinChecks
         if (!save) return;
         Chain(trap, Stealth * 16 + 1);
         Check(Pick(HintMsg.Remove, warrior) == warrior, "banish the threatened Warrior" + label);
+    }
+
+    private void TwinDeclaration(bool replay, bool reverse, bool battleHint = false)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = 1800;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var warrior = Place(43797906, CardLocation.MonsterZone);
+        typeof(ClientCard).GetProperty("Attack").SetValue(warrior, 2100);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var called = Place(24224830, CardLocation.SpellZone, 1);
+        called.Position = (int)CardPosition.FaceDownDefence;
+        OjamaTokens(14470846, 2);
+        var enemy = _duel.Fields[1];
+        enemy.Graveyard.Add(Card(70095154, CardLocation.Grave, 1));
+        var twin = Opponent(74157028, 0);
+        var cards = reverse ? new[] { called, trap } : new[] { trap, called };
+        var descriptions = cards.Select(c => c == trap ? Stealth * 16 + 1 : 0).ToArray();
+        var forced = new[] { false, false };
+        string label = " against Cyber Twin, replay " + replay + ", reversed " + reverse + ", battle hint " + battleHint;
+        enemy.BattlingMonster = twin;
+        Bot.BattlingMonster = Bot.MonsterZone[2];
+        Bot.UnderAttack = true;
+        _ai.OnAttack();
+        Check(_ai.OnSelectChain(cards, descriptions, forced, 4096) == -1 && !_ai.HaveSelectedCards(),
+            "hold Stealth on the first token" + label);
+        if (replay)
+        {
+            // Offerings to the Doomed destroys the token before damage. Even if a
+            // battle hint clears UnderAttack, the token leaves during resolution.
+            var spell = enemy.SpellZone[0] = Card(19230407, CardLocation.SpellZone, 1);
+            Chain(spell);
+            _duel.CurrentChainInfo[0].Targets.Add(Bot.BattlingMonster);
+            _duel.SolvingChainIndex = 1;
+            if (battleHint) Bot.UnderAttack = false;
+        }
+        else
+            Bot.UnderAttack = false; // MSG_BATTLE, before the destroyed defender leaves.
+        Move(Bot.BattlingMonster, (CardLocation)0);
+        Bot.LifePoints -= 300;
+        if (replay)
+        {
+            End();
+            var spell = enemy.SpellZone[0];
+            enemy.SpellZone[0] = null;
+            spell.Location = CardLocation.Grave;
+            enemy.Graveyard.Add(spell);
+            _ai.OnMove(spell, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+        }
+        else
+            Bot.BattlingMonster = enemy.BattlingMonster = null; // No intervening executor prompt.
+
+        enemy.BattlingMonster = twin;
+        Bot.BattlingMonster = warrior;
+        Bot.UnderAttack = true;
+        _ai.OnAttack();
+        int choice = _ai.OnSelectChain(cards, descriptions, forced, replay ? 0 : 4096);
+        // At 1500 LP a single token hit costs 300. On a replay another 2800 direct follows.
+        Check(choice == (replay ? -1 : Array.IndexOf(cards, trap)) && !_ai.HaveSelectedCards(),
+            (replay ? "keep Warrior to prevent lethal on a target switch" : "save Warrior on the true second declaration") + label);
+        if (replay) return;
+        Chain(trap, Stealth * 16 + 1);
+        Check(Pick(HintMsg.Remove, warrior) == warrior && !_ai.HaveSelectedCards(),
+            "pay with the offered Warrior once" + label);
+        Move(warrior, CardLocation.Removed);
+        End();
+        // Twin declines the replay. Warrior returns at the End Phase.
+        Bot.BattlingMonster = enemy.BattlingMonster = null;
+        Bot.UnderAttack = false;
+        Move(warrior, CardLocation.MonsterZone);
+        _duel.Turn += 2;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        enemy.BattlingMonster = twin;
+        Bot.BattlingMonster = warrior;
+        Bot.UnderAttack = true;
+        _ai.OnAttack();
+        Check(_ai.OnSelectChain(cards, descriptions, forced, 4096) == -1 && !_ai.HaveSelectedCards(),
+            "respect both attacks again next turn" + label);
     }
 
     private void BattleRemoval(bool whale, int life, bool removeMarauder, int firstId = 89631139,
@@ -2448,6 +2536,12 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().WarriorReplay(74157028, 5600, false);
         new KairyuShinChecks().WarriorReplay(74157028, 5601, true);
         new KairyuShinChecks().WarriorReplay(74157028, 5600, true, disabled: true);
+        new KairyuShinChecks().TwinDeclaration(true, false, battleHint: true);
+        foreach (bool replay in new[] { true, false })
+        {
+            new KairyuShinChecks().TwinDeclaration(replay, false);
+            new KairyuShinChecks().TwinDeclaration(replay, true);
+        }
         foreach (bool whale in new[] { false, true })
         {
             new KairyuShinChecks().BattleRemoval(whale, 1800, true);
