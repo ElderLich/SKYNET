@@ -116,7 +116,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> hosts = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> spentDragonEffects = new HashSet<ClientCard>();
         private readonly HashSet<int> spent = new HashSet<int>();
-        private bool normalUsed, fieldUsed, bootyFieldUsed, bearLock, hammerLock, bearUsed, springUsed;
+        private bool normalUsed, fieldUsed, bootyFieldUsed, bearLock, hammerLock, bearUsed, springUsed, rockeyRecoveryUsed;
         private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed, enemyUltimateSpiritUsed;
         private bool enemyQixingMonsterUsed, enemyQixingSpellUsed;
         private int summons;
@@ -973,6 +973,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             normalUsed = fieldUsed = bootyFieldUsed = bearLock = hammerLock = bearUsed = springUsed = payingTally = false;
+            rockeyRecoveryUsed = false;
             enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = enemyUltimateSpiritUsed = false;
             enemyQixingMonsterUsed = enemyQixingSpellUsed = false;
             summons = 0;
@@ -1116,6 +1117,11 @@ namespace WindBot.Game.AI.Decks
                 // ignition. Count that attempt even if it was negated.
                 if (link.ActivatePlayer == 0 && id == CardId.Booty && link.ActivateLocation == CardLocation.SpellZone
                     && link.ActivateDescription == Util.GetStringId(id, 1)) bootyFieldUsed = true;
+                // Rockey's recovery and attachment have separate limits.
+                if (link.ActivatePlayer == 0 && id == CardId.Rockey && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(id, 0)) rockeyRecoveryUsed = true;
+                if (link.ActivatePlayer == 0 && id == CardId.SpringKitt && link.ActivateLocation == CardLocation.Hand
+                    && link.ActivateDescription == Util.GetStringId(id, 0)) spent.Add(id);
                 if (link.ActivatePlayer == 0 && CanAttach(id)
                     && link.ActivateDescription == Util.GetStringId(id, id == CardId.Captain ? 0 : 1)) spent.Add(id);
                 if (link.ActivatePlayer == 1 && id == CardId.UltimateSpirit && link.ActivateLocation == CardLocation.MonsterZone
@@ -1225,6 +1231,18 @@ namespace WindBot.Game.AI.Decks
                 && Card.Controller == 0 && Card.Location == CardLocation.Hand && !spent.Contains(CardId.Watch)
                 && Duel.MainPhase != null && Duel.MainPhase.ActivableCards.Contains(Card)
                 && !disconnected.IsCancellationRequested && !DefaultSpellWillBeNegated(Card) && CanWatchForRockey();
+        }
+
+        private bool RecoverKittWithRockey()
+        {
+            // With no Rockey to revive, the searched copy can recover Kitt
+            // on Normal Summon. Kitt's hand effect has its own limit.
+            return Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && !Grave(CardId.Rockey) && !rockeyRecoveryUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Rockey)
+                && !spent.Contains(CardId.SpringKitt) && !Bot.HasInHandOrInGraveyard(CardId.SpringKitt)
+                && Bot.HasInExtra(CardId.Merrymaker)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia);
         }
 
         private bool CanClose()
@@ -2430,8 +2448,9 @@ namespace WindBot.Game.AI.Decks
                     // If the field summon was cleared, Kitt can revive the Rockey
                     // Merrymaker sent. That Rockey can return Kitt to hand.
                     if (hint == HintMsg.ToGrave && min == 1 && max == 1 && Duel.GetCurrentSolvingChainInfo() != null
-                        && fieldUsed && !normalUsed && !springUsed && !bearLock && !hammerLock
-                        && Bot.GetMonsterCount() == 0 && Hand(CardId.Rockey) && Grave(CardId.Rockey)
+                        && fieldUsed && !normalUsed && !bearLock && !hammerLock
+                        && Bot.GetMonsterCount() == 0 && Hand(CardId.Rockey)
+                        && (!springUsed && Grave(CardId.Rockey) || RecoverKittWithRockey())
                         && !GraveLocked() && !DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt)
                         && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
                         && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC))

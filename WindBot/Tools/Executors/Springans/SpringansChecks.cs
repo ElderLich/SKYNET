@@ -445,6 +445,175 @@ internal static class SpringansChecks
             && !ai.HaveSelectedCards(), "Recover Kitt instead of the cleared Merrymaker, " + scenario);
     }
 
+    private static void WatchForNormalRockey(string scenario)
+    {
+        bool reversed = scenario == "reversed";
+        bool strike = scenario == "Strike";
+        bool prior = scenario == "Rockey used" || scenario == "reset" || scenario == "hand used";
+        var hand = new[] { Id.Golgonda, Id.Booty, Id.Watch }.ToList();
+        if (prior) hand.Add(Id.Rockey);
+        if (scenario == "hand used") hand.Add(Id.SpringKitt);
+        Start(2, hand.ToArray());
+        ClientCard first = null;
+        if (prior)
+        {
+            // A previously Special Summoned Rockey was cleared before the field play.
+            first = LeaveHand(Id.Rockey, CardLocation.MonsterZone);
+            if (scenario == "hand used")
+            {
+                ResolveSetup(bot.Hand.Single(c => c.Id == Id.SpringKitt), 0);
+                LeaveHand(Id.SpringKitt, CardLocation.Removed);
+            }
+            else
+            {
+                ClientCard old = LeaveHand(Id.Golgonda, CardLocation.Grave);
+                BeginLink(first, Id.Rockey * 16);
+                duel.CurrentChainInfo.Last().Targets.Add(old);
+                duel.SolvingChainIndex = 1;
+                duel.RemoveCard(CardLocation.Grave, old, 0, old.Sequence);
+                duel.AddCard(CardLocation.Hand, old, 0, bot.Hand.Count, old.Position, old.Id);
+                ai.OnChainSolved(1);
+                FinishChain();
+            }
+            duel.RemoveCard(CardLocation.MonsterZone, first, 0, first.Sequence);
+            duel.AddCard(CardLocation.Grave, first, 0, 0, first.Position, first.Id);
+            if (scenario == "reset")
+            {
+                duel.Turn = 4;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+        }
+        if (scenario == "Maxx C")
+        {
+            ClientCard tax = Make(23434538, CardLocation.Grave);
+            tax.Controller = 1;
+            duel.Fields[1].Graveyard.Add(tax);
+            ResolveSetup(tax, 0);
+        }
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        LeaveHand(Id.Booty, CardLocation.Grave);
+        BeginLink(field, Id.Golgonda * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard merry = bot.ExtraDeck.First(c => c.Id == Id.Merrymaker);
+        duel.RemoveCard(CardLocation.Extra, merry, 0, merry.Sequence);
+        duel.AddCard(CardLocation.MonsterZone, merry, 0, 0, (int)CardPosition.FaceUpDefence, merry.Id);
+        duel.LastSummonPlayer = 0;
+        duel.LastSummonedCards.Add(merry);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        ai.OnChainSolved(1);
+        FinishChain();
+        BeginLink(merry, Id.Merrymaker * 16);
+        bool negate = strike || prior;
+        ClientCard trap = Make(negate ? 40605147 : 53582587, CardLocation.SpellZone); // Solemn Strike or Torrential Tribute
+        duel.AddCard(CardLocation.SpellZone, trap, 1, 0, trap.Position, trap.Id);
+        BeginLink(trap);
+        if (negate) duel.Fields[1].LifePoints -= 1500;
+        duel.SolvingChainIndex = 2;
+        if (negate) duel.NegatedChainIndexList.Add(1);
+        duel.RemoveCard(CardLocation.MonsterZone, merry, 0, merry.Sequence);
+        duel.AddCard(CardLocation.Grave, merry, 0, bot.Graveyard.Count, merry.Position, merry.Id);
+        ai.OnMove(merry, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(2);
+        if (!negate)
+        {
+            duel.SolvingChainIndex = 1;
+            first = DeckCard(Id.Rockey);
+            duel.AddCard(CardLocation.Grave, first, 0, bot.Graveyard.Count, first.Position, first.Id);
+            ai.OnMove(first, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+            ai.OnChainSolved(1);
+        }
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, trap, 1, 0);
+        duel.AddCard(CardLocation.Grave, trap, 1, duel.Fields[1].Graveyard.Count, trap.Position, trap.Id);
+        MainPhase menu = Menu();
+        OfferHandEffect(menu, Id.Watch);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && !ai.HaveSelectedCards(),
+            "Use Watch after the field summon is cleared, " + scenario);
+        ClientCard watch = LeaveHand(Id.Watch, CardLocation.SpellZone);
+        BeginLink(watch);
+        if (!strike)
+        {
+            ClientCard crow = Make(24508238, CardLocation.Hand);
+            crow.Controller = 1;
+            BeginLink(crow, crow.Id * 16);
+            duel.AddCard(CardLocation.Grave, crow, 1, duel.Fields[1].Graveyard.Count, crow.Position, crow.Id);
+            duel.CurrentChainInfo.Last().Targets.Add(first);
+            duel.SolvingChainIndex = 2;
+            duel.RemoveCard(CardLocation.Grave, first, 0, first.Sequence);
+            duel.AddCard(CardLocation.Removed, first, 0, bot.Banished.Count, (int)CardPosition.FaceUpAttack, first.Id);
+            ai.OnMove(first, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+            ai.OnChainSolved(2);
+        }
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectYesNo(Id.Watch * 16), "Choose Watch's alternate effect without a graveyard Rockey, " + scenario);
+        ClientCard captain = DeckCard(Id.Captain);
+        var offers = new[] { captain, DeckCard(Id.SpringKitt), DeckCard(Id.Brothers), DeckCard(Id.Rockey) }.ToList();
+        if (scenario != "hand used") offers.Add(DeckCard(Id.SpringKitt));
+        if (strike) offers.Add(DeckCard(Id.Rockey));
+        if (reversed) offers.Reverse();
+        ClientCard found = ai.OnSelectCard(offers, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(offers.Remove(found) && found.Id == Id.Rockey && !ai.HaveSelectedCards(),
+            "Add an offered Rockey on the resolving Watch link, " + scenario);
+        duel.AddCard(CardLocation.Hand, found, 0, 0, found.Position, found.Id);
+        ai.OnMove(found, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ClientCard sent = ai.OnSelectCard(offers, 1, 1, HintMsg.ToGrave, false).Single();
+        if (scenario == "Maxx C" || scenario == "hand used" || scenario == "Rockey used")
+        {
+            Check(sent == captain && !ai.HaveSelectedCards(), "Keep Captain after the early Crow, " + scenario);
+            return;
+        }
+        Check(offers.Contains(sent) && sent.Id == Id.SpringKitt && !ai.HaveSelectedCards(),
+            "Send Kitt for the normal Rockey after " + (strike ? "Strike stops Merrymaker" : "Crow resolves over Watch") + ", " + scenario);
+        duel.AddCard(CardLocation.Grave, sent, 0, bot.Graveyard.Count, sent.Position, sent.Id);
+        ai.OnMove(sent, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, watch, 0, watch.Sequence);
+        duel.AddCard(CardLocation.Grave, watch, 0, bot.Graveyard.Count, watch.Position, watch.Id);
+
+        // Golgonda did not Xyz Summon Merry. Kitt has no legal revival here.
+        menu = Menu();
+        Normal(menu, Id.Rockey);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Summon && menu.SummonableCards[move.Index] == found && !ai.HaveSelectedCards(),
+            "Normal Summon the searched Rockey without a revival, " + scenario);
+        LeaveHand(Id.Rockey, CardLocation.MonsterZone);
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(found);
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        Check(ai.OnSelectEffectYn(found, Id.Rockey * 16), "Use the normal Rockey's recovery, " + scenario);
+        BeginLink(found, Id.Rockey * 16);
+        var targets = new[] { merry, sent };
+        if (reversed) Array.Reverse(targets);
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.AddToHand, false).Single() == sent && !ai.HaveSelectedCards(),
+            "Target the Kitt just sent by Watch, " + scenario);
+        duel.CurrentChainInfo.Last().Targets.Add(sent);
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.Grave, sent, 0, sent.Sequence);
+        duel.AddCard(CardLocation.Hand, sent, 0, 0, sent.Position, sent.Id);
+        ai.OnMove(sent, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        OfferHandEffect(menu, Id.SpringKitt, Id.SpringKitt * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && !ai.HaveSelectedCards(),
+            "Special Summon the recovered Kitt from hand, " + scenario);
+        BeginLink(sent, Id.SpringKitt * 16);
+        duel.SolvingChainIndex = 1;
+        LeaveHand(Id.SpringKitt, CardLocation.MonsterZone, 1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == Id.Merrymaker));
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.SpSummon && move.Index == 0
+            && ai.OnSelectCard(new[] { found, sent }, 2, 2, HintMsg.XyzMaterial, false).Distinct().Count() == 2,
+            "Use Rockey and Kitt for the second Merrymaker, " + scenario);
+    }
+
     private static void TallyAfterVeiler(string scenario)
     {
         bool watch = scenario.StartsWith("Watch");
@@ -3888,6 +4057,8 @@ internal static class SpringansChecks
             WatchAfterGolgonda(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "locked", "spent", "Maxx C", "queued", "Crow", "reset" })
             WatchAfterTorrential(scenario);
+        foreach (string scenario in new[] { "early Crow", "reversed", "Strike", "Maxx C", "hand used", "Rockey used", "reset" })
+            WatchForNormalRockey(scenario);
         GolgondaDiscard(true);
         GolgondaDiscard(false);
         KerassOpening();
