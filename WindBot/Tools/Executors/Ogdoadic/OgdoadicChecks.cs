@@ -893,34 +893,102 @@ internal class OgdoadicChecks
             "the new recruit prompt belongs to Habakiri" + label);
     }
 
-    private static void RainAfterNunu()
+    private static void PayAfterNunu(int source, bool fallback, bool reverse = false)
     {
         var f = new OgdoadicChecks();
         var nunu = f.Add(Nunu, L.Hand);
-        var rain = f.Add(SnakeRain, L.Hand);
+        var partner = f.Add(source == SnakeRain ? SnakeRain : Habakiri, L.Hand);
         var maxx = f.Add(23434538, L.Hand);
         var ash = f.Add(14558127, L.Hand);
         var called = f.Add(24224830, L.Hand);
-        Assert(f.Accept(nunu), "Nunu can open before Rain");
-        f.Move(nunu, L.Grave);
+        Assert(f.Accept(nunu), "Nunu can open alongside " + partner.Name);
         f.Chain(nunu);
+        f.Move(nunu, L.Grave);
         f.AnswerWithCalled(called, ash.Id);
         f.duel.SolvingChainIndex = 1;
         Assert(f.DeckPick(HintMsg.ToGrave, Nauya, Saji, Zohah) == Zohah, "Nunu resolves below Called and the stopped Ash");
         var zohah = f.Add(Zohah, L.Grave);
         f.Solve(1);
         f.Move(called, L.Grave);
+        if (source == Zohah)
+        {
+            f.ZohahAfterPrayers(partner, zohah, maxx, ash, fallback, reverse);
+            return;
+        }
         var menu = f.Menu();
         Offer(menu, nunu, 3, Nunu * 16 + 1);
-        Offer(menu, rain, 2);
+        Offer(menu, partner, 2);
         Offer(menu, zohah, 5, Zohah * 16 + 1);
         Assert(InterruptTree(f, true) == null, "cancel the new search after Nunu resolves");
         var action = f.ai.OnSelectIdleCmd(menu);
         Assert(action.Action == A.Activate && action.Index == 2, "fallback uses Rain after protecting Nunu with Called");
-        f.Move(rain, L.SpellZone);
-        f.Chain(rain);
+        f.Move(partner, L.SpellZone);
+        f.Chain(partner);
         Assert(f.ai.OnSelectCard(new[] { maxx, ash }, 1, 1, HintMsg.Discard, false).Single() == ash
             && !f.ai.HaveSelectedCards(), "pay the disabled Ash and keep live Maxx C after Nunu");
+    }
+
+    private void ZohahAfterPrayers(ClientCard haba, ClientCard zohah, ClientCard maxx, ClientCard ash,
+        bool fallback, bool reverse)
+    {
+        // Recreate the observed searches and summons up to the competing Ritual and Zohah offers.
+        Chain(haba);
+        duel.SolvingChainIndex = 1;
+        var saji = Add(Saji, L.MonsterZone);
+        Move(saji, L.Grave);
+        Solve(1);
+        Chain(saji);
+        var prayers = Add(Prayers, L.Hand);
+        Solve(1);
+        Move(prayers, L.SpellZone);
+        Chain(prayers);
+        Move(haba, L.Grave);
+        duel.SolvingChainIndex = 1;
+        var aramasa = Add(Aramasa, L.Hand);
+        Bot.LifePoints -= 800;
+        Move(aramasa, L.MonsterZone);
+        Solve(1);
+        Move(prayers, L.Grave);
+        Chain(haba, 2);
+        Chain(aramasa);
+        var boss = Add(Murakumo, L.Hand);
+        Solve(2);
+        var ritual = Add(Ritual, L.Hand);
+        Solve(1);
+
+        string label = ", fallback " + fallback + ", reversed " + reverse;
+        var menu = Menu();
+        menu.SummonableCards.Add(maxx);
+        menu.SummonableCards.Add(ash);
+        menu.SpellSetableCards.Add(ritual);
+        Offer(menu, maxx, 0, maxx.Id * 16);
+        if (reverse) Offer(menu, ritual, 2, Ritual * 16);
+        Offer(menu, zohah, 1, Zohah * 16 + 1);
+        if (!reverse) Offer(menu, ritual, 2, Ritual * 16);
+        if (fallback)
+            Assert(InterruptTree(this, true) == null, "cancel the search with Ritual and Zohah offered" + label);
+        var action = ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 1, "recover Zohah before Ritual" + label);
+        var hand = new[] { maxx, boss, ritual, ash };
+        if (reverse)
+        {
+            Array.Reverse(hand);
+            Assert(ai.Executor.OnSelectCard(hand, 1, 1, HintMsg.Discard, false) == null,
+                "Zohah sends by cost instead of discarding" + label);
+        }
+        else Chain(zohah, 1);
+        var paid = ai.OnSelectCard(hand, 1, 1, HintMsg.ToGrave, false).Single();
+        Assert(paid == ash && !ai.HaveSelectedCards(), "Zohah sends disabled Ash and preserves live Maxx C" + label);
+        Move(paid, L.Grave);
+        if (reverse) Chain(zohah, 1);
+        duel.SolvingChainIndex = 1;
+        Assert(ai.Executor.OnSelectCard(Bot.Hand, 1, 1, HintMsg.ToGrave, false) == null,
+            "Zohah recovery never pays a second time at resolution" + label);
+        Move(zohah, L.Hand);
+        Solve(1);
+        Assert(Bot.Hand.Contains(maxx) && Bot.Hand.Contains(zohah) && Bot.Graveyard.Contains(ash)
+            && ai.Executor.OnSelectCard(Bot.Hand, 1, 1, HintMsg.ToGrave, false) == null,
+            "Zohah returns and retires its payment prompt" + label);
     }
 
     private static void TwoRemnants()
@@ -1293,6 +1361,8 @@ internal class OgdoadicChecks
         f.Solve(1);
         Assert(f.Accept(zohah), "use Zohah's separate on-revival effect" + label);
         f.Chain(zohah);
+        Assert(f.ai.Executor.OnSelectCard(f.Bot.Hand, 1, 1, HintMsg.ToGrave, false) == null,
+            "the on-revival effect has no activation payment" + label);
         if (branch == KingBranch.Veiler)
         {
             f.Chain(f.Add(97268402, L.Grave, 1));
@@ -3056,7 +3126,11 @@ internal class OgdoadicChecks
             RainAfterCalled(false, true);
             RainAfterCalled(true, false, expired: true);
             RainAfterCalled(true, true, cheaper: true);
-            RainAfterNunu();
+            PayAfterNunu(SnakeRain, true);
+            PayAfterNunu(Zohah, false);
+            PayAfterNunu(Zohah, true);
+            PayAfterNunu(Zohah, false, true);
+            PayAfterNunu(Zohah, true, true);
             NegatedReveal();
             TwoRemnants();
             NunuRestriction();

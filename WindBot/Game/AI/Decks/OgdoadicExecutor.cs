@@ -623,6 +623,25 @@ namespace WindBot.Game.AI.Decks
             return ash == maxx ? 0 : ash ? AshBlossomJoyousSpring : MaxxC;
         }
 
+        private static IEnumerable<int> HandPayments(Position p, List<int> cards, bool rain)
+        {
+            bool duplicate = cards.Count(i => i == MaxxC) > 1 || cards.Count(i => i == AshBlossomJoyousSpring) > 1;
+            var payments = cards.Distinct();
+            // Reserve Rain's protection when a duplicate response can pay instead.
+            if (rain && duplicate && cards.Count(i => i == CalledByTheGrave) == 1)
+                payments = payments.Where(i => i != CalledByTheGrave);
+            // Break the Ash / Maxx C tie without opening another slot for an expensive payment.
+            int locked = p.Rules.CalledHandTrap;
+            bool paired = !duplicate && locked != 0 && cards.Contains(AshBlossomJoyousSpring) && cards.Contains(MaxxC);
+            foreach (int pay in payments.OrderBy(i => Keep(p, i)).ThenByDescending(i => paired && i == locked).Take(2))
+            {
+                // Keep both recovery lines when Zohah competes with a Ritual Summon.
+                if (rain && paired && pay != locked && (pay == AshBlossomJoyousSpring || pay == MaxxC))
+                    continue;
+                yield return pay;
+            }
+        }
+
         private static bool KeepNauyaForDaybreak(Position p)
         {
             return p.Spent(Use.Reveal) && p.Hand.Contains(Aramasa) && p.Grave.Contains(Aramasa)
@@ -669,17 +688,8 @@ namespace WindBot.Game.AI.Decks
             {
                 var cards = new List<int>(p.Hand);
                 if (!p.Set.Contains(SnakeRain)) cards.Remove(SnakeRain);
-                // Do not discard our only protection against a hand trap when
-                // another copy of a once-per-turn response is expendable.
-                bool duplicate = cards.Count(i => i == MaxxC) > 1 || cards.Count(i => i == AshBlossomJoyousSpring) > 1;
-                // Break the Ash / Maxx C tie without opening another slot for an expensive payment.
-                int locked = p.Rules.CalledHandTrap;
-                bool paired = !duplicate && locked != 0 && cards.Contains(AshBlossomJoyousSpring) && cards.Contains(MaxxC);
-                foreach (int pay in cards.Distinct().Where(i => i != CalledByTheGrave || !duplicate || cards.Count(c => c == i) > 1)
-                    .OrderBy(i => Keep(p, i)).ThenByDescending(i => paired && i == locked).Take(2))
+                foreach (int pay in HandPayments(p, cards, true))
                 {
-                    if (paired && pay != locked && (pay == AshBlossomJoyousSpring || pay == MaxxC))
-                        continue;
                     foreach (int extender in new[] { Zohah, NightSword })
                     {
                         var priority = new[] { Nunu, Nauya, Keurse, extender, NightSword, Zohah, Aron, Saji, Aramasa };
@@ -792,7 +802,7 @@ namespace WindBot.Game.AI.Decks
             if (!p.Spent(Use.Recover | Use.Normal) && !p.Rules.Banish && p.Grave.Contains(Zohah) && !IndependentMills(p)
                 && !RankSearch(p) && !p.Rules.Negated.Contains(Zohah) && (p.Grave.Contains(Nunu) || p.Grave.Contains(Keurse)
                     || p.Field.Any(b => b.FaceUp && b.Level == 4)))
-                foreach (int pay in p.Hand.Distinct().OrderBy(i => Keep(p, i)).Take(2))
+                foreach (int pay in HandPayments(p, p.Hand, false))
                     yield return new Step(Zohah, CardLocation.Grave) { PayFrom = CardLocation.Hand, Pay = pay };
             if (CanRaiseNunu(p))
                 yield return new Step(Nunu, CardLocation.Grave);
@@ -2885,20 +2895,30 @@ namespace WindBot.Game.AI.Decks
             int min, int max, int hint, bool cancelable)
         {
             if (cards.Count == 0 || min > max || max == 0) return null;
-            // Rain discards at activation. Its later send never owns a hand prompt.
-            if (source == SnakeRain)
+            // Rain discards. Zohah sends a card as cost only for its grave recovery.
+            bool recovery = source == Zohah && Duel.SolvingChainIndex == 0;
+            if (recovery || source == SnakeRain && Duel.SolvingChainIndex == 0)
             {
-                if (Duel.SolvingChainIndex == 0)
+                if (hint != (recovery ? HintMsg.ToGrave : HintMsg.Discard) || min != 1 || max != 1
+                    || cards.Any(c => c.Controller != 0 || c.Location != CardLocation.Hand))
+                    return null;
+                if (recovery)
                 {
-                    if (hint != HintMsg.Discard || min != 1 || max != 1
-                        || cards.Any(c => c.Controller != 0 || c.Location != CardLocation.Hand))
+                    ChainInfo link = RouteLink();
+                    bool owned = _offered == Zohah
+                        ? _offeredLocation == CardLocation.Grave && Description(Zohah, _offeredDesc, 1)
+                        : link != null && link.ActivateLocation == CardLocation.Grave && Description(Zohah, link.ActivateDescription, 1);
+                    if (!owned)
                         return null;
                 }
-                else if (hint != HintMsg.ToGrave || min != 4 || max != 4
-                    || Duel.GetCurrentSolvingChainInfo() == null || Duel.IsCurrentSolvingChainNegated()
-                    || cards.Any(c => c.Controller != 0 || c.Location != CardLocation.Deck))
-                    return null;
             }
+            else if (source == SnakeRain && (hint != HintMsg.ToGrave || min != 4 || max != 4
+                    || Duel.GetCurrentSolvingChainInfo() == null || Duel.IsCurrentSolvingChainNegated()
+                    || cards.Any(c => c.Controller != 0 || c.Location != CardLocation.Deck)))
+                return null;
+            // Only Zohah's other effect searches and sends during resolution.
+            else if (source == Zohah && Duel.GetCurrentSolvingChainInfo()?.ActivateDescription == Util.GetStringId(Zohah, 1))
+                return null;
             if (min == 0 && cancelable && (hint == HintMsg.Release || hint == HintMsg.LinkMaterial))
                 return new List<ClientCard>();
 
@@ -2919,7 +2939,7 @@ namespace WindBot.Game.AI.Decks
                 && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Hand))
             {
                 var payments = cards.Distinct().OrderBy(DiscardCost);
-                if (source == SnakeRain && cards.Count(c => c.IsCode(AshBlossomJoyousSpring)) == 1
+                if ((source == SnakeRain || recovery) && cards.Count(c => c.IsCode(AshBlossomJoyousSpring)) == 1
                     && cards.Count(c => c.IsCode(MaxxC)) == 1)
                 {
                     int locked = HandTrapUnderCalled();
