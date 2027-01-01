@@ -19,6 +19,7 @@ internal sealed class KairyuShinChecks
     private const int Dragon = 23931679, Jelly = 95824983, Giga = 43793530, Whale = 96546575;
     private const int Penguin = 12975671, Sonar = 22819092, Tachyon = 7477101, Kraken = 69436288;
     private const int Ark = 48739166, DarkArk = 12744567, Brionac = 50321796;
+    private const int Kragen = 67557908, Spawn = 94942656;
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
@@ -234,7 +235,7 @@ internal sealed class KairyuShinChecks
             "use the retained Tachyon after Ash with the discard still paid");
         Move(tachyon, CardLocation.SpellZone);
         Chain(tachyon);
-        Check(Pick(HintMsg.Confirm, Bot.ExtraDeck.Where(c => c.Id != Brionac).ToArray()).Id == DarkArk,
+        Check(Pick(HintMsg.Confirm, Bot.ExtraDeck.Where(c => c.IsCode(Ark, DarkArk)).ToArray()).Id == DarkArk,
             "choose the Rank 5 reveal after Penguin fails");
         _duel.SolvingChainIndex = 1;
         var dragon = Place(Dragon, CardLocation.Hand);
@@ -274,7 +275,7 @@ internal sealed class KairyuShinChecks
             "use Seventh Tachyon before committing Penguin");
         Move(tachyon, CardLocation.SpellZone);
         Chain(tachyon);
-        Check(Pick(HintMsg.Confirm, Bot.ExtraDeck.Where(c => c.Id != Brionac).ToArray()).Id == DarkArk,
+        Check(Pick(HintMsg.Confirm, Bot.ExtraDeck.Where(c => c.IsCode(Ark, DarkArk)).ToArray()).Id == DarkArk,
             "reveal C101 for Dragon before Ash");
         NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
         Move(tachyon, CardLocation.Grave);
@@ -1062,6 +1063,233 @@ internal sealed class KairyuShinChecks
         Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon, "Rank 5 with three surplus bodies");
         var materials = _ai.OnSelectCard(new[] { keeper, spare1, normal, spare2 }, 3, 3, HintMsg.XyzMaterial, false);
         Check(materials.Count == 3 && !materials.Contains(keeper), "retain a Dragon when choosing materials");
+    }
+
+    private void RankFourOffer(int expected, bool reverse, string label, ClientCard first = null, ClientCard second = null)
+    {
+        var menu = Menu();
+        var offers = Bot.ExtraDeck.Where(c => c.IsCode(Ark, Kragen, Spawn)).ToList();
+        if (reverse) offers.Reverse();
+        foreach (var card in offers)
+        {
+            card.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (expected == 0)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && !_ai.HaveSelectedCards(), label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && offers[action.Index].Id == expected, label);
+        var materials = Bot.GetFaceupMonsters().Where(c => c.Level == 4).ToList();
+        if (reverse) materials.Reverse();
+        var pair = _ai.OnSelectCard(materials, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(first) && pair.Contains(second), "use the two spare WATER bodies, " + label);
+        _ai.CleanSelectMaterials(); // GameBehavior clears the material queue at summon start.
+        Check(!_ai.HaveSelectedCards(), "no extra queued selection, " + label);
+    }
+
+    private void KragenOpening(bool reverse, bool special, bool drain = false)
+    {
+        _duel.Turn = 2;
+        var first = Place(Jelly, CardLocation.MonsterZone);
+        var second = Place(Jelly, CardLocation.MonsterZone, 1);
+        second.IsSpecialSummoned = true;
+        Place(Ocean, CardLocation.Grave);
+        Opponent(special ? 89631139 : 69247929, 0).IsSpecialSummoned = special;
+        if (drain)
+        {
+            _duel.Fields[1].SpellZone[0] = Card(SkillDrain, CardLocation.SpellZone, 1);
+            RankFourOffer(0, reverse, "keep both Jellyfish when Skill Drain would negate Kragen");
+            return;
+        }
+        RankFourOffer(special ? Ark : Kragen, reverse,
+            (special ? "keep ARK for a Special Summoned Blue-Eyes" : "summon Stealth Kragen against a Normal Summoned Warwolf")
+            + ", reversed " + reverse, first, second);
+    }
+
+    private void KragenLock(bool ocean)
+    {
+        Place(ocean ? Ocean : SeaII, CardLocation.SpellZone, ocean ? 5 : 0);
+        var dragon = Place(Dragon, CardLocation.MonsterZone);
+        Opponent(69247929, 0);
+        if (ocean)
+        {
+            var giga = Place(Giga, CardLocation.MonsterZone, 1);
+            var warrior = Place(43797906, CardLocation.MonsterZone, 2);
+            foreach (var body in new[] { dragon, giga, warrior })
+                typeof(ClientCard).GetProperty("Level").SetValue(body, body.Data.Level - 1);
+            RankFourOffer(0, false, "refuse to spend the only Dragon alongside Giga after Ocean lowers both to Level 4");
+            return;
+        }
+        Place(Jelly, CardLocation.MonsterZone, 1);
+        var spare = Place(43797906, CardLocation.MonsterZone, 2);
+        var kraken = Place(Kraken, CardLocation.MonsterZone, 3);
+        RankFourOffer(0, false, "do not turn every monster WATER through a live lock even with two spare bodies");
+        Move(dragon, CardLocation.Grave);
+        RankFourOffer(Kragen, true, "preserve a live Jellyfish under Sea Stealth II after losing the lock", spare, kraken);
+    }
+
+    private void KragenAfterReef()
+    {
+        _duel.Turn = 2;
+        _duel.Player = 1;
+        var ocean = Place(Ocean, CardLocation.SpellZone, 5);
+        var reef = Place(Reef, CardLocation.SpellZone);
+        Chain(reef);
+        Move(ocean, CardLocation.Grave);
+        _duel.SolvingChainIndex = 1;
+        var jelly = Place(Jelly, CardLocation.MonsterZone);
+        var kraken = Place(Kraken, CardLocation.MonsterZone, 1);
+        jelly.Position = kraken.Position = (int)CardPosition.FaceUpDefence;
+        End();
+        Move(reef, CardLocation.Grave);
+        _duel.Turn++;
+        _duel.Player = 0;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var tachyon = Place(Tachyon, CardLocation.SpellZone);
+        Chain(tachyon);
+        End();
+        Move(tachyon, CardLocation.Grave);
+        Opponent(69247929, 0);
+        RankFourOffer(Kragen, false, "Kragen is still legal under Reef's WATER and Tachyon's Xyz restrictions", jelly, kraken);
+    }
+
+    private ClientCard FieldExtra(int id)
+    {
+        var card = Bot.ExtraDeck.First(c => c.Id == id);
+        Bot.ExtraDeck.Remove(card);
+        Move(card, CardLocation.MonsterZone);
+        card.IsSpecialSummoned = true;
+        return card;
+    }
+
+    private void KragenDestroy(int life, bool reverse)
+    {
+        var source = FieldExtra(Kragen);
+        var enemy = _duel.Fields[1];
+        enemy.LifePoints = life;
+        var blue = Opponent(89631139, 0);
+        var chixiao = Opponent(69248256, 1);
+        var chaos = Opponent(55410871, 2);
+        foreach (var card in enemy.GetFaceupMonsters())
+            typeof(ClientCard).GetProperty("Attribute").SetValue(card, (int)CardAttribute.Water);
+        var menu = Menu();
+        Offer(menu, source, 3, Kragen * 16);
+        var action = _ai.OnSelectIdleCmd(menu);
+        string label = " at " + life + " LP, reversed " + reverse;
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3 && !_ai.HaveSelectedCards(),
+            "Kragen does not target or detach on activation" + label);
+        Chain(source, Kragen * 16);
+        var offers = new[] { chaos, chixiao, blue };
+        if (reverse) Array.Reverse(offers);
+        Check(_ai.Executor.OnSelectCard(offers, 1, 1, HintMsg.Destroy, false) == null,
+            "Kragen does not own a destroy choice before resolution" + label);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Destroy, offers) == (life == 1500 ? blue : chixiao) && !_ai.HaveSelectedCards(),
+            "use lethal burn or remove Chixiao instead of protected Chaos MAX" + label);
+    }
+
+    private void KragenInterrupted(bool negate)
+    {
+        var source = FieldExtra(Kragen);
+        var blue = Opponent(89631139, 0);
+        typeof(ClientCard).GetProperty("Attribute").SetValue(blue, (int)CardAttribute.Water);
+        var jelly = Opponent(Jelly, 1);
+        var giga = Opponent(Giga, 2);
+        Check(_ai.OnSelectChain(new[] { source }, new[] { Kragen * 16 }, new[] { false }) == 0,
+            "accept Kragen's Main Phase quick effect");
+        Chain(source, Kragen * 16);
+        if (negate)
+        {
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+            Check(!_ai.HaveSelectedCards(), "Impermanence leaves no queued Kragen destruction");
+            _duel.Turn++;
+            _duel.Player = 1;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            Check(_ai.OnSelectChain(new[] { source }, new[] { Kragen * 16 }, new[] { false }) == 0,
+                "accept the fresh Kragen offer next turn");
+            return;
+        }
+        // Compulsory returns Kragen to the Extra Deck. Blue-Eyes is LIGHT again.
+        Chain(Card(94192409, CardLocation.SpellZone, 1));
+        _duel.CurrentChainInfo[1].Targets.Add(source);
+        _duel.SolvingChainIndex = 2;
+        Move(source, CardLocation.Extra);
+        Bot.ExtraDeck.Add(source);
+        typeof(ClientCard).GetProperty("Attribute").SetValue(blue, blue.Data.Attribute);
+        _ai.OnChainSolved(2);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Destroy, jelly, giga) == giga && !_ai.HaveSelectedCards(),
+            "choose from the remaining WATER offers using Kragen's original link after removal");
+    }
+
+    private void KragenFloat(int limit)
+    {
+        var source = FieldExtra(Kragen);
+        Move(source, CardLocation.Grave);
+        Place(Jelly, CardLocation.Grave);
+        Place(43797906, CardLocation.Grave);
+        // The native destruction trigger can arrive as an EffectYn with unknown
+        // description. An ordinary graveyard offer does not establish that trigger.
+        bool unknown = limit == 1;
+        if (unknown)
+            Check(_ai.OnSelectChain(new[] { source }, new[] { -1 }, new[] { false }) == -1 && !_ai.HaveSelectedCards(),
+                "decline an unknown graveyard chain offer outside Kragen's destruction prompt");
+        Check(_ai.OnSelectEffectYn(source, unknown ? -1 : Kragen * 16 + 1) && !_ai.HaveSelectedCards(),
+            "use destroyed Kragen's summon trigger without an enemy monster, unknown " + unknown);
+        Chain(source, Kragen * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        var offers = Bot.ExtraDeck.Where(c => c.Id == Spawn).Reverse().ToArray();
+        var picks = _ai.OnSelectCard(offers, 1, limit, HintMsg.SpSummon, false);
+        Check(picks.Count == limit && picks.Distinct().Count() == limit && picks.All(c => offers.Contains(c)),
+            "summon distinct offered Spawns up to the current limit " + limit);
+        for (int i = 0; i < picks.Count; ++i)
+        {
+            Bot.ExtraDeck.Remove(picks[i]);
+            Move(picks[i], CardLocation.MonsterZone, i);
+            picks[i].IsSpecialSummoned = true;
+        }
+        foreach (var spawn in picks)
+        {
+            Check(_ai.OnSelectEffectYn(spawn, Kragen * 16 + 2), "attach to the newly summoned Spawn");
+            var material = Pick(HintMsg.XyzMaterial, Bot.Graveyard.ToArray());
+            Check(material != source && Bot.Graveyard.Contains(material) && !_ai.HaveSelectedCards(),
+                "leave Kragen available for revival while attaching a WATER material");
+            Bot.Graveyard.Remove(material);
+            Move(material, CardLocation.Overlay);
+            spawn.RawOverlays.Add(material.RawId);
+        }
+        End();
+        var first = picks.First();
+        Check(!_ai.OnSelectEffectYn(first, Kragen * 16 + 2), "attachment permission ends with the summon link");
+        var jelly = Opponent(Jelly, 0);
+        var giga = Opponent(Giga, 1);
+        Check(_ai.OnSelectChain(new[] { first }, new[] { Spawn * 16 }, new[] { false }) == 0
+            && !_ai.HaveSelectedCards(), "activate Spawn's own destruction effect");
+        Chain(first, Spawn * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Destroy, jelly, giga) == giga, "Spawn removes the stronger offered WATER monster");
+        End();
+        Move(first, CardLocation.Grave);
+        Move(Card(first.RawOverlays.Single(), CardLocation.Overlay), CardLocation.Grave);
+        first.RawOverlays.Clear();
+        if (unknown)
+            Check(_ai.OnSelectChain(new[] { first }, new[] { -1 }, new[] { false }) == -1 && !_ai.HaveSelectedCards(),
+                "decline an unknown graveyard chain offer outside Spawn's destruction prompt");
+        Check(_ai.OnSelectEffectYn(first, unknown ? -1 : Spawn * 16 + 1),
+            "use destroyed Spawn to revive Kragen, unknown " + unknown);
+        Chain(first, Spawn * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, source) == source, "revive the offered Kragen from the graveyard");
+        Bot.Graveyard.Remove(source);
+        Move(source, CardLocation.MonsterZone);
+        Check(_ai.OnSelectEffectYn(source, Spawn * 16 + 2), "accept material for the revived Kragen on Spawn's link");
+        Check(Bot.Graveyard.Contains(Pick(HintMsg.XyzMaterial, Bot.Graveyard.ToArray())) && !_ai.HaveSelectedCards(),
+            "attach one offered WATER from the graveyard to the revived Kragen");
     }
 
     private void DefensiveChoices()
@@ -2324,8 +2552,25 @@ internal sealed class KairyuShinChecks
             int id;
             if (int.TryParse(line, out id)) group.Add(id);
         }
-        Check(MainDeck.Count == 40 && Extra.Count == 3 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null),
+        Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null)
+            && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id)
+                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn }.OrderBy(id => id)),
             "deck entries in configured Standard database");
+        foreach (bool reverse in new[] { false, true })
+        {
+            new KairyuShinChecks().KragenOpening(reverse, false);
+            new KairyuShinChecks().KragenOpening(reverse, true);
+            new KairyuShinChecks().KragenDestroy(1500, reverse);
+            new KairyuShinChecks().KragenDestroy(1501, reverse);
+        }
+        new KairyuShinChecks().KragenOpening(false, false, drain: true);
+        new KairyuShinChecks().KragenLock(true);
+        new KairyuShinChecks().KragenLock(false);
+        new KairyuShinChecks().KragenAfterReef();
+        new KairyuShinChecks().KragenInterrupted(false);
+        new KairyuShinChecks().KragenInterrupted(true);
+        new KairyuShinChecks().KragenFloat(1);
+        new KairyuShinChecks().KragenFloat(2);
         new KairyuShinChecks().JellyfishOpening();
         new KairyuShinChecks().Interruption();
         new KairyuShinChecks().Searches();

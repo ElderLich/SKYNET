@@ -44,6 +44,8 @@ namespace WindBot.Game.AI.Decks
             public const int Brionac = 50321796; // Brionac, Dragon of the Ice Barrier
             public const int Ark = 48739166; // Number 101: Silent Honor ARK
             public const int DarkArk = 12744567; // Number C101: Silent Honor DARK
+            public const int StealthKragen = 67557908; // Number 4: Stealth Kragen
+            public const int KragenSpawn = 94942656; // Stealth Kragen Spawn
 
             // Other card references
             public const int Umi = 22702055; // Umi
@@ -109,6 +111,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.DarkArk, SummonNumber);
             AddExecutor(ExecutorType.Activate, CardId.DarkArk, () => Ready() &&
                 (Card.Location == CardLocation.Grave ? Grave(CardId.Ark) : Enemy.GetMonsterCount() > 0));
+            AddExecutor(ExecutorType.SpSummon, CardId.StealthKragen, SummonKragen);
+            AddExecutor(ExecutorType.Activate, CardId.StealthKragen, UseKragen);
+            AddExecutor(ExecutorType.Activate, CardId.KragenSpawn, UseKragen);
             AddExecutor(ExecutorType.SpSummon, CardId.Brionac, SummonBrionac);
             AddExecutor(ExecutorType.Activate, CardId.Brionac, DefaultBrionacEffect);
             AddExecutor(ExecutorType.Repos, Reposition);
@@ -315,8 +320,9 @@ namespace WindBot.Game.AI.Decks
                 Logger.WriteErrorLine("[Kairyu-Shin] Model card definitions differ from the loaded database.");
             if (!MainCounts.All(entry => Bot.GetCardCountInDeck(entry.Key)
                 + known.Count(c => c.Id == entry.Key) == entry.Value)
-                || Bot.ExtraDeck.Count != 3 || !Bot.HasInExtra(CardId.Brionac)
-                || !Bot.HasInExtra(CardId.Ark) || !Bot.HasInExtra(CardId.DarkArk))
+                || Bot.ExtraDeck.Count != 6 || !Bot.HasInExtra(CardId.Brionac)
+                || !Bot.HasInExtra(CardId.Ark) || !Bot.HasInExtra(CardId.DarkArk)
+                || !Bot.HasInExtra(CardId.StealthKragen) || Bot.ExtraDeck.Count(c => c.IsCode(CardId.KragenSpawn)) != 2)
                 Logger.DebugWriteLine("[Kairyu-Shin] Tracked list differs from AI_Kairyu-Shin. Only observed resources will be used.");
             return _compatible;
         }
@@ -1735,7 +1741,8 @@ namespace WindBot.Game.AI.Decks
             if (!ExtraAllowed())
                 return false;
             bool dark = Card.IsCode(CardId.DarkArk);
-            if (!Enemy.GetFaceupMonsters().Any(c => c.IsSpecialSummoned && (dark || c.IsAttack()) && !c.IsShouldNotBeTarget()))
+            if (!Enemy.GetFaceupMonsters().Any(c => c.IsSpecialSummoned && (dark || c.IsAttack())
+                && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()))
                 return false;
             // After Ocean leaves, surplus copies of Kairyu-Shin can return to Level 5.
             // Always retain a live copy for the lock and for the next search.
@@ -1747,6 +1754,105 @@ namespace WindBot.Game.AI.Decks
                 return false;
             AI.SelectMaterials(materials);
             return true;
+        }
+
+        private bool SummonKragen()
+        {
+            // Turning every face-up monster into WATER neutralizes the Dragon's lock.
+            if (Card.Location != CardLocation.Extra || !ExtraAllowed() || !Ready()
+                || (Active(CardId.Kairyu) && HasUmi()) || DefaultCheckWhetherNumber41IsActive()
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || !Enemy.GetFaceupMonsters().Any(c => !CanSurviveDestruction(c)))
+                return false;
+            // Use current Levels. Ocean reduces Jellyfish and Warrior to Level 3.
+            var spare = Bot.GetFaceupMonsters().Where(c => c.HasAttribute(CardAttribute.Water)
+                && !c.IsCode(CardId.Kairyu) && Spare(c)).OrderBy(c => c.Attack).ToList();
+            var pair = Util.GetXyzMaterials(spare, 4, 2).FirstOrDefault();
+            if (pair == null)
+                return false;
+            AI.SelectMaterials(pair);
+            return true;
+        }
+
+        private bool KragenRecovery(ChainInfo link)
+        {
+            return link != null && link.ActivatePlayer == 0 && !Duel.IsCurrentSolvingChainNegated()
+                && link.IsActivateCode(CardId.StealthKragen, CardId.KragenSpawn)
+                && link.HasLocation(CardLocation.Grave | CardLocation.Removed)
+                && link.ActivateDescription == Util.GetStringId(link.ActivateId, 1);
+        }
+
+        private bool UseKragen()
+        {
+            if (Card.Controller != 0)
+                return false;
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null)
+            {
+                // SelectEffectYesNo names the newly summoned monster, but the
+                // attachment description belongs to the destroyed monster.
+                return AI.SelectingEffectYn && KragenRecovery(link)
+                    && ActivateDescription == Util.GetStringId(link.ActivateId, 2)
+                    && Card.Location == CardLocation.MonsterZone && Card != link.RelatedCard
+                    && (link.IsActivateCode(CardId.KragenSpawn) || Card.IsCode(CardId.KragenSpawn));
+            }
+            if (!Ready())
+                return false;
+            // The core can send a generic trigger confirmation. Only the
+            // destroyed monster's recovery can activate from these locations.
+            if ((ActivateDescription == Util.GetStringId(Card.Id, 1) || (AI.SelectingEffectYn && ActivateDescription == -1))
+                && (Card.Location == CardLocation.Grave || Card.Location == CardLocation.Removed))
+                return Card.IsCode(CardId.StealthKragen) ? Bot.HasInExtra(CardId.KragenSpawn)
+                    : !NecrovalleyActive() && !(Active(CardId.Kairyu) && HasUmi())
+                        && Bot.Graveyard.Any(c => c != Card && c.IsCode(CardId.StealthKragen, CardId.KragenSpawn));
+            return Card.Location == CardLocation.MonsterZone && Card.IsFaceup()
+                && ActivateDescription == Util.GetStringId(Card.Id, 0)
+                && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && Enemy.GetFaceupMonsters().Any(c => c.HasAttribute(CardAttribute.Water) && !CanSurviveDestruction(c))
+                && !Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0
+                    && c.IsActivateCode(CardId.StealthKragen, CardId.KragenSpawn)
+                    && c.ActivateDescription == Util.GetStringId(c.ActivateId, 0));
+        }
+
+        private IList<ClientCard> SelectKragen(IList<ClientCard> cards, int min, int max, int hint)
+        {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || Duel.IsCurrentSolvingChainNegated())
+                return null;
+            bool kragen = link.IsActivateCode(CardId.StealthKragen);
+            if (hint == HintMsg.Destroy && min <= 1 && link.ActivateLocation == CardLocation.MonsterZone
+                && link.ActivateDescription == Util.GetStringId(link.ActivateId, 0))
+            {
+                // A non-targeting choice at resolution. Recheck the offered
+                // monsters and current ATK after any intervening chain links.
+                var victim = cards.Where(c => c != null && c.Controller == 1 && c.Location == CardLocation.MonsterZone
+                    && c.IsFaceup() && c.HasAttribute(CardAttribute.Water)).OrderBy(CanSurviveDestruction)
+                    .ThenByDescending(c => kragen && Enemy.LifePoints > 0 && c.Attack / 2 >= Enemy.LifePoints)
+                    .ThenByDescending(c => c.IsDisabled() ? 0 : Disruption(c)).ThenByDescending(c => c.Attack)
+                    .FirstOrDefault();
+                return victim != null ? new[] { victim } : null;
+            }
+            if (!KragenRecovery(link))
+                return null;
+            var own = cards.Where(c => c != null && c.Controller == 0).Distinct();
+            if (hint == HintMsg.SpSummon)
+            {
+                var summons = own.Where(c => kragen
+                    ? c.Location == CardLocation.Extra && c.IsCode(CardId.KragenSpawn)
+                    : c.Location == CardLocation.Grave && c != link.RelatedCard && c.IsCode(CardId.StealthKragen, CardId.KragenSpawn))
+                    .OrderByDescending(c => c.IsCode(CardId.StealthKragen)).Take(max).ToList();
+                return summons.Count >= Math.Max(1, min) ? summons : null;
+            }
+            if (hint == HintMsg.XyzMaterial && min <= 1)
+            {
+                // Keep Kragen available for Spawn's revival and leave Sea
+                // Stealth II's revival targets in the graveyard when possible.
+                var material = own.Where(c => c.Location == CardLocation.Grave && c.HasAttribute(CardAttribute.Water))
+                    .OrderBy(c => c.IsCode(CardId.StealthKragen)).ThenBy(c => SonarTargets.Contains(c.Id))
+                    .ThenBy(c => c.Attack).FirstOrDefault();
+                return material != null ? new[] { material } : null;
+            }
+            return null;
         }
 
         private bool SummonBrionac()
@@ -1864,6 +1970,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (max < 1 || min > max)
                 return null;
+            if (source == CardId.StealthKragen || source == CardId.KragenSpawn)
+                return SelectKragen(cards, min, max, hint);
             var own = cards.Where(c => c != null && c.Controller == 0).Distinct().ToList();
             if (source == CardId.InfiniteImpermanence && hint == HintMsg.Disable && min <= 1 && Duel.SolvingChainIndex == 0)
             {
