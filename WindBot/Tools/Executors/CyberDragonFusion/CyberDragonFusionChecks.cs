@@ -760,6 +760,124 @@ internal static class CyberDragonFusionChecks
         Check(ai.OnSelectPlace(Id.Wurm, 1, 0x02u) == 0x02u, "Use the only preferred offered zone");
     }
 
+    private enum DusterBoard
+    {
+        Equipped, Reordered, Disabled, OtherEquip, OneSet, TwoSets, NegatedColumn, Kaiju
+    }
+
+    private static void DusterBeforeLuminous(DusterBoard test)
+    {
+        // Union Carrier equipped Colossus. Duster removes the Sword without targeting the monster.
+        bool column = test == DusterBoard.NegatedColumn;
+        Start(2, Id.Luminous, Id.Core, Id.HarpiesFeatherDuster, Id.Cyberload, Id.Night,
+            column ? Id.InfiniteImpermanence : test == DusterBoard.Kaiju ? Id.Jizukiru : Id.CalledByTheGrave);
+        ClientField enemy = duel.Fields[1];
+        duel.AddCard(CardLocation.MonsterZone, 41685633, 1, 1, (int)CardPosition.FaceUpAttack); // Titan
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack); // Colossus
+        duel.AddCard(CardLocation.MonsterZone, 5206415, 1, 3, (int)CardPosition.FaceUpAttack); // Dragonlord
+        duel.AddCard(CardLocation.MonsterZone, 83152482, 1, 6, (int)CardPosition.FaceUpAttack); // Union Carrier
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
+        ClientCard colossus = enemy.MonsterZone[2];
+        if (test == DusterBoard.OneSet || test == DusterBoard.TwoSets)
+        {
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+            if (test == DusterBoard.TwoSets)
+                duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        }
+        else
+        {
+            // Thunder Dragonroar is another DARK monster Carrier can equip.
+            duel.AddCard(CardLocation.SpellZone, test == DusterBoard.OtherEquip ? 29596581 : 76218313,
+                1, 0, (int)CardPosition.FaceUpAttack);
+            ClientCard equip = enemy.SpellZone[0];
+            equip.SetEquipTarget(colossus);
+            UpdateStats(colossus, 3600);
+            if (test == DusterBoard.Disabled) Disable(equip);
+        }
+        if (column)
+        {
+            ClientCard trap = LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone, 2);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            BeginLink(trap);
+            duel.SolvingChainIndex = 1;
+            Disable(enemy.MonsterZone[6]);
+            ai.OnHintZone(0, 0x400);
+            ai.OnChainSolved(1);
+            duel.RemoveCard(CardLocation.SpellZone, trap, 0, 2);
+            duel.AddCard(CardLocation.Grave, trap, 0, -1, trap.Position, trap.RawId);
+            ai.OnMove(trap, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+            FinishChain();
+        }
+
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SpecialSummonableCards.Add(bot.Hand.Single(c => c.Id == Id.Luminous));
+        if (test == DusterBoard.Kaiju)
+        {
+            ClientCard kaiju = bot.Hand.Single(c => c.Id == Id.Jizukiru);
+            kaiju.ActionIndex[(int)Action.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(kaiju);
+        }
+        menu.SummonableCards.Add(bot.Hand.Single(c => c.Id == Id.Core));
+        bool reversed = test == DusterBoard.Reordered;
+        OfferHandEffect(menu, reversed ? Id.HarpiesFeatherDuster : Id.Night);
+        OfferHandEffect(menu, reversed ? Id.Night : Id.HarpiesFeatherDuster);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (test == DusterBoard.Kaiju)
+        {
+            Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Jizukiru
+                && ai.OnSelectCard(enemy.GetMonsters(), 1, 1, HintMsg.Remove, true).Single() == colossus
+                && !ai.HaveSelectedCards(), "Tribute the equipped Colossus with Jizukiru and keep Duster");
+            return;
+        }
+        bool use = test == DusterBoard.Equipped || reversed || column || test == DusterBoard.TwoSets;
+        bool duster = move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.HarpiesFeatherDuster;
+        Check(duster == use && !ai.HaveSelectedCards(), (use ? "Use" : "Hold") + " Duster before Luminous for " + test);
+        if (!use || test == DusterBoard.TwoSets) return;
+        if (column)
+        {
+            uint place = ai.OnSelectPlace(0, 1, 0x1f00u);
+            Check(place != 0 && (place & 0x1b00u) == place && (place & (place - 1)) == 0,
+                "Keep Duster out of the known Impermanence column");
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            Check(ai.OnSelectPlace(0, 1, 0x1f00u) == 0x400u, "Restore ordinary placement after the column expires");
+            return;
+        }
+
+        ClientCard spell = LeaveHand(Id.HarpiesFeatherDuster, CardLocation.SpellZone);
+        BeginLink(spell);
+        duel.SolvingChainIndex = 1;
+        foreach (ClientCard card in new[] { enemy.SpellZone[0], spell })
+        {
+            card.ClearEquipRelations();
+            duel.RemoveCard(CardLocation.SpellZone, card, card.Controller, card.Sequence);
+            duel.AddCard(CardLocation.Grave, card, card.Controller, -1, card.Position, card.RawId);
+            ai.OnMove(card, card.Controller, (int)CardLocation.SpellZone, card.Controller, (int)CardLocation.Grave);
+        }
+        UpdateStats(colossus);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SpecialSummonableCards.Add(bot.Hand.Single(c => c.Id == Id.Luminous));
+        menu.SummonableCards.Add(bot.Hand.Single(c => c.Id == Id.Core));
+        OfferHandEffect(menu, Id.Night);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon, "Continue with Luminous after removing the Sword");
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone);
+        BeginLink(luminous, Id.Luminous * 16);
+        // Dragonlord can protect Colossus for the turn. Use only the actual disable offer.
+        var offers = reversed ? new[] { enemy.MonsterZone[6], enemy.MonsterZone[3], enemy.MonsterZone[1] }
+            : enemy.GetMonsters().ToArray();
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single() == (reversed ? enemy.MonsterZone[1] : colossus)
+            && !ai.HaveSelectedCards(), reversed ? "Disable the offered Titan when Colossus is protected"
+                : "Disable the offered Colossus for Core after Duster");
+        FinishChain();
+    }
+
     private static ClientCard LeaveHand(int id, CardLocation destination, int slot = 0)
     {
         ClientCard card = bot.Hand.First(c => c.Id == id);
@@ -2447,6 +2565,8 @@ internal static class CyberDragonFusionChecks
         FutureOrigin(false, true);
         FutureOrigin(true, true);
         RemovalChecks();
+        foreach (DusterBoard test in Enum.GetValues(typeof(DusterBoard)))
+            DusterBeforeLuminous(test);
         PreserveCombatAfterLink();
         KnightAfterRevival();
         KnightAfterNegation();

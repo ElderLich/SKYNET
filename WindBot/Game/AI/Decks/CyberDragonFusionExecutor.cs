@@ -299,6 +299,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Regulus, ProtectAttackers);
             AddExecutor(ExecutorType.Activate, CardId.Little, LittleEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Jizukiru, TributeThreat);
+            AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, ClearDragonBuster);
             AddExecutor(ExecutorType.Activate, CardId.Future, () => Planned(!Field(CardId.Future) && Bot.HasInDeck(CardId.Dragon)
                 && Bot.HasInDeck(CardId.Core) && Bot.HasInDeck(CardId.Herz) && Bot.HasInExtra(CardId.Eternity) && !LiveBattle()));
             AddExecutor(ExecutorType.Activate, CardId.Eternity, () => ActivateDescription == Util.GetStringId(CardId.Eternity, 0)
@@ -1531,15 +1532,19 @@ namespace WindBot.Game.AI.Decks
                 && (Hand(CardId.Traveler) || Hand(CardId.Rev) || Bot.Hand.GroupBy(c => c.Id).Any(group => group.Count() > 1));
         }
 
+        private int SpellZonesOutsideImpermanence()
+        {
+            int zones = Zones.SpellZones;
+            foreach (int column in infiniteImpermanenceNegatedColumns)
+                zones &= ~(1 << column);
+            return zones;
+        }
+
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
             if (player == 0 && location == CardLocation.SpellZone && infiniteImpermanenceNegatedColumns.Count > 0
                 && (cardId == CardId.Bond || cardId == 0 && chimeraGraveFusion && Hand(CardId.Bond)))
-            {
-                foreach (int column in infiniteImpermanenceNegatedColumns)
-                    available &= ~(1 << column);
-                return available & Zones.SpellZones;
-            }
+                return available & SpellZonesOutsideImpermanence();
             if (player == 0 && location == CardLocation.MonsterZone)
             {
                 if (cardId == CardId.Wurm || cardId == CardId.Eternity) return available & 0x0a;
@@ -1665,17 +1670,37 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private static bool EquippedDragonBuster(ClientCard card)
+        {
+            const int DragonBusterDestructionSword = 76218313;
+            return card.IsFaceup() && card.IsCode(DragonBusterDestructionSword) && card.EquipTarget != null
+                && card.EquipTarget.Location == CardLocation.MonsterZone && card.EquipTarget.IsFaceup();
+        }
+
+        private bool ClearDragonBuster()
+        {
+            // The shared Duster handler waits for two cards. The equip alone
+            // locks the Extra Deck, even if Luminous disables its bearer.
+            if (Type != ExecutorType.Activate || Duel.Player != 0 || Duel.CurrentChain.Count != 0
+                || Card.Controller != 0 || !Ready() || Card.Location != CardLocation.Hand
+                && !(Card.Location == CardLocation.SpellZone && Card.IsFacedown())
+                || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || !Enemy.GetSpells().Any(c => EquippedDragonBuster(c) && !DefaultCheckWhetherCardIsNegated(c)))
+                return false;
+            if (Card.Location == CardLocation.Hand && infiniteImpermanenceNegatedColumns.Count > 0)
+                AI.SelectPlace(SpellZonesOutsideImpermanence());
+            return true;
+        }
+
         private bool BlocksNovaRevival(ClientCard card)
         {
             if (card == null || !card.IsFaceup() || DefaultCheckWhetherCardIsNegated(card)) return false;
             if (card.Location == CardLocation.SpellZone)
             {
-                const int DragonBusterDestructionSword = 76218313;
                 const int RoyalPrison = 26586849, ZefraPath = 5255013, TheMonarchsErupt = 48716527;
                 // Nova and its revival need two remaining summons.
                 return card.IsCode((int)Enums.Floodgate.SummonLimit) && summonCount > 0
-                    || card.IsCode(DragonBusterDestructionSword) && card.EquipTarget != null
-                        && card.EquipTarget.Location == CardLocation.MonsterZone && card.EquipTarget.IsFaceup()
+                    || EquippedDragonBuster(card)
                     || card.IsCode(_CardId.SkillDrain, (int)Enums.Floodgate.Necrovalley,
                         (int)Enums.Floodgate.VanitysEmptiness, RoyalPrison, ZefraPath, TheMonarchsErupt,
                         (int)Enums.Floodgate.HollowGiants, (int)Enums.Floodgate.Lose1Turn);
