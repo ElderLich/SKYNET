@@ -253,6 +253,7 @@ namespace WindBot.Game.AI.Decks
             public bool Search, Draw, NoDeck, Banish, BanishSpell, Drain, NoSpecial, DarkOnly, LightOnly, NoGrave, Winda;
             public bool NoRemove, Maxx, Fuwalos, Purulia, Battle, MonsterNegate, SpellNegate, NeedsLink, OneAtOnce;
             public bool NoGraveSummon, EnemyCanDraw;
+            public int CalledHandTrap;
             public int WeakestVisibleAttack = int.MaxValue;
             public int Meowls, EnemyLife, EnemyPower, EnemyBackrow, EnemyArrows, FreeExtra, OpposingGY;
             public readonly HashSet<int> NonDark = new HashSet<int>();
@@ -417,6 +418,7 @@ namespace WindBot.Game.AI.Decks
             var rules = new Conditions
             {
                 Search = CanSearch(), Draw = DefaultCheckWhetherBotCanDraw(),
+                CalledHandTrap = HandTrapUnderCalled(),
                 EnemyCanDraw = Enemy.Deck.Count > 0 && DefaultCheckWhetherEnemyCanDraw(),
                 LightOnly = live.Any(c => c.IsCode((int)Floodgate.BarrierStatueoftheHeavens)),
                 OneAtOnce = live.Any(c => c.IsCode(59822133)),
@@ -613,6 +615,14 @@ namespace WindBot.Game.AI.Decks
             return 24;
         }
 
+        private int HandTrapUnderCalled()
+        {
+            // Only a successful banish this turn also disables our copy next turn.
+            bool ash = GetCalledbytheGraveIdCount(AshBlossomJoyousSpring) > 1;
+            bool maxx = GetCalledbytheGraveIdCount(MaxxC) > 1;
+            return ash == maxx ? 0 : ash ? AshBlossomJoyousSpring : MaxxC;
+        }
+
         private static bool KeepNauyaForDaybreak(Position p)
         {
             return p.Spent(Use.Reveal) && p.Hand.Contains(Aramasa) && p.Grave.Contains(Aramasa)
@@ -662,9 +672,14 @@ namespace WindBot.Game.AI.Decks
                 // Do not discard our only protection against a hand trap when
                 // another copy of a once-per-turn response is expendable.
                 bool duplicate = cards.Count(i => i == MaxxC) > 1 || cards.Count(i => i == AshBlossomJoyousSpring) > 1;
+                // Break the Ash / Maxx C tie without opening another slot for an expensive payment.
+                int locked = p.Rules.CalledHandTrap;
+                bool paired = !duplicate && locked != 0 && cards.Contains(AshBlossomJoyousSpring) && cards.Contains(MaxxC);
                 foreach (int pay in cards.Distinct().Where(i => i != CalledByTheGrave || !duplicate || cards.Count(c => c == i) > 1)
-                    .OrderBy(i => Keep(p, i)).Take(2))
+                    .OrderBy(i => Keep(p, i)).ThenByDescending(i => paired && i == locked).Take(2))
                 {
+                    if (paired && pay != locked && (pay == AshBlossomJoyousSpring || pay == MaxxC))
+                        continue;
                     foreach (int extender in new[] { Zohah, NightSword })
                     {
                         var priority = new[] { Nunu, Nauya, Keurse, extender, NightSword, Zohah, Aron, Saji, Aramasa };
@@ -2870,6 +2885,20 @@ namespace WindBot.Game.AI.Decks
             int min, int max, int hint, bool cancelable)
         {
             if (cards.Count == 0 || min > max || max == 0) return null;
+            // Rain discards at activation. Its later send never owns a hand prompt.
+            if (source == SnakeRain)
+            {
+                if (Duel.SolvingChainIndex == 0)
+                {
+                    if (hint != HintMsg.Discard || min != 1 || max != 1
+                        || cards.Any(c => c.Controller != 0 || c.Location != CardLocation.Hand))
+                        return null;
+                }
+                else if (hint != HintMsg.ToGrave || min != 4 || max != 4
+                    || Duel.GetCurrentSolvingChainInfo() == null || Duel.IsCurrentSolvingChainNegated()
+                    || cards.Any(c => c.Controller != 0 || c.Location != CardLocation.Deck))
+                    return null;
+            }
             if (min == 0 && cancelable && (hint == HintMsg.Release || hint == HintMsg.LinkMaterial))
                 return new List<ClientCard>();
 
@@ -2890,6 +2919,13 @@ namespace WindBot.Game.AI.Decks
                 && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Hand))
             {
                 var payments = cards.Distinct().OrderBy(DiscardCost);
+                if (source == SnakeRain && cards.Count(c => c.IsCode(AshBlossomJoyousSpring)) == 1
+                    && cards.Count(c => c.IsCode(MaxxC)) == 1)
+                {
+                    int locked = HandTrapUnderCalled();
+                    if (locked != 0)
+                        payments = payments.ThenByDescending(c => c.IsCode(locked));
+                }
                 if (source == Bao && Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
                     && KeepNauyaForDaybreak(Capture(null)))
                     payments = payments.ThenByDescending(c => c.IsCode(Aramasa));

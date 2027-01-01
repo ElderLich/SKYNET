@@ -786,6 +786,143 @@ internal class OgdoadicChecks
         Assert(f.Pick(HintMsg.Remove, ash) == 14558127, "target the public Ash in the opposing graveyard");
     }
 
+    // Exercise the legal Called response in isolation. If Ash is also offered
+    // against Maxx C, the shared chain dispatcher can answer with Ash first.
+    private void AnswerWithCalled(ClientCard called, int enemyId)
+    {
+        var enemy = Add(enemyId, L.Grave, 1);
+        Chain(enemy);
+        int interrupted = duel.CurrentChain.Count;
+        Assert(ai.OnSelectChain(new[] { called }, new[] { 0 }, new[] { false }) == 0,
+            "answer the public hand trap with Called " + enemyId);
+        Move(called, L.SpellZone);
+        Assert(ai.OnSelectCard(new[] { enemy }, 1, 1, HintMsg.Remove, false).Single() == enemy
+            && !ai.HaveSelectedCards(), "consume the Called target exactly once " + enemyId);
+        Chain(called);
+        duel.CurrentChainInfo.Last().Targets.Add(enemy);
+        duel.SolvingChainIndex = interrupted + 1;
+        duel.RemoveCard(L.Grave, enemy, 1, enemy.Sequence);
+        duel.AddCard(L.Removed, enemy, 1, 0, enemy.Position, enemy.Id);
+        ai.OnMove(enemy, 1, (int)L.Grave, 1, (int)L.Removed);
+        Solve(interrupted + 1);
+        Solve(interrupted, true);
+    }
+
+    private static void RainAfterCalled(bool fallback, bool reverse, bool expired = false, bool cheaper = false)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Phase = DuelPhase.Standby;
+        f.ai.OnNewPhase();
+        var rain = f.Add(SnakeRain, L.Hand);
+        var partner = f.Add(cheaper ? NightSword : Habakiri, L.Hand);
+        var ash = f.Add(14558127, L.Hand);
+        var maxx = f.Add(23434538, L.Hand);
+        var called = f.Add(24224830, L.Hand);
+        f.AnswerWithCalled(called, maxx.Id);
+        f.Move(called, L.Grave);
+        if (expired)
+        {
+            f.duel.Turn++;
+            f.duel.Player = 1;
+            f.ai.OnNewTurn();
+            f.duel.Turn++;
+            f.duel.Player = 0;
+            f.ai.OnNewTurn();
+        }
+        f.duel.Phase = DuelPhase.Main1;
+        f.ai.OnNewPhase();
+        string label = ", fallback " + fallback + ", reversed " + reverse;
+        var menu = f.Menu();
+        if (reverse) Offer(menu, rain, 2);
+        if (cheaper) menu.SummonableCards.Add(partner);
+        else Offer(menu, partner, 7, Habakiri * 16);
+        if (!reverse) Offer(menu, rain, 2);
+        if (fallback)
+            Assert(InterruptTree(f, true) == null, "cancel Rain search before taking the tactical offer" + label);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 2, "take Rain after Called stopped Maxx C" + label);
+        f.Move(rain, L.SpellZone);
+        var costs = f.Bot.Hand.ToArray();
+        if (reverse)
+        {
+            Array.Reverse(costs);
+            Assert(f.ai.Executor.OnSelectCard(costs, 1, 1, HintMsg.ToGrave, false) == null,
+                "Rain ignores a hand send before chain notification" + label);
+            f.Chain(rain);
+            var early = new[] { Nunu, Nauya, Keurse, Zohah }.Select(id => Card(id, L.Deck)).ToArray();
+            Assert(f.ai.Executor.OnSelectCard(early, 4, 4, HintMsg.ToGrave, false) == null,
+                "Rain does not send from the Deck at activation" + label);
+        }
+        var paid = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Discard, false).Single();
+        if (expired || cheaper)
+        {
+            Assert(paid == (cheaper ? partner : ash), cheaper
+                ? "the cheaper Night Sword discard still wins over disabled Maxx C"
+                : "expired Called no longer promotes Maxx C over the first tied cost");
+            return;
+        }
+        Assert(paid == maxx && !f.ai.HaveSelectedCards(),
+            "discard the Maxx C disabled through next turn and keep live Ash" + label);
+        f.Move(paid, L.Grave);
+        if (reverse)
+        {
+            f.duel.SolvingChainIndex = 1;
+            Assert(f.ai.Executor.OnSelectCard(f.Bot.Hand, 1, 1, HintMsg.Discard, false) == null,
+                "Rain does not own another discard at resolution" + label);
+            var offered = new[] { NightSword, Aron, Keurse, Zohah, Nunu, Nauya, Nunu }.Select(id => Card(id, L.Deck)).ToArray();
+            var sent = f.ai.OnSelectCard(offered, 4, 4, HintMsg.ToGrave, false);
+            Assert(sent.Count == 4 && sent.All(offered.Contains)
+                && new HashSet<int>(sent.Select(c => c.Id)).SetEquals(new[] { Nunu, Nauya, Keurse, Zohah }),
+                "Rain sends the four offered Ogdoadics and saves Night Sword for Ritual" + label);
+            return;
+        }
+        f.Chain(rain);
+        f.Chain(f.Add(14558127, L.Grave, 1));
+        f.Solve(2);
+        f.Solve(1, true);
+        f.Move(rain, L.Grave);
+        menu = f.Menu();
+        Offer(menu, partner, 4, Habakiri * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 4 && !f.ai.HaveSelectedCards()
+            && f.Bot.Graveyard.SequenceEqual(new[] { called, maxx, rain }) && f.Bot.Hand.SequenceEqual(new[] { partner, ash }),
+            "after opposing Ash keep the paid cost and recover with Habakiri without any Rain sends" + label);
+        f.Chain(partner);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.SpSummon, Kusanagi, Aramasa, Saji) == Saji,
+            "the new recruit prompt belongs to Habakiri" + label);
+    }
+
+    private static void RainAfterNunu()
+    {
+        var f = new OgdoadicChecks();
+        var nunu = f.Add(Nunu, L.Hand);
+        var rain = f.Add(SnakeRain, L.Hand);
+        var maxx = f.Add(23434538, L.Hand);
+        var ash = f.Add(14558127, L.Hand);
+        var called = f.Add(24224830, L.Hand);
+        Assert(f.Accept(nunu), "Nunu can open before Rain");
+        f.Move(nunu, L.Grave);
+        f.Chain(nunu);
+        f.AnswerWithCalled(called, ash.Id);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.ToGrave, Nauya, Saji, Zohah) == Zohah, "Nunu resolves below Called and the stopped Ash");
+        var zohah = f.Add(Zohah, L.Grave);
+        f.Solve(1);
+        f.Move(called, L.Grave);
+        var menu = f.Menu();
+        Offer(menu, nunu, 3, Nunu * 16 + 1);
+        Offer(menu, rain, 2);
+        Offer(menu, zohah, 5, Zohah * 16 + 1);
+        Assert(InterruptTree(f, true) == null, "cancel the new search after Nunu resolves");
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 2, "fallback uses Rain after protecting Nunu with Called");
+        f.Move(rain, L.SpellZone);
+        f.Chain(rain);
+        Assert(f.ai.OnSelectCard(new[] { maxx, ash }, 1, 1, HintMsg.Discard, false).Single() == ash
+            && !f.ai.HaveSelectedCards(), "pay the disabled Ash and keep live Maxx C after Nunu");
+    }
+
     private static void TwoRemnants()
     {
         var f = new OgdoadicChecks();
@@ -1648,9 +1785,8 @@ internal class OgdoadicChecks
         return f;
     }
 
-    private static void ExpiredTree(bool cancelled)
+    private static object InterruptTree(OgdoadicChecks f, bool cancelled)
     {
-        var f = LoneNauya();
         var model = typeof(OgdoadicExecutor);
         var cap = (int)model.GetField("BudgetMs", Flags).GetRawConstantValue();
         var state = model.GetMethod("Capture", Flags).Invoke(f.ai.Executor, new object[] { f.duel.MainPhase });
@@ -1659,12 +1795,19 @@ internal class OgdoadicChecks
         if (!cancelled)
             Thread.Sleep(cap + 1);
         object outcome = search.Invoke(null, new object[] { state, expired, new CancellationToken(cancelled) });
-        Assert(!f.ai.HaveSelectedCards() && f.Bot.Hand.Single().Id == Nauya,
-            "search cutoffs leave live state untouched");
         // Feed the real cutoff result back to its original menu. A second search here
         // would hide a no-action decision accepted just inside the scheduling reserve.
         model.GetField("_menu", Flags).SetValue(f.ai.Executor, f.duel.MainPhase);
         model.GetField("_decision", Flags).SetValue(f.ai.Executor, outcome);
+        return outcome;
+    }
+
+    private static void ExpiredTree(bool cancelled)
+    {
+        var f = LoneNauya();
+        object outcome = InterruptTree(f, cancelled);
+        Assert(!f.ai.HaveSelectedCards() && f.Bot.Hand.Single().Id == Nauya,
+            "search cutoffs leave live state untouched");
         var action = f.ai.OnSelectIdleCmd(f.duel.MainPhase);
         Assert(action.Action == A.Summon && action.Index == 7, cancelled
             ? "a cancelled tree cannot veto the offered Nauya summon"
@@ -2907,6 +3050,13 @@ internal class OgdoadicChecks
             RainAgainstAsh(false);
             RainAgainstAsh(true);
             KeepCalledBy();
+            RainAfterCalled(true, false);
+            RainAfterCalled(true, true);
+            RainAfterCalled(false, false);
+            RainAfterCalled(false, true);
+            RainAfterCalled(true, false, expired: true);
+            RainAfterCalled(true, true, cheaper: true);
+            RainAfterNunu();
             NegatedReveal();
             TwoRemnants();
             NunuRestriction();
