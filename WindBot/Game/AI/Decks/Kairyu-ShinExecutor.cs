@@ -1541,9 +1541,17 @@ namespace WindBot.Game.AI.Decks
             // temporary body on a real battle prompt, before its end-of-battle destruction.
             if (SaveRevival() || SaveDefender())
                 return true;
-            return Respond() && (Bot.GetFaceupMonsters().Any(c => c.HasAttribute(CardAttribute.Water)
-                && DefaultOnBecomeTarget(c)) || Bot.GetSpells().Any(c => c.IsFaceup()
-                    && DefaultOnBecomeTarget(c) && !CycloneTargets(c)));
+            if (!Respond())
+                return false;
+            var water = Bot.GetFaceupMonsters().Where(c => c.HasAttribute(CardAttribute.Water)).ToList();
+            if (water.Any(DefaultOnBecomeTarget))
+                return true;
+            if (!Bot.GetSpells().Any(c => c.IsFaceup() && DefaultOnBecomeTarget(c) && !CycloneTargets(c)))
+                return false;
+            // Protecting backrow must not force the same lethal replay that
+            // stopped us from saving the defender above.
+            return Duel.Player != 1 || !Bot.UnderAttack || Enemy.BattlingMonster == null
+                || water.Count != 1 || water[0] != Bot.BattlingMonster || SafeReplay(Enemy.BattlingMonster, water[0]);
         }
 
         private bool CycloneTargets(ClientCard card)
@@ -1583,6 +1591,11 @@ namespace WindBot.Game.AI.Decks
             // against a weaker defense target. Count later attacks only once.
             if (DamageOnDestruction(attacker, defender, PiercingMultiplier(attacker)) >= Bot.LifePoints)
                 return true;
+            return SafeReplay(attacker, defender);
+        }
+
+        private bool SafeReplay(ClientCard attacker, ClientCard defender)
+        {
             var blockers = Bot.GetMonsters().Where(c => c != defender).ToList();
             var replay = new[] { attacker }.Concat(VisibleAttacks(true));
             return BattleDamageEstimate(replay, blockers) < Bot.LifePoints;

@@ -1439,7 +1439,7 @@ internal sealed class KairyuShinChecks
         enemy.SpellZone[slot] = threat;
         Chain(threat);
         if (id == Cyclone) enemy.LifePoints -= 1000;
-        else enemy.Graveyard.Add(Card(Ash, CardLocation.Grave, 1));
+        if (id == 4178474) enemy.Graveyard.Add(Card(Ash, CardLocation.Grave, 1));
         _duel.CurrentChainInfo.Last().Targets.Add(target);
         _duel.ChainTargets.Add(target);
     }
@@ -2046,7 +2046,7 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.Remove, kraken, warrior) == warrior, "save Ocean after Wyvern's only attack");
     }
 
-    private void WarriorReplay(int threat, int life, bool save, bool disabled = false)
+    private void WarriorReplay(int threat, int life, bool save, bool disabled = false, bool typhoon = false)
     {
         _duel.Player = 1;
         _duel.Turn = 4;
@@ -2065,9 +2065,12 @@ internal sealed class KairyuShinChecks
         Bot.BattlingMonster = warrior;
         Bot.UnderAttack = true;
         _ai.OnAttack();
-        int choice = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, 4096);
+        if (typhoon) ThreatenBackrow(5318639, trap, 0);
+        int choice = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, typhoon ? 0 : 4096);
         string label = " against " + attacker.Name + " at " + life + " LP, disabled " + disabled;
-        Check(choice == (save ? 0 : -1) && !_ai.HaveSelectedCards(), "compare the Warrior hit with a replay" + label);
+        string action = !typhoon ? "compare the Warrior hit with a replay" : save
+            ? "protect Stealth from Typhoon when the replay is safe" : "decline a lethal replay to protect Stealth from Typhoon";
+        Check(choice == (save ? 0 : -1) && !_ai.HaveSelectedCards(), action + label);
         if (!save) return;
         Chain(trap, Stealth * 16 + 1);
         Check(Pick(HintMsg.Remove, warrior) == warrior, "banish the threatened Warrior" + label);
@@ -2536,6 +2539,13 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().WarriorReplay(74157028, 5600, false);
         new KairyuShinChecks().WarriorReplay(74157028, 5601, true);
         new KairyuShinChecks().WarriorReplay(74157028, 5600, true, disabled: true);
+        // Typhoon targets Stealth in the attack window. Warrior is the only WATER cost.
+        new KairyuShinChecks().WarriorReplay(74157028, 5600, false, typhoon: true);
+        new KairyuShinChecks().WarriorReplay(74157028, 5601, true, typhoon: true);
+        new KairyuShinChecks().WarriorReplay(55410871, 6300, false, typhoon: true);
+        // Even a weaker attacker can replay directly if Warrior leaves.
+        new KairyuShinChecks().WarriorReplay(69247929, 2000, false, typhoon: true);
+        new KairyuShinChecks().WarriorReplay(69247929, 2001, true, typhoon: true);
         new KairyuShinChecks().TwinDeclaration(true, false, battleHint: true);
         foreach (bool replay in new[] { true, false })
         {
