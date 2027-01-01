@@ -46,6 +46,7 @@ namespace WindBot.Game.AI.Decks
             public const int DarkArk = 12744567; // Number C101: Silent Honor DARK
             public const int StealthKragen = 67557908; // Number 4: Stealth Kragen
             public const int KragenSpawn = 94942656; // Stealth Kragen Spawn
+            public const int NightmareShark = 31320433; // Number 47: Nightmare Shark
 
             // Other card references
             public const int Umi = 22702055; // Umi
@@ -61,6 +62,8 @@ namespace WindBot.Game.AI.Decks
             public const int AncientGearGolem = 83104731; // Ancient Gear Golem
             public const int TwinSwordMarauder = 40225398; // Twin-Sword Marauder
             public const int OjamaToken = 29843092; // Ojama Token
+            public const int Waboku = 12607053; // Waboku
+            public const int ThreateningRoar = 36361633; // Threatening Roar
         }
 
         private ClientCard _temporaryMonster;
@@ -105,6 +108,8 @@ namespace WindBot.Game.AI.Decks
             // First Penguin can search after a Normal Summon. Only its own Special Summon makes it a Tuner.
             AddExecutor(ExecutorType.Summon, CardId.Penguin, () => TryPlan(() => Bot.GetMonsterCount() == 0));
 
+            AddExecutor(ExecutorType.SpSummon, CardId.NightmareShark, SummonNightmareShark);
+            AddExecutor(ExecutorType.Activate, CardId.NightmareShark, UseNightmareShark);
             // The 101s and Brionac are primarily reveals. Spend spare bodies only for removal.
             AddExecutor(ExecutorType.SpSummon, CardId.Ark, SummonNumber);
             AddExecutor(ExecutorType.Activate, CardId.Ark, () => Ready() && (AI.SelectingEffectYn || Enemy.GetMonsterCount() > 0));
@@ -289,6 +294,8 @@ namespace WindBot.Game.AI.Decks
         private Use _used;
         private bool _validated, _compatible;
         private bool _directAttack, _stealthUsed;
+        private ClientCard _sharkAttacker;
+        private bool _sharkTargetLost, _battlePrevented;
         private readonly HashSet<int> _spentNegates = new HashSet<int>();
         private readonly Dictionary<ClientCard, int> _declaredAttacks = new Dictionary<ClientCard, int>();
         private ClientCard _observedAttacker;
@@ -320,7 +327,7 @@ namespace WindBot.Game.AI.Decks
                 Logger.WriteErrorLine("[Kairyu-Shin] Model card definitions differ from the loaded database.");
             if (!MainCounts.All(entry => Bot.GetCardCountInDeck(entry.Key)
                 + known.Count(c => c.Id == entry.Key) == entry.Value)
-                || Bot.ExtraDeck.Count != 6 || !Bot.HasInExtra(CardId.Brionac)
+                || Bot.ExtraDeck.Count != 7 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.NightmareShark)
                 || !Bot.HasInExtra(CardId.Ark) || !Bot.HasInExtra(CardId.DarkArk)
                 || !Bot.HasInExtra(CardId.StealthKragen) || Bot.ExtraDeck.Count(c => c.IsCode(CardId.KragenSpawn)) != 2)
                 Logger.DebugWriteLine("[Kairyu-Shin] Tracked list differs from AI_Kairyu-Shin. Only observed resources will be used.");
@@ -1092,6 +1099,8 @@ namespace WindBot.Game.AI.Decks
                 return;
             if (link.ActivatePlayer != 0)
             {
+                if (!Duel.IsCurrentSolvingChainNegated() && link.IsActivateCode(CardId.Waboku, CardId.ThreateningRoar))
+                    _battlePrevented = true;
                 // Chixiao's search and negate share the same usage limit.
                 if (link.IsActivateCode((int)Floodgate.SwordsoulGrandmaster_Chixiao)
                     || (link.IsActivateCode((int)Floodgate.AdamancipatorRisenDragite, (int)Floodgate.BaronnedeFleur)
@@ -1115,6 +1124,9 @@ namespace WindBot.Game.AI.Decks
                     _reefTurns = Duel.Player == 0 ? 3 : 2;
                 if (link.IsActivateCode(CardId.Whale) && link.ActivateDescription == Util.GetStringId(CardId.Whale, 0))
                     _directAttack = true;
+                if (SharkAttackEffect(link) && !_sharkTargetLost)
+                    _sharkAttacker = link.Targets.FirstOrDefault(c => c.Controller == 0
+                        && c.Location == CardLocation.MonsterZone && c.IsFaceup());
             }
             if (_pending != null && _link == Duel.SolvingChainIndex && link.IsActivateCode(_pending.First.Source))
             {
@@ -1131,6 +1143,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            _sharkTargetLost = false;
             ResetAction();
         }
 
@@ -1736,6 +1749,83 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool NeedSharkAttack()
+        {
+            if (Card.Controller != 0 || Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase
+                || Duel.CurrentChain.Count != 0 || _battlePrevented || _directAttack || _sharkAttacker != null
+                || Enemy.GetMonsterCount() == 0 || Enemy.LifePoints <= 0 || !Ready()
+                || DefaultCheckWhetherNumber41IsActive() || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, (int)Floodgate.SwordsofRevealingLight,
+                    (int)Floodgate.MessengerofPeace }, true, true))
+                return false;
+            var defenders = Enemy.GetFaceupMonsters();
+            if (defenders.Any(c => !c.IsDisabled() && (c.IsCode((int)Floodgate.MajestysFiend)
+                || (Disruption(c) >= 3 && !_spentNegates.Contains(c.Id)))))
+                return false;
+            // Shark restricts the rest of the team when choosing its target.
+            // Compare ordinary attacks only if every blocker is face-up.
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
+            if (attackers.Where(c => c.CanDirectAttack).Sum(c => c.Attack) >= Enemy.LifePoints)
+                return false;
+            return defenders.Count != Enemy.GetMonsterCount() || defenders.Any(c => c.IsMonsterInvincible() || c.IsMonsterDangerous())
+                || BattleDamageEstimate(attackers, defenders) < Enemy.LifePoints;
+        }
+
+        private static bool SharkAttacker(ClientCard card)
+        {
+            return card.Controller == 0 && card.Location == CardLocation.MonsterZone && card.IsFaceup()
+                && card.HasAttribute(CardAttribute.Water) && card.IsAttack() && !card.Attacked && card.Attack > 0;
+        }
+
+        private bool SummonNightmareShark()
+        {
+            if (Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed() || !NeedSharkAttack())
+                return false;
+            int power = Card.Data.Attack + 200 * Bot.GetSpells().Concat(Enemy.GetSpells())
+                .Count(c => c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.Ocean));
+            var faceup = Bot.GetFaceupMonsters();
+            var spare = faceup.Where(c => !c.IsCode(CardId.Kairyu) && (Spare(c) || c.IsCode(CardId.Jellyfish))).ToList();
+            // A live Jellyfish is the last choice, and only for a decisive hit.
+            var pair = Util.GetXyzMaterials(spare, 3, 2)
+                .Where(p => power >= Enemy.LifePoints || faceup.Any(c => !p.Contains(c) && SharkAttacker(c)
+                    && c.Attack >= Enemy.LifePoints))
+                .OrderBy(p => p.Count(c => !Spare(c))).ThenBy(p => p.Sum(c => c.Attack)).FirstOrDefault();
+            if (pair == null)
+                return false;
+            AI.SelectMaterials(pair);
+            return true;
+        }
+
+        private bool UseNightmareShark()
+        {
+            // Offset zero would consume an extra Level 3 on summon.
+            return ActivateDescription == Util.GetStringId(CardId.NightmareShark, 1)
+                && Card.Location == CardLocation.MonsterZone && Card.IsFaceup() && Card.OverlayCount > 0
+                && NeedSharkAttack() && Bot.GetFaceupMonsters().Any(c => SharkAttacker(c) && c.Attack >= Enemy.LifePoints);
+        }
+
+        private bool SharkAttackEffect(ChainInfo link)
+        {
+            return link != null && link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
+                && link.IsActivateCode(CardId.NightmareShark)
+                && link.ActivateDescription == Util.GetStringId(CardId.NightmareShark, 1);
+        }
+
+        private IList<ClientCard> SelectNightmareShark(IList<ClientCard> own, int hint)
+        {
+            ChainInfo link = RouteLink();
+            if (!SharkAttackEffect(link) || Duel.GetCurrentChainCard() != link.RelatedCard)
+                return null;
+            ClientCard choice = null;
+            if (hint == HintMsg.RemoveXyz)
+                choice = own.Where(c => c.Location == CardLocation.Overlay && c.OwnTargets.Contains(link.RelatedCard))
+                    .OrderByDescending(c => SonarTargets.Contains(c.Id)).FirstOrDefault();
+            if (hint == HintMsg.Faceup)
+                choice = own.Where(SharkAttacker).OrderByDescending(c => c.Attack)
+                    .ThenByDescending(c => c == link.RelatedCard).FirstOrDefault();
+            return choice != null ? new[] { choice } : null;
+        }
+
         private bool SummonNumber()
         {
             if (!ExtraAllowed())
@@ -1973,6 +2063,8 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.StealthKragen || source == CardId.KragenSpawn)
                 return SelectKragen(cards, min, max, hint);
             var own = cards.Where(c => c != null && c.Controller == 0).Distinct().ToList();
+            if (source == CardId.NightmareShark && min <= 1)
+                return SelectNightmareShark(own, hint);
             if (source == CardId.InfiniteImpermanence && hint == HintMsg.Disable && min <= 1 && Duel.SolvingChainIndex == 0)
             {
                 var target = cards.Where(c => c != null && c.Controller == 1 && c.IsFaceup() && c.Location == CardLocation.MonsterZone)
@@ -2094,6 +2186,21 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectOption(options);
         }
 
+        private void LoseSharkTarget(ClientCard card)
+        {
+            if (card == _sharkAttacker)
+                _sharkAttacker = null;
+            if (Duel.CurrentChainInfo.Any(link => SharkAttackEffect(link) && link.Targets.Contains(card)))
+                _sharkTargetLost = true;
+        }
+
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            base.OnPosChange(card, previousPosition, currentPosition);
+            if ((currentPosition & (int)CardPosition.FaceDown) != 0)
+                LoseSharkTarget(card);
+        }
+
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
             int currentControler, int currentLocation)
         {
@@ -2103,6 +2210,7 @@ namespace WindBot.Game.AI.Decks
                 && currentLocation != (int)CardLocation.MonsterZone)
             {
                 _declaredAttacks.Remove(card);
+                LoseSharkTarget(card);
                 // Battle clears UnderAttack before the defender leaves. The same
                 // attacker can declare again without an intervening prompt. A
                 // chain removing the target before damage only allows a replay.
@@ -2133,6 +2241,8 @@ namespace WindBot.Game.AI.Decks
             _expected = null;
             _temporaryMonster = null;
             _directAttack = false;
+            _sharkAttacker = null;
+            _sharkTargetLost = _battlePrevented = false;
             _stealthUsed = false;
             _spentNegates.Clear();
             ResetAttacks();
@@ -2153,6 +2263,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool Reposition()
         {
+            if (Card == _sharkAttacker && Duel.Phase == DuelPhase.Main1)
+                return Card.IsDefense();
             if (Card.IsFaceup() && (StealthBattle(Card) || (Active(CardId.Whale) && HasUmi() && Duel.Phase == DuelPhase.Main1)))
                 return Card.IsDefense() && Card.Attack > 0;
             return DefaultMonsterRepos();
@@ -2200,6 +2312,9 @@ namespace WindBot.Game.AI.Decks
         public override bool OnSelectBattleReplay()
         {
             var attacker = Bot.BattlingMonster;
+            // GameAI clears CanDirectAttack for a replay with defenders.
+            if (attacker != null && attacker == _sharkAttacker && attacker.IsAttack() && attacker.Attack > 0)
+                return true;
             return (_directAttack && attacker != null && attacker.HasAttribute(CardAttribute.Water)
                 && attacker.Attack > 0) || base.OnSelectBattleReplay();
         }
@@ -2233,6 +2348,8 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
+            if (cardId == CardId.NightmareShark && positions.Contains(CardPosition.FaceUpAttack))
+                return CardPosition.FaceUpAttack;
             if (positions.Contains(CardPosition.FaceUpDefence) && (cardId == CardId.Penguin ||
                 ((cardId == CardId.Jellyfish || cardId == CardId.Raiho || cardId == CardId.Kraken) && (Duel.Player == 1 || Duel.Turn == 1))))
                 return CardPosition.FaceUpDefence;

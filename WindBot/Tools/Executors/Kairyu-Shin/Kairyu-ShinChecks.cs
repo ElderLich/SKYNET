@@ -19,7 +19,7 @@ internal sealed class KairyuShinChecks
     private const int Dragon = 23931679, Jelly = 95824983, Giga = 43793530, Whale = 96546575;
     private const int Penguin = 12975671, Sonar = 22819092, Tachyon = 7477101, Kraken = 69436288;
     private const int Ark = 48739166, DarkArk = 12744567, Brionac = 50321796;
-    private const int Kragen = 67557908, Spawn = 94942656;
+    private const int Kragen = 67557908, Spawn = 94942656, Shark = 31320433;
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
@@ -1292,6 +1292,143 @@ internal sealed class KairyuShinChecks
             "attach one offered WATER from the graveyard to the revived Kragen");
     }
 
+    private MainPhase SharkMenu(int life)
+    {
+        _duel.Turn = 2;
+        Bot.LifePoints = 2200;
+        _duel.Fields[1].LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        return menu;
+    }
+
+    private void SharkOpening(int life, bool summon, bool reverse = false, bool swords = false)
+    {
+        var menu = SharkMenu(life);
+        Opponent(69247929, 0);
+        if (swords) _duel.Fields[1].SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1);
+        // Jellyfish has paid a second Ocean from the Deck to summon Warrior.
+        Place(Ocean, CardLocation.Grave);
+        var jelly = Place(Jelly, CardLocation.MonsterZone);
+        var warrior = Place(43797906, CardLocation.MonsterZone, 1);
+        warrior.IsSpecialSummoned = true;
+        for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+        var bodies = new[] { jelly, warrior };
+        foreach (var body in bodies)
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(body, 3);
+            typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + 200);
+        }
+        var shark = Bot.ExtraDeck.Single(c => c.Id == Shark);
+        shark.ActionIndex[1] = 3;
+        menu.SpecialSummonableCards.Add(shark);
+        var action = _ai.OnSelectIdleCmd(menu);
+        string label = " at " + life + " LP, reversed " + reverse + ", Swords " + swords;
+        if (!summon)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "preserve Jellyfish when Nightmare Shark adds no lethal attack" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 3,
+            "summon Nightmare Shark for direct lethal through Warwolf" + label);
+        if (reverse) Array.Reverse(bodies);
+        var pair = _ai.OnSelectCard(bodies, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(jelly) && pair.Contains(warrior),
+            "overlay both offered Level 3 WATER monsters under Ocean" + label);
+    }
+
+    private enum SharkResult { NextTurn, Flip, Leave, Negated }
+
+    private void SharkDirect(SharkResult result, bool ally)
+    {
+        var menu = SharkMenu(ally ? 2650 : 2200);
+        Opponent(89631139, 0);
+        var shark = FieldExtra(Shark);
+        typeof(ClientCard).GetProperty("Attack").SetValue(shark, 2200);
+        var target = ally ? Place(Giga, CardLocation.MonsterZone, 1) : shark;
+        var whale = Place(Whale, CardLocation.MonsterZone, 2);
+        whale.Position = (int)CardPosition.FaceUpDefence;
+        foreach (var monster in Bot.GetFaceupMonsters().Where(c => c != shark))
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(monster, monster.Data.Level - 1);
+            typeof(ClientCard).GetProperty("Attack").SetValue(monster, monster.Data.Attack + 200);
+        }
+        typeof(ClientCard).GetProperty("Level").SetValue(Place(43797906, CardLocation.Hand), 3);
+        // GameBehavior reconstructs each overlay candidate and records its host.
+        var jelly = new ClientCard(Jelly, CardLocation.Overlay, -1) { Controller = 0 };
+        var warrior = new ClientCard(43797906, CardLocation.Overlay, -1) { Controller = 0 };
+        var costs = ally ? new[] { warrior, jelly } : new[] { jelly, warrior };
+        foreach (var cost in costs)
+        {
+            shark.RawOverlays.Add(cost.RawId);
+            cost.OwnTargets.Add(shark);
+        }
+        string label = " for " + target.Name + ", " + result;
+        Check(!_ai.OnSelectEffectYn(shark, ally ? -1 : Shark * 16) && !_ai.HaveSelectedCards(),
+            "decline optional attachment with two materials" + label);
+        Offer(menu, shark, 4, Shark * 16 + 1);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 4 && !_ai.HaveSelectedCards(),
+            "use Nightmare Shark's direct attack effect without queued targets" + label);
+        Chain(shark, Shark * 16 + 1);
+        Check(Pick(HintMsg.RemoveXyz, costs) == jelly, "detach Jellyfish from Nightmare Shark" + label);
+        shark.RawOverlays.Remove(jelly.RawId);
+        Move(jelly, CardLocation.Grave);
+        var targets = Bot.GetFaceupMonsters().ToList();
+        if (!ally) targets.Reverse();
+        Check(Pick(HintMsg.Faceup, targets.ToArray()) == target && !_ai.HaveSelectedCards(),
+            "choose the strongest attacking WATER over a stronger defense monster" + label);
+        _duel.CurrentChainInfo[0].Targets.Add(target);
+        if (result == SharkResult.Negated)
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+        else
+            End();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        if (result == SharkResult.Negated)
+        {
+            Bot.BattlingMonster = target;
+            Check(shark.OverlayCount == 1 && Bot.Graveyard.Contains(jelly) && !_ai.OnSelectBattleReplay(),
+                "Impermanence leaves the material spent and grants no direct replay" + label);
+            return;
+        }
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        target.CanDirectAttack = true;
+        target.ActionIndex[1] = 2;
+        battle.AttackableCards.Add(target);
+        var attack = _ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 2 && _ai.OnSelectBattleDirectAttack(),
+            "take the offered direct attack" + label);
+        Bot.BattlingMonster = target;
+        _ai.OnAttack();
+        Opponent(89631139, 1);
+        Check(_ai.OnSelectBattleReplay() && _ai.OnSelectBattleDirectAttack(),
+            "keep the resolved direct attack through a replay with two larger defenders" + label);
+        if (result == SharkResult.Leave)
+        {
+            Move(target, CardLocation.Removed);
+            Move(target, CardLocation.MonsterZone, 1);
+        }
+        else if (result == SharkResult.Flip)
+        {
+            target.Position = (int)CardPosition.FaceDownDefence;
+            _ai.OnPosChange(target, (int)CardPosition.FaceUpAttack, target.Position);
+            target.Position = (int)CardPosition.FaceUpAttack;
+            _ai.OnPosChange(target, (int)CardPosition.FaceDownDefence, target.Position);
+        }
+        else
+        {
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        Check(!_ai.OnSelectBattleReplay(), "retire Nightmare Shark's direct attack permission" + label);
+    }
+
     private void DefensiveChoices()
     {
         Place(Ocean, CardLocation.SpellZone, 5);
@@ -2554,8 +2691,17 @@ internal sealed class KairyuShinChecks
         }
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null)
             && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id)
-                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn }.OrderBy(id => id)),
+                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark }.OrderBy(id => id)),
             "deck entries in configured Standard database");
+        new KairyuShinChecks().SharkOpening(2200, true);
+        new KairyuShinChecks().SharkOpening(2200, true, reverse: true);
+        new KairyuShinChecks().SharkOpening(2201, false);
+        new KairyuShinChecks().SharkOpening(1700, false);
+        new KairyuShinChecks().SharkOpening(2200, false, swords: true);
+        new KairyuShinChecks().SharkDirect(SharkResult.NextTurn, false);
+        new KairyuShinChecks().SharkDirect(SharkResult.Flip, false);
+        new KairyuShinChecks().SharkDirect(SharkResult.Leave, true);
+        new KairyuShinChecks().SharkDirect(SharkResult.Negated, true);
         foreach (bool reverse in new[] { false, true })
         {
             new KairyuShinChecks().KragenOpening(reverse, false);
