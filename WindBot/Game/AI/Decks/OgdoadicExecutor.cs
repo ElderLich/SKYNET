@@ -2628,12 +2628,15 @@ namespace WindBot.Game.AI.Decks
             ClientCard rescue = Respond() ? PurificationRescue() : null;
             if (rescue != null && Bot.Graveyard.Contains(rescue) && rescue.IsCanRevive())
             {
-                // Move the target before the banish resolves. The tribute
-                // follows revival and can use the body that found Daybreak.
-                bool tribute = rescue.IsCode(Aron) ? Field(Nauya) && Used(Nauya, CardLocation.MonsterZone)
-                    : Bot.GetFaceupMonsters().Any(CanReleaseHabakiri);
-                return (_used & Use.Trap) == 0 && (spare || tribute)
-                    && Capture(null).CanSpecial(rescue.Id, CardLocation.Grave);
+                Position p = Capture(null);
+                if ((_used & Use.Trap) != 0 || !p.CanSpecial(rescue.Id, CardLocation.Grave))
+                    return false;
+                if (spare || rescue.IsCode(Aron) && Field(Nauya) && Used(Nauya, CardLocation.MonsterZone))
+                    return true;
+                // Reviving LIGHT Aron must leave the DARK Ritual free to return after its search.
+                if (rescue.IsCode(Aron) && (p.Rules.Winda || p.Rules.LightOnly || LimitSummons()))
+                    return false;
+                return Bot.GetFaceupMonsters().Any(CanReleaseHabakiri);
             }
             return spare && (UsefulRitualInGrave() || Grave(CardId.Aron) && Duel.Player == 1);
         }
@@ -2919,19 +2922,29 @@ namespace WindBot.Game.AI.Decks
             // Only Zohah's other effect searches and sends during resolution.
             else if (source == Zohah && Duel.GetCurrentSolvingChainInfo()?.ActivateDescription == Util.GetStringId(Zohah, 1))
                 return null;
-            if (min == 0 && cancelable && (hint == HintMsg.Release || hint == HintMsg.LinkMaterial))
-                return new List<ClientCard>();
-
-            // Purification selects its target at activation. A later banish
-            // cancels the revival and its release, including a planned one.
-            if (source == Purification && Duel.SolvingChainIndex > 0)
+            // The set trap releases as cost. The grave effect targets first
+            // and releases a different monster only after a successful revival.
+            if (source == Purification)
             {
-                ChainInfo resolving = Duel.GetCurrentSolvingChainInfo();
-                if (hint == HintMsg.SpSummon || Duel.IsCurrentSolvingChainNegated()
-                    || hint == HintMsg.Release && resolving != null && resolving.Targets.Count > 0
-                    && resolving.Targets[0].Location != CardLocation.MonsterZone)
+                bool solving = Duel.SolvingChainIndex > 0;
+                ChainInfo link = RouteLink();
+                bool grave = !solving && _offered == Purification ? _offeredLocation == CardLocation.Grave
+                    : link != null && (link.ActivateLocation == CardLocation.Grave
+                        || link.ActivateDescription == Util.GetStringId(Purification, 1));
+                if (grave)
+                {
+                    if (min != 1 || max != 1 || hint != (solving ? HintMsg.Release : HintMsg.SpSummon)
+                        || cards.Any(c => c.Controller != 0 || c.Location != (solving ? CardLocation.MonsterZone : CardLocation.Grave)))
+                        return null;
+                    if (solving && (Duel.GetCurrentSolvingChainInfo() == null || Duel.IsCurrentSolvingChainNegated()
+                        || link.Targets.Any(t => t.Location != CardLocation.MonsterZone || cards.Contains(t))))
+                        return null;
+                }
+                else if (solving || hint == HintMsg.SpSummon)
                     return null;
             }
+            if (min == 0 && cancelable && (hint == HintMsg.Release || hint == HintMsg.LinkMaterial))
+                return new List<ClientCard>();
 
             var selected = PlannedSelection(source, cards, min, max, hint);
             if (selected != null) return selected;
@@ -3139,13 +3152,16 @@ namespace WindBot.Game.AI.Decks
                         {
                             if (Duel.IsCurrentSolvingChainNegated() || rescue.Location != CardLocation.MonsterZone)
                                 return null;
-                            if (rescue.IsCode(Aron) && Used(Nauya, CardLocation.MonsterZone))
-                                return Prefer(cards, min, max, Nauya, Token, King, Saji, Aramasa, NightSword, Habakiri, Futsu);
-                            if (rescue.IsCode(Murakumo))
+                            if (rescue.IsCode(Aron))
                             {
-                                ClientCard partner = cards.FirstOrDefault(CanReleaseHabakiri);
-                                if (partner != null) return new[] { partner };
+                                ClientCard nauya = cards.FirstOrDefault(c => c.IsCode(Nauya));
+                                if (nauya != null && Used(Nauya, CardLocation.MonsterZone))
+                                    return new[] { nauya };
+                                var spare = Prefer(cards, min, max, Token, King, Saji, Aramasa, NightSword);
+                                if (spare != null) return spare;
                             }
+                            ClientCard partner = cards.FirstOrDefault(CanReleaseHabakiri);
+                            if (partner != null) return new[] { partner };
                         }
                     }
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Murakumo, CardId.Futsu, CardId.Aron, CardId.Keurse, CardId.Saji);

@@ -2778,6 +2778,137 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    private static void AronWithHabakiri(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        string label = ", " + branch + ", reversed " + reverse;
+        var trap = f.Add(Purification, L.Grave);
+        var aron = f.Add(Aron, L.Grave);
+        // Futsu already returned this turn. Only the live Habakiri can
+        // replace itself if Purification releases it after reviving Aron.
+        var futsu = f.Add(Futsu, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+        f.Chain(futsu, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Add(Prayers, L.Hand);
+        f.Move(futsu, L.MonsterZone);
+        f.Solve(1);
+        var haba = f.Add(Habakiri, branch == "spent" ? L.Grave : L.MonsterZone);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(haba, 1);
+        if (branch == "spent")
+        {
+            f.Chain(haba, 2);
+            f.duel.SolvingChainIndex = 1;
+            f.Add(Ritual, L.Hand);
+            f.Move(haba, L.MonsterZone, 1);
+            f.Solve(1);
+        }
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        var king = f.Bot.ExtraDeck.First(c => c.IsCode(King));
+        f.Move(king, L.MonsterZone, 3);
+        foreach (var monster in new[] { boss, king })
+            typeof(ClientCard).GetProperty("ProcCompleted").SetValue(monster, 1);
+        ClientCard nauya = null;
+        if (branch == "Nauya" || branch == "gone")
+        {
+            nauya = f.Add(Nauya, L.MonsterZone);
+            f.Chain(nauya, 1);
+            f.duel.SolvingChainIndex = 1;
+            f.Add(Daybreak, L.Hand);
+            f.Solve(1);
+            if (branch == "gone") f.Move(nauya, L.Grave);
+        }
+        Assert(f.Accept(aron), "activate the offered grave Aron with two available tributes" + label);
+        f.Chain(aron);
+        var bodies = f.Bot.GetFaceupMonsters().ToList();
+        if (reverse) bodies.Reverse();
+        Assert(f.Pick(HintMsg.Release, bodies.ToArray()) == Murakumo
+            && f.Pick(HintMsg.Release, bodies.Where(c => c != boss).ToArray()) == King,
+            "Aron takes Murakumo and King before the opponent responds" + label);
+        f.Move(boss, L.Grave);
+        f.Move(king, L.Grave);
+        f.BanishThreat(aron, false);
+        int reply = f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false });
+        if (branch == "spent")
+        {
+            Assert(reply == -1 && trap.Location == L.Grave && !f.ai.HaveSelectedCards(),
+                "decline the legal trap when both remaining ritual returns are spent" + label);
+            return;
+        }
+        Assert(reply == 0, "rescue Aron using a live Habakiri after paying Murakumo and King" + label);
+        if (!reverse)
+        {
+            f.Chain(trap, 1);
+            f.Move(trap, L.Removed);
+        }
+        var targets = f.Bot.Graveyard.Where(c => c.IsMonster()).ToList();
+        if (reverse) targets.Reverse();
+        Assert(f.ai.Executor.OnSelectCard(new[] { boss, king }, 1, 1, HintMsg.SpSummon, false) == null
+            && f.ai.Executor.OnSelectCard(new[] { futsu, haba }, 1, 1, HintMsg.Release, false) == null,
+            "no replacement target or advance release for the rescue" + label);
+        Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == aron,
+            "target the threatened Aron over the properly summoned Murakumo" + label);
+        if (reverse)
+        {
+            f.Chain(trap, 1);
+            f.Move(trap, L.Removed);
+        }
+        f.duel.CurrentChainInfo.Last().Targets.Add(aron);
+        if (branch == "Crow")
+        {
+            f.BanishThreat(aron, true);
+            f.duel.SolvingChainIndex = 4;
+            f.Move(aron, L.Removed);
+            f.Solve(4);
+        }
+        var releases = f.Bot.GetFaceupMonsters().ToList();
+        if (reverse) releases.Reverse();
+        f.duel.SolvingChainIndex = 3;
+        bool stopped = branch == "Crow" || branch == "negated";
+        if (branch == "negated") f.duel.NegatedChainIndexList.Add(3);
+        if (stopped)
+        {
+            Assert(f.ai.Executor.OnSelectCard(releases, 1, 1, HintMsg.Release, false) == null
+                && !f.ai.HaveSelectedCards(), "failed revival requires no release" + label);
+        }
+        else
+        {
+            f.Move(aron, L.MonsterZone, 2);
+            Assert(f.ai.Executor.OnSelectCard(releases, 1, 1, HintMsg.ToGrave, false) == null,
+                "a resolving grave trap owns only the release" + label);
+            var paid = f.ai.OnSelectCard(releases, 1, 1, HintMsg.Release, false).Single();
+            Assert(paid == (branch == "Nauya" ? nauya : haba),
+                "release an offered spent Nauya or the live Habakiri before spent Futsu" + label);
+            f.Move(paid, L.Grave);
+        }
+        f.Solve(3);
+        if (branch == "negated")
+        {
+            f.duel.SolvingChainIndex = 2;
+            f.Move(aron, L.Removed);
+        }
+        f.Solve(2);
+        f.Solve(1, branch == "negated");
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        Assert(aron.Location == (stopped ? L.Removed : L.MonsterZone) && trap.Location == L.Removed
+            && futsu.Location == L.MonsterZone && boss.Location == L.Grave && king.Location == L.Grave
+            && !f.ai.HaveSelectedCards() && f.ai.Executor.OnSelectCard(releases, 1, 1, HintMsg.Release, false) == null,
+            "retire the rescue and keep Aron's paid tributes" + label);
+        if (stopped || branch == "Nauya") return;
+        Assert(f.Accept(haba, 2), "take the released Habakiri trigger on its own chain" + label);
+        f.Chain(haba, 2);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Aramasa, Prayers, Ritual) == Ritual && f.ai.OnSelectYesNo(Habakiri * 16 + 3),
+            "Habakiri searches Ritual and accepts the offered return" + label);
+        f.Add(Ritual, L.Hand);
+        f.Move(haba, L.MonsterZone, 1);
+        f.Solve(1);
+    }
+
     private static void BaoOrder(int[] order, bool reverse, bool direct = false, bool cheaper = false, bool full = false)
     {
         var f = new OgdoadicChecks();
@@ -3241,6 +3372,13 @@ internal class OgdoadicChecks
             AronRecovery(false, true, true);
             AronRecovery(true, true, false);
             AronRecovery(true, false, true);
+            AronWithHabakiri("live", false);
+            AronWithHabakiri("live", true);
+            AronWithHabakiri("spent", false);
+            AronWithHabakiri("Nauya", true);
+            AronWithHabakiri("gone", false);
+            AronWithHabakiri("Crow", true);
+            AronWithHabakiri("negated", false);
             BaoOrder(new[] { Aramasa, Nauya, Lily }, true);
             BaoOrder(new[] { Lily, Nauya, Aramasa }, false);
             BaoOrder(new[] { Nauya, Lily, Aramasa }, true);
