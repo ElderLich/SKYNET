@@ -1664,6 +1664,171 @@ internal static class CyberDragonFusionChecks
             "Leave unrelated targets alone after the Luminous chain ends");
     }
 
+    private enum LockedCore
+    {
+        Protected, Reversed, Unlocked, NoRampage, Necrovalley, Heavens, Veiler, Ash, Bystial
+    }
+
+    private static void MoveFusionCard(ClientCard card, CardLocation destination, int slot = -1)
+    {
+        CardLocation source = card.Location;
+        if (source != CardLocation.Deck) duel.RemoveCard(source, card, 0, card.Sequence);
+        duel.AddCard(destination, card, 0, slot, (int)CardPosition.FaceUpAttack, card.RawId);
+        UpdateStats(card);
+        ai.OnMove(card, 0, (int)source, 0, (int)destination);
+    }
+
+    private static void RampageBeforeCore(LockedCore test)
+    {
+        // Duster has cleared Dragon Buster, but Dragonlord protected Colossus before Luminous arrived.
+        Start(2, Id.Luminous, Id.Core, Id.HarpiesFeatherDuster, Id.CalledByTheGrave, Id.Cyberload, Id.Night);
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        duel.AddCard(CardLocation.Grave, 76218313, 1, -1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 5206415, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 83152482, 1, 6, (int)CardPosition.FaceUpAttack);
+        // The LIGHT Dawn keeps the ignition legal, but Heavens excludes DARK Rampage.
+        if (test == LockedCore.Heavens)
+            duel.AddCard(CardLocation.MonsterZone, 46145256, 1, 4, (int)CardPosition.FaceUpAttack);
+        ClientField enemy = duel.Fields[1];
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone);
+        ClientCard core = bot.Hand.Single(c => c.Id == Id.Core);
+        BeginLink(luminous, Id.Luminous * 16);
+        bool unlocked = test == LockedCore.Unlocked;
+        var targets = enemy.GetMonsters().Where(c => unlocked || c != enemy.MonsterZone[2]).Reverse().ToArray();
+        var chosen = ai.OnSelectCard(targets, 1, 1, HintMsg.Disable, false).Single();
+        Check(chosen == enemy.MonsterZone[unlocked ? 2 : 1], "Disable only an offered monster before Core for " + test);
+        duel.SolvingChainIndex = 1;
+        Disable(chosen);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (test == LockedCore.NoRampage)
+            foreach (ClientCard copy in bot.ExtraDeck.Where(c => c.Id == Id.Rampage).ToArray())
+                MoveFusionCard(copy, CardLocation.Removed);
+        if (test == LockedCore.Necrovalley)
+            duel.AddCard(CardLocation.SpellZone, 47355498, 1, 5, (int)CardPosition.FaceUpAttack);
+
+        bool reverse = test == LockedCore.Reversed;
+        int fusion = Id.Luminous * 16 + 1;
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SummonableCards.Add(core);
+        if (!reverse && test != LockedCore.Necrovalley) OfferHandEffect(menu, Id.CalledByTheGrave);
+        menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+        menu.ActivableCards.Add(luminous);
+        menu.ActivableDescs.Add(fusion);
+        if (reverse) OfferHandEffect(menu, Id.CalledByTheGrave);
+        OfferHandEffect(menu, Id.Night);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (unlocked || test == LockedCore.NoRampage || test == LockedCore.Necrovalley || test == LockedCore.Heavens)
+        {
+            Check(move.Action == Action.Summon && menu.SummonableCards[move.Index] == core && !ai.HaveSelectedCards(),
+                "Keep Core's normal summon for " + test);
+            return;
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == luminous && !ai.HaveSelectedCards(),
+            "Fuse with hand Core before spending the normal summon for " + test);
+        BeginLink(luminous, fusion);
+        if (test == LockedCore.Veiler)
+        {
+            duel.AddCard(CardLocation.Grave, Id.EffectVeiler, 1, -1, (int)CardPosition.FaceUpAttack);
+            BeginLink(enemy.Graveyard.Last());
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            Check(bot.Hand.Contains(core) && !ai.HaveSelectedCards(), "A negated ignition consumes no Fusion material");
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            Check(OfferLuminous(luminous, core) == Action.Activate, "Retry the unused pair after the turn resets");
+            return;
+        }
+
+        duel.SolvingChainIndex = 1;
+        ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
+        ClientCard dawn = bot.ExtraDeck.Single(c => c.Id == Id.Dawn);
+        var fusions = reverse ? new[] { rampage, dawn } : new[] { dawn, rampage };
+        Check(ai.OnSelectCard(fusions, 1, 1, HintMsg.SpSummon, false).Single() == rampage
+            && ai.OnSelectCard(new[] { core }, 1, 1, HintMsg.FusionMaterial, false).Single() == core,
+            "Use the offered Rampage and hand Core with fixed Luminous");
+        MoveFusionCard(core, CardLocation.Grave);
+        MoveFusionCard(luminous, CardLocation.Grave);
+        MoveFusionCard(rampage, CardLocation.MonsterZone, 1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.ActivableCards.Add(rampage);
+        menu.ActivableDescs.Add(0);
+        menu.ActivableIndexes.Add(0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Rampage's ignition under Colossus");
+        ClientCard herz = Make(Id.Herz, CardLocation.Deck);
+        ClientCard nachster = Make(Id.Nachster, CardLocation.Deck);
+        var machines = new[] { Make(Id.Dragon, CardLocation.Deck), nachster, Make(66664204, CardLocation.Deck), herz };
+        if (reverse) Array.Reverse(machines);
+        if (test == LockedCore.Ash)
+        {
+            NegateWithAsh(rampage, 0);
+            Check(bot.Graveyard.Contains(core) && bot.Graveyard.Contains(luminous) && !ai.HaveSelectedCards()
+                && ai.Executor.OnSelectCard(machines, 1, 2, HintMsg.ToGrave, false) == null,
+                "Ash stops the mill without leaking its choices or returning spent materials");
+            return;
+        }
+        BeginLink(rampage);
+        duel.SolvingChainIndex = 1;
+        var sent = ai.OnSelectCard(machines, 1, 2, HintMsg.ToGrave, false);
+        Check(sent.Count == 2 && sent.Contains(herz) && sent.Contains(nachster), "Send Herz and Nachster under Colossus");
+        foreach (ClientCard card in sent) MoveFusionCard(card, CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ai.OnSelectEffectYn(herz, -1), "Use Herz with a graveyard recovery available");
+        BeginLink(herz, Id.Herz * 16 + 2);
+        bool removed = test == LockedCore.Bystial;
+        if (removed)
+        {
+            ClientCard druiswurm = Make(6637331, CardLocation.Hand);
+            druiswurm.Controller = 1;
+            BeginLink(druiswurm);
+            duel.CurrentChainInfo.Last().Targets.Add(nachster);
+            duel.SolvingChainIndex = 2;
+            MoveFusionCard(nachster, CardLocation.Removed);
+            duel.AddCard(CardLocation.MonsterZone, druiswurm, 1, 3, druiswurm.Position, druiswurm.RawId);
+            ai.OnMove(druiswurm, 1, (int)CardLocation.Hand, 1, (int)CardLocation.MonsterZone);
+            ai.OnChainSolved(2);
+        }
+        duel.SolvingChainIndex = 1;
+        var recover = removed ? new[] { core } : reverse ? new[] { nachster, core } : new[] { core, nachster };
+        ClientCard picked = ai.OnSelectCard(recover, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(picked == (removed ? core : nachster) && !ai.HaveSelectedCards(),
+            removed ? "Recover Core after Druiswurm banishes Nachster" : "Recover Nachster over Core while searches are blocked");
+        MoveFusionCard(picked, CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (removed) return;
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SummonableCards.Add(nachster);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Summon, "Use the reserved normal summon on Nachster");
+        MoveFusionCard(nachster, CardLocation.MonsterZone, 2);
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(nachster);
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        Check(ai.OnSelectEffectYn(nachster, Id.Nachster * 16 + 1)
+            && ai.OnSelectCard(new[] { luminous }, 1, 1, HintMsg.SpSummon, false).Single() == luminous
+            && !ai.HaveSelectedCards(), "Revive the spent 2100 ATK Luminous with Nachster");
+        BeginLink(nachster, Id.Nachster * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        MoveFusionCard(luminous, CardLocation.MonsterZone, 0);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferExtra(menu, Id.Nova);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && !ai.HaveSelectedCards(),
+            "Keep Rampage and the revived Luminous for combat before Nova");
+    }
+
     private static void BondRampageMaterials(bool attacker, int sets)
     {
         Start(2, Id.Bond, Id.Luminous, Id.Luminous, Id.Wurm, Id.Night, attacker ? Id.AshBlossomJoyousSpring : Id.Core);
@@ -2595,6 +2760,8 @@ internal static class CyberDragonFusionChecks
         BattleBeforeDawn(true);
         DawnTimingLimits();
         LuminousDisableLimits();
+        foreach (LockedCore test in Enum.GetValues(typeof(LockedCore)))
+            RampageBeforeCore(test);
         BondRampageMaterials(false, 0);
         BondRampageMaterials(true, 0);
         BondRampageMaterials(false, 3);

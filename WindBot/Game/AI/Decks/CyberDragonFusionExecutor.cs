@@ -308,6 +308,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Core, CoreBeforeDragon);
             AddExecutor(ExecutorType.SpSummon, CardId.Dragon, () => Planned(true));
             AddExecutor(ExecutorType.SpSummon, CardId.Luminous, () => Planned(true));
+            AddExecutor(ExecutorType.Activate, CardId.Luminous, FuseBeforeCore);
             AddExecutor(ExecutorType.Summon, CardId.Core, () => Planned(true));
             AddExecutor(ExecutorType.Activate, CardId.Core, Ready);
             AddExecutor(ExecutorType.Activate, CardId.Realm, () => Card.Location != CardLocation.Hand || Planned(!Field(CardId.Realm)));
@@ -1758,6 +1759,51 @@ namespace WindBot.Game.AI.Decks
                     || Hand(CardId.Nachster) || Hand(CardId.Luminous));
         }
 
+        private bool CanBypassColossus()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && !usedCore && !normalSpent && !usedNachsterRevival
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(_CardId.ThunderDragonColossus)
+                    && !DefaultCheckWhetherCardIsNegated(c))
+                && !Enemy.MonsterZone.Any(BlocksNovaRevival) && !Enemy.SpellZone.Any(BlocksNovaRevival)
+                && !Enemy.HasInSpellZone((int)Enums.Floodgate.SoulDrain, true, true)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Nachster);
+        }
+
+        private bool CoreForRampage()
+        {
+            // With Core as the only partner and its search still blocked, keep
+            // the normal summon for Nachster. Herz can retrieve it from the GY.
+            return !usedLuminousFusion && !usedHerz && CanBypassColossus()
+                && Bot.GetMonsterCount() == 1 && Monster(CardId.Luminous) && Hand(CardId.Core)
+                && Bot.Hand.Count(c => c.HasSetcode(0x1093)) == 1
+                // A legal Luminous ignition can still be limited to LIGHT Fusions.
+                && !Enemy.GetFaceupMonsters().Any(c => c.IsCode((int)Enums.Floodgate.BarrierStatueoftheHeavens,
+                    (int)Enums.Floodgate.ConsecratedLight) && !DefaultCheckWhetherCardIsNegated(c))
+                && !Enemy.HasInSpellZone((int)Enums.Floodgate.GozenMatch, true, true)
+                && Bot.HasInExtra(CardId.Rampage) && Bot.HasInDeck(CardId.Herz) && Bot.HasInDeck(CardId.Nachster)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Rampage)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Herz)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck);
+        }
+
+        private bool FuseBeforeCore()
+        {
+            return !AI.SelectingEffectYn && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
+                && Card.Controller == 0 && Card.Location == CardLocation.MonsterZone && Ready()
+                && ActivateDescription == Util.GetStringId(CardId.Luminous, 1)
+                && Duel.MainPhase != null && LiveBattle() && CoreForRampage()
+                && !Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.Bond)
+                && Duel.MainPhase.SummonableCards.Any(c => c.Id == CardId.Core && Bot.Hand.Contains(c));
+        }
+
+        private bool RecoverNachster()
+        {
+            return earlyRampage && usedLuminousFusion && Monster(CardId.Rampage)
+                && Grave(CardId.Core) && Grave(CardId.Luminous) && CanBypassColossus()
+                && CanSummonAndReviveWithNachster();
+        }
+
         private bool FuseBeforeNachster()
         {
             // Discarding Herz for an unsupported Nachster spends its retrieval
@@ -2073,6 +2119,14 @@ namespace WindBot.Game.AI.Decks
             {
                 ChainInfo link = Duel.GetCurrentSolvingChainInfo();
                 if (hint == HintMsg.AddToHand && min == 1 && max == 1 && link != null
+                    && link.ActivateDescription == Util.GetStringId(CardId.Herz, 2)
+                    && link.ActivateLocation == CardLocation.Grave && RecoverNachster())
+                {
+                    var nachster = cards.FirstOrDefault(c => c.Controller == 0 && c.Id == CardId.Nachster
+                        && c.Location == CardLocation.Grave);
+                    if (nachster != null) return new List<ClientCard> { nachster };
+                }
+                if (hint == HintMsg.AddToHand && min == 1 && max == 1 && link != null
                     && link.ActivateDescription == Util.GetStringId(CardId.Herz, 2) && ReserveDragonForNova())
                 {
                     var alternate = cards.Where(c => c.Controller == 0 && (c.Location == CardLocation.Deck
@@ -2123,6 +2177,15 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Rampage && hint == HintMsg.ToGrave)
             {
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                if (link != null && link.ActivateLocation == CardLocation.MonsterZone
+                    && min == 1 && max == 2 && !usedHerz && RecoverNachster())
+                {
+                    var deck = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Deck);
+                    var herz = deck.FirstOrDefault(c => c.Id == CardId.Herz);
+                    var nachster = deck.FirstOrDefault(c => c.Id == CardId.Nachster);
+                    if (herz != null && nachster != null) return new List<ClientCard> { herz, nachster };
+                }
                 if (Monster(CardId.Knuckle) && Grave(CardId.Jizukiru) && Grave(CardId.Luminous))
                     return Prefer(cards, min, max, CardId.Nachster);
                 // A Realm opener uses Herz to find Core and Cyberload. The second
@@ -2141,10 +2204,13 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.SpSummon)
                 {
-                    var fusion = Prefer(cards, min, max, source == CardId.Bond ? CardId.Rampage
-                        : source == CardId.Nova ? CardId.Eternity : RampageStarter() ? CardId.Rampage : CardId.Dawn,
-                        CardId.Rampage);
                     ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                    bool useCore = source == CardId.Luminous && min == 1 && max == 1 && link != null
+                        && link.ActivateLocation == CardLocation.MonsterZone
+                        && link.ActivateDescription == Util.GetStringId(CardId.Luminous, 1) && CoreForRampage();
+                    var fusion = Prefer(cards, min, max, source == CardId.Bond ? CardId.Rampage
+                        : source == CardId.Nova ? CardId.Eternity : useCore || RampageStarter() ? CardId.Rampage : CardId.Dawn,
+                        CardId.Rampage);
                     if (link != null && fusion != null && fusion.Count == 1 && fusion[0].Location == CardLocation.Extra
                         && (source == CardId.Luminous && link.ActivateLocation == CardLocation.MonsterZone
                             && link.ActivateDescription == Util.GetStringId(CardId.Luminous, 1)
