@@ -786,6 +786,13 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Golgonda && step.Offer.Location == CardLocation.Hand && root.Hand.Any(SpringCost.Contains)) return 26;
             if (id == CardId.Golgonda && step.Offer.Location == CardLocation.SpellZone)
                 return 20 - Array.IndexOf(SpringCost, step.Target);
+            // Replace a lost field before exposing Rockey's recovery. After
+            // Watch there must still be a discard besides the normal summon.
+            if (id == CardId.Watch && !root.SandUsed && !root.Normal && root.Field.Count == 0
+                && root.Grave.Contains(CardId.Golgonda) && !root.Hand.Contains(CardId.Golgonda)
+                && root.Hand.Contains(CardId.Rockey) && !root.Grave.Contains(CardId.SpringKitt)
+                && root.Hand.Count(SpringCost.Contains) >= 3 && root.Extra.Contains(CardId.Merrymaker)
+                && !root.OwnOnly && !root.BeastExtra && !root.Tax && !root.Fuwalos) return 18;
             if (id == CardId.Watch && root.Hand.Contains(CardId.Booty)) return 18;
             if (id == CardId.Kerass && (step.Target == CardId.Kitt || step.Target == CardId.Nervall)) return 22;
             if (id == CardId.Tenki) return step.Target == CardId.Ratpier && !root.Normal && !root.Hand.Contains(CardId.Ratpier) ? 140 : 6;

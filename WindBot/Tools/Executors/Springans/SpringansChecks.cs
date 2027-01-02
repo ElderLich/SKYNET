@@ -355,6 +355,97 @@ internal static class SpringansChecks
             "Normal Summon Watch's Rockey with Springans Kitt in the graveyard, " + scenario);
     }
 
+    private static void WatchBeforeRockey(string scenario)
+    {
+        bool reversed = scenario == "reversed";
+        var hand = new[] { Id.Golgonda, Id.Watch, Id.Fraktall, Id.Watch, Id.Rockey, Id.InfiniteImpermanence }.ToList();
+        if (scenario == "Kitt") hand.Add(Id.SpringKitt);
+        Start(scenario == "Kitt" ? 4 : 2, hand.ToArray());
+        if (scenario == "Kitt") LeaveHand(Id.SpringKitt, CardLocation.Grave);
+        LeaveHand(Id.Fraktall, CardLocation.Grave);
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.Grave);
+        ClientCard magia = Opponent(Id.Magia, 4);
+        Opponent(Id.Sifr, 1);
+        Opponent(Id.UltimateSpirit, 3);
+        ClientCard first = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        BeginLink(first);
+        BeginLink(magia, Id.Magia * 16 + 1);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        duel.RemoveCard(CardLocation.SpellZone, first, 0, 5);
+        duel.AddCard(CardLocation.Grave, first, 0, bot.Graveyard.Count, first.Position, first.Id);
+        ai.OnChainSolved(2);
+        FinishChain();
+        if (scenario == "Droll") ResolveSetup(new ClientCard(94145021, CardLocation.Grave, 0, 1) { Controller = 1 }, 0);
+        MainPhase menu = Menu();
+        Normal(menu, Id.Rockey);
+        ClientCard rockey = menu.SummonableCards.Single();
+        menu.MonsterSetableCards.Add(rockey);
+        var watches = bot.Hand.Where(c => c.Id == Id.Watch).ToArray();
+        if (reversed) Array.Reverse(watches);
+        foreach (ClientCard copy in watches)
+        {
+            copy.ActionIndex[(int)Action.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(copy);
+            if (scenario != "Droll") OfferEffect(menu, copy, 0);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (scenario == "Droll" || scenario == "Kitt")
+        {
+            Check(move.Action == Action.Summon && menu.SummonableCards[move.Index] == rockey && !ai.HaveSelectedCards(),
+                "Keep Rockey's normal summon after the first field falls, " + scenario);
+            return;
+        }
+        Check(move.Action == Action.Activate && watches.Contains(menu.ActivableCards[move.Index]) && !ai.HaveSelectedCards(),
+            "Use Watch before exposing Rockey to Magia, " + scenario);
+        ClientCard watch = menu.ActivableCards[move.Index];
+        ClientCard spare = watches.Single(c => c != watch);
+        duel.RemoveCard(CardLocation.Hand, watch, 0, watch.Sequence);
+        duel.AddCard(CardLocation.SpellZone, watch, 0, 0, (int)CardPosition.FaceUpAttack, watch.Id);
+        ai.OnMove(watch, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        if (scenario == "Ash")
+        {
+            NegateWithAsh(watch, 0);
+            duel.RemoveCard(CardLocation.SpellZone, watch, 0, 0);
+            duel.AddCard(CardLocation.Grave, watch, 0, bot.Graveyard.Count, watch.Position, watch.Id);
+            menu = Menu();
+            Normal(menu, Id.Rockey);
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Summon && bot.Hand.Contains(spare) && !ai.HaveSelectedCards(),
+                "Use the preserved normal summon after Ash stops Watch");
+            return;
+        }
+        // Majesty destroys Watch but does not negate its replacement search.
+        BeginLink(watch);
+        duel.AddCard(CardLocation.Grave, Id.BlueEyes, 1, 0, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.SpellZone, Id.Majesty, 1, 0, (int)CardPosition.FaceUpAttack);
+        BeginLink(duel.Fields[1].SpellZone[0], Id.Majesty * 16);
+        duel.SolvingChainIndex = 2;
+        duel.RemoveCard(CardLocation.SpellZone, watch, 0, 0);
+        duel.AddCard(CardLocation.Grave, watch, 0, bot.Graveyard.Count, watch.Position, watch.Id);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        var fields = new[] { DeckCard(Id.Golgonda), DeckCard(Id.Golgonda) };
+        ClientCard field = ai.OnSelectCard(fields, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(fields.Contains(field) && !ai.HaveSelectedCards(), "Resolve the destroyed Watch's field search, " + scenario);
+        duel.AddCard(CardLocation.Hand, field, 0, bot.Hand.Count, field.Position, field.Id);
+        ai.OnMove(field, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        Normal(menu, Id.Rockey);
+        OfferHandEffect(menu, Id.Golgonda);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Play the replacement field before Rockey, " + scenario);
+        LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        menu = Menu();
+        Normal(menu, Id.Rockey);
+        OfferEffect(menu, field, Id.Golgonda * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use the replacement field's ignition, " + scenario);
+        if (!reversed) BeginLink(field, Id.Golgonda * 16);
+        var costs = reversed ? new[] { rockey, spare } : new[] { spare, rockey };
+        Check(ai.OnSelectCard(costs, 1, 1, HintMsg.Discard, false).Single() == rockey && !ai.HaveSelectedCards(),
+            "Pay Rockey to protect Merrymaker and keep the unused Watch, " + scenario);
+    }
+
     private static void WatchAfterTorrential(string scenario)
     {
         // Torrential cleared the Golgonda summon. Merrymaker still sent one
@@ -4336,6 +4427,8 @@ internal static class SpringansChecks
         FieldAccess();
         foreach (string scenario in new[] { "stock", "reversed", "last monster", "Blazar", "reset" })
             WatchAfterGolgonda(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "Droll", "Kitt", "Ash" })
+            WatchBeforeRockey(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "locked", "spent", "Maxx C", "queued", "Crow", "reset" })
             WatchAfterTorrential(scenario);
         foreach (string scenario in new[] { "early Crow", "reversed", "Strike", "Maxx C", "hand used", "Rockey used", "reset" })
