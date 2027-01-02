@@ -77,7 +77,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _mirrorDispersion;
         private int _mirrorPairFusion;
         private bool _mirrorSpellNegated, _mirrorRedrawNegated;
-        private ClientCard _mirrorMasterHand;
+        private ClientCard _mirrorMasterMaterial;
         private int _mirrorDeckPicks;
         private ClientCard _mirrorShadow, _mirrorDiscard, _mirrorTarget;
         private ChainInfo _fusion, _zirconia, _recycledMaster, _mirrorMaster, _returnedNepyrim;
@@ -208,7 +208,7 @@ namespace WindBot.Game.AI.Decks
             _mirrorDispersion = null;
             _mirrorPairFusion = 0;
             _mirrorSpellNegated = _mirrorRedrawNegated = false;
-            _mirrorMasterHand = null;
+            _mirrorMasterMaterial = null;
             _mirrorDeckPicks = 0;
             _mirrorShadow = _mirrorDiscard = _mirrorTarget = null;
             _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
@@ -242,7 +242,7 @@ namespace WindBot.Game.AI.Decks
             }
             _mirrorDispersion = null;
             _mirrorPairFusion = 0;
-            _mirrorMasterHand = null;
+            _mirrorMasterMaterial = null;
             _mirrorDeckPicks = 0;
             _mirrorShadow = _mirrorDiscard = _mirrorTarget = null;
             _announcedZones = 0;
@@ -253,6 +253,13 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
+            if (player == 0 && location == CardLocation.SpellZone && _mirrorDispersion != null &&
+                _mirrorRedrawNegated && _normalUsed && (cardId == 0 || cardId == CardId.Dispersion))
+            {
+                int safe = available;
+                foreach (int column in infiniteImpermanenceNegatedColumns) safe &= ~(1 << column);
+                if (safe != 0) return safe;
+            }
             if (player == 0 && location == CardLocation.MonsterZone)
             {
                 var phantom = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Phantom, CardId.Sprind));
@@ -2676,12 +2683,38 @@ namespace WindBot.Game.AI.Decks
 
         private static readonly int[] DeckKnights = { CardId.Hollow, CardId.Garnet, CardId.Quartz, CardId.Nepyrim };
 
+        // A disabled Shadow can still attack. Consume the searching Nepyrim
+        // for Master so the four other monsters can strike below its ATK.
+        private bool MasterAfterImperm(ClientCard nepyrim)
+        {
+            if (!_mirrorRedrawNegated || _mirrorSpellNegated || _dispersionFusion ||
+                !Grave(CardId.Fusion) || Bot.GetCardCountInDeck(CardId.Hollow) < 2 ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck) ||
+                nepyrim == null || nepyrim.Data == null || nepyrim.CurrentCode != CardId.Nepyrim ||
+                DefaultCheckWhetherCardIsNegated(nepyrim)) return false;
+            var master = Bot.ExtraDeck.FirstOrDefault(c => c.Id == CardId.Master);
+            var bodies = Bot.GetFaceupMonsters();
+            if (master == null || master.Data == null || bodies.Any(c => c.Attack >= master.Data.Attack) ||
+                !bodies.Any(c => c.Id == CardId.Shadow && c.IsDisabled() && c.IsAttack() && !c.Attacked &&
+                    DirectAllowed(c))) return false;
+            int highest;
+            int damage = MirrorDamage(out highest);
+            return damage > 0 && damage + (_normalUsed ? 0 : nepyrim.Data.Attack) < Enemy.LifePoints &&
+                bodies.Where(c => c != nepyrim && c.IsAttack() && !c.Attacked && DirectAllowed(c))
+                    .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints;
+        }
+
         // A higher-ATK Fusion lets every current attacker swing before Mirror
         // can respond. Prefer Armadillo plus one Deck Knight for Zirconia.
         // Otherwise use a Knight that can also attack after a Normal Summon
         // if Dispersion is negated. Two Deck Knights complete Master Diamond.
         private ClientCard MirrorMaterial(IEnumerable<ClientCard> offered)
         {
+            if (_normalUsed)
+            {
+                var nepyrim = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Nepyrim);
+                return _uses.Contains(CardId.Nepyrim * 16) && MasterAfterImperm(nepyrim) ? nepyrim : null;
+            }
             bool rock = Hand(CardId.Armadillo);
             if (_dispersionFusion || !Grave(CardId.Fusion) || Bot.GetCardCountInDeck(DeckKnights) < (rock ? 1 : 2) ||
                 DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck) || !EnoughDirectDamage())
@@ -2871,7 +2904,7 @@ namespace WindBot.Game.AI.Decks
                 if (target.Id == CardId.Master)
                 {
                     _mirrorMaster = link;
-                    _mirrorMasterHand = material;
+                    _mirrorMasterMaterial = material;
                 }
                 else _zirconia = link;
                 return new[] { target };
@@ -2880,18 +2913,21 @@ namespace WindBot.Game.AI.Decks
             {
                 // Deck slots are renumbered between forward offers. Track only
                 // how many materials came from each location on this link.
-                if (_mirrorMasterHand == null && _mirrorDeckPicks == 2 && min == 0 && cancelable)
+                if (_mirrorMasterMaterial == null && _mirrorDeckPicks == 2 && min == 0 && cancelable)
                     return new ClientCard[0];
                 int count = Math.Max(1, min);
                 if (count > max) return null;
-                var hand = cards.FirstOrDefault(c => c == _mirrorMasterHand && c.Controller == 0 &&
-                    c.Location == CardLocation.Hand && Bot.Hand.Contains(c));
-                var picks = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Deck && DeckKnights.Contains(c.Id))
+                var material = cards.FirstOrDefault(c => c == _mirrorMasterMaterial && c.Controller == 0 &&
+                    (_normalUsed ? c.Location == CardLocation.MonsterZone && Bot.MonsterZone.Contains(c) &&
+                        c.CurrentCode == CardId.Nepyrim && c.IsFaceup() :
+                        c.Location == CardLocation.Hand && Bot.Hand.Contains(c)));
+                var picks = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Deck &&
+                    (_normalUsed ? c.Id == CardId.Hollow : DeckKnights.Contains(c.Id)))
                     .Distinct().OrderBy(c => Array.IndexOf(DeckKnights, c.Id)).Take(2 - _mirrorDeckPicks).ToList();
-                if (hand != null) picks.Insert(0, hand);
+                if (material != null) picks.Insert(0, material);
                 if (picks.Count < count) return null;
                 picks = picks.Take(count).ToList();
-                if (hand != null) _mirrorMasterHand = null;
+                if (material != null) _mirrorMasterMaterial = null;
                 _mirrorDeckPicks += picks.Count(c => c.Location == CardLocation.Deck);
                 return picks;
             }
@@ -2915,6 +2951,10 @@ namespace WindBot.Game.AI.Decks
                 int damage = MirrorDamage(out highest);
                 var normal = CoveringNormal(damage, highest);
                 if (normal != null) return Card == normal;
+                if (Card.Id == CardId.Nepyrim && Card.Location == CardLocation.Hand && Bot.Hand.Contains(Card) &&
+                    menu.SummonableCards.Contains(Card) && !_uses.Contains(CardId.Nepyrim * 16) &&
+                    Searchable(CardId.Dispersion) && !DefaultCheckWhetherCardIdIsNegated(CardId.Dispersion) &&
+                    CanPlayMirrorSpell() && ReadTable().Space > 0 && MasterAfterImperm(Card)) return true;
             }
             if ((Card.IsCode(RevivalAttackers) || Card.Id == CardId.Lazuli) &&
                 !_normalUsed && Bot.Hand.Count == 2 && MirrorMainPhase())
@@ -2934,8 +2974,12 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanKeepSpell(ClientCard spell)
         {
-            if (spell == null || spell.IsDisabled() || DefaultCheckWhetherCardIsNegated(spell) ||
-                Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
+            return spell != null && !spell.IsDisabled() && !DefaultCheckWhetherCardIsNegated(spell) && CanPlayMirrorSpell();
+        }
+
+        private bool CanPlayMirrorSpell()
+        {
+            if (Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
                     c.IsCode(_CardId.ImperialOrder, _CardId.AntiSpellFragrance)) ||
                 Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
                     c.IsCode(CardId.SpellCanceller, _CardId.DiabellzeOfTheOriginalSin))) return false;

@@ -1885,6 +1885,14 @@ internal static class GemKnightChecks
             "Ash", "no Engraver offer", "wrong offset", "negated Engraver", "7050", "7051", "8850", "8851");
     }
 
+    private static void NepyrimAfterImperm()
+    {
+        ShadowFollowUp(C.InfiniteImpermanence, C.Nepyrim, "stock", "plain", "reversed", "no marker", "unknown draw",
+            "active Shadow", "no public Mirror", "no Master", "one Hollowcore", "no Fusion", "no Dispersion",
+            "no safe column", "no normal", "no search", "Ash", "no spell offer", "returned to hand", "counter",
+            "reset", "7050", "7051", "9900", "9901");
+    }
+
     private static void ShadowAfterAsh()
     {
         ShadowFollowUp(C.AshBlossomJoyousSpring, C.InfiniteImpermanence, "stock", "reversed", "no set copy", "no public Mirror",
@@ -2088,6 +2096,7 @@ internal static class GemKnightChecks
     {
         bool plain = setupId != C.HarpiesFeatherDuster;
         bool afterAsh = setupId == C.AshBlossomJoyousSpring;
+        bool afterImperm = setupId == C.InfiniteImpermanence;
         bool crimsonChain = afterAsh && route == C.DDDWaveHighKingCaesar;
         bool reviveFairy = afterAsh && route == C.EffectVeiler;
         bool clear = afterAsh && (route == C.Seraphinite || reviveFairy);
@@ -2103,12 +2112,12 @@ internal static class GemKnightChecks
         {
             var f = new Fixture();
             int life;
-            if (!int.TryParse(state, out life)) life = revive ? 8000 : 6500;
+            if (!int.TryParse(state, out life)) life = revive || afterImperm ? 8000 : 6500;
             if (state == "cheaper normal") life = 6100;
             f.Bot.LifePoints = 7000;
-            f.Enemy.LifePoints = revive ? life : life + 1500;
+            f.Enemy.LifePoints = revive || afterImperm ? life : life + 1500;
             if (!clear && state != "no public Mirror") f.Enemy.Graveyard.Add(Card(C.MindMirrorForce, CardLocation.Grave, 1));
-            else if (master || revive || dusterFairy || afterAsh) f.Enemy.Graveyard.Add(Card(78114463, CardLocation.Grave, 1));
+            else if (master || revive || dusterFairy || afterAsh || afterImperm) f.Enemy.Graveyard.Add(Card(78114463, CardLocation.Grave, 1));
             if (state == "Call of the Haunted") f.Enemy.Graveyard.Add(Card(89631139, CardLocation.Grave, 1));
             if (state == "Mind Crush") f.Enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
             if (state == "no Zirconia") f.Add(C.Zirconia, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
@@ -2126,8 +2135,8 @@ internal static class GemKnightChecks
             if (afterAsh) f.Enemy.SpellZone[0] = null;
             if (state == "Iron Wall") f.Enemy.SpellZone[3] = Card(30459350, CardLocation.SpellZone, 1);
             if (state == "Crow") f.Enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
-            f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
-            f.Add(C.CalledByTheGrave, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, afterImperm ? 2 : 1).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.CalledByTheGrave, CardLocation.SpellZone, afterImperm ? 1 : 2).Position = (int)CardPosition.FaceDownDefence;
             f.Add(C.Rose, CardLocation.MonsterZone, 0);
             var caesar = f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone, 1);
             bool noEngraver = state == "no Engraver" || state == "no fuel";
@@ -2162,7 +2171,8 @@ internal static class GemKnightChecks
                 if (state == "one Knight") f.Add(C.Hollow, CardLocation.Removed);
             }
             f.Hand(plain ? C.EffectVeiler : C.HarpiesFeatherDuster);
-            if (afterAsh)
+            if (afterImperm) f.Hand(route);
+            else if (afterAsh)
                 f.Hand(crimsonChain ? C.LacrimaTheCrimsonTears : reviveFairy ? C.Dispersion :
                     returnedNepyrim ? C.Nepyrim : state == "reserved spell" ? C.Dispersion :
                     state == "cheaper normal" ? C.Lazuli : route);
@@ -2173,7 +2183,13 @@ internal static class GemKnightChecks
             f.AI.OnNewTurn();
             f.AI.OnNewPhase();
             Check(f.AI.OnSelectEffectYn(shadow, -1), "Accept the A Bao draw with possible follow-up in " + state);
-            f.Link(shadow, state == "unknown draw" ? -1 : C.Shadow * 16 + 1, !afterAsh);
+            f.Link(shadow, state == "unknown draw" ? -1 : C.Shadow * 16 + 1, !afterAsh && !afterImperm);
+            if (afterImperm)
+            {
+                ShadowImpermTurn(f, shadow, fusion, state);
+                if (state == "counter") ShadowFollowBattle(f, f.Bot.MonsterZone[2], caesar, lacrima, engraver);
+                continue;
+            }
             if (afterAsh)
             {
                 ShadowAshChain(f, state);
@@ -3108,7 +3124,7 @@ internal static class GemKnightChecks
             f.Link(Card(C.AshBlossomJoyousSpring, CardLocation.Hand, 1), C.AshBlossomJoyousSpring * 16, true);
             f.AI.OnChainSolved(2);
             f.End(true, 1);
-            Check(f.Bot.Hand.Single().IsCode(C.Hollow, C.Lazuli) || f.Bot.Hand.Single().Id == C.AshBlossomJoyousSpring &&
+            Check(f.Bot.Hand.Single().IsCode(C.Hollow, C.Lazuli, C.EffectVeiler) || f.Bot.Hand.Single().Id == C.AshBlossomJoyousSpring &&
                 f.Bot.HasInGraveyard(C.FiendsmithEngraver), "A negated search leaves the retained card");
             return;
         }
@@ -3450,6 +3466,115 @@ internal static class GemKnightChecks
             "Enter battle with " + damage + " damage before Caesar attacks in " + state);
     }
 
+    private static void ShadowImpermTurn(Fixture f, ClientCard shadow, ClientCard fusion, string state)
+    {
+        bool reverse = state == "reversed";
+        bool plain = state == "plain" || state == "no safe column";
+        if (plain) f.Enemy.SpellZone[0] = null;
+        var trap = f.Enemy.SpellZone[plain ? 1 : 3];
+        trap.SetId(C.InfiniteImpermanence);
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        f.Link(trap, 0, false);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(shadow);
+        Check(f.AI.OnSelectChain(new[] { f.Bot.MonsterZone[3] }, new[] { C.LittleKnight * 16 + 1 },
+            new[] { false }, 0) == -1, "Keep S:P when Imperm targets A Bao in " + state);
+        f.Duel.SolvingChainIndex = 2;
+        if (state != "active Shadow") typeof(ClientCard).GetProperty("Disabled").SetValue(shadow, 1, null);
+        f.AI.OnHintZone(1, 0x100 << trap.Sequence);
+        f.AI.OnChainSolved(2);
+        f.End(state != "no marker", 1);
+        f.Enemy.SpellZone[trap.Sequence] = null;
+        trap.Location = CardLocation.Grave;
+        f.Enemy.Graveyard.Add(trap);
+        if (state == "reset")
+        {
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+        }
+        f.Duel.Phase = DuelPhase.Main1;
+        f.AI.OnNewPhase();
+        if (state == "one Hollowcore")
+            while (f.Bot.GetCardCountInDeck(C.Hollow) > 1) f.Add(C.Hollow, CardLocation.Removed);
+        if (state == "no Dispersion") f.Add(C.Dispersion, CardLocation.Removed);
+        if (state == "no Fusion") f.Pay(fusion, CardLocation.Removed);
+        if (state == "no safe column")
+        {
+            f.Add(C.HarpiesFeatherDuster, CardLocation.SpellZone, 0).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.Raigeki, CardLocation.SpellZone, 4).Position = (int)CardPosition.FaceDownDefence;
+        }
+        var normal = f.Bot.Hand.Single(c => c.Id == C.Nepyrim);
+        var veiler = f.Bot.Hand.Single(c => c.Id == C.EffectVeiler);
+        var before = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        if (state != "active Shadow") Fixture.Offer(before, shadow, C.Shadow * 16);
+        if (state != "no Fusion") Fixture.Offer(before, fusion, C.Fusion * 16 + 1);
+        before.SummonableCards.Add(veiler);
+        if (state != "no normal") before.SummonableCards.Insert(reverse ? 0 : 1, normal);
+        foreach (var card in before.SummonableCards)
+            card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = before.SummonableCards.IndexOf(card);
+        bool summon = state == "stock" || plain && state != "no safe column" || reverse || state == "no search" ||
+            state == "Ash" || state == "no spell offer" || state == "returned to hand" || state == "counter" ||
+            state == "7050" || state == "7051" || state == "9900" || state == "9901";
+        var choice = f.AI.OnSelectIdleCmd(before);
+        Check((summon ? choice.Action == MainPhaseAction.MainAction.Summon && before.SummonableCards[choice.Index] == normal :
+            choice.Action == MainPhaseAction.MainAction.ToBattlePhase) && !f.AI.HaveSelectedCards(),
+            "Evaluate Nepyrim before battle after Imperm in " + state);
+        if (!summon) return;
+        f.Pay(normal, CardLocation.MonsterZone);
+        f.Bot.MonsterZone[normal.Sequence = 2] = normal;
+        f.Duel.LastSummonPlayer = 0;
+        f.AI.OnSummoning();
+        if (state != "no search") ShadowSummonSearch(f, normal, shadow, state);
+        if (state == "returned to hand") f.Pay(normal, CardLocation.Hand);
+        var spell = f.Bot.Hand.SingleOrDefault(c => c.Id == C.Dispersion);
+        var after = f.Duel.MainPhase = Activate(fusion, C.Fusion * 16 + 1);
+        Fixture.Offer(after, shadow, C.Shadow * 16);
+        int desc = C.Dispersion * 16;
+        if (spell != null && state != "no spell offer") Fixture.Offer(after, spell, desc);
+        after.CanBattlePhase = after.CanEndPhase = true;
+        // Above 9900 the regular summon fallback can still use Nepyrim.
+        // Its search must not commit Dispersion to the unsupported Master line.
+        bool activate = spell != null && state != "no spell offer" && state != "returned to hand" &&
+            state != "7050" && state != "9901";
+        var action = f.AI.OnSelectIdleCmd(after);
+        Check((activate ? action.Action == MainPhaseAction.MainAction.Activate && after.ActivableCards[action.Index] == spell :
+            action.Action == MainPhaseAction.MainAction.ToBattlePhase) && !f.AI.HaveSelectedCards(),
+            "Use the offered Dispersion with field Nepyrim only when needed in " + state);
+        if (!activate) return;
+
+        uint place = f.AI.OnSelectPlace(plain ? 0 : C.Dispersion, 1, 0x1900u);
+        Check((place == 0x100u || place == 0x800u || place == 0x1000u) && place != (0x100u << (4 - trap.Sequence)),
+            "Place Dispersion outside the column negated by Imperm in " + state);
+        f.Pay(spell, CardLocation.SpellZone);
+        f.Bot.SpellZone[spell.Sequence = place == 0x100u ? 0 : place == 0x800u ? 3 : 4] = spell;
+        var modes = new[] { desc + 2, desc + 1 };
+        if (reverse) Array.Reverse(modes);
+        Check(modes[f.AI.OnSelectOption(modes)] == desc + 1, "Choose the offered Dispersion Fusion mode");
+        f.Link(spell, desc, false);
+        if (state != "counter")
+        {
+            ShadowPlainFusion(f, spell, normal, state);
+            return;
+        }
+        var counter = f.Enemy.SpellZone[0];
+        counter.SetId(78114463);
+        counter.Position = (int)CardPosition.FaceUpAttack;
+        f.Enemy.LifePoints -= 1500;
+        f.Link(counter, counter.Id * 16, true);
+        f.Duel.NegatedChainIndexList.Add(1);
+        f.Pay(spell, CardLocation.Grave);
+        f.AI.OnChainSolved(2);
+        f.FinishChain();
+        f.Enemy.SpellZone[0] = null;
+        counter.Location = CardLocation.Grave;
+        f.Enemy.Graveyard.Add(counter);
+        var battle = f.Duel.MainPhase = Activate(fusion, C.Fusion * 16 + 1);
+        Fixture.Offer(battle, shadow, C.Shadow * 16);
+        battle.CanBattlePhase = battle.CanEndPhase = true;
+        Check(f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase &&
+            f.Bot.MonsterZone[2] == normal && !f.AI.HaveSelectedCards(),
+            "After Solemn keep Nepyrim for the 6500 LP finish");
+    }
+
     private static void ShadowPlainFusion(Fixture f, ClientCard spell, ClientCard normal, string state)
     {
         bool master = normal.Id != C.Armadillo;
@@ -3477,7 +3602,7 @@ internal static class GemKnightChecks
         var offers = new[] { f.Extra(C.Seraphinite), f.Extra(C.Master) }.ToList();
         if (!master) offers.Insert(1, f.Extra(C.Zirconia));
         if (state == "two Knights") offers.Remove(f.Extra(C.Seraphinite));
-        if (state != "resolved") offers.Reverse();
+        if (state != "resolved" && state != "reversed" && state != "plain") offers.Reverse();
         var target = f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
         Check(target == f.Extra(blocked || discard ? C.Seraphinite : master ? C.Master : C.Zirconia) && !f.AI.HaveSelectedCards(),
             "Recheck the board on Dispersion's resolving link in " + state);
@@ -3499,10 +3624,11 @@ internal static class GemKnightChecks
                 "Use two offered Deck materials for Seraphinite after losing the hand material");
             return;
         }
-        pool.AddRange(new[] { normal, f.Bot.MonsterZone[0], f.Extra(C.Seraphinite) });
-        if (state == "Jar of Greed") pool.Reverse();
+        if (state == "plain") pool.AddRange(new[] { f.Bot.MonsterZone[0], normal, f.Extra(C.Seraphinite) });
+        else pool.AddRange(new[] { normal, f.Bot.MonsterZone[0], f.Extra(C.Seraphinite) });
+        if (state == "Jar of Greed" || state == "reversed") pool.Reverse();
         Check(f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single() == normal,
-            "Use the offered " + normal.Name + " from hand in " + state);
+            "Use the offered " + normal.Name + " from " + normal.Location + " in " + state);
         pool.Remove(normal);
         var knights = new ClientCard[master ? 2 : 1];
         for (int i = 0; i < knights.Length; ++i)
@@ -3512,7 +3638,7 @@ internal static class GemKnightChecks
                 !f.AI.HaveSelectedCards(), "Send a remaining offered Hollowcore without losing Lady or Seraphinite in " + state);
             // The core compacts the remaining identical copies into the same Deck slots.
             // The first slot object now represents a different legal Hollowcore.
-            if (master && i == 0 && state != "Jar of Greed")
+            if (master && i == 0 && state != "Jar of Greed" && state != "reversed")
                 pool.Remove(pool.Last(c => c.Location == CardLocation.Deck));
             else pool.Remove(knight);
         }
@@ -5799,7 +5925,7 @@ internal static class GemKnightChecks
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
-            ShadowEngraverRedraw, ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion,
+            ShadowEngraverRedraw, NepyrimAfterImperm, ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion,
             QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion, DispersionAfterIllusion,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
