@@ -1602,11 +1602,29 @@ namespace WindBot.Game.AI.Decks
             return kitt != null && !DefaultCheckWhetherCardIsNegated(kitt) && menu.ActivableCards.Contains(kitt);
         }
 
+        private List<ClientCard> AvailableAttackers()
+        {
+            return Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
+        }
+
+        // Keep Shuraig and Fraktall for battle. Count Tenki's boost only
+        // while it is reflected in the attack of the monsters on the field.
+        private bool FinishWithShuraig(int power)
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
+                || !Duel.MainPhase.CanBattlePhase || disconnected.IsCancellationRequested || !Enemy.IsFieldEmpty())
+                return false;
+            var attackers = AvailableAttackers();
+            int missing = Enemy.LifePoints - attackers.Sum(c => c.Attack);
+            return missing > 0 && missing <= power && attackers.Any(c => c.CurrentCode == CardId.Shuraig)
+                && attackers.Any(c => c.CurrentCode == CardId.Fraktall);
+        }
+
         private bool CanClose()
         {
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
                 || !Duel.MainPhase.CanBattlePhase) return false;
-            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
+            var attackers = AvailableAttackers();
             if (Enemy.GetMonsterCount() == 0) return attackers.Sum(c => c.Attack) >= Enemy.LifePoints;
             return attackers.Any(c => c.IsCode(CardId.Rockey) && RockeyFinishes(c.GetAttackPower()))
                 || attackers.Any(c => BestVictim(c, Enemy.GetFaceupMonsters()) != null);
@@ -3129,6 +3147,11 @@ namespace WindBot.Game.AI.Decks
                 return Field(CardId.GungHo) || !Field(CardId.Merrymaker) && !Field(CardId.Champion)
                     || !springUsed && HasBrothersUnderBull() && Hand(CardId.Ratpier) && Grave(CardId.Fraktall) && !GraveLocked();
             if (Card.Location != CardLocation.Hand || Field(CardId.SpringKitt)) return false;
+            if (ActivateDescription == Util.GetStringId(CardId.SpringKitt, 0) && !spent.Contains(CardId.SpringKitt)
+                && CurrentTiming == -1 && Duel.CurrentChain.Count == 0 && !AI.SelectingEffectYn && !AI.HaveSelectedCards()
+                && Card.Controller == 0 && Bot.Hand.Contains(Card) && FinishWithShuraig(Card.Attack)
+                && Duel.MainPhase.ActivableCards.Contains(Card) && Bot.MonsterZone.Take(5).Any(c => c == null)
+                && !DefaultCheckWhetherNumber41IsActive()) return true;
             if (KittAfterStoppedTally()) return true;
             if (ActivateDescription == Util.GetStringId(CardId.SpringKitt, 0) && Field(CardId.Fraktall)
                 && Field(CardId.Ferrijit) && PaidForFerrijit() && Bot.HasInExtra(CardId.Broadbull)) return true;
@@ -3247,6 +3270,14 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
+            if (cardId == CardId.SpringKitt && positions.Contains(CardPosition.FaceUpAttack) && !AI.HaveSelectedPosition()
+                && FinishWithShuraig(Attack(cardId)))
+            {
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(cardId)
+                    && link.ActivateLocation == CardLocation.Hand && !Duel.IsCurrentSolvingChainNegated()
+                    && link.ActivateDescription == Util.GetStringId(cardId, 0)) return CardPosition.FaceUpAttack;
+            }
             if (cardId == CardId.Fraktall && positions.Contains(CardPosition.FaceUpAttack) && !AI.HaveSelectedPosition()
                 && ResolvingMonster(CardId.Bearbrumm, 0) && Field(CardId.Kitt) && springUsed && CanMakeSecondLink())
                 return CardPosition.FaceUpAttack;

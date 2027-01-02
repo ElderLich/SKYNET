@@ -2496,6 +2496,109 @@ internal static class SpringansChecks
             "Use the Link-4 after spending all four materials");
     }
 
+    private static ClientCard ShuraigBoard(string scenario, bool kitt)
+    {
+        // The previous turn left Elf and Shuraig. The second Tenki has
+        // no search target and the first already boosts the normal summon.
+        Start(3, kitt ? Id.SpringKitt : Id.Rockey, Id.Tenki, Id.Tenki, Id.Fraktall, Id.Fraktall,
+            Id.Fraktall, Id.Ratpier, Id.Ratpier, Id.Ratpier);
+        LeaveHand(Id.Tenki, CardLocation.SpellZone, 2);
+        foreach (int id in new[] { Id.Fraktall, Id.Ratpier, Id.Ratpier }) LeaveHand(id, CardLocation.Removed);
+        LeaveHand(Id.Fraktall, CardLocation.Grave);
+        LeaveHand(Id.Ratpier, CardLocation.Grave);
+        foreach (int id in new[] { Id.Drident, Id.Shuraig, Id.Ferrijit, Id.Merrymaker, Id.Bearbrumm, Id.Champion })
+            ExtraGrave(id);
+        foreach (int id in new[] { Id.Broadbull, Id.Tigermortar, Id.Elf, Id.Shuraig })
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == id));
+        Body(Id.Elf, 5);
+        Body(Id.Shuraig, 2);
+        ClientCard fraktall = LeaveHand(Id.Fraktall, CardLocation.MonsterZone, 3);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        if (scenario == "lost Tenki" || scenario == "short without Tenki")
+        {
+            ClientCard tenki = bot.SpellZone[2];
+            duel.RemoveCard(CardLocation.SpellZone, tenki, 0, 2);
+            duel.AddCard(CardLocation.Grave, tenki, 0, bot.Graveyard.Count, tenki.Position, tenki.Id);
+            ai.OnMove(tenki, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        }
+        else typeof(ClientCard).GetProperty("Attack").SetValue(fraktall, 2000, null);
+        if (scenario == "short without Tenki") duel.Fields[1].LifePoints = 8001;
+        if (scenario == "exact" || scenario == "short") duel.Fields[1].LifePoints = scenario == "exact" ? 8100 : 8101;
+        if (scenario == "lethal" || scenario == "one more") duel.Fields[1].LifePoints = scenario == "lethal" ? 6400 : 6401;
+        if (scenario == "spent") bot.MonsterZone[2].Attacked = true;
+        if (scenario == "defense") fraktall.Position = (int)CardPosition.FaceUpDefence;
+        if (scenario == "hidden") duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        if (scenario == "blocked") Opponent(Id.BlueEyes, 0, true);
+        if (scenario == "full" || scenario == "both arrows")
+        {
+            Body(Id.Kitt, 0).Position = (int)CardPosition.FaceUpDefence;
+            Body(Id.Nervall, 1).Position = (int)CardPosition.FaceUpDefence;
+            if (scenario == "full") Body(Id.Captain, 4).Position = (int)CardPosition.FaceUpDefence;
+        }
+        return fraktall;
+    }
+
+    private static MainPhase ShuraigMenu(string scenario, ClientCard fraktall, ClientCard spring)
+    {
+        MainPhase menu = Menu();
+        if (scenario == "no battle") menu.CanBattlePhase = false;
+        bool reverse = scenario == "reversed";
+        ClientCard bear = bot.ExtraDeck.FirstOrDefault(c => c.Id == Id.Bearbrumm);
+        if (bear != null) OfferExtra(menu, bear);
+        ClientCard tenki = bot.Hand.Single(c => c.Id == Id.Tenki);
+        menu.SpellSetableCards.Add(tenki);
+        if (spring != null && !reverse && scenario != "unoffered")
+            OfferEffect(menu, spring, Id.SpringKitt * 16 + (scenario == "wrong effect" ? 1 : 0));
+        OfferEffect(menu, tenki, 0);
+        OfferEffect(menu, fraktall, Id.Fraktall * 16 + (reverse ? 1 : 0));
+        OfferEffect(menu, fraktall, Id.Fraktall * 16 + (reverse ? 0 : 1));
+        if (spring != null && reverse) OfferEffect(menu, spring, Id.SpringKitt * 16);
+        return menu;
+    }
+
+    private static void KittWithShuraig(string scenario)
+    {
+        ClientCard fraktall = ShuraigBoard(scenario, true);
+        ClientCard spring = bot.Hand.Single(c => c.Id == Id.SpringKitt);
+        MainPhase menu = ShuraigMenu(scenario, fraktall, spring);
+        bool attempt = scenario == "stock" || scenario == "reversed" || scenario == "exact" || scenario == "one more"
+            || scenario == "lost Tenki" || scenario == "both arrows" || scenario == "negated";
+        MainPhaseAction move = attempt || scenario == "lethal" ? ai.OnSelectIdleCmd(menu) : WithoutPlanner(menu);
+        bool use = move.Action == Action.Activate && menu.ActivableCards[move.Index] == spring;
+        Check(use == attempt && !ai.HaveSelectedCards(), "Use hand Springans Kitt before banishing with Fraktall, " + scenario);
+        if (scenario == "lethal") Check(move.Action == Action.ToBattlePhase, "Take 6400 without using Kitt");
+        if (!use) return;
+
+        BeginLink(spring, Id.SpringKitt * 16);
+        if (scenario == "negated")
+        {
+            duel.NegatedChainIndexList.Add(1);
+            FinishChain();
+            menu = ShuraigMenu(scenario, fraktall, spring);
+            move = ai.OnSelectIdleCmd(menu);
+            Check((move.Action != Action.Activate || menu.ActivableCards[move.Index] != spring)
+                && bot.Hand.Contains(spring) && !ai.HaveSelectedCards(), "No Kitt summon or retry after negation");
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            menu = ShuraigMenu(scenario, fraktall, spring);
+            move = ai.OnSelectIdleCmd(menu);
+            Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == spring, "Restore hand Kitt next turn");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        var positions = new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack };
+        Check(ai.OnSelectPosition(Id.SpringKitt, positions) == CardPosition.FaceUpAttack, "Bring Kitt out in attack");
+        LeaveHand(Id.SpringKitt, CardLocation.MonsterZone, 4);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = ShuraigMenu(scenario, fraktall, null);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && bot.Banished.Count == 3
+            && bot.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => c.Attack) == (scenario == "lost Tenki" ? 8000 : 8100),
+            "Preserve both graveyard costs and finish with Springans Kitt, " + scenario);
+    }
+
     private static void DirectLethal()
     {
         Start(3, Id.Fraktall, Id.Watch, Id.Booty);
@@ -7253,6 +7356,10 @@ internal static class SpringansChecks
         deck = Deck.Load(args[1]);
         Check(DecksManager.HasDeck("Springans") && deck != null && deck.Cards.Count == 40
             && deck.ExtraCards.Count == 15, "Springans registration and 40/15 list");
+        foreach (string scenario in new[] { "stock", "reversed", "exact", "short", "lethal", "one more", "lost Tenki",
+            "short without Tenki", "defense", "spent", "no battle", "full", "both arrows", "hidden", "blocked",
+            "unoffered", "wrong effect", "negated" })
+            KittWithShuraig(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "resolved", "Ash on Bear", "other link", "normal free",
             "no Elf", "no Shuraig", "no Hammer", "no fuel", "no Rockey", "no Merry", "Regulus", "Hammer", "unoffered", "reset" })
             KittAfterBelle(scenario);
