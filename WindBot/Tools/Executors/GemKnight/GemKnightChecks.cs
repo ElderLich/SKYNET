@@ -5653,6 +5653,153 @@ internal static class GemKnightChecks
         Check(f.Enemy.LifePoints <= 1200 && !f.AI.HaveSelectedCards(), "The resolved 1200 damage covers the remaining LP");
     }
 
+    // Standby after the Tract line. Either spare Fiendsmith could have
+    // paid for Nepyrim. All opposing sets still have unknown identities.
+    private static Fixture TractRedrawBoard(string state)
+    {
+        var f = new Fixture();
+        bool reverse = state == "reversed";
+        f.Hand(reverse ? C.FiendsmithEngraver : C.LacrimaTheCrimsonTears);
+        f.Hand(C.Nepyrim);
+        f.Hand(C.Garnet);
+        foreach (int id in new[] { C.Tract, C.FiendsmithEngraver, reverse ? C.LacrimaTheCrimsonTears : C.FiendsmithEngraver,
+            C.Dispersion, C.Hollow, C.Quartz, C.Dispersion, C.LacrimaTheCrimsonTears, C.Hollow, C.Armadillo, C.Crystal, C.Fusion })
+            f.Add(id, CardLocation.Grave, f.Bot.Graveyard.Count);
+        foreach (int id in new[] { C.FiendsmithsLacrima, C.Phantom, C.Nepyrim }) f.Add(id, CardLocation.Removed);
+        f.Add(C.Shadow, CardLocation.MonsterZone, 1);
+        f.Add(C.Masquerena, CardLocation.MonsterZone, 2);
+        var lady = f.Add(C.Rose, CardLocation.MonsterZone, 4);
+        f.Add(C.Sprind, CardLocation.MonsterZone, 6);
+        if (state == "defence") lady.Position = (int)CardPosition.FaceUpDefence;
+        if (state == "fifth monster") f.Add(C.Lazuli, CardLocation.MonsterZone, 0);
+        if (state == "face-up spell") f.Add(C.Brilliant, CardLocation.SpellZone, 0);
+        if (state == "Called" || state == "own set")
+            f.Add(state == "Called" ? C.CalledByTheGrave : C.InfiniteImpermanence, CardLocation.SpellZone, 2)
+                .Position = (int)CardPosition.FaceDownDefence;
+        if (state == "blocker") f.Threat();
+        if (state == "no set") f.Enemy.SpellZone[5] = Card(C.DeepForest, CardLocation.SpellZone, 1);
+        else
+        {
+            f.Enemy.Graveyard.Add(Card(C.DeepForest, CardLocation.Grave, 1));
+            int sets = state == "one set" ? 1 : 4;
+            for (int i = 0; i < sets; ++i)
+            {
+                var set = f.Enemy.SpellZone[i] = Card(0, CardLocation.SpellZone, 1);
+                set.Sequence = i;
+                set.Position = (int)CardPosition.FaceDownDefence;
+            }
+        }
+        f.Enemy.LifePoints = state == "7700" ? 7700 : state == "7701" ? 7701 : 6800;
+        f.Duel.Turn = 3;
+        f.Duel.Phase = DuelPhase.Standby;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        return f;
+    }
+
+    private static void TractRedrawHollow()
+    {
+        foreach (string state in new[] { "stock", "reversed", "7700", "7701", "one set", "no set", "Called",
+            "own set", "blocker", "defence", "fifth monster", "face-up spell", "unknown effect", "Ogre", "reset" })
+        {
+            var f = TractRedrawBoard(state);
+            var shadow = f.Bot.MonsterZone[1];
+            Check(f.AI.OnSelectEffectYn(shadow, -1), "Accept the offered Shadow redraw in " + state);
+            f.Link(shadow, state == "unknown effect" ? -1 : C.Shadow * 16 + 1, false);
+            var response = Card(state == "Ogre" ? 59438930 : C.AshBlossomJoyousSpring, CardLocation.Hand, 1);
+            f.Link(response, -1, false);
+            response.Location = CardLocation.Grave;
+            f.Enemy.Graveyard.Add(response);
+            var offers = f.Bot.Graveyard.Where(c => c.Id == C.Hollow).ToList();
+            if (state == "reversed") offers.Reverse();
+            if (state == "Called") offers.Insert(1, f.Bot.SpellZone[2]);
+            int negate = C.Hollow * 16 + 1;
+            var descs = offers.Select(c => c.Id == C.Hollow ? negate : 0).ToArray();
+            int choice = f.AI.OnSelectChain(offers, descs, new bool[offers.Count], 0);
+            if (state == "Called")
+            {
+                Check(choice == 1 && f.AI.OnSelectCard(new[] { response }, 1, 1, HintMsg.Remove, false).Single() == response &&
+                    !f.AI.HaveSelectedCards(), "Use the offered Called by the Grave on the revealed Ash before Hollowcore");
+                continue;
+            }
+
+            bool save = state == "stock" || state == "reversed" || state == "7700" || state == "one set" ||
+                state == "own set" || state == "reset";
+            if (!save)
+            {
+                Check(choice >= 0 && choice < offers.Count && Read<int>(f, "_pending") == C.Hollow,
+                    "Use the offered Hollowcore on the redraw response in " + state);
+                continue;
+            }
+
+            Check(choice == -1 && Read<int>(f, "_pending") == 0 && !f.AI.HaveSelectedCards(),
+                "Save both Hollowcores and their costs when Ash stops the redraw in " + state);
+            f.Duel.SolvingChainIndex = 2;
+            f.AI.OnChainSolved(2);
+            f.End(true, 1);
+            Check(f.Bot.Hand.Count == 3 && offers.All(f.Bot.Graveyard.Contains) &&
+                f.Bot.Graveyard.Count(c => c.Id == C.Dispersion) == 2 && !f.AI.HaveSelectedCards(),
+                "No redraw or payment after Ash resolves in " + state);
+            if (state == "reset")
+            {
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                f.Threat();
+                f.Link(shadow, C.Shadow * 16 + 1, false);
+                f.Link(Card(C.AshBlossomJoyousSpring, CardLocation.Hand, 1), -1, false);
+                Check(f.AI.OnSelectChain(offers, descs, new bool[offers.Count], 0) >= 0,
+                    "Reconsider Hollowcore on the next turn with a blocker");
+                continue;
+            }
+            if (state == "stock" || state == "reversed") TractRedrawBattle(f, state == "reversed");
+        }
+    }
+
+    private static void TractRedrawBattle(Fixture f, bool reverse)
+    {
+        f.Duel.Phase = DuelPhase.Main1;
+        f.AI.OnNewPhase();
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (var card in f.Bot.Hand)
+        {
+            card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(card);
+        }
+        foreach (var card in f.Bot.Graveyard.Where(c => c.Id == C.FiendsmithEngraver))
+            Fixture.Offer(menu, card, card.Id * 16 + 2);
+        var shadow = f.Bot.MonsterZone[1];
+        Fixture.Offer(menu, shadow, shadow.Id * 16);
+        Fixture.Offer(menu, f.Bot.Graveyard.Single(c => c.Id == C.Fusion), C.Fusion * 16 + 1);
+        Check(f.AI.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase && !f.AI.HaveSelectedCards(),
+            "Keep the four direct attacks after the denied redraw");
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewPhase();
+        foreach (var card in f.Bot.GetFaceupMonsters().Where(c => c != shadow))
+        {
+            card.Attacked = true;
+            f.Enemy.LifePoints -= card.Attack;
+        }
+        f.Bot.BattlingMonster = shadow;
+        var trap = f.Enemy.SpellZone[2];
+        trap.SetId(C.MindMirrorForce);
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        f.Link(trap, trap.Id * 16, false);
+        var offers = f.Bot.Graveyard.Where(c => c.Id == C.Hollow).ToList();
+        if (reverse) offers.Reverse();
+        int negate = C.Hollow * 16 + 1;
+        int choice = f.AI.OnSelectChain(offers, new[] { negate, negate }, new[] { false, false }, 0);
+        Check(f.Enemy.LifePoints == 1900 && choice >= 0 && choice < offers.Count,
+            "Use a saved Hollowcore when Mirror is revealed on Shadow's attack");
+        var hollow = offers[choice];
+        f.Link(hollow, negate, false);
+        var fuel = f.Bot.Graveyard.Where(c => c != hollow && c.IsCode(C.Hollow, C.Dispersion, C.Quartz, C.Fusion)).ToList();
+        if (!reverse) fuel.Reverse();
+        var paid = f.AI.OnSelectCard(fuel, 2, 2, HintMsg.Remove, false);
+        Check(paid.Distinct().Count() == 2 && paid.All(c => fuel.Contains(c) && c.Id == C.Dispersion) &&
+            !f.AI.HaveSelectedCards(), "Pay both offered Dispersions after saving Hollowcore for battle");
+    }
+
     private static void ShadowStandby()
     {
         foreach (string state in new[] { "550 LP", "5700 LP", "5701 LP", "blocker", "set card", "empty hand", "defence" })
@@ -8049,7 +8196,7 @@ internal static class GemKnightChecks
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract, ColdTractDiscard, ColdTractSearch,
-            ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
+            TractRedrawHollow, ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
             ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, SpentMaxxAfterImperm, MoonAfterSolemn, Main2ImpermColumns,
             SmithAfterImperm, MoonPartners, TwinNepyrim, ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion, CrimsonRedrawAfterIllusion,

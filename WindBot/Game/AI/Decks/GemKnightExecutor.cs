@@ -2206,10 +2206,29 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Ash only stops the hand exchange. With lethal already visible, keep
+        // Hollowcore for a response to an attack through unknown backrow.
+        private bool SaveHollowForBattle()
+        {
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Standby ||
+                Duel.CurrentChainInfo.Count != 2 || Duel.SolvingChainIndex != 0 || Enemy.GetMonsterCount() != 0 ||
+                Enemy.LifePoints <= 0 || !Enemy.GetSpells().Any(c => c.IsFacedown()) ||
+                Bot.GetSpells().Any(c => c.IsFaceup())) return false;
+            var draw = Duel.CurrentChainInfo[0];
+            var ash = Duel.CurrentChainInfo[1];
+            if (draw.ActivatePlayer != 0 || !draw.IsActivateCode(CardId.Shadow) ||
+                draw.ActivateLocation != CardLocation.MonsterZone || draw.ActivateDescription != Util.GetStringId(CardId.Shadow, 1) ||
+                ash.ActivatePlayer != 1 || !ash.IsActivateCode(CardId.AshBlossomJoyousSpring) ||
+                ash.ActivateLocation != CardLocation.Hand || ash.RelatedCard != Duel.GetCurrentChainCard()) return false;
+            var attackers = Bot.GetFaceupMonsters();
+            return attackers.Count == 4 && attackers.Contains(draw.RelatedCard) && attackers.Any(c => c.Id == CardId.Rose) &&
+                attackers.All(c => c.IsAttack() && !c.Attacked && DirectAllowed(c)) && EnoughDirectDamage();
+        }
+
         private bool HollowEffect()
         {
             if (Card.Location == CardLocation.Grave)
-                return Respond() && Ready() && !ExpendableBackrow() && !ProtectedMindMirrorForce() &&
+                return Respond() && Ready() && !ExpendableBackrow() && !ProtectedMindMirrorForce() && !SaveHollowForBattle() &&
                     Bot.GetFaceupMonsters().Any(c => FusionBody(c.Id)) &&
                     Bot.Graveyard.Count(c => c != Card && Knight(c.Id)) >= 2 && Payment(CardId.Hollow);
             if (Card.Location != CardLocation.Hand || Field(CardId.Hollow)) return false;
