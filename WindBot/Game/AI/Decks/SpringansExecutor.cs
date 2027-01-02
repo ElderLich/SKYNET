@@ -2464,6 +2464,27 @@ namespace WindBot.Game.AI.Decks
                 && Bot.HasInExtra(CardId.GungHo) && Bot.MonsterZone.Take(5).Count(c => c == null) >= freeZones;
         }
 
+        private ClientCard RecoverKittFromTally(IList<ClientCard> cards)
+        {
+            // With the normal summon spent, summoning Kitt would leave
+            // Rockey in hand. Rockey can instead return Kitt for its hand effect.
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Tally)
+                || link.ActivateLocation != CardLocation.SpellZone || Duel.IsCurrentSolvingChainNegated()
+                || link.ActivateDescription != Util.GetStringId(CardId.Tally, 0)
+                || !normalUsed || rockeyRecoveryUsed || !CanExtendWithKitt(2) || GraveLocked()
+                || Hand(CardId.SpringKitt) || Grave(CardId.Rockey) || Field(CardId.Rockey)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Rockey) || DefaultCheckWhetherNumber41IsActive()
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)
+                || !cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave
+                    && c.IsCode(CardId.SpringKitt) && Bot.Graveyard.Contains(c))) return null;
+            return cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                && c.IsCode(CardId.Rockey) && Bot.Hand.Contains(c));
+        }
+
         private bool CaptainFollowup(int freeZones)
         {
             return cheatedHost && !properHost && CanExtendWithKitt(freeZones)
@@ -2891,6 +2912,11 @@ namespace WindBot.Game.AI.Decks
                         if (min == 1 && max == 1 && Hand(CardId.SpringKitt) && CaptainFollowup(2)
                             && distinct.Count == 2 && distinct.Any(c => c.IsCode(CardId.Captain) && c.Location == CardLocation.Grave))
                             return Prefer(distinct, min, max, CardId.Captain);
+                        if (min == 1 && max == 1)
+                        {
+                            ClientCard rockey = RecoverKittFromTally(cards);
+                            if (rockey != null) return new List<ClientCard> { rockey };
+                        }
                         var group = Prefer(distinct, min, max, CardId.SpringKitt, CardId.Rockey,
                             CardId.Merrymaker, CardId.Brothers, CardId.Captain);
                         if (group != null) return group;

@@ -2947,6 +2947,61 @@ internal static class SpringansChecks
         return ai.OnSelectChain(new[] { card }, new[] { card.Id * 16 + offset }, new[] { false }) == 0;
     }
 
+    private static void TallyReturnsKitt(string scenario)
+    {
+        // Brothers was the normal summon, Kitt paid for the recovered field.
+        // Champion's only material, Merry, paid for one Tally summon.
+        Start(2, Id.Tally, Id.Brothers, Id.SpringKitt, Id.Golgonda, Id.Fraktall);
+        LeaveHand(Id.Fraktall, CardLocation.Grave);
+        ClientCard brothers = LeaveHand(Id.Brothers, CardLocation.Grave);
+        if (scenario != "normal free")
+        {
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+        }
+        ResolveSetup(brothers, 1);
+        if (scenario == "spent Kitt") ResolveSetup(bot.Hand.Single(c => c.Id == Id.SpringKitt), 0);
+        ClientCard kitt = LeaveHand(Id.SpringKitt, CardLocation.Grave);
+        ResolveSetup(LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5), 0);
+        ClientCard champion = Body(Id.Champion, 3);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == champion.Id));
+        if (scenario == "spent Rockey")
+        {
+            ClientCard old = Body(Id.Rockey, 0);
+            ResolveSetup(old, 0);
+            bot.MonsterZone[0] = null;
+            duel.AddCard(CardLocation.Removed, old, 0, 0, old.Position, old.Id);
+        }
+        if (scenario == "no Gung-Ho") ExtraGrave(Id.GungHo);
+        if (scenario == "Maxx C")
+        {
+            ClientCard tax = Make(23434538, CardLocation.Grave);
+            tax.Controller = 1;
+            duel.Fields[1].Graveyard.Add(tax);
+            ResolveSetup(tax, 0);
+        }
+        if (scenario == "one zone")
+            for (int i = 0; i < 3; i++) Body(Id.Ratpier, i);
+        BeginLink(LeaveHand(Id.Tally, CardLocation.SpellZone), Id.Tally * 16);
+        ExtraGrave(Id.Merrymaker);
+        duel.SolvingChainIndex = 1;
+        bool reverse = scenario == "reversed";
+        var search = new[] { DeckCard(Id.Rockey), DeckCard(Id.Rockey), DeckCard(Id.SpringKitt), DeckCard(Id.Captain) };
+        if (scenario == "spent Rockey") search = search.Skip(1).ToArray();
+        if (reverse) Array.Reverse(search);
+        ClientCard rockey = ai.OnSelectCard(search, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(rockey.Id == Id.Rockey, "Find Rockey with Kitt and Brothers in the graveyard");
+        duel.AddCard(CardLocation.Hand, rockey, 0, 0, rockey.Position, rockey.Id);
+        ai.OnMove(rockey, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        var offers = scenario == "unoffered" ? new[] { kitt, brothers } : new[] { rockey, kitt, brothers };
+        bool recover = scenario == "stock" || reverse;
+        if (reverse) Array.Reverse(offers);
+        Check(ai.OnSelectCard(offers, 1, 1, 0, false).Single() == (recover ? rockey : kitt) && !ai.HaveSelectedCards(),
+            "Use Tally's one summon to recover Kitt only with a live Rockey follow-up, " + scenario);
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private static void TallySingleRevival()
     {
         Start(2, Id.Tally, Id.SpringKitt, Id.SpringKitt);
@@ -5185,6 +5240,9 @@ internal static class SpringansChecks
         DrawnRockey();
         BudgetChecks();
         TallySingleRevival();
+        foreach (string scenario in new[] { "stock", "reversed", "normal free", "spent Kitt", "spent Rockey",
+            "no Gung-Ho", "one zone", "Maxx C", "unoffered" })
+            TallyReturnsKitt(scenario);
         TallyRecovery();
         InterruptionTiming();
         ReserveInteractions();
