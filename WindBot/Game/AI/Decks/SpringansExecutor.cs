@@ -105,6 +105,12 @@ namespace WindBot.Game.AI.Decks
         {
             CardId.Kitt, CardId.Nervall, CardId.SpringKitt, CardId.Fraktall, CardId.Ratpier
         };
+        private static readonly int[] BearbrummDiscards =
+        {
+            CardId.Brothers, CardId.Golgonda, CardId.Kerass, CardId.Booty, CardId.Tenki, CardId.Watch, CardId.Barrage,
+            CardId.Ratpier, CardId.Kitt, CardId.Nervall, CardId.Captain, CardId.Rockey,
+            CardId.InfiniteImpermanence, CardId.AshBlossomJoyousSpring
+        };
         private static readonly int[] Starters =
         {
             CardId.Tenki, CardId.Barrage, CardId.Watch, CardId.Booty, CardId.Golgonda,
@@ -3237,13 +3243,36 @@ namespace WindBot.Game.AI.Decks
             return !Field(CardId.Fraktall) && (Hand(CardId.Fraktall) || Hand(CardId.Kerass) || Hand(CardId.SpringKitt) || Hand(CardId.Kitt));
         }
 
+        // Fraktall can be destroyed after paying for Bearbrumm. Recover the
+        // banished copy and discard Kitt to send Springans Kitt for the other.
+        private bool RecoverFraktalls()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || menu == null || CurrentTiming != -1
+                || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || AI.HaveSelectedCards()
+                || Card.Controller != 0 || Card != Body(CardId.Bearbrumm) || !menu.ActivableCards.Contains(Card)
+                || disconnected.IsCancellationRequested || !normalUsed || !fraktallLinkUsed || bearUsed || springUsed
+                || bearLock || hammerLock || GraveLocked() || !spent.Contains(CardId.Nervall) || spent.Contains(CardId.Kitt)
+                || Bot.GetMonsterCount() != 1 || Bot.MonsterZone.Take(5).Count(c => c == null) < 2
+                || !Grave(CardId.Fraktall) || !Bot.Banished.Any(BanishedFraktall) || !Hand(CardId.Kitt)
+                || !Bot.HasInDeck(CardId.SpringKitt) || !Bot.HasInExtra(CardId.Merrymaker) || !Bot.HasInExtra(CardId.Champion)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Kitt) || DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+            var cost = Prefer(Bot.Hand, 2, 2, BearbrummDiscards);
+            return cost != null && cost.Any(c => c.IsCode(CardId.Kitt))
+                && !cost.Any(c => c.IsCode(CardId.InfiniteImpermanence, CardId.AshBlossomJoyousSpring));
+        }
+
         private bool BearbrummEffect()
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave) return Searchable(CardId.Hammer) && Bot.Hand.Count > 0 && !Hand(CardId.Hammer);
             if (Bot.Hand.Count < 2 || Field(CardId.SpringKitt) || FinishingLink()) return false;
             if (Card.Location == CardLocation.MonsterZone && ActivateDescription == Util.GetStringId(CardId.Bearbrumm, 0)
-                && ReturnFraktall()) return true;
+                && (ReturnFraktall() || RecoverFraktalls())) return true;
             if (Field(CardId.Champion)) return Field(CardId.Zexal) && Bot.Banished.Any(c => c.IsCode(CardId.SpringKitt, CardId.Kerass, CardId.Kitt));
             return (Field(CardId.Fraktall) || Field(CardId.Kerass) && Bot.Hand.Count >= 3)
                 && !Field(CardId.Ratpier) && Bot.Banished.Any(c => c.IsCode(CardId.Fraktall, CardId.Ratpier, CardId.SpringKitt));
@@ -3806,8 +3835,7 @@ namespace WindBot.Game.AI.Decks
                                 CardId.Nervall, CardId.Captain, CardId.Rockey, CardId.Hammer, CardId.Tally,
                                 CardId.InfiniteImpermanence, CardId.AshBlossomJoyousSpring);
                     }
-                    return Prefer(cards, min, max, CardId.Brothers, CardId.Golgonda, CardId.Kerass, CardId.Booty, CardId.Tenki, CardId.Watch, CardId.Barrage,
-                        CardId.Ratpier, CardId.Kitt, CardId.Nervall, CardId.Captain, CardId.Rockey, _CardId.InfiniteImpermanence, _CardId.AshBlossom);
+                    return Prefer(cards, min, max, BearbrummDiscards);
                 case CardId.Shuraig:
                     if (hint == HintMsg.Remove) return ThreatOutsidePendingRemoval(cards, min, max);
                     return Field(CardId.Champion) ? Prefer(cards, min, max, CardId.Kerass, CardId.SpringKitt, CardId.Kitt)
