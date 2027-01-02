@@ -66,6 +66,7 @@ namespace WindBot.Game.AI.Decks
             public const int Linkuriboh = 41999284; // Linkuriboh
             public const int PotOfAvarice = 67169062; // Pot of Avarice
             public const int TheBystialLubellion = 32731036; // The Bystial Lubellion
+            public const int IPMasquerena = 65741786; // I:P Masquerena
             public const int ThunderDragonTitan = 41685633; // Thunder Dragon Titan
             public const int ThunderDragonlord = 5206415; // Thunder Dragonlord
         }
@@ -1912,6 +1913,28 @@ namespace WindBot.Game.AI.Decks
                 && !Enemy.MonsterZone.Any(BlocksNovaRevival) && !Enemy.SpellZone.Any(BlocksNovaRevival);
         }
 
+        private bool DragonForLethal(ClientCard dragon)
+        {
+            if (dragon == null || dragon.Data == null || Duel.MainPhase == null || !LiveBattle()
+                || normalSpent || earlyRampage || Bot.GetMonsterCount() != 0 || !CanReturnInfinity()
+                || Enemy.GetMonsterCount() != 2 || Enemy.GetSpellCount() != 0 || Enemy.Hand.Count != 0
+                || Duel.IsCurrentSolvingChainNegated()) return false;
+
+            var nachster = Duel.MainPhase.SummonableCards.FirstOrDefault(c => c.Id == CardId.Nachster
+                && c.Controller == 0 && c.Location == CardLocation.Hand && Bot.Hand.Contains(c));
+            var defender = Enemy.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.IPMasquerena && c.IsAttack());
+            if (nachster == null || nachster.Data == null || defender == null) return false;
+
+            // Night boosts all three Machines. Infinity can gain one material
+            // from Titan. The other attacker already shows Night's penalty.
+            const int night = 500, material = 200;
+            int revived = Bot.Graveyard.First(c => c.Id == CardId.Infinity).Attack + night + material;
+            int normal = nachster.Data.Attack + night;
+            if (defender.Attack >= normal || defender.Attack < 0) return false;
+            int remaining = Enemy.LifePoints - (revived + normal - defender.Attack);
+            return remaining > normal && remaining <= dragon.Data.Attack + night;
+        }
+
         // Preserve Core's empty-field summon and recover a separate
         // normal summon. Recheck both choices on the next actual menu.
         private bool KeepCoreInGrave()
@@ -2217,6 +2240,9 @@ namespace WindBot.Game.AI.Decks
                     || link.ActivateDescription != Util.GetStringId(CardId.Core, 1)
                     && !(link.ActivateDescription == -1 && link.ActivateLocation == CardLocation.Grave)) return null;
                 var offered = cards.Where(c => c.Location == CardLocation.Deck).ToList();
+                var dragon = offered.FirstOrDefault(c => c.Controller == 0 && c.Id == CardId.Dragon);
+                if (offered.Any(c => c.Controller == 0 && c.Id == CardId.Nachster) && DragonForLethal(dragon))
+                    return new List<ClientCard> { dragon };
                 // Core's summon consumes Winda's allowance. Luminous can disable
                 // her on summon, while Nachster cannot follow with a revival.
                 bool limited = Enemy.GetFaceupMonsters().Any(ActiveWinda);

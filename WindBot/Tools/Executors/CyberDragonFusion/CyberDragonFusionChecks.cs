@@ -2146,6 +2146,108 @@ internal static class CyberDragonFusionChecks
                 "Keep Core available for its own next-turn offer for " + test);
     }
 
+    private enum DragonFinish
+    {
+        Native, Reversed, AlreadyLethal, NeedOneMore, OutOfReach, NoDragon, NoNormal, UnknownHand, LostInfinity, Interrupted
+    }
+
+    private static void DragonFromCore(DragonFinish test)
+    {
+        // With Night active and Titan attached, two Nachsters can deal 3900 through I:P.
+        // Using the recovered Nachster as the normal summon leaves room for 5800 with Dragon.
+        Start(4, Id.Nachster, Id.AshBlossomJoyousSpring, Id.Core, Id.Night, Id.Cyberload, Id.Luminous);
+        bot.LifePoints = 3000;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = test == DragonFinish.AlreadyLethal ? 3900 : test == DragonFinish.NeedOneMore ? 3901
+            : test == DragonFinish.OutOfReach ? 5801 : 5800;
+        if (test == DragonFinish.UnknownHand)
+            duel.AddCard(CardLocation.Hand, 0, 1, -1, (int)CardPosition.FaceDownDefence);
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonTitan, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 65741786, 1, 6, (int)CardPosition.FaceUpAttack);
+        UpdateStats(enemy.MonsterZone[2], 2700);
+        UpdateStats(enemy.MonsterZone[6], 300);
+        ClientCard core = LeaveHand(Id.Core, CardLocation.Grave);
+        ClientCard cyberload = LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1);
+        cyberload.Position = (int)CardPosition.FaceDownDefence;
+        LeaveHand(Id.Night, CardLocation.SpellZone, 2);
+        ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
+        ClientCard nova = bot.ExtraDeck.Single(c => c.Id == Id.Nova);
+        MoveFusionCard(rampage, CardLocation.Grave);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.Grave);
+        ClientCard infinity = bot.ExtraDeck.Single(c => c.Id == Id.Infinity);
+        MoveFusionCard(infinity, CardLocation.Grave);
+        SetStatus(infinity, 8);
+        MoveFusionCard(nova, CardLocation.Grave);
+        ClientCard nachster = bot.Hand.Single(c => c.Id == Id.Nachster);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        if (test != DragonFinish.NoNormal) menu.SummonableCards.Add(nachster);
+        menu.ActivableCards.Add(core);
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableDescs.Add(Id.Core * 16 + 1);
+        OfferHandEffect(menu, Id.Nachster, Id.Nachster * 16);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == core && !ai.HaveSelectedCards(),
+            "Use the retained grave Core before spending Nachster for " + test);
+        BeginLink(core, Id.Core * 16 + 1);
+        BanishCore(core);
+        if (test == DragonFinish.LostInfinity) MoveFusionCard(infinity, CardLocation.Removed);
+        duel.SolvingChainIndex = 1;
+        var offers = new[] { Id.Herz, Id.Nachster, Id.Core, Id.Core, Id.Dragon, Id.Dragon, 66664204 }
+            .Where(id => id != Id.Dragon || test != DragonFinish.NoDragon)
+            .Select(id => Make(id, CardLocation.Deck)).ToArray();
+        if (test == DragonFinish.Reversed) Array.Reverse(offers);
+        bool finish = test == DragonFinish.Native || test == DragonFinish.Reversed
+            || test == DragonFinish.NeedOneMore || test == DragonFinish.Interrupted;
+        ClientCard picked = ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(offers.Contains(picked) && picked.Id == (finish ? Id.Dragon : Id.Nachster)
+            && picked != nachster && bot.Hand.Contains(nachster) && bot.Banished.Contains(core) && !ai.HaveSelectedCards(),
+            (finish ? "Summon Cyber Dragon over a second Nachster for " : "Keep the deck Nachster for ") + test);
+        if (!finish || test == DragonFinish.NeedOneMore) return;
+        MoveFusionCard(picked, CardLocation.MonsterZone, 2);
+        UpdateStats(picked, 2600);
+        ai.OnChainSolved(1);
+        FinishChain();
+
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        ClientCard ash = bot.Hand.Single(c => c.Id == Id.AshBlossomJoyousSpring);
+        menu.SummonableCards.Add(ash);
+        nachster.ActionIndex[(int)Action.Summon] = 1;
+        menu.SummonableCards.Add(nachster);
+        OfferHandEffect(menu, Id.Nachster, Id.Nachster * 16);
+        menu.ActivableCards.Add(cyberload);
+        menu.ActivableIndexes.Add(1);
+        menu.ActivableDescs.Add(0);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Summon && menu.SummonableCards[move.Index] == nachster && !ai.HaveSelectedCards(),
+            "Normal summon the recovered Nachster and retain Ash for " + test);
+        MoveFusionCard(nachster, CardLocation.MonsterZone, 1);
+        UpdateStats(nachster, 700);
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(nachster);
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        Check(ai.OnSelectEffectYn(nachster, -1), "Accept the recovered Nachster's revival for " + test);
+        BeginLink(nachster, Id.Nachster * 16 + 1);
+        var targets = new[] { nova, infinity, luminous, rampage };
+        if (test == DragonFinish.Reversed) Array.Reverse(targets);
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == infinity && !ai.HaveSelectedCards(),
+            "Target Infinity over Luminous after the Dragon summon for " + test);
+        if (test != DragonFinish.Interrupted) return;
+        duel.CurrentChainInfo.Last().Targets.Add(infinity);
+        MoveFusionCard(infinity, CardLocation.Removed);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferExtra(menu, Id.Camellia, Id.Genius, Id.Knuckle, Id.Knight);
+        menu.ActivableCards.Add(cyberload);
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableDescs.Add(0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && !ai.HaveSelectedCards()
+            && bot.Graveyard.Contains(luminous) && bot.GetMonsterCount() == 2 && bot.Hand.Single() == ash,
+            "Do not replace a lost Infinity target or spend Ash on a failed revival");
+    }
+
     private enum TitanRevival
     {
         Native, Reversed, MissingInfinity, Defense, DisabledNight, Protected, Expired
@@ -3273,6 +3375,8 @@ internal static class CyberDragonFusionChecks
             KnightBeforeLittle(test);
         foreach (TitanRecovery test in Enum.GetValues(typeof(TitanRecovery)))
             HerzAfterTitan(test);
+        foreach (DragonFinish test in Enum.GetValues(typeof(DragonFinish)))
+            DragonFromCore(test);
         BondRampageMaterials(false, 0);
         BondRampageMaterials(true, 0);
         BondRampageMaterials(false, 3);
