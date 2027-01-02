@@ -2881,9 +2881,25 @@ namespace WindBot.Game.AI.Decks
             ChainInfo last = index >= 0 ? Duel.CurrentChainInfo[index] : null;
             if (Duel.SolvingChainIndex == 0 && last != null && last.ActivatePlayer == 0
                 && last.IsActivateCode(Knight) && last.ActivateLocation == CardLocation.MonsterZone
-                && last.ActivateDescription == Util.GetStringId(Knight, 0)
-                && cards.Any(c => c.Controller == 1 && c.Location == CardLocation.SpellZone && c.IsFacedown()))
+                && last.ActivateDescription == Util.GetStringId(Knight, 0))
             {
+                // Either banish separates the Level 8s. Leave the disabled
+                // defender when its partner could attack over S:P.
+                var knight = last.RelatedCard;
+                var pair = Duel.LastSummonedCards;
+                if (index == 0 && Duel.Player == 1 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1
+                    && knight.IsFaceup() && knight.IsAttack() && Enemy.GetMonsterCount() == 2 && pair.Count == 2
+                    && pair.All(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone
+                        && c.IsFaceup() && c.Level == 8 && cards.Contains(c))
+                    && pair.Any(c => c.LastLocation == CardLocation.Deck && c.IsDefense() && c.IsDisabled()))
+                {
+                    var attacker = pair.FirstOrDefault(c => c.LastLocation == CardLocation.Hand
+                        && c.IsAttack() && !c.Attacked && c.Attack > knight.Attack);
+                    if (attacker != null)
+                        return attacker;
+                }
+                if (!cards.Any(c => c.Controller == 1 && c.Location == CardLocation.SpellZone && c.IsFacedown()))
+                    return null;
                 // These cards have no grave effect. Prefer an offered set
                 // while keeping live grave threats such as Released.
                 var targets = cards.Where(c => c.Location != CardLocation.Grave

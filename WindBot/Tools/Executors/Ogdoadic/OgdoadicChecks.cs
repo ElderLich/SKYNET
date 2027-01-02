@@ -2861,6 +2861,81 @@ internal class OgdoadicChecks
         Assert(!f.ai.HaveSelectedCards(), "no queued S:P target" + label);
     }
 
+    // Schwarzschild summoned Galactic Spiral in Defense Position with
+    // its effects disabled. Only Schwarzschild could attack S:P this turn.
+    private static void KnightAgainstSchwarzschild(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 4;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7200;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 1700;
+        var boss = f.Add(Murakumo, L.Hand);
+        f.Move(boss, L.MonsterZone, 2);
+        var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        sp.LastLocation = L.Extra;
+        f.Move(sp, L.MonsterZone, 6);
+        sp.IsSpecialSummoned = true;
+        var defender = Card(branch == "live" ? 63767246 : 88774734, L.MonsterZone, 1);
+        defender.Position = (int)(branch == "both" ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence);
+        defender.LastLocation = branch == "live" ? L.Extra : L.Deck;
+        defender.IsSpecialSummoned = true;
+        if (branch == "live")
+            defender.RawOverlays.Add(45710945);
+        else
+            typeof(ClientCard).GetProperty("Disabled").SetValue(defender, 1);
+        f.duel.AddCard(L.MonsterZone, defender, 1, 1, defender.Position, defender.Id);
+        var attacker = Card(18294799, L.MonsterZone, 1);
+        attacker.LastLocation = L.Hand;
+        attacker.IsSpecialSummoned = true;
+        if (branch != "absent")
+        {
+            f.duel.AddCard(L.MonsterZone, attacker, 1, 2, attacker.Position, attacker.Id);
+            f.duel.LastSummonedCards.Add(attacker);
+        }
+        f.duel.LastSummonPlayer = 1;
+        if (branch != "live" && branch != "both") f.duel.LastSummonedCards.Add(defender);
+        string label = ", " + branch + ", reversed " + reverse;
+        if (branch == "temporary")
+        {
+            f.Chain(Card(10045474, L.SpellZone, 1), description: 0);
+            f.duel.CurrentChainInfo[0].Targets.Add(boss);
+            f.duel.ChainTargets.Add(boss);
+            Assert(f.Accept(sp, 1), "respond to Impermanence with the temporary banish" + label);
+            f.Chain(sp, 1);
+            Assert(f.Pick(HintMsg.Remove, sp, boss) == Murakumo
+                && f.Pick(HintMsg.Remove, attacker, sp, defender) == defender.Id,
+                "keep the temporary pair separate from S:P's on-Link choice" + label);
+            return;
+        }
+        var offers = new List<ClientCard> { defender };
+        if (branch != "absent") offers.Add(attacker);
+        for (int i = 1; i <= 2; ++i)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+            offers.Add(set);
+        }
+        foreach (int id in new[] { 18144506, 14558127, 45710945, 7477101 })
+            f.Add(id, L.Grave, 1);
+        offers.AddRange(enemy.Graveyard.Reverse());
+        offers.Add(boss);
+        offers.Add(sp);
+        foreach (int id in new[] { Nauya, Masquerena, King, Aramasa, Kusanagi, Aramasa, Saji, Nunu,
+            Prayers, Habakiri, Lily, Zohah, King, NightSword, Ritual, 24224830 })
+            offers.Add(Card(id, L.Grave));
+        if (reverse) offers.Reverse();
+        Assert(f.Accept(sp), "take the on-Link banish after I:P" + label);
+        f.Chain(sp);
+        var chosen = f.ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single();
+        Assert(chosen == (branch == "pair" ? attacker : defender) && !f.ai.HaveSelectedCards(),
+            "remove the lone attacker over newly summoned disabled Galactic Spiral" + label);
+    }
+
     private static void KnightOverlap(bool linked, bool alternative, bool negated)
     {
         var f = new OgdoadicChecks();
@@ -4544,6 +4619,12 @@ internal class OgdoadicChecks
             KnightLinkTargets("unoffered", true);
             KnightLinkTargets("rescue", true);
             KnightLinkTargets("Seventh", true);
+            KnightAgainstSchwarzschild("pair", false);
+            KnightAgainstSchwarzschild("pair", true);
+            KnightAgainstSchwarzschild("absent", false);
+            KnightAgainstSchwarzschild("live", true);
+            KnightAgainstSchwarzschild("both", false);
+            KnightAgainstSchwarzschild("temporary", true);
             KnightOverlap(false, true, false);
             KnightOverlap(true, true, false);
             KnightOverlap(true, false, false);
