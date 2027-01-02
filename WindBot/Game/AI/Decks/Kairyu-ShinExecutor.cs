@@ -125,7 +125,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Raiho, () => !KeepRankFourAttackers(beforeTribute: true) && TryPlan(SpareTributes));
             AddExecutor(ExecutorType.Summon, CardId.Gagagigo, () => TryPlan(() => TributeFree() || SpareTributes()));
             AddExecutor(ExecutorType.Summon, CardId.Atlantis, () => TryPlan(() => Field(CardId.Ocean) || !Searchable(CardId.Ocean)));
-            AddExecutor(ExecutorType.Summon, CardId.Kraken, () => TryPlan(() => !HasUmi() || Bot.GetMonsterCount() == 0));
+            AddExecutor(ExecutorType.Summon, CardId.Kraken, () => !HoldKrakenForGiga()
+                && TryPlan(() => !HasUmi() || Bot.GetMonsterCount() == 0));
             // Try a winning grant before committing the Normal Summon. If
             // the lone Shark leaves, Penguin may Special Summon itself instead.
             AddExecutor(ExecutorType.Activate, CardId.NightmareShark, () => Duel.MainPhase != null && Duel.CurrentChain.Count == 0
@@ -2002,6 +2003,32 @@ namespace WindBot.Game.AI.Decks
                 return false;
             return power + jelly.Attack + Card.Data.Attack + bonus < Enemy.LifePoints
                 && power + jelly.Attack + giga.Attack >= Enemy.LifePoints;
+        }
+
+        private bool HoldKrakenForGiga()
+        {
+            // Sea Stealth II revives Giga in Defense Position until the end of
+            // battle. Leave Kraken in hand to exchange it for that temporary body.
+            if (Card.Location != CardLocation.Hand || Card.Data == null || !Ready() || !CanPlanBattle()
+                || Bot.GetMonsterCount() != 1 || Field(CardId.StealthAttack) || NecrovalleyActive()
+                || !Bot.HasInSpellZone(CardId.SeaStealthII, true, true) || !Grave(CardId.Gagagigo)
+                || Bot.Graveyard.Any(c => !c.IsCode(CardId.Gagagigo) && SonarTargets.Contains(c.Id))
+                || Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor, (int)Floodgate.GravityBind,
+                    (int)Floodgate.LevelLimitAreaB, CardId.VengefulBogSpirit, CardId.Stumbling,
+                    (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords }, true, true))
+                return false;
+            var menu = Duel.MainPhase;
+            int index = menu.ActivableCards.IndexOf(Card);
+            if (index < 0 || index >= menu.ActivableDescs.Count || menu.ActivableDescs[index] != Util.GetStringId(CardId.Kraken, 0))
+                return false;
+            var dragon = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled() && WaterAttacker(c));
+            var blocker = LoneNormalAttacker();
+            if (dragon == null || blocker == null || CanSurviveDestruction(blocker)
+                || blocker.IsShouldNotBeTarget() || blocker.IsShouldNotBeMonsterTarget())
+                return false;
+            int power = Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            return power + Math.Max(0, dragon.Attack - blocker.Attack) < Enemy.LifePoints
+                && power + dragon.Attack >= Enemy.LifePoints;
         }
 
         private bool KeepSharkForBattle(ClientCard monster)
