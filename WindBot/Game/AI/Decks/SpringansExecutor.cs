@@ -306,6 +306,9 @@ namespace WindBot.Game.AI.Decks
                 Unknown = enemy.Count() != Enemy.GetMonsterCount(),
                 Faceup = enemy.Any() || Enemy.GetSpells().Any(c => c.IsFaceup())
             };
+            // Open models Booty's placement and field ignition together.
+            // If the first copy left before ignition, another can still restore the field.
+            if (!CanRestoreWithHandBooty()) state.Spent.Add(CardId.Booty);
             foreach (int id in MainList.Distinct())
                 state.Deck.AddRange(Enumerable.Repeat(id, Math.Max(0, Bot.GetCardCountInDeck(id))));
             foreach (int id in new[] { CardId.Fraktall, CardId.Nervall, CardId.Kitt, CardId.Kerass, CardId.SpringKitt })
@@ -1120,7 +1123,7 @@ namespace WindBot.Game.AI.Decks
             }
             if (id == CardId.Bearbrumm && link.ActivateLocation == CardLocation.Grave) bearLock = true;
             if (id == CardId.Hammer) hammerLock = true;
-            if (id == CardId.Tenki || id == CardId.Watch || id == CardId.Booty || id == CardId.Barrage) spent.Add(id);
+            if (id == CardId.Tenki || id == CardId.Watch || id == CardId.Barrage) spent.Add(id);
         }
 
         public override void OnChainEnd()
@@ -1322,7 +1325,7 @@ namespace WindBot.Game.AI.Decks
                 || !Bot.Graveyard.Concat(Bot.GetFaceupMonsters()).Any(c => c.IsCode(CardId.Brothers) && LiveAttachment(c)))
                 return false;
             if (Card.IsCode(CardId.Booty))
-                return restore && (Card.Location == CardLocation.Hand && ActivateDescription == 0
+                return restore && (Card.Location == CardLocation.Hand && ActivateDescription == 0 && CanRestoreWithHandBooty()
                     || Card.Location == CardLocation.SpellZone && Card.IsFaceup() && ActivateDescription == Util.GetStringId(CardId.Booty, 1));
             return bootyFieldUsed && Card.Location == CardLocation.Hand && ActivateDescription == 0
                 && OfferedSpell(CardId.Golgonda, CardLocation.SpellZone, Util.GetStringId(CardId.Golgonda, 0));
@@ -2284,9 +2287,14 @@ namespace WindBot.Game.AI.Decks
             return tyrant == null ? Threat(remaining, 1, 1) : new List<ClientCard> { tyrant };
         }
 
+        private bool CanRestoreWithHandBooty()
+        {
+            return !bootyFieldUsed && !Bot.HasInSpellZone(CardId.Booty, faceUp: true);
+        }
+
         private bool BootyEffect()
         {
-            if (!Ready()) return false;
+            if (!Ready() || Card.Location == CardLocation.Hand && !CanRestoreWithHandBooty()) return false;
             if (ActivateDescription == Util.GetStringId(CardId.Booty, 0) && Card.Location == CardLocation.SpellZone
                 && Card.IsFaceup()) return Enemy.GetFaceupMonsters().Count > 0;
             bool use = !Field(CardId.Champion) && !Field(CardId.Golgonda) && !Hand(CardId.Golgonda)

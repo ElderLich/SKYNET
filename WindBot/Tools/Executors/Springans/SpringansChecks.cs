@@ -459,7 +459,7 @@ internal static class SpringansChecks
         if (spare != Id.Watch) duel.AddCard(CardLocation.SpellZone, Id.TrueLight, 1, 2, (int)CardPosition.FaceUpAttack);
         if (scenario != "no set")
         {
-            int slot = spare == Id.Watch ? 3 : spare == Id.Tally ? 0 : 4;
+            int slot = spare == Id.Hammer ? 4 : spare == Id.Tally ? 0 : 3;
             duel.AddCard(CardLocation.SpellZone, 0, 1, spare == Id.Watch ? 0 : 1, (int)CardPosition.FaceDownDefence);
             duel.AddCard(CardLocation.SpellZone, 0, 1, slot, (int)CardPosition.FaceDownDefence);
         }
@@ -478,6 +478,69 @@ internal static class SpringansChecks
         ai.OnChainSolved(2);
         FinishChain();
         if (scenario == "spent") ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
+    }
+
+    private static void TwinBooty(string scenario)
+    {
+        LoseFirstGolgonda(scenario, Id.Booty, Id.Brothers);
+        MainPhase menu = FraktallOpeningMenu(false);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Booty,
+            "Place one of the two offered copies of Booty, " + scenario);
+        ClientCard first = menu.ActivableCards[move.Index];
+        duel.RemoveCard(CardLocation.Hand, first, 0, first.Sequence);
+        duel.AddCard(CardLocation.SpellZone, first, 0, 0, first.Position, first.Id);
+        ai.OnMove(first, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        BeginLink(first);
+        bool fallback = scenario.EndsWith("fallback");
+        bool live = scenario == "live" || scenario == "live fallback";
+        bool ignition = live || scenario == "negated" || scenario == "spent fallback";
+        if (ignition)
+        {
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            menu = FraktallOpeningMenu(false);
+            OfferEffect(menu, first, Id.Booty * 16 + 1);
+            move = fallback ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+            Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == first,
+                "Ignite face-up Booty instead of placing its twin");
+            if (live) return;
+            BeginLink(first, Id.Booty * 16 + 1);
+        }
+        else
+        {
+            ClientCard majesty = duel.Fields[1].SpellZone[3];
+            majesty.SetId(Id.Majesty);
+            majesty.Position = (int)CardPosition.FaceUpAttack;
+            BeginLink(majesty, Id.Majesty * 16);
+            duel.SolvingChainIndex = 2;
+        }
+        // The card leaves either as ignition cost or during Majesty's resolution.
+        duel.RemoveCard(CardLocation.SpellZone, first, 0, 0);
+        duel.AddCard(CardLocation.Grave, first, 0, bot.Graveyard.Count, first.Position, first.Id);
+        ai.OnMove(first, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        if (ignition) duel.NegatedChainIndexList.Add(1);
+        else
+        {
+            ai.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            ClientCard majesty = duel.Fields[1].SpellZone[3];
+            duel.RemoveCard(CardLocation.SpellZone, majesty, 1, 3);
+            duel.AddCard(CardLocation.Grave, majesty, 1, 0, majesty.Position, majesty.Id);
+        }
+        FinishChain();
+        menu = FraktallOpeningMenu(false);
+        if (scenario == "unoffered")
+        {
+            menu.ActivableCards.Clear();
+            menu.ActivableIndexes.Clear();
+            menu.ActivableDescs.Clear();
+        }
+        move = fallback ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+        bool retry = move.Action == Action.Activate && menu.ActivableCards[move.Index] == bot.Hand.Single(c => c.Id == Id.Booty);
+        Check(retry == (!ignition && scenario != "unoffered"), "Retry Booty after lost placement only, " + scenario);
     }
 
     private static void SetBeforeBooty(int spare, string scenario)
@@ -5180,6 +5243,9 @@ internal static class SpringansChecks
         foreach (int spare in new[] { Id.Hammer, Id.Tally })
             foreach (string scenario in new[] { "stock", "reversed", "unoffered", "no set", "spent", "live Ultimate" })
                 SetBeforeBooty(spare, scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "live", "negated", "unoffered",
+            "retry fallback", "live fallback", "spent fallback" })
+            TwinBooty(scenario);
         foreach (string scenario in new[] { "no removal", "sole", "stock", "reversed", "no trap", "unknown", "spent", "no Tyrant" })
             GolgondaAfterZexal(scenario);
         foreach (string scenario in new[] { "draw", "reversed", "paid", "Sage", "link", "Maiden", "Bingo", "our draw", "tag", "reset" })
