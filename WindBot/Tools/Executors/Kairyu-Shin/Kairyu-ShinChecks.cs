@@ -312,6 +312,128 @@ internal sealed class KairyuShinChecks
             && _ai.OnSelectBattleDirectAttack(), "take 2750 direct instead of battling Warwolf" + label);
     }
 
+    private void PenguinSonar(int life, bool reverse = false, bool drawnGiga = false)
+    {
+        _duel.Turn = 2;
+        Bot.LifePoints = life + 1000;
+        _duel.Fields[1].LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        _duel.Fields[1].SpellZone[0] = Card(15259703, CardLocation.SpellZone, 1); // Toon World
+        Opponent(69247929, 0);
+        var ocean = Place(Ocean, CardLocation.Hand);
+        var sonar = Place(Sonar, CardLocation.Hand, 1);
+        Place(Ash, CardLocation.Hand, 2);
+        Place(Ash, CardLocation.Hand, 3);
+        Place(drawnGiga ? Giga : Ash, CardLocation.Hand, 4);
+        var penguin = Place(Penguin, CardLocation.MonsterZone, 2);
+        penguin.IsSpecialSummoned = true;
+        penguin.Position = (int)CardPosition.FaceUpDefence;
+        typeof(ClientCard).GetProperty("Type").SetValue(penguin, penguin.Type | (int)CardType.Tuner);
+        _duel.SummoningCards.Add(penguin);
+        _ai.OnSpSummoned();
+        _duel.SummoningCards.Clear();
+        string label = " at " + life + " LP, reversed " + reverse + ", Giga drawn " + drawnGiga;
+        bool lethal = life == 7000 && !drawnGiga;
+        ClientCard mega = null, jelly = null, giga = null;
+        // After Ocean, either search can go first. Jellyfish can also be summoned between them.
+        for (int step = 0; step < 4; ++step)
+        {
+            var menu = Menu();
+            menu.CanBattlePhase = true;
+            var effects = new List<ClientCard>();
+            if (ocean.Location == CardLocation.Hand) effects.Add(ocean);
+            if (sonar.Location == CardLocation.Hand) effects.Add(sonar);
+            if (mega == null) effects.Add(penguin);
+            if (reverse) effects.Reverse();
+            foreach (var card in effects)
+                Offer(menu, card, menu.ActivableCards.Count, card == penguin ? Penguin * 16 + 1 : 0);
+            if (jelly == null || jelly.Location == CardLocation.Hand)
+                foreach (var card in Bot.Hand.Where(c => c.IsCode(Ash, Jelly, Giga, Whale)))
+                {
+                    card.ActionIndex[0] = menu.SummonableCards.Count;
+                    menu.SummonableCards.Add(card);
+                }
+            var action = _ai.OnSelectIdleCmd(menu);
+            var chosen = action.Action == MainPhaseAction.MainAction.Activate ? effects[action.Index] : null;
+            if (step == 0 && lethal)
+                Check(chosen == ocean, "activate Ocean before spending Penguin or Sonar for 7000 direct" + label);
+            if (chosen == ocean)
+            {
+                Move(ocean, CardLocation.SpellZone, 5);
+                Chain(ocean);
+                End();
+                foreach (var body in Bot.Hand.Where(c => c.HasAttribute(CardAttribute.Water)))
+                    typeof(ClientCard).GetProperty("Level").SetValue(body, body.Data.Level - 1);
+                continue;
+            }
+            if (chosen == sonar)
+            {
+                Move(sonar, CardLocation.SpellZone);
+                Chain(sonar);
+                _duel.SolvingChainIndex = 1;
+                var offers = new[] { Jelly, Dragon, Whale, Kraken, Giga }.SelectMany(id =>
+                    Enumerable.Range(0, Bot.GetCardCountInDeck(id)).Select(i => Card(id))).ToArray();
+                if (reverse) Array.Reverse(offers);
+                var add = Pick(HintMsg.AddToHand, offers);
+                Check(lethal && add.Id == Jelly && _ai.OnSelectYesNo(Sonar * 16),
+                    "use Sonar for Jellyfish and accept the free Giga" + label);
+                jelly = Place(Jelly, CardLocation.Hand);
+                typeof(ClientCard).GetProperty("Level").SetValue(jelly, 3);
+                Check(Pick(HintMsg.SpSummon, Card(Giga)).Id == Giga, "take the offered Giga from the Deck" + label);
+                giga = Place(Giga, CardLocation.MonsterZone);
+                giga.IsSpecialSummoned = true;
+                typeof(ClientCard).GetProperty("Level").SetValue(giga, 4);
+                typeof(ClientCard).GetProperty("Attack").SetValue(giga, 2650);
+                End();
+                Move(sonar, CardLocation.Grave);
+            }
+            else if (chosen == penguin)
+            {
+                Chain(penguin, Penguin * 16 + 1);
+                var cost = Pick(HintMsg.Discard, Bot.Hand.ToArray());
+                if (lethal) Check(cost.Id == Ash, "preserve Sonar and Jellyfish at Penguin's discard" + label);
+                Move(cost, CardLocation.Grave);
+                var reveals = Bot.ExtraDeck.Where(c => c.IsCode(Brionac, WhiteAuraWhale)).ToArray();
+                if (reverse) Array.Reverse(reveals);
+                Check(Pick(HintMsg.Confirm, reveals).Id == (lethal ? WhiteAuraWhale : Brionac),
+                    (lethal ? "reveal White Aura for the full direct attack" : "retain the Brionac lock route") + label);
+                if (!lethal) return;
+                _duel.SolvingChainIndex = 1;
+                Check(Pick(HintMsg.AddToHand, Card(Whale)).Id == Whale, "search Mega Fortress Whale" + label);
+                mega = Place(Whale, CardLocation.Hand);
+                typeof(ClientCard).GetProperty("Level").SetValue(mega, 6);
+                if (_ai.OnSelectYesNo(Penguin * 16 + 2)) penguin.Position = (int)CardPosition.FaceDownDefence;
+                End();
+            }
+            else
+            {
+                Check(jelly != null && action.Action == MainPhaseAction.MainAction.Summon
+                    && menu.SummonableCards[action.Index] == jelly, "reserve the Normal Summon for Jellyfish" + label);
+                Move(jelly, CardLocation.MonsterZone, 1);
+                typeof(ClientCard).GetProperty("Attack").SetValue(jelly, 1600);
+                _duel.LastSummonPlayer = 0;
+                _duel.SummoningCards.Add(jelly);
+                _ai.OnSummoning();
+                _duel.SummoningCards.Clear();
+            }
+        }
+        Check(giga != null && mega != null && jelly != null && jelly.Location == CardLocation.MonsterZone
+            && giga.Attack + jelly.Attack + mega.Data.Attack + 200 == life && Bot.HasInDeck(Ocean),
+            "retain a spare Ocean to deploy Mega alongside 2650 Giga and 1600 Jellyfish" + label);
+        var follow = Menu();
+        follow.CanBattlePhase = true;
+        Offer(follow, jelly, 0, Jelly * 16);
+        Check(_ai.OnSelectIdleCmd(follow).Action == MainPhaseAction.MainAction.Activate,
+            "activate Jellyfish to complete 7000 direct" + label);
+        Chain(jelly, Jelly * 16);
+        Check(Pick(HintMsg.ToGrave, ocean, Card(Ocean), Card(Ocean)).Location == CardLocation.Deck,
+            "preserve the field Ocean for Whale" + label);
+        Place(Ocean, CardLocation.Grave);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, mega) == mega && !_ai.HaveSelectedCards(), "deploy Mega from hand" + label);
+    }
+
     private void PenguinSynchro(bool liveLock, bool destroyed = false)
     {
         _duel.Turn = liveLock ? 4 : 2;
@@ -2942,6 +3064,10 @@ internal sealed class KairyuShinChecks
             && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id)
                 .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale }.OrderBy(id => id)),
             "deck entries in configured Standard database");
+        new KairyuShinChecks().PenguinSonar(7000);
+        new KairyuShinChecks().PenguinSonar(7000, reverse: true);
+        new KairyuShinChecks().PenguinSonar(7001);
+        new KairyuShinChecks().PenguinSonar(7000, drawnGiga: true);
         new KairyuShinChecks().PenguinSynchro(false);
         new KairyuShinChecks().PenguinSynchro(true);
         new KairyuShinChecks().PenguinSynchro(false, destroyed: true);

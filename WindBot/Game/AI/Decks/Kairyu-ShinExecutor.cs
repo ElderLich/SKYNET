@@ -916,6 +916,7 @@ namespace WindBot.Game.AI.Decks
             public Position State;
             public Decision Start;
             public int Score;
+            public bool WhaleReveal;
         }
 
         private static Decision Search(Position root, Stopwatch clock, CancellationToken token)
@@ -945,14 +946,20 @@ namespace WindBot.Game.AI.Decks
                             best = start;
                             best.Score = score;
                         }
-                        next.Add(new Node { Start = start, State = after, Score = score });
+                        next.Add(new Node
+                        {
+                            Start = start, State = after, Score = score, WhaleReveal = move.Reveal == CardId.WhiteAuraWhale
+                        });
                         if (next.Count >= perDepth)
                             break;
                     }
                 }
                 if (token.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
                     break;
-                frontier = next.OrderByDescending(n => n.Score).Take(width).ToList();
+                // This reveal is generated only for a possible direct finish.
+                // Keep it through the next expansion without scoring damage
+                // until the summons have actually been modeled.
+                frontier = next.OrderByDescending(n => n.WhaleReveal).ThenByDescending(n => n.Score).Take(width).ToList();
             }
             return best;
         }
