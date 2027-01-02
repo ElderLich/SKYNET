@@ -3567,6 +3567,12 @@ namespace WindBot.Game.AI.Decks
             // Prayers and S:P only restrict direct attacks. Recheck the
             // actual attack and target offers after entering battle.
             var boss = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(Murakumo) && c.IsAttack() && !c.Attacked);
+            // After TY-PHON returns, its displayed ATK already includes
+            // Habakiri's reduction. Use the same battle checks as Murakumo.
+            if (boss == null && Enemy.GetMonsterCount() == 1 && Enemy.GetSpellCount() == 0
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(Typhon) && c.IsAttack() && c.OverlayCount == 0 && c.Attack > 0))
+                boss = Bot.GetFaceupMonsters().Where(c => c.IsCode(Aron, Habakiri) && c.IsAttack() && !c.Attacked)
+                    .OrderByDescending(c => c.Attack).FirstOrDefault();
             if (boss == null)
                 return false;
             if (Enemy.GetMonsterCount() == 0)

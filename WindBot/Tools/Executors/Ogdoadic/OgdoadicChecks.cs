@@ -2340,6 +2340,99 @@ internal class OgdoadicChecks
             "use the returned Futsu for the remaining 1400 LP" + label);
     }
 
+    private static void AttackReturnedTyphon(string branch, int life, bool battle)
+    {
+        var f = new OgdoadicChecks();
+        f.Chain(Card(Habakiri, L.Hand));
+        f.Solve(1);
+        f.duel.Turn = 8;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 6400;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = life;
+        var menu = f.Menu();
+        menu.CanBattlePhase = branch != "unavailable";
+        f.Add(Murakumo, L.Hand);
+        f.Add(Zohah, L.Hand);
+        var maxx = f.Add(23434538, L.Hand);
+        f.Move(f.Bot.ExtraDeck.First(c => c.Id == Knight), L.MonsterZone, 0);
+        f.Add(Futsu, L.MonsterZone);
+        f.Add(Kusanagi, L.MonsterZone);
+        var aron = f.Add(Aron, L.MonsterZone);
+        var haba = f.Add(Habakiri, L.MonsterZone);
+        if (branch == "aron") haba.Position = (int)CardPosition.FaceUpDefence;
+        if (branch == "haba") aron.Position = (int)CardPosition.FaceUpDefence;
+        if (branch == "spent") aron.Attacked = haba.Attacked = true;
+        var typhon = Card(93039339, L.MonsterZone, 1);
+        typhon.LastLocation = L.Removed;
+        if (branch != "full") typeof(ClientCard).GetProperty("Attack").SetValue(typhon, 2100);
+        if (branch == "full") typeof(ClientCard).GetProperty("Disabled").SetValue(haba, 1);
+        if (branch == "material") typhon.RawOverlays.Add(1225009);
+        if (branch != "empty")
+            f.duel.AddCard(L.MonsterZone, typhon, 1, 2, (int)(branch == "defense" ? CardPosition.FaceUpDefence :
+                CardPosition.FaceUpAttack), typhon.Id);
+        if (branch == "backrow")
+        {
+            var set = enemy.SpellZone[0] = Card(0, L.SpellZone, 1);
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        if (branch == "pair")
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                f.Move(f.Add(Daybreak, L.Hand), L.Removed);
+                f.Add(0, L.Hand, 1);
+                enemy.Banished.Add(Card(6351147, L.Removed, 1));
+            }
+            enemy.Banished.Add(Card(81497285, L.Removed, 1));
+            foreach (int id in new[] { 30748475, 2347656, 1225009 }) f.Add(id, L.Grave, 1);
+            foreach (int id in new[] { Prayers, Saji, Ritual, 14558127, King, Aramasa, Spider, Nauya, Lizardose,
+                23434538, Prayers, 14558127, King, Nunu, Habakiri, Masquerena, Nunu, Purification, Prayers,
+                Nauya, Keurse, King, Aramasa, Nunu, Lily, NightSword, Nauya, Habakiri, Ritual, 14558127 })
+            {
+                if (Extra.Contains(id)) f.Move(f.Bot.ExtraDeck.First(c => c.Id == id), L.Grave);
+                else f.Add(id, L.Grave);
+            }
+            foreach (var extra in f.Bot.ExtraDeck.Where(c => c.IsCode(Knight, 8602351, Unicorn, Lizardose)))
+            {
+                extra.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+                menu.SpecialSummonableCards.Add(extra);
+            }
+            foreach (var card in f.Bot.MonsterZone.Skip(1).Take(4))
+            {
+                card.ActionIndex[2] = menu.ReposableCards.Count;
+                menu.ReposableCards.Add(card);
+            }
+            Offer(menu, f.Bot.Graveyard.First(c => c.Id == Keurse), 0, Keurse * 16);
+            Offer(menu, maxx, 1, 23434538 * 16);
+        }
+        else
+        {
+            var trap = f.Add(Purification, L.Hand);
+            trap.ActionIndex[4] = 7;
+            menu.SpellSetableCards.Add(trap);
+        }
+        string label = ", " + branch + ", opposing LP " + life;
+        var result = f.ai.OnSelectIdleCmd(menu);
+        Assert(result.Action == (battle ? A.ToBattlePhase : A.SetSpell) && !f.ai.HaveSelectedCards(),
+            "attack the returned TY-PHON before Keurse only for sufficient public damage" + label);
+        if (!battle) return;
+        f.duel.Phase = DuelPhase.BattleStep;
+        f.ai.OnNewPhase();
+        var attacks = new BattlePhase { CanMainPhaseTwo = true };
+        foreach (var c in f.Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked))
+        {
+            c.ActionIndex[1] = attacks.AttackableCards.Count;
+            attacks.AttackableCards.Add(c);
+        }
+        var attack = f.ai.OnSelectBattleCmd(attacks);
+        Assert(attack.Action == BattlePhaseAction.BattleAction.Attack
+            && attacks.AttackableCards[attack.Index].Attack - typhon.Attack >= life
+            && f.ai.OnSelectCard(new[] { typhon }, 1, 1, HintMsg.AttackTarget, true).Single() == typhon,
+            "select an offered attacker and TY-PHON for lethal damage" + label);
+    }
+
     private static void BattleOrder()
     {
         var f = new OgdoadicChecks();
@@ -5378,6 +5471,18 @@ internal class OgdoadicChecks
             LilyAfterAron("held", false);
             LilyAfterAron("reveal", true);
             LilyAfterAron("main", false);
+            AttackReturnedTyphon("pair", 200, true);
+            AttackReturnedTyphon("aron", 400, true);
+            AttackReturnedTyphon("aron", 401, false);
+            AttackReturnedTyphon("haba", 300, true);
+            AttackReturnedTyphon("haba", 301, false);
+            AttackReturnedTyphon("full", 200, false);
+            AttackReturnedTyphon("defense", 200, false);
+            AttackReturnedTyphon("unavailable", 200, false);
+            AttackReturnedTyphon("empty", 200, false);
+            AttackReturnedTyphon("spent", 200, false);
+            AttackReturnedTyphon("material", 200, false);
+            AttackReturnedTyphon("backrow", 200, false);
             BattleOrder();
             DamageTarget(600, true, false, false, false);
             DamageTarget(700, true, false, false, false);
