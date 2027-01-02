@@ -2536,6 +2536,79 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum BondEquip
+    {
+        Native, Emergency, Reversed, NoKnight, NoAlternative, StoppedChimera, Core, NoBond, NoNova, Negated
+    }
+
+    private static void RegulusBeforeBond(BondEquip test)
+    {
+        // YT01D 62 and MDM9ED 67. Preserve both grave Dragons after losing Core to Druiswurm.
+        var cards = new[] { Id.Realm, Id.CalledByTheGrave, Id.Regulus, Id.Bond, Id.EffectVeiler, Id.InfiniteImpermanence,
+            Id.AshBlossomJoyousSpring, Id.Chimera, Id.Wurm, Id.Herz, Id.Dragon, Id.Core, Id.Night }.ToList();
+        if (test == BondEquip.Emergency) cards.Add(Id.Emergency);
+        Start(1, cards.ToArray());
+        if (test == BondEquip.Emergency) LeaveHand(Id.Emergency, CardLocation.Grave);
+        LeaveHand(Id.Core, test == BondEquip.Core ? CardLocation.Grave : CardLocation.Removed);
+        ClientCard chimera = LeaveHand(Id.Chimera, CardLocation.MonsterZone, 0);
+        BeginLink(chimera, Id.Chimera * 16);
+        ClientCard night = LeaveHand(Id.Night, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        if (test == BondEquip.StoppedChimera) duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        MoveFusionCard(night, CardLocation.Removed);
+        MoveFusionCard(chimera, CardLocation.Grave);
+        ClientCard knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        MoveFusionCard(knight, CardLocation.Grave);
+        MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Little), CardLocation.MonsterZone, 6);
+        ClientCard herz = LeaveHand(Id.Herz, CardLocation.Grave);
+        ClientCard dragon = LeaveHand(Id.Dragon, CardLocation.Grave);
+        ClientCard wurm = LeaveHand(Id.Wurm, CardLocation.MonsterZone, 1);
+        if (test == BondEquip.NoNova) MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Nova), CardLocation.Removed);
+        if (test == BondEquip.NoBond) LeaveHand(Id.Bond, CardLocation.Grave);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        OfferExtra(menu, Id.Camellia);
+        if (test != BondEquip.NoBond) OfferHandEffect(menu, Id.Bond);
+        OfferHandEffect(menu, Id.Regulus, Id.Regulus * 16);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        ClientCard regulus = bot.Hand.Single(c => c.Id == Id.Regulus);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == regulus, "Activate Regulus first for " + test);
+        BeginLink(regulus, Id.Regulus * 16);
+        var targets = new[] { dragon, herz, knight, chimera }.ToList();
+        if (test == BondEquip.Reversed) targets.Reverse();
+        if (test == BondEquip.NoKnight || test == BondEquip.NoAlternative) targets.Remove(knight);
+        if (test == BondEquip.NoAlternative) targets.Remove(chimera);
+        ClientCard expected = test == BondEquip.Native || test == BondEquip.Emergency || test == BondEquip.Reversed
+            || test == BondEquip.Negated ? knight : test == BondEquip.NoKnight ? chimera : herz;
+        ClientCard chosen = ai.OnSelectCard(targets, 1, 1, HintMsg.Equip, false).Single();
+        Check(chosen == expected && !ai.HaveSelectedCards(), "Equip " + expected.Name + " before Power Bond for " + test);
+        if (expected == herz) return;
+        duel.CurrentChainInfo.Single().Targets.Add(chosen);
+        duel.SolvingChainIndex = 1;
+        if (test == BondEquip.Negated) duel.NegatedChainIndexList.Add(1);
+        else
+        {
+            MoveFusionCard(regulus, CardLocation.MonsterZone, 2);
+            MoveFusionCard(chosen, CardLocation.SpellZone, 2);
+            chosen.SetEquipTarget(regulus);
+        }
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(!ai.HaveSelectedCards() && bot.Graveyard.Contains(herz) && bot.Graveyard.Contains(dragon),
+            "Leave both grave materials after Regulus for " + test);
+        if (test == BondEquip.Negated) return;
+        BeginLink(LeaveHand(Id.Bond, CardLocation.SpellZone, 1));
+        duel.SolvingChainIndex = 1;
+        var extra = bot.ExtraDeck.Where(c => c.IsCode(Id.Rampage, Id.Eternity)).ToList();
+        Check(ai.OnSelectCard(extra, 1, 1, HintMsg.SpSummon, false).Single().Id == Id.Rampage
+            && ai.OnSelectCard(new[] { wurm, dragon, herz }, 1, 1, HintMsg.FusionMaterial, false).Single() == dragon
+            && ai.OnSelectCard(new[] { wurm, herz }, 1, 1, HintMsg.FusionMaterial, false).Single() == herz
+            && ai.OnSelectCard(new[] { wurm }, 0, 1, HintMsg.FusionMaterial, true).Count == 0,
+            "Keep Wurm for Nova after equipping " + chosen.Name + " for " + test);
+        FinishChain();
+    }
+
     private enum BondWurm
     {
         Native, Reversed, OnlyWurm, Hand, NoNova, WrongLevel, NoSelection, Negated, OtherTurn, Core
@@ -6193,6 +6266,7 @@ internal static class CyberDragonFusionChecks
         BondRampageMaterials(false, 0);
         BondRampageMaterials(true, 0);
         BondRampageMaterials(false, 3);
+        foreach (BondEquip test in Enum.GetValues(typeof(BondEquip))) RegulusBeforeBond(test);
         foreach (BondWurm test in Enum.GetValues(typeof(BondWurm))) LeaveWurmForNova(test);
         CoreUnderWinda(false, false);
         CoreUnderWinda(true, true);

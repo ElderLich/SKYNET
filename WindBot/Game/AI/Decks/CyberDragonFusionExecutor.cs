@@ -1917,7 +1917,14 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.Hand) return Ready() && Respond() && !KeepNegatesForField();
             if (Monster(CardId.Genius) || Monster(CardId.Camellia) && Monster(CardId.Dawn)) return false;
             if (Monster(CardId.Spectra) && (Hand(CardId.Disablaster) || Monster(CardId.Disablaster))) return false;
-            if (Monster(CardId.Knight) && !Monster(CardId.Genius) && Grave(CardId.Chimera))
+            // After S:P removes the threat, keep the graveyard pair for
+            // Bond. Equipping Herz here would force Wurm into Rampage.
+            if (Duel.Turn == 1 && chimeraGraveFusion && Hand(CardId.Bond) && Monster(CardId.Little)
+                && Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Wurm && IsLevelFive(c))
+                && Bot.HasInExtra(CardId.Rampage) && Bot.HasInExtra(CardId.Nova)
+                && !Grave(CardId.Core) && Grave(CardId.Herz) && Grave(CardId.Dragon))
+                AI.SelectCard(CardId.Knight, CardId.Chimera, CardId.Herz);
+            else if (Monster(CardId.Knight) && !Monster(CardId.Genius) && Grave(CardId.Chimera))
                 AI.SelectCard(CardId.Chimera);
             else
                 AI.SelectCard(CardId.Camellia, CardId.Herz, CardId.Knight, CardId.Chimera, CardId.Core, CardId.Nachster);
