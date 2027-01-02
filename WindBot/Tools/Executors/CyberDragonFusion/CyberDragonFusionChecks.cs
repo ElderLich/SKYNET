@@ -3225,6 +3225,63 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private static void EternityAgainstUnicorn()
+    {
+        Start(4, Id.Switchyard, Id.AshBlossomJoyousSpring);
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 6900;
+        ClientCard eternity = bot.ExtraDeck.Single(c => c.Id == Id.Eternity);
+        MoveFusionCard(eternity, CardLocation.MonsterZone, 1);
+        MoveFusionCard(bot.ExtraDeck.First(c => c.Id == Id.Rampage), CardLocation.Grave);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpDefence);
+        duel.AddCard(CardLocation.MonsterZone, 38342335, 1, 6, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.SpellZone, 76218313, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard colossus = enemy.MonsterZone[2];
+        ClientCard unicorn = enemy.MonsterZone[6];
+        enemy.SpellZone[2].SetEquipTarget(colossus);
+        UpdateStats(colossus, 3600);
+        UpdateStats(unicorn);
+        foreach (int id in new[] { 31786629, 44586426, 44586426, 95238394, 31786629, 5206415, 83152482, 90488465, 31786629 })
+        {
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.Graveyard.Last());
+        }
+
+        // Alternatives to the same declaration, before the attack is confirmed.
+        var attackers = new[] { eternity };
+        var targets = new[] { colossus, unicorn };
+        AttackOffer(attackers, targets, unicorn, "Remove Unicorn instead of spending Eternity's attack on protected Colossus");
+        Array.Reverse(targets);
+        AttackOffer(attackers, targets, unicorn, "Remove Unicorn with the target offer reversed");
+        AttackOffer(attackers, new[] { colossus }, colossus, "Respect an offer without Unicorn");
+        UpdateStats(unicorn, 2800);
+        Check(ai.Executor.OnSelectLegalAttackTarget(eternity, colossus, targets, true) == null,
+            "Do not redirect Eternity into an equal-power Unicorn");
+        UpdateStats(unicorn);
+        Disable(colossus);
+        AttackOffer(attackers, targets, colossus, "Defeat a disabled Colossus");
+        SetStatus(colossus, 0);
+        ClientCard dragon = Body(Id.Dragon, 3);
+        AttackOffer(new[] { eternity, dragon }, targets, colossus, "Keep normal targets with another attacker available");
+        bot.MonsterZone[3] = null;
+        duel.AddCard(CardLocation.SpellZone, 47355498, 1, 5, (int)CardPosition.FaceUpAttack);
+        AttackOffer(attackers, targets, colossus, "Defeat Colossus under Necrovalley");
+        Disable(enemy.SpellZone[5]);
+        AttackOffer(attackers, targets, unicorn, "A disabled Necrovalley permits the replacement");
+        duel.AddCard(CardLocation.MonsterZone, Id.BatterymanSolar, 1, 0, (int)CardPosition.FaceUpAttack);
+        ClientCard solar = enemy.MonsterZone[0];
+        UpdateStats(solar);
+        enemy.LifePoints = 1300;
+        AttackOffer(attackers, new[] { colossus, unicorn, solar }, solar, "Take lethal through Solar before removing Unicorn");
+        enemy.LifePoints = 6900;
+        enemy.MonsterZone[0] = null;
+        foreach (ClientCard card in enemy.Graveyard.Where(c => c.HasRace(CardRace.Thunder)).ToList())
+            enemy.Graveyard.Remove(card);
+        AttackOffer(attackers, targets, colossus, "Defeat Colossus when only non-Thunders remain in the graveyard");
+    }
+
     private static void NovaHerzPosition()
     {
         Start(2, Id.Switchyard, Id.CalledByTheGrave, Id.Cyberload, Id.HarpiesFeatherDuster, Id.Core, Id.Herz, Id.Nachster);
@@ -4233,6 +4290,7 @@ internal static class CyberDragonFusionChecks
         HerzBeforeNova(HerzRecovery.SkillDrain, Id.HarpiesFeatherDuster, false);
         EternityGraveTrigger();
         EternityDragonPosition();
+        EternityAgainstUnicorn();
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
         HerzMain2(47084486, false, true); // Vanity's Fiend

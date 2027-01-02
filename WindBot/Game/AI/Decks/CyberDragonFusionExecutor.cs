@@ -1289,6 +1289,22 @@ namespace WindBot.Game.AI.Decks
                 if (CanDealBattleDamage(attacker, target, Enemy.LifePoints))
                     return new List<ClientCard> { target };
             }
+            // A single swing can remove the Link-3 instead of letting Colossus
+            // replace its destruction by banishing a Thunder from the graveyard.
+            var battle = Duel.BattlePhase;
+            if (attacker.Id == CardId.Eternity && Duel.Player == 0 && !noDamage
+                && battle != null && battle.AttackableCards.Count == 1 && battle.AttackableCards[0] == attacker
+                && preferred != null && preferred.Controller == 1 && legalTargets.Contains(preferred)
+                && preferred.Id == _CardId.ThunderDragonColossus && preferred.IsFaceup() && preferred.IsDefense()
+                && !DefaultCheckWhetherCardIsNegated(preferred) && Enemy.Graveyard.Any(c => c.HasRace(CardRace.Thunder))
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Duel.Fields.Any(f => f.HasInSpellZone(new[] { _CardId.ImperialIronWall, (int)Enums.Floodgate.Necrovalley }, true, true)))
+
+            {
+                var unicorn = legalTargets.FirstOrDefault(c => c.Controller == 1 && c.Id == _CardId.KnightmareUnicorn
+                    && c.IsFaceup() && c.IsAttack() && CanDealBattleDamage(attacker, c, 1));
+                if (unicorn != null) return new List<ClientCard> { unicorn };
+            }
             ClientCard alternative = TargetBeforeDragonlord(attacker, preferred, legalTargets);
             if (alternative != null) return new List<ClientCard> { alternative };
             return base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable);
