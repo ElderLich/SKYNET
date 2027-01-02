@@ -80,6 +80,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _mirrorMasterMaterial;
         private int _mirrorDeckPicks;
         private ClientCard _mirrorShadow, _mirrorDiscard, _mirrorTarget;
+        private ChainInfo _quartzRevival;
         private ChainInfo _fusion, _zirconia, _recycledMaster, _mirrorMaster, _returnedNepyrim;
         private int _firstMaterial;
         private readonly List<ClientCard> _diamondSelected = new List<ClientCard>();
@@ -215,7 +216,7 @@ namespace WindBot.Game.AI.Decks
             _mirrorMasterMaterial = null;
             _mirrorDeckPicks = 0;
             _mirrorShadow = _mirrorDiscard = _mirrorTarget = null;
-            _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
+            _quartzRevival = _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
             _summons = _pending = _targetStage = _mode = 0;
             _uses.Clear();
             _diamondSelected.Clear();
@@ -224,7 +225,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
-            _fusion = _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
+            _quartzRevival = _fusion = _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
             _diamondSelected.Clear();
             _firstMaterial = 0;
             _quartz = _sentForCopy = _tractLurrie = null;
@@ -3272,6 +3273,31 @@ namespace WindBot.Game.AI.Decks
             return Prefer(cards, min, max, order);
         }
 
+        // Quartz resolves above Nepyrim. Return the other copy so the
+        // reviving one stays in the graveyard. Sending that spare puts a
+        // Fairy back in reach of Phantom without spending another hand card.
+        private ClientCard RecoverOtherNepyrim(IList<ClientCard> cards, int min, int max)
+        {
+            var quartz = Duel.GetCurrentSolvingChainInfo();
+            if (min != 1 || max != 1 || Duel.SolvingChainIndex != 2 || quartz == null ||
+                quartz.ActivatePlayer != 0 || !quartz.IsActivateCode(CardId.Quartz) ||
+                quartz.ActivateLocation != CardLocation.Grave || Duel.IsCurrentSolvingChainNegated() ||
+                Duel.NegatedChainIndexList.Contains(1) || !_dispersionSearch || !_dispersionFusion ||
+                !Field(CardId.Armadillo) || !Field(CardId.Phantom) || !Field(CardId.Seraphinite) || Field(CardId.Rose) ||
+                Bot.Hand.Any(c => c.IsCode(CardId.Nepyrim, CardId.Hollow, CardId.Garnet, CardId.Lazuli, CardId.Fusion)) ||
+                GraveRecoveryBlocked() || DefaultCheckWhetherCardIdIsNegated(CardId.Nepyrim) ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand) || ReadTable().Space == 0)
+                return null;
+            var first = Duel.CurrentChainInfo[0];
+            if (first.ActivatePlayer != 0 || !first.IsActivateCode(CardId.Nepyrim) ||
+                first.ActivateLocation != CardLocation.Grave || first.ActivateDescription != Util.GetStringId(CardId.Nepyrim, 2) ||
+                !Bot.Graveyard.Contains(first.RelatedCard) || !cards.Contains(first.RelatedCard)) return null;
+            var other = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                c.Id == CardId.Nepyrim && c != first.RelatedCard && Bot.Graveyard.Contains(c));
+            if (other != null) _quartzRevival = first;
+            return other;
+        }
+
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
@@ -3391,8 +3417,12 @@ namespace WindBot.Game.AI.Decks
             if (source == Sequence && hint == HintMsg.FusionMaterial && Grave(CardId.Tract))
                 return Prefer(cards, min, max, Engraver, Requiem, CardId.Lurrie, Crimson);
             if (source == CardId.Quartz && hint == HintMsg.AddToHand)
+            {
+                var other = RecoverOtherNepyrim(cards, min, max);
+                if (other != null) return new[] { other };
                 return !Field(CardId.Rose) && !_dispersionSearch ? Prefer(cards, min, max, CardId.Hollow, CardId.Nepyrim, CardId.Lazuli)
                     : Prefer(cards, min, max, CardId.Nepyrim, CardId.Hollow, CardId.Lazuli);
+            }
             if (source == CardId.Armadillo)
                 return Prefer(cards, min, max, SearchKnight(ReadTable()), CardId.Hollow, CardId.Nepyrim, CardId.Quartz, CardId.Garnet);
             if (source == CardId.Nepyrim && hint == HintMsg.ToGrave)
@@ -3401,6 +3431,12 @@ namespace WindBot.Game.AI.Decks
                 bool revival = min == 1 && max == 1 && link != null && link.ActivatePlayer == 0 &&
                     link.IsActivateCode(CardId.Nepyrim) && link.ActivateLocation == CardLocation.Grave &&
                     link.ActivateDescription == Util.GetStringId(CardId.Nepyrim, 2) && !Duel.IsCurrentSolvingChainNegated();
+                if (revival && link == _quartzRevival && Bot.Graveyard.Contains(link.RelatedCard))
+                {
+                    var copy = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                        c.Id == CardId.Nepyrim && Bot.Hand.Contains(c));
+                    if (copy != null) return new[] { copy };
+                }
                 if (revival && _normalUsed && !_serSpent && !_mirrorRedrawNegated && Field(CardId.Seraphinite) && Grave(Engraver) &&
                     _uses.Contains(CardId.Shadow * 16) && _uses.Contains(CardId.Shadow * 16 + 1))
                 {

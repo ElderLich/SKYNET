@@ -778,6 +778,94 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void QuartzRevival()
+    {
+        foreach (string state in new[] { "stock", "reversed", "shuffled", "Garnet", "no spare", "no offer",
+            "negated revival", "negated Quartz", "lost send", "unknown effect", "reset" })
+        {
+            var f = new Fixture();
+            var duster = f.Hand(state == "Garnet" ? C.Garnet : C.HarpiesFeatherDuster);
+            f.Hand(C.AshBlossomJoyousSpring);
+            f.Hand(C.CalledByTheGrave);
+            f.Hand(C.InfiniteImpermanence);
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+            int spell = C.Dispersion * 16;
+            var search = f.Add(C.Dispersion, CardLocation.SpellZone, 2);
+            Check(f.AI.OnSelectOption(new[] { spell + 1, spell + 2 }) == 1, "Use Dispersion's search before the Fusion");
+            f.Link(search, spell, true);
+            f.End(false);
+            f.Pay(search, CardLocation.Grave);
+            f.Add(C.Armadillo, CardLocation.MonsterZone, 1);
+            f.Add(C.Fusion, CardLocation.Grave);
+            var old = f.Add(C.Nepyrim, CardLocation.Grave, 2);
+            if (state == "no spare") f.Pay(old, CardLocation.Removed);
+            var hollow = f.Add(C.Hollow, CardLocation.Grave, 3);
+            SmithBody(f, C.Phantom, 6);
+            var fusion = f.Add(C.Dispersion, CardLocation.SpellZone, 2);
+            Check(f.AI.OnSelectOption(new[] { spell + 2, spell + 1 }) == 1, "Fuse with the second Dispersion");
+            f.Link(fusion, spell, true);
+            var fresh = f.Add(C.Nepyrim, CardLocation.Grave, 4);
+            var quartz = f.Add(C.Quartz, CardLocation.Grave, 5);
+            SmithBody(f, C.Seraphinite, 3);
+            f.End(false);
+            f.Pay(fusion, CardLocation.Grave);
+
+            int desc = C.Nepyrim * 16 + 2;
+            var triggers = new[] { quartz, fresh };
+            if (state == "reversed") Array.Reverse(triggers);
+            int index = f.AI.OnSelectChain(triggers, triggers.Select(c => c == fresh ? desc : 0).ToArray(), new bool[2], 8421504);
+            Check(index == Array.IndexOf(triggers, fresh), "Start the revival before Quartz");
+            f.Link(fresh, state == "unknown effect" ? -1 : desc, false);
+            Check(f.AI.OnSelectChain(new[] { quartz }, new[] { 0 }, new bool[1], 0) == 0, "Add grave Quartz as chain link two");
+            f.Link(quartz, 0, true);
+            if (state == "negated revival") f.Duel.NegatedChainIndexList.Add(1);
+            if (state == "negated Quartz") f.Duel.NegatedChainIndexList.Add(2);
+            else
+            {
+                var pool = new[] { fresh, hollow }.ToList();
+                if (state != "no spare" && state != "no offer") pool.Add(old);
+                if (state == "reversed") pool.Reverse();
+                var pick = f.AI.OnSelectCard(pool, 1, 1, HintMsg.AddToHand, false).Single();
+                bool use = state == "stock" || state == "reversed" || state == "shuffled" || state == "lost send" || state == "reset";
+                Check(pick == (use ? old : fresh) && !f.AI.HaveSelectedCards(), "Choose the correct Nepyrim for Quartz in " + state);
+                f.Pay(pick, CardLocation.Hand);
+            }
+            f.AI.OnChainSolved(2);
+            if (state == "negated revival")
+            {
+                f.End(true, 1);
+                Check(f.Bot.Hand.Contains(fresh) && f.Bot.Hand.Contains(duster), "A negated revival sends no hand card");
+                continue;
+            }
+            if (state == "reset")
+            {
+                f.FinishChain();
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                f.Link(fresh, desc, true);
+            }
+            f.Duel.SolvingChainIndex = 1;
+            if (state == "shuffled")
+            {
+                duster.SetId(C.Nepyrim);
+                old.SetId(C.HarpiesFeatherDuster);
+            }
+            var hand = f.Bot.Hand.ToList();
+            if (state == "lost send") hand.Remove(old);
+            if (state == "reversed") hand.Reverse();
+            var sent = f.AI.OnSelectCard(hand, 1, 1, HintMsg.ToGrave, false).Single();
+            Check(sent == (state == "stock" || state == "reversed" ? old : duster) && !f.AI.HaveSelectedCards(),
+                "Pay the offered hand card for the original revival in " + state);
+            f.Pay(sent, CardLocation.Grave);
+            if (f.Bot.Graveyard.Contains(fresh)) Revive(f, fresh, 2, CardPosition.FaceUpAttack);
+            f.End(false, 1);
+            if (state == "stock" || state == "reversed" || state == "shuffled")
+                Check(f.Bot.MonsterZone[2] == fresh && sent.Id == C.Nepyrim && f.Bot.HasInHand(C.HarpiesFeatherDuster),
+                    "Revive the fusion material and retain Duster");
+        }
+    }
+
     private static object ObserveTable(Fixture f)
     {
         return typeof(GemKnightExecutor).GetMethod("ReadTable",
@@ -6930,7 +7018,7 @@ internal static class GemKnightChecks
             GarnetWithFieldNepyrim, GarnetAfterCompulsory,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
-            TractWithLurrie, EngraverWithLurrie, TractNormal, TractKeepAsh, LittleKnightMirror, ZoneAnnouncements, SeraphiniteNormal,
+            TractWithLurrie, EngraverWithLurrie, TractNormal, TractKeepAsh, LittleKnightMirror, QuartzRevival, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
             FiendsmithGuards, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,
             ProtectSequence, ProtectSequenceGuards, ShadowWithoutLight,
