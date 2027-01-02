@@ -2067,6 +2067,160 @@ internal class OgdoadicChecks
             "recheck the actual attacker before entering battle" + label);
     }
 
+    // After Daruma, Murakumo has already flipped. Recheck the offers
+    // before battle without predicting a response from the opposing hand.
+    private static void AronAfterDaruma(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.Chain(Card(Habakiri, L.Hand));
+        f.Solve(1);
+        f.duel.Turn = 6;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7200;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = branch == "enough" ? 1200 : 2800;
+        if (branch != "empty")
+            for (int i = 0; i < 4; ++i) f.Add(0, L.Hand, 1);
+        var daruma = f.Add(30748475, L.Grave, 1);
+        var rollback = f.Add(6351147, L.Grave, 1);
+        enemy.Banished.Add(Card(6351147, L.Removed, 1));
+        foreach (int id in new[] { Prayers, Saji, Kusanagi, Ritual, 14558127, King, Aramasa, Spider, Nauya,
+            Lizardose, 23434538, Ritual, Prayers, 14558127, King, Nunu, Habakiri, Keurse, Masquerena, Nunu, Nauya })
+        {
+            if (Extra.Contains(id)) f.Move(f.Bot.ExtraDeck.First(c => c.Id == id), L.Grave);
+            else f.Add(id, L.Grave);
+        }
+        for (int i = 0; i < 2; ++i) f.Move(f.Add(Daybreak, L.Hand), L.Removed);
+        bool spent = branch == "spent";
+        foreach (int id in new[] { Habakiri, Zohah, 14558127, spent ? Habakiri : Nunu }) f.Add(id, L.Hand);
+        var prayer = f.Add(Prayers, L.SpellZone);
+        var trap = f.Add(Purification, L.SpellZone);
+        prayer.Sequence = spent ? 2 : 1;
+        trap.Sequence = spent ? 1 : 2;
+        prayer.Position = trap.Position = (int)CardPosition.FaceDown;
+        f.Bot.SpellZone[prayer.Sequence] = prayer;
+        f.Bot.SpellZone[trap.Sequence] = trap;
+        if (branch == "noTrap") f.Move(trap, L.Grave);
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        var aron = f.Add(Aron, L.MonsterZone);
+        var futsu = f.Add(Futsu, L.MonsterZone);
+        var sword = f.Add(NightSword, L.MonsterZone);
+        var aramasa = f.Add(Aramasa, L.MonsterZone);
+        aron.Position = sword.Position = futsu.Position = (int)CardPosition.FaceDownDefence;
+        foreach (var c in new[] { boss, futsu }) typeof(ClientCard).GetProperty("ProcCompleted").SetValue(c, 1);
+        if (branch == "noFutsu") f.Move(futsu, L.Grave);
+        if (branch == "short" || branch == "exact")
+            typeof(ClientCard).GetProperty("Attack").SetValue(aron, branch == "short" ? 1599 : 1600);
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        foreach (var extra in f.Bot.ExtraDeck.Where(c => c.IsCode(Knight, 8602351, Lizardose)).OrderBy(c =>
+            c.IsCode(Knight) ? 0 : c.IsCode(8602351) ? 1 : 2))
+        {
+            extra.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(extra);
+        }
+        var offers = f.Bot.GetMonsters().Where(c => c != boss && (branch != "unoffered" || c != aron)).ToList();
+        if (reverse) offers.Reverse();
+        foreach (var c in offers)
+        {
+            c.ActionIndex[2] = menu.ReposableCards.Count;
+            menu.ReposableCards.Add(c);
+        }
+        Offer(menu, f.Bot.Graveyard.First(c => c.Id == Keurse), 0, Keurse * 16);
+        if (!spent) Offer(menu, f.Bot.Hand.First(c => c.Id == Nunu), 1, Nunu * 16);
+        Offer(menu, prayer, spent ? 1 : 2, Prayers * 16);
+        string label = ", " + branch + ", reversed " + reverse;
+        var action = f.ai.OnSelectIdleCmd(menu);
+        if (branch != "held" && !spent && branch != "exact" && branch != "removed")
+        {
+            Assert(action.Action == A.ToBattlePhase && !f.ai.HaveSelectedCards(),
+                "keep the Murakumo attack without a useful spare flip" + label);
+            return;
+        }
+        Assert(action.Action == A.Repos && menu.ReposableCards[action.Index] == aron && !f.ai.HaveSelectedCards(),
+            "flip Aron before battle while keeping Futsu set for Purification" + label);
+        int before = aron.Position;
+        aron.Position = (int)CardPosition.FaceUpAttack;
+        f.ai.OnPosChange(aron, before, aron.Position);
+        f.duel.LastSummonPlayer = 0;
+        f.duel.LastSummonedCards.Add(aron);
+        int choice = f.ai.OnSelectChain(new[] { prayer }, new[] { Prayers * 16 }, new[] { false }, 256);
+        Assert(choice == -1 && !f.ai.HaveSelectedCards(), "hold Prayers after the second flip" + label);
+        if (branch == "removed") f.Move(aron, L.Grave);
+        var follow = f.Menu();
+        follow.CanBattlePhase = true;
+        follow.ReposableCards.Add(futsu);
+        Offer(follow, f.Bot.Graveyard.First(c => c.Id == Keurse), 0, Keurse * 16);
+        Assert(f.ai.OnSelectIdleCmd(follow).Action == A.ToBattlePhase && futsu.IsFacedown(),
+            "recheck the live Murakumo after the flip window" + label);
+        if (branch == "removed" || branch == "exact") return;
+
+        f.duel.Phase = DuelPhase.BattleStart;
+        f.ai.OnNewPhase();
+        f.Chain(rollback, description: 0);
+        enemy.LifePoints = 1400;
+        enemy.Graveyard.Remove(rollback);
+        rollback.Location = L.Removed;
+        enemy.Banished.Add(rollback);
+        f.duel.CurrentChainInfo[0].Targets.Add(daruma);
+        f.duel.ChainTargets.Add(daruma);
+        var replies = new List<ClientCard> { trap, boss, prayer };
+        var costs = new List<ClientCard> { boss, aron, futsu };
+        if (reverse)
+        {
+            replies.Reverse();
+            costs.Reverse();
+        }
+        choice = f.ai.OnSelectChain(replies, replies.Select(c => c == trap ? 0 : c.Id * 16 + (c == boss ? 1 : 0)).ToArray(),
+            new bool[replies.Count], 0);
+        Assert(choice == replies.IndexOf(trap), "answer Rollback after flipping Aron" + label);
+        trap.Position = (int)CardPosition.FaceUp;
+        f.Chain(trap, description: 0);
+        Assert(f.ai.OnSelectCard(costs, 1, 1, HintMsg.Release, false).Single() == futsu,
+            "release set Futsu even when Aron covers the remaining 1400" + label);
+        futsu.Position = (int)CardPosition.FaceUp;
+        f.Move(futsu, L.Grave);
+        f.Solve(2);
+        f.Solve(1, true);
+        f.Move(trap, L.Grave);
+        if (!spent)
+        {
+            Assert(f.Accept(futsu, 1), "take the search while the last Habakiri remains" + label);
+            f.Chain(futsu, 1);
+            f.Chain(Card(14558127, L.Hand, 1));
+            f.Solve(2);
+            f.Solve(1, true);
+        }
+        f.duel.Phase = DuelPhase.BattleStep;
+        f.ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        foreach (var c in new[] { boss, aron, aramasa })
+        {
+            c.CanDirectAttack = true;
+            c.ActionIndex[1] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(c);
+        }
+        var attack = f.ai.OnSelectBattleCmd(battle);
+        Assert(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0,
+            "lead with Murakumo without relying on Futsu's return" + label);
+        f.Bot.BattlingMonster = boss;
+        var lady = f.Add(81497285, L.MonsterZone, 1);
+        lady.Position = (int)CardPosition.FaceUpDefence;
+        Assert(f.ai.OnSelectBattleReplay() && f.Pick(HintMsg.AttackTarget, lady) == lady.Id,
+            "replay into the newly offered Lady" + label);
+        f.duel.RemoveCard(L.MonsterZone, lady, 1, lady.Sequence);
+        f.duel.AddCard(L.Grave, lady, 1, 0, (int)CardPosition.FaceUp, lady.Id);
+        f.Bot.BattlingMonster = null;
+        boss.Attacked = true;
+        battle.AttackableCards.Remove(boss);
+        aron.ActionIndex[1] = 0;
+        aramasa.ActionIndex[1] = 1;
+        attack = f.ai.OnSelectBattleCmd(battle);
+        Assert(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == aron
+            && !f.ai.HaveSelectedCards(), "finish with the offered Aron after Lady blocked Murakumo" + label);
+    }
+
     private static void PrayersAfterFlip(string branch)
     {
         var f = new OgdoadicChecks();
@@ -5614,6 +5768,18 @@ internal class OgdoadicChecks
             RiseAfterDaruma("locked", false);
             RiseAfterDaruma("defense", true);
             RiseAfterDaruma("blocker", false);
+            AronAfterDaruma("held", false);
+            AronAfterDaruma("held", true);
+            AronAfterDaruma("spent", false);
+            AronAfterDaruma("spent", true);
+            AronAfterDaruma("unoffered", false);
+            AronAfterDaruma("empty", true);
+            AronAfterDaruma("noFutsu", false);
+            AronAfterDaruma("noTrap", true);
+            AronAfterDaruma("short", true);
+            AronAfterDaruma("exact", false);
+            AronAfterDaruma("enough", true);
+            AronAfterDaruma("removed", false);
             PrayersAfterFlip("flip");
             PrayersAfterFlip("search");
             PrayersAfterFlip("ritual");

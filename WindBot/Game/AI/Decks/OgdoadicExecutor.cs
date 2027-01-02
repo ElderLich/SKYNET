@@ -78,6 +78,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (AI.Game != null && AI.Game.Connection != null)
                 AI.Game.Connection.Disconnected += OnDisconnected;
+            AddExecutor(ExecutorType.Repos, CardId.Aron, FlipAron);
             AddExecutor(ExecutorType.GoToBattlePhase, MurakumoBattle);
             AddExecutor(ExecutorType.Repos, CardId.Murakumo, FlipMurakumo);
             // Only the set trap negates. Give the direct responses to a
@@ -2597,13 +2598,13 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChain.Count != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
                 return false;
             if (Hand(CardId.Habakiri) && !_habakiriUsed) return false;
-            // After flipping Murakumo, keep Prayers if the only search
+            // After flipping an attacker, keep Prayers if the only search
             // replaces the spent Habakiri. The tribute can also find a Spell or Trap.
             const int flipSummon = 0x100;
             if (CurrentTiming == flipSummon && Card.Location == CardLocation.SpellZone
                 && ActivateDescription == Util.GetStringId(Prayers, 0) && _habakiriUsed && Hand(Habakiri)
                 && Bot.MonsterZone.Take(5).All(c => c != null) && Enemy.GetMonsterCount() == 0
-                && Duel.LastSummonedCards.Any(c => c.Controller == 0 && c.IsCode(Murakumo)) && MurakumoBattle()
+                && Duel.LastSummonedCards.Any(c => c.Controller == 0 && c.IsCode(Murakumo, Aron)) && MurakumoBattle()
                 && Bot.HasInDeck(Habakiri) && !Bot.HasInDeck(Saji, Aramasa, Kusanagi, Murakumo, Futsu, Ritual, Prayers, Purification))
                 return false;
             return CanSearch() && Bot.HasInDeck(CardId.Habakiri, CardId.Murakumo, CardId.Aramasa, CardId.Saji, CardId.Futsu, CardId.Kusanagi)
@@ -2764,8 +2765,11 @@ namespace WindBot.Game.AI.Decks
                 return null;
             var boss = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
                 && c.IsCode(Murakumo) && c.IsFaceup() && c.IsAttack() && !c.Attacked && DirectAllowed(c));
+            // Keep a second lethal attack from Aron when Futsu can pay
+            // instead. Neither attack depends on Futsu returning.
             if (boss == null || boss.Attack < Enemy.LifePoints || Bot.GetFaceupMonsters()
                 .Where(c => c != boss && c.IsAttack() && !c.Attacked && DirectAllowed(c))
+                .Where(c => !c.IsCode(Aron) || !cards.Contains(c) || c.Attack < Enemy.LifePoints)
                 .Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints)
                 return null;
             var futsu = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
@@ -3614,6 +3618,23 @@ namespace WindBot.Game.AI.Decks
                 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && Duel.CurrentChain.Count == 0
                 && Duel.SolvingChainIndex == 0 && Enemy.LifePoints > 0
                 && !Enemy.GetSpells().Any(c => c.IsFaceup()) && !Bot.GetSpells().Any(c => c.IsFaceup());
+        }
+
+        private bool FlipAron()
+        {
+            // Keep Futsu set for Purification. Flip Aron if the other
+            // attackers could then finish even if Murakumo is stopped.
+            if (!MurakumoBattleWindow() || !Enemy.IsFieldEmpty() || Enemy.Hand.Count == 0
+                || Card == null || Card.Controller != 0 || Card.Location != CardLocation.MonsterZone
+                || !Duel.MainPhase.ReposableCards.Contains(Card) || !Card.IsFacedown() || !Card.IsDefense()
+                || Card.Attacked || !DirectAllowed(Card) || !Bot.GetSpells().Any(c => c.IsCode(Purification) && c.IsFacedown())
+                || !Bot.GetMonsters().Any(c => c.IsCode(Futsu) && c.IsFacedown() && c.IsDefense()))
+                return false;
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c)).ToList();
+            var boss = attackers.FirstOrDefault(c => c.IsCode(Murakumo) && c.Attack >= Enemy.LifePoints);
+            if (boss == null) return false;
+            int reserve = attackers.Where(c => c != boss).Sum(c => Math.Max(0, c.Attack));
+            return reserve < Enemy.LifePoints && reserve + Card.Attack >= Enemy.LifePoints;
         }
 
         private bool FlipMurakumo()
