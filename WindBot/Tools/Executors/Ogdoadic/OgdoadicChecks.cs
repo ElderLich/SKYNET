@@ -1918,6 +1918,87 @@ internal class OgdoadicChecks
             "use the offered direct attack with Murakumo" + label);
     }
 
+    private static void PrayersAfterSet(string branch)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 4;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var boss = f.Add(Murakumo, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        f.Chain(Card(Prayers, L.SpellZone));
+        f.duel.SolvingChainIndex = 1;
+        f.Bot.LifePoints -= 800;
+        f.Move(boss, L.MonsterZone, 1);
+        f.Solve(1);
+        bool defense = branch == "defense";
+        if (defense)
+        {
+            int before = boss.Position;
+            boss.Position = (int)CardPosition.FaceUpDefence;
+            f.ai.OnPosChange(boss, before, boss.Position);
+        }
+        f.duel.Turn = 5;
+        f.duel.Player = 0;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.duel.Fields[1].LifePoints = 3200;
+        string label = ", " + branch;
+        Assert(!f.ai.Executor.OnSelectBattleDirectAttack(boss, true),
+            "Prayers still restricts the same face-up Murakumo on the next turn" + label);
+        if (branch == "locked")
+        {
+            var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+            f.Move(sp, L.MonsterZone, 5);
+            f.Chain(sp);
+            f.Solve(1);
+        }
+        var changed = branch == "ally" ? f.Add(Saji, L.MonsterZone) : boss;
+        bool negated = branch == "negated";
+        if (!defense)
+        {
+            bool daruma = branch == "Daruma";
+            f.Chain(Card(daruma ? 30748475 : 14087893, L.SpellZone, 1), description: 0);
+            if (!daruma)
+            {
+                f.duel.CurrentChainInfo[0].Targets.Add(changed);
+                f.duel.ChainTargets.Add(changed);
+            }
+            if (negated)
+            {
+                f.Chain(boss, 1);
+                f.Solve(2);
+            }
+            f.duel.SolvingChainIndex = 1;
+        }
+        if (!negated && !defense)
+        {
+            int before = changed.Position;
+            changed.Position = (int)CardPosition.FaceDownDefence;
+            f.ai.OnPosChange(changed, before, changed.Position);
+        }
+        if (!defense)
+        {
+            f.Solve(1, negated);
+            f.duel.ChainTargets.Clear();
+        }
+        if (!negated)
+        {
+            int before = changed.Position;
+            changed.Position = (int)CardPosition.FaceUpAttack;
+            f.ai.OnPosChange(changed, before, changed.Position);
+        }
+        bool legal = branch == "Book" || branch == "Daruma";
+        Assert(f.ai.Executor.OnSelectBattleDirectAttack(boss, true) == legal,
+            "clear the Prayers restriction only after Murakumo actually turned face-down" + label);
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        menu.SpellSetableCards.Add(f.Add(Purification, L.Hand));
+        Assert(f.ai.OnSelectIdleCmd(menu).Action == (legal ? A.ToBattlePhase : A.SetSpell),
+            "reassess direct lethal after the observed position change" + label);
+    }
+
     private static void BattleOrder()
     {
         var f = new OgdoadicChecks();
@@ -4304,6 +4385,12 @@ internal class OgdoadicChecks
             DirectAfterWipe("negated", 3200, true);
             DirectAfterWipe("previous", 3200, false);
             DirectAfterWipe("expired", 3200, true);
+            PrayersAfterSet("Book");
+            PrayersAfterSet("Daruma");
+            PrayersAfterSet("negated");
+            PrayersAfterSet("ally");
+            PrayersAfterSet("defense");
+            PrayersAfterSet("locked");
             BattleOrder();
             DamageTarget(600, true, false, false, false);
             DamageTarget(700, true, false, false, false);

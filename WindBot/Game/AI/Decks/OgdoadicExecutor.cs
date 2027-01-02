@@ -2309,7 +2309,11 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnPosChange(card, previousPosition, currentPosition);
             if ((currentPosition & (int)CardPosition.FaceDown) != 0)
+            {
                 _spentHamon.Remove(card);
+                // Setting the monster ends Prayers' direct attack restriction.
+                _cannotAttack.Remove(card);
+            }
         }
 
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
