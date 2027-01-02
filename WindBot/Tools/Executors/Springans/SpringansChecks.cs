@@ -2599,6 +2599,85 @@ internal static class SpringansChecks
             "Preserve both graveyard costs and finish with Springans Kitt, " + scenario);
     }
 
+    private static void FraktallWithShuraig(string scenario)
+    {
+        bool reverse = scenario == "reversed";
+        ClientCard fraktall = ShuraigBoard(scenario, false);
+        if (scenario == "Elf arrow") Body(Id.Kitt, 1).Position = (int)CardPosition.FaceUpDefence;
+        if (scenario == "Shuraig arrow") Body(Id.Kitt, 0).Position = (int)CardPosition.FaceUpDefence;
+        if (scenario == "no Bearbrumm") ExtraGrave(Id.Bearbrumm);
+        if (scenario == "one cost")
+            foreach (ClientCard card in bot.Graveyard.Where(c => !c.IsCode(Id.Fraktall, Id.Champion, Id.Merrymaker)).ToArray())
+                bot.Graveyard.Remove(card);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(fraktall, 1, null);
+        if (scenario == "Lancea") ResolveSetup(new ClientCard(34267821, CardLocation.Grave, 0, 1) { Controller = 1 }, 1);
+        if (scenario == "grave lock") duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 0, 5, (int)CardPosition.FaceUpAttack);
+        if (scenario == "sent first") ResolveSetup(Make(Id.Fraktall, CardLocation.Hand), 0);
+        MainPhase menu = ShuraigMenu(scenario, fraktall, null);
+        if (scenario == "send only")
+        {
+            menu.ActivableIndexes.RemoveAt(2);
+            menu.ActivableCards.RemoveAt(2);
+            menu.ActivableDescs.RemoveAt(2);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool attempt = scenario == "stock" || reverse || scenario == "exact" || scenario == "one more"
+            || scenario == "lost Tenki" || scenario == "Elf arrow" || scenario == "Shuraig arrow"
+            || scenario == "sent first" || scenario == "negated";
+        bool activate = move.Action == Action.Activate && menu.ActivableCards[move.Index] == fraktall;
+        Check(activate == attempt && (!activate || menu.ActivableDescs[move.Index] == Id.Fraktall * 16 + 1)
+            && !ai.HaveSelectedCards(), "Use Fraktall's field ignition for the remaining Bearbrumm, " + scenario);
+        if (scenario == "lethal") Check(move.Action == Action.ToBattlePhase, "Take 6400 without banishing");
+        if (!activate) return;
+
+        BeginLink(fraktall, Id.Fraktall * 16 + 1);
+        ClientCard[] offered = bot.Graveyard.Where(c => c.IsCode(Id.Ratpier, Id.Fraktall, Id.Drident,
+            Id.Bearbrumm, Id.Ferrijit, Id.Shuraig)).ToArray();
+        ClientCard first = BullPick(reverse, HintMsg.Remove, offered);
+        ClientCard second = BullPick(false, HintMsg.Remove, offered.Where(c => c != first).ToArray());
+        Check(first.Id == Id.Fraktall && second.Id == Id.Ratpier, "Pay the graveyard Fraktall and Ratpier");
+        foreach (ClientCard cost in new[] { first, second })
+        {
+            bot.Graveyard.Remove(cost);
+            duel.AddCard(CardLocation.Removed, cost, 0, bot.Banished.Count, cost.Position, cost.Id);
+            ai.OnMove(cost, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+        }
+        if (scenario == "negated")
+        {
+            duel.NegatedChainIndexList.Add(1);
+            FinishChain();
+            menu = ShuraigMenu(scenario, fraktall, null);
+            move = ai.OnSelectIdleCmd(menu);
+            Check((move.Action != Action.Activate || menu.ActivableCards[move.Index] != fraktall)
+                && bot.Banished.Contains(first) && bot.Banished.Contains(second) && !ai.HaveSelectedCards(),
+                "Keep both costs spent and do not retry the stopped ignition");
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            menu = ShuraigMenu(scenario, fraktall, null);
+            move = ai.OnSelectIdleCmd(menu);
+            Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == fraktall
+                && menu.ActivableDescs[move.Index] == Id.Fraktall * 16 + 1, "Restore the field ignition next turn");
+            return;
+        }
+
+        duel.SolvingChainIndex = 1;
+        ClientCard bear = bot.ExtraDeck.Single(c => c.Id == Id.Bearbrumm);
+        uint available = scenario == "Elf arrow" ? 1u : scenario == "Shuraig arrow" ? 2u : 3u;
+        Check(BullPick(reverse, HintMsg.SpSummon, bear) == bear, "Summon the last offered Bearbrumm");
+        uint place = ai.OnSelectPlace(Id.Bearbrumm, 1, available);
+        Check((place == 1 || place == 2) && (place & available) != 0, "Take an unoccupied linked main zone");
+        BullSummon(bear, place == 1 ? 0 : 1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        OfferEffect(menu, fraktall, Id.Fraktall * 16);
+        OfferHandEffect(menu, Id.Tenki);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && bot.MonsterZone[3] == fraktall
+            && bot.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => c.Attack) == (scenario == "lost Tenki" ? 8000 : 8100),
+            "Keep Fraktall and Shuraig to attack alongside Bearbrumm, " + scenario);
+    }
+
     private static void DirectLethal()
     {
         Start(3, Id.Fraktall, Id.Watch, Id.Booty);
@@ -7360,6 +7439,11 @@ internal static class SpringansChecks
             "short without Tenki", "defense", "spent", "no battle", "full", "both arrows", "hidden", "blocked",
             "unoffered", "wrong effect", "negated" })
             KittWithShuraig(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "exact", "short", "lethal", "one more", "lost Tenki",
+            "short without Tenki", "defense", "spent", "no battle", "Elf arrow", "Shuraig arrow", "both arrows",
+            "hidden", "blocked", "send only", "no Bearbrumm", "one cost", "disabled", "Lancea", "grave lock",
+            "sent first", "negated" })
+            FraktallWithShuraig(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "resolved", "Ash on Bear", "other link", "normal free",
             "no Elf", "no Shuraig", "no Hammer", "no fuel", "no Rockey", "no Merry", "Regulus", "Hammer", "unoffered", "reset" })
             KittAfterBelle(scenario);

@@ -122,7 +122,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard exposedSifr;
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bootyFieldUsed, bearLock, hammerLock, bearUsed, springUsed, rockeyRecoveryUsed;
-        private bool kittLinkUsed, tallyStopped;
+        private bool kittLinkUsed, fraktallLinkUsed, tallyStopped;
         private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed, enemyUltimateSpiritUsed;
         private bool enemyQixingMonsterUsed, enemyQixingSpellUsed, magiaAnsweredField;
         private int summons;
@@ -989,7 +989,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             normalUsed = fieldUsed = bootyFieldUsed = bearLock = hammerLock = bearUsed = springUsed = payingTally = false;
-            rockeyRecoveryUsed = kittLinkUsed = tallyStopped = false;
+            rockeyRecoveryUsed = kittLinkUsed = fraktallLinkUsed = tallyStopped = false;
             enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = enemyUltimateSpiritUsed = false;
             enemyQixingMonsterUsed = enemyQixingSpellUsed = magiaAnsweredField = false;
             summons = 0;
@@ -1165,6 +1165,9 @@ namespace WindBot.Game.AI.Decks
                 // Kitt can use its field ignition after sending Nervall from the grave.
                 if (link.ActivatePlayer == 0 && id == CardId.Kitt && link.ActivateLocation == CardLocation.MonsterZone
                     && link.ActivateDescription == Util.GetStringId(id, 0)) kittLinkUsed = true;
+                // Fraktall's field ignition spends its own use, even if stopped after the banish.
+                if (link.ActivatePlayer == 0 && id == CardId.Fraktall && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(id, 1)) fraktallLinkUsed = true;
                 // Rockey's recovery and attachment have separate limits.
                 if (link.ActivatePlayer == 0 && id == CardId.Rockey && link.ActivateLocation == CardLocation.MonsterZone
                     && link.ActivateDescription == Util.GetStringId(id, 0)) rockeyRecoveryUsed = true;
@@ -3182,6 +3185,23 @@ namespace WindBot.Game.AI.Decks
                 || IsTri(c) && !c.IsCode(CardId.Hammer));
         }
 
+        // The hand summon has priority. If it was unavailable, Fraktall
+        // can add Bearbrumm without consuming either attacker as material.
+        private bool FraktallForBattle()
+        {
+            if (fraktallLinkUsed || Card.Location != CardLocation.MonsterZone || Card.Controller != 0
+                || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || AI.HaveSelectedCards()
+                || Card != Body(CardId.Fraktall) || Body(CardId.Shuraig) == null
+                || Field(CardId.Ferrijit) || Field(CardId.Champion) || GraveLocked() || !CanBanishOnEmptyField()
+                || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) || Bot.HasInSpellZone(_CardId.SkillDrain, true, true))
+                return false;
+            ClientCard bear = Bot.ExtraDeck.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
+                && c.IsCode(CardId.Bearbrumm) && c.LinkCount == 2);
+            return bear != null && FinishWithShuraig(bear.Attack) && Duel.MainPhase.ActivableCards.Contains(Card)
+                && (Util.GetBotAvailZonesFromExtraDeck(CardType.Link) & Zones.MainMonsterZones) != 0
+                && Bot.Graveyard.Count(c => c.HasRace(CardRace.Beast | CardRace.BeastWarrior | CardRace.WindBeast)) >= 2;
+        }
+
         private bool TriBrigadeEffect()
         {
             if (!Ready()) return false;
@@ -3193,7 +3213,11 @@ namespace WindBot.Game.AI.Decks
                     && !Field(CardId.Fraktall) && (TriFuel() > 0 || Hand(CardId.Nervall) || Hand(CardId.Kitt)));
                 return Card.IsCode(CardId.Fraktall) && Planned(Bot.HasInDeck(CardId.Kitt, CardId.Nervall) && !Field(CardId.Bearbrumm));
             }
-            if (Card.IsCode(CardId.Fraktall) && ActivateDescription != Util.GetStringId(CardId.Fraktall, 1)) return false;
+            if (Card.IsCode(CardId.Fraktall))
+            {
+                if (ActivateDescription != Util.GetStringId(CardId.Fraktall, 1)) return false;
+                if (FraktallForBattle()) return true;
+            }
             if (Card.IsCode(CardId.Kitt) && Card.Location == CardLocation.MonsterZone
                 && ActivateDescription == Util.GetStringId(CardId.Kitt, 0) && CurrentTiming == -1
                 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && Duel.CurrentChain.Count == 0
