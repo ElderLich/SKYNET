@@ -2181,12 +2181,15 @@ namespace WindBot.Game.AI.Decks
                 return false;
             // Kragen neutralizes the lock even if the Dragon stays on the field.
             bool locked = Active(CardId.Kairyu) && HasUmi();
-            if (locked && !KragenFinish())
+            bool finish = KragenFinish();
+            if (locked && !finish)
                 return false;
-            // Use current Levels. Ocean reduces Jellyfish and Warrior to Level 3.
+            // Sea Stealth II keeps Jellyfish live at Level 4. Spend its negate
+            // only for a finish, after exhausting ordinary spare materials.
             var spare = Bot.GetFaceupMonsters().Where(c => c.HasAttribute(CardAttribute.Water)
-                && (c.IsCode(CardId.Kairyu) ? locked : Spare(c)))
-                .OrderBy(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled()).ThenBy(c => c.Attack).ToList();
+                && (c.IsCode(CardId.Kairyu) ? locked : Spare(c) || (finish && c.IsCode(CardId.Jellyfish))))
+                .OrderBy(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled())
+                .ThenBy(c => !Spare(c)).ThenBy(c => c.Attack).ToList();
             var pair = Util.GetXyzMaterials(spare, 4, 2).FirstOrDefault();
             if (pair == null)
                 return false;

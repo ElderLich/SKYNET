@@ -1811,6 +1811,56 @@ internal sealed class KairyuShinChecks
         RankFourOffer(Kragen, true, "preserve a live Jellyfish under Sea Stealth II after losing the lock", spare, kraken);
     }
 
+    private void KragenWithSeaII(int life, bool trade, bool reverse = false, int stop = 0, bool offer = true)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var wolf = Opponent(69247929, 2);
+        if (stop != 0) enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
+        Place(SeaII, CardLocation.SpellZone);
+        var first = Place(Jelly, CardLocation.MonsterZone, 2);
+        var second = Place(Jelly, CardLocation.Hand);
+        Place(Jelly, CardLocation.Hand);
+        Place(Ash, CardLocation.Hand, 1);
+        Place(Ash, CardLocation.Hand, 2);
+        Chain(first, Jelly * 16);
+        Place(Ocean, CardLocation.Grave);
+        _duel.SolvingChainIndex = 1;
+        Move(second, CardLocation.MonsterZone, 1);
+        second.IsSpecialSummoned = true;
+        End();
+        string label = " with Sea Stealth II at " + life + " LP, stop " + stop + ", offered " + offer;
+        RankFourOffer(trade ? Kragen : 0, reverse, (trade ? "spend two live Jellyfish for a finish" : "retain live Jellyfish")
+            + label, first, second, battle: true, offerKragen: offer);
+        if (!trade) return;
+        Move(first, CardLocation.Overlay);
+        Move(second, CardLocation.Overlay);
+        var source = FieldExtra(Kragen);
+        source.RawOverlays.Add(first.RawId);
+        source.RawOverlays.Add(second.RawId);
+        typeof(ClientCard).GetProperty("Attribute").SetValue(wolf, (int)CardAttribute.Water);
+        Check(_ai.OnSelectChain(new[] { source }, new[] { Kragen * 16 }, new[] { false }) == 0,
+            "use Kragen after the Jellyfish overlay" + label);
+        Chain(source, Kragen * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Destroy, wolf) == wolf, "destroy Warwolf with no Ocean ATK boost" + label);
+        SendOpponentToGrave(wolf);
+        enemy.LifePoints -= wolf.Attack / 2;
+        End();
+        if (enemy.LifePoints <= 0) return;
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        source.CanDirectAttack = true;
+        battle.AttackableCards.Add(source);
+        Check(stop == 0 && source.Attack >= enemy.LifePoints
+            && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
+            "finish directly with Kragen after the 1000 burn" + label);
+    }
+
     private void KragenLockBoard(int life, int blocker, int field, int turn = 2)
     {
         _duel.Turn = turn;
@@ -4432,6 +4482,12 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenOrArk(2700, Ark, swords: true, blocker: 48202661);
         new KairyuShinChecks().KragenLock(true);
         new KairyuShinChecks().KragenLock(false);
+        new KairyuShinChecks().KragenWithSeaII(2900, true);
+        new KairyuShinChecks().KragenWithSeaII(2900, true, reverse: true);
+        new KairyuShinChecks().KragenWithSeaII(2901, false);
+        new KairyuShinChecks().KragenWithSeaII(1000, true, stop: 72302403);
+        new KairyuShinChecks().KragenWithSeaII(1001, false, stop: 72302403);
+        new KairyuShinChecks().KragenWithSeaII(2900, false, offer: false);
         // Normal combat deals 2850. Kragen deals 2100 + half of 2200.
         new KairyuShinChecks().KragenLockFinish(2900, true);
         new KairyuShinChecks().KragenLockFinish(2900, true, reverse: true, interrupted: true);
