@@ -482,7 +482,7 @@ internal static class GemKnightChecks
     private static void DrawnCrimsonTract()
     {
         foreach (string state in new[] { "stock", "reversed", "held Ash", "held Maxx", "held Engraver", "fallback",
-            "Ash", "no offer", "unknown effect", "zero", "wrong offset", "disabled", "held Lurrie", "both Engravers",
+            "Ash", "no offer", "unknown effect", "zero", "wrong offset", "disabled", "both Engravers",
             "no Crimson", "no Crystal", "no Nepyrim", "no Requiem", "no Sequence", "no Sprind", "no Lacrima",
             "normal spent", "spent Requiem", "recycled", "Droll", "draw tax", "Iron Wall", "reset" })
         {
@@ -492,7 +492,7 @@ internal static class GemKnightChecks
             var crimson = f.Hand(C.LacrimaTheCrimsonTears);
             f.Hand(state == "both Engravers" ? C.FiendsmithEngraver : C.InfiniteImpermanence);
             var spare = f.Hand(state == "held Ash" ? C.AshBlossomJoyousSpring : state == "held Maxx" ? C.MaxxC :
-                state == "held Lurrie" ? C.Lurrie : state == "held Engraver" || state == "both Engravers" ?
+                state == "held Engraver" || state == "both Engravers" ?
                 C.FiendsmithEngraver : C.InfiniteImpermanence);
             f.Hand(state == "Ash" ? C.HarpiesFeatherDuster : C.CalledByTheGrave);
             if (state == "no Crimson") f.Add(C.LacrimaTheCrimsonTears, CardLocation.Grave);
@@ -619,6 +619,109 @@ internal static class GemKnightChecks
             f.AI.CleanSelectMaterials();
         }
     }
+
+    private static void HeldLurrieCrimson()
+    {
+        foreach (string state in new[] { "stock", "reversed", "fallback", "Ash", "one Engraver",
+            "no Crimson", "unknown effect", "spent Lurrie", "reset" })
+        {
+            var f = new Fixture();
+            UnknownHand(f);
+            var tract = f.Hand(C.Tract);
+            var crimson = f.Hand(C.LacrimaTheCrimsonTears);
+            var lurrie = f.Hand(C.Lurrie);
+            f.Hand(state == "one Engraver" ? C.FiendsmithEngraver : C.InfiniteImpermanence);
+            f.Hand(state == "no Crimson" ? C.LacrimaTheCrimsonTears :
+                state == "Ash" ? C.HarpiesFeatherDuster : C.CalledByTheGrave);
+            if (state == "spent Lurrie" || state == "reset")
+            {
+                f.Pay(lurrie, CardLocation.Grave);
+                f.Link(lurrie, C.Lurrie * 16, true);
+                f.End(true);
+                f.Pay(lurrie, CardLocation.Hand);
+                if (state == "reset")
+                {
+                    f.Duel.Turn += 2;
+                    f.AI.OnNewTurn();
+                    f.AI.OnNewPhase();
+                }
+            }
+
+            bool reverse = state == "reversed";
+            int desc = C.Tract * 16;
+            var menu = Activate(tract, state == "unknown effect" ? -1 : desc);
+            var normals = f.Bot.Hand.Where(c => c.IsMonster() && c.Level <= 4).ToList();
+            if (reverse) normals.Reverse();
+            foreach (var card in normals)
+            {
+                card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = menu.SummonableCards.Count;
+                menu.SummonableCards.Add(card);
+            }
+            bool reserve = ReservesCrimson(f, menu);
+            if (state == "one Engraver" || state == "no Crimson" || state == "unknown effect" || state == "spent Lurrie")
+            {
+                Check(!reserve && !f.AI.HaveSelectedCards(), "Keep the Crimson option with held Lurrie in " + state);
+                continue;
+            }
+
+            if (state == "fallback") StartColdTract(f, tract, menu);
+            else
+            {
+                Check(f.Select(menu) == tract && reserve && !f.AI.HaveSelectedCards(),
+                    "Use Tract before either Normal with Lurrie and Crimson in " + state);
+                f.Pay(tract, CardLocation.SpellZone);
+                f.Bot.SpellZone[tract.Sequence = 2] = tract;
+                f.Link(tract, desc, false);
+            }
+            if (state == "Ash")
+            {
+                f.Link(Card(C.AshBlossomJoyousSpring, CardLocation.Hand, 1), C.AshBlossomJoyousSpring * 16, true);
+                f.AI.OnChainSolved(2);
+                f.End(true, 1);
+                f.Pay(tract, CardLocation.Grave);
+                Check(f.Bot.Hand.Contains(lurrie) && f.Bot.Hand.Contains(crimson) && Slots(f, "Normals") == 1 &&
+                    f.Bot.GetCardCountInDeck(C.FiendsmithEngraver) == 2 && !f.AI.HaveSelectedCards(),
+                    "A stopped Tract leaves both Normal options and both Deck Engravers");
+                continue;
+            }
+
+            f.Duel.SolvingChainIndex = 1;
+            var choices = new[] { C.LacrimaTheCrimsonTears, C.FiendsmithEngraver, C.FiendsmithEngraver }
+                .Select(id => Card(id, CardLocation.Deck, 0)).ToList();
+            if (reverse) choices.Reverse();
+            var pick = f.AI.OnSelectCard(choices, 1, 1, HintMsg.AddToHand, false).Single();
+            Check(choices.Contains(pick) && pick.Id == C.FiendsmithEngraver, "Take one Engraver and leave the Deck Crimson");
+            var added = f.Hand(pick.Id);
+            f.AI.OnMove(added, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            var ids = new[] { C.CalledByTheGrave, C.FiendsmithEngraver, C.LacrimaTheCrimsonTears, C.InfiniteImpermanence, C.Lurrie };
+            var hand = f.Bot.Hand.ToList();
+            for (int i = 0; i < ids.Length; i++)
+            {
+                hand[i].SetId(ids[i]);
+                Fixture.RefreshStats(hand[i]);
+            }
+            lurrie = hand[4];
+            crimson = hand[2];
+            if (reverse) hand.Reverse();
+            Check(f.AI.OnSelectCard(hand, 1, 1, HintMsg.Discard, false).Single() == lurrie &&
+                f.Bot.GetCardCountInDeck(C.FiendsmithEngraver) == 1 && f.Bot.GetCardCountInDeck(C.LacrimaTheCrimsonTears) == 1,
+                "Discard the shuffled Lurrie with Crimson and Engraver still available in Deck");
+            f.Pay(lurrie, CardLocation.Grave);
+            f.End(false);
+            f.Pay(tract, CardLocation.Grave);
+            f.Link(lurrie, C.Lurrie * 16, true);
+            Revive(f, lurrie, 2, CardPosition.FaceUpAttack);
+            f.End(false);
+            var link = Activate(tract, desc + 1);
+            link.SummonableCards.Add(crimson);
+            Check(f.Select(link, C.FiendsmithsRequiem) == f.Extra(C.FiendsmithsRequiem) &&
+                f.AI.OnSelectCard(new[] { lurrie }, 1, 1, HintMsg.LinkMaterial, true).Single() == lurrie &&
+                f.Bot.Hand.Contains(crimson) && Slots(f, "Normals") == 1,
+                "Preserve the Normal after linking held Lurrie into Requiem in " + state);
+            f.AI.CleanSelectMaterials();
+        }
+    }
+
 
     private static void TractNormal()
     {
@@ -7850,7 +7953,7 @@ internal static class GemKnightChecks
             GarnetWithFieldNepyrim, GarnetAfterCompulsory,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
-            TractWithLurrie, EngraverWithLurrie, DrawnCrimsonTract, TractNormal, TractKeepAsh, TractKeepCalled,
+            TractWithLurrie, EngraverWithLurrie, DrawnCrimsonTract, HeldLurrieCrimson, TractNormal, TractKeepAsh, TractKeepCalled,
             LittleKnightMirror, QuartzRevival, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
             FiendsmithGuards, CrystalSpace, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,

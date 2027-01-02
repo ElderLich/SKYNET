@@ -1203,7 +1203,10 @@ namespace WindBot.Game.AI.Decks
             if (t.Field.Count == 0)
                 return menu.HandTract && t.Space == 5 && t.FreeSpells > 0 && t.Search && !t.RedirectSpells &&
                     !t.NoBanish && !t.Tax && !t.RequiemSummoned && t.Zone(true, false) >= 0 &&
-                    t.Hand.Contains(CardId.Tract) && t.Open(CardId.Tract) && t.Deck.Contains(CardId.Lurrie) &&
+                    t.Hand.Contains(CardId.Tract) && t.Open(CardId.Tract) &&
+                    // With Lurrie already in hand, Tract takes an Engraver.
+                    // Leave the other copy in the Deck for Crimson.
+                    (t.Deck.Contains(CardId.Lurrie) || t.Hand.Contains(CardId.Lurrie) && t.Deck.Count(id => id == Engraver) > 1) &&
                     t.Open(CardId.Lurrie) && t.Open(Crimson) && t.Deck.Contains(Crimson) && t.Deck.Contains(Engraver) &&
                     t.Deck.Contains(CardId.Nepyrim) && t.Open(CardId.Nepyrim, 2);
             return t.Field.Count == 1 && t.Grave.Contains(CardId.Tract) &&
