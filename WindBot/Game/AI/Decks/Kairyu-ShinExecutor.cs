@@ -2123,6 +2123,16 @@ namespace WindBot.Game.AI.Decks
                 return false;
             int power = Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
             var faceup = Bot.GetFaceupMonsters();
+            if (SpiritStopsDirect())
+            {
+                // With no direct damage, keep the pair unless only Shark
+                // can defeat the last blocker and survive the battle.
+                var blocker = Enemy.GetFaceupMonsters().FirstOrDefault();
+                if (Enemy.GetMonsterCount() != 1 || blocker == null || !blocker.HasType(CardType.Normal)
+                    || blocker.IsMonsterInvincible() || blocker.IsMonsterDangerous() || power <= blocker.GetDefensePower()
+                    || faceup.Any(c => WaterAttacker(c) && c.Attack > blocker.GetDefensePower()))
+                    return false;
+            }
             var pair = RankThreePairs(faceup).FirstOrDefault(p => power >= Enemy.LifePoints
                 || faceup.Any(c => !p.Contains(c) && WaterAttacker(c) && c.Attack >= Enemy.LifePoints));
             if (pair == null)
@@ -2136,7 +2146,8 @@ namespace WindBot.Game.AI.Decks
             // Offset zero would consume an extra Level 3 on summon.
             return ActivateDescription == Util.GetStringId(CardId.NightmareShark, 1)
                 && Card.Location == CardLocation.MonsterZone && Card.IsFaceup() && Card.OverlayCount > 0
-                && NeedDirectAttack() && Bot.GetFaceupMonsters().Any(c => WaterAttacker(c) && c.Attack >= Enemy.LifePoints);
+                && !SpiritStopsDirect() && NeedDirectAttack()
+                && Bot.GetFaceupMonsters().Any(c => WaterAttacker(c) && c.Attack >= Enemy.LifePoints);
         }
 
         private bool SharkAttackEffect(ChainInfo link)

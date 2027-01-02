@@ -2930,11 +2930,24 @@ internal sealed class KairyuShinChecks
         return menu;
     }
 
-    private void SharkOpening(int life, bool summon, bool reverse = false, bool swords = false)
+    private enum SharkBarrier { None, Active, Disabled, AtSummon, OnGrant }
+
+    private void SharkOpening(int life, bool summon, bool reverse = false, bool swords = false,
+        SharkBarrier barrier = SharkBarrier.None, int blocker = 69247929)
     {
         var menu = SharkMenu(life);
-        Opponent(69247929, 0);
-        if (swords) _duel.Fields[1].SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1);
+        var enemy = _duel.Fields[1];
+        var target = Opponent(blocker, 0);
+        if (blocker == 48649353 || blocker == 89631139) target.IsSpecialSummoned = true; // Ancient Rules
+        if (swords) enemy.SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1);
+        if (barrier == SharkBarrier.Active || barrier == SharkBarrier.Disabled)
+        {
+            enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
+            if (barrier == SharkBarrier.Disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(enemy.SpellZone[0], 1);
+        }
+        else if (barrier == SharkBarrier.AtSummon || barrier == SharkBarrier.OnGrant)
+            enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
         // Jellyfish has paid a second Ocean from the Deck to summon Warrior.
         Place(Ocean, CardLocation.Grave);
         var jelly = Place(Jelly, CardLocation.MonsterZone);
@@ -2951,19 +2964,92 @@ internal sealed class KairyuShinChecks
         shark.ActionIndex[1] = 3;
         menu.SpecialSummonableCards.Add(shark);
         var action = _ai.OnSelectIdleCmd(menu);
-        string label = " at " + life + " LP, reversed " + reverse + ", Swords " + swords;
+        string label = " against " + target.Name + " at " + life + " LP, reversed " + reverse
+            + ", Swords " + swords + ", Spirit Barrier " + barrier;
         if (!summon)
         {
             Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
-                "preserve Jellyfish when Nightmare Shark adds no lethal attack" + label);
+                "preserve Jellyfish when Nightmare Shark adds no winning attack" + label);
+            if (barrier != SharkBarrier.Active || target.Attack >= warrior.Attack) return;
+            _duel.Phase = DuelPhase.BattleStart;
+            _ai.OnNewPhase();
+            var battle = new BattlePhase { CanMainPhaseTwo = true };
+            battle.AttackableCards.Add(jelly);
+            battle.AttackableCards.Add(warrior);
+            warrior.ActionIndex[1] = 1;
+            var attack = _ai.OnSelectBattleCmd(battle);
+            var lead = life > jelly.Attack && life <= warrior.Attack && jelly.Attack > target.Attack ? jelly : warrior;
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == lead
+                && Pick(HintMsg.AttackTarget, target) == target, "clear the blocker with " + lead.Name + label);
+            SendOpponentToGrave(target);
+            lead.Attacked = true;
+            battle.AttackableCards.Remove(lead);
+            var last = battle.AttackableCards.Single();
+            last.ActionIndex[1] = 0;
+            last.CanDirectAttack = true;
+            Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+                && _ai.OnSelectBattleDirectAttack(), "retain the direct hit for " + last.Attack + label);
             return;
         }
         Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 3,
-            "summon Nightmare Shark for direct lethal through Warwolf" + label);
+            "summon Nightmare Shark for a direct attack or to beat a stronger blocker" + label);
         if (reverse) Array.Reverse(bodies);
         var pair = _ai.OnSelectCard(bodies, 2, 2, HintMsg.XyzMaterial, false);
         Check(pair.Count == 2 && pair.Contains(jelly) && pair.Contains(warrior),
             "overlay both offered Level 3 WATER monsters under Ocean" + label);
+        if (barrier == SharkBarrier.None) return;
+        _ai.CleanSelectMaterials();
+        foreach (var body in pair)
+        {
+            Move(body, CardLocation.Overlay);
+            shark.RawOverlays.Add(body.RawId);
+            body.OwnTargets.Add(shark);
+        }
+        FieldExtra(Shark);
+        typeof(ClientCard).GetProperty("Attack").SetValue(shark, 2200);
+        if (barrier == SharkBarrier.AtSummon)
+        {
+            enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
+            Chain(enemy.SpellZone[0]);
+            End();
+        }
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, shark, 2, Shark * 16 + 1);
+        action = _ai.OnSelectIdleCmd(menu);
+        if (barrier == SharkBarrier.Active || barrier == SharkBarrier.AtSummon)
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && shark.OverlayCount == 2
+                && !_ai.HaveSelectedCards(), "save the detach when Spirit is now visible" + label);
+        else
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2,
+                "allow the grant while Spirit is hidden or disabled" + label);
+            Chain(shark, Shark * 16 + 1);
+            Check(Pick(HintMsg.RemoveXyz, warrior, jelly) == jelly, "pay with Jellyfish" + label);
+            shark.RawOverlays.Remove(jelly.RawId);
+            Move(jelly, CardLocation.Grave);
+            Check(Pick(HintMsg.Faceup, shark) == shark, "target the offered Nightmare Shark" + label);
+            _duel.CurrentChainInfo[0].Targets.Add(shark);
+            if (barrier == SharkBarrier.OnGrant)
+            {
+                enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
+                Chain(enemy.SpellZone[0]);
+                _duel.SolvingChainIndex = 2;
+                _ai.OnChainSolved(2);
+            }
+            End();
+            shark.CanDirectAttack = true;
+        }
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var solo = new BattlePhase { CanMainPhaseTwo = true };
+        solo.AttackableCards.Add(shark);
+        Check(_ai.OnSelectBattleCmd(solo).Action == BattlePhaseAction.BattleAction.Attack, "attack with Shark" + label);
+        if (barrier == SharkBarrier.Disabled)
+            Check(_ai.OnSelectBattleDirectAttack(), "take the unblocked direct attack" + label);
+        else
+            Check((!shark.CanDirectAttack || !_ai.OnSelectBattleDirectAttack()) && Pick(HintMsg.AttackTarget, target) == target,
+                "clear the blocker even when Spirit chained to the grant" + label);
     }
 
     private enum DusterBoard { Ocean, JellyPair, Set, Disabled, Roar, TwoCards, Monster }
@@ -5547,6 +5633,15 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().SharkOpening(2201, false);
         new KairyuShinChecks().SharkOpening(1700, false);
         new KairyuShinChecks().SharkOpening(2200, false, swords: true);
+        foreach (int life in new[] { 1601, 1600, 2200, 2201 })
+            new KairyuShinChecks().SharkOpening(life, false, barrier: SharkBarrier.Active);
+        new KairyuShinChecks().SharkOpening(2100, false, barrier: SharkBarrier.Active, blocker: 21844576);
+        new KairyuShinChecks().SharkOpening(2200, false, barrier: SharkBarrier.Active, blocker: 32274490);
+        new KairyuShinChecks().SharkOpening(2200, false, barrier: SharkBarrier.Active, blocker: 89631139);
+        new KairyuShinChecks().SharkOpening(2200, true, barrier: SharkBarrier.Active, blocker: 48649353);
+        new KairyuShinChecks().SharkOpening(2200, true, barrier: SharkBarrier.Disabled);
+        new KairyuShinChecks().SharkOpening(2200, true, barrier: SharkBarrier.AtSummon);
+        new KairyuShinChecks().SharkOpening(2200, true, reverse: true, barrier: SharkBarrier.OnGrant);
         new KairyuShinChecks().GrampulseOpening(2000, true);
         new KairyuShinChecks().GrampulseOpening(2000, true, reverse: true);
         new KairyuShinChecks().GrampulseOpening(2001, false);
