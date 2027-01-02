@@ -74,7 +74,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool _dispersionSearch, _failedSearch;
         private ClientCard _mirrorDispersion;
-        private bool _mirrorSpellNegated;
+        private bool _mirrorSpellNegated, _mirrorRedrawNegated;
         private ClientCard _mirrorMasterHand;
         private int _mirrorDeckPicks;
         private ClientCard _mirrorShadow, _mirrorDiscard, _mirrorTarget;
@@ -203,7 +203,7 @@ namespace WindBot.Game.AI.Decks
             _chosen = _committed = null;
             _quartz = _copy = _sentForCopy = _tractLurrie = null;
             _mirrorDispersion = null;
-            _mirrorSpellNegated = false;
+            _mirrorSpellNegated = _mirrorRedrawNegated = false;
             _mirrorMasterHand = null;
             _mirrorDeckPicks = 0;
             _mirrorShadow = _mirrorDiscard = _mirrorTarget = null;
@@ -222,11 +222,20 @@ namespace WindBot.Game.AI.Decks
             _quartz = _sentForCopy = _tractLurrie = null;
             // A negated activation can skip OnChainSolved. The host still
             // identifies the negated link before it clears the chain.
-            if (Duel.Player == 0 && Duel.Phase == DuelPhase.Main1)
-                _mirrorSpellNegated |= Duel.CurrentChainInfo.Where((link, index) =>
-                    Duel.NegatedChainIndexList.Contains(index + 1)).Any(link => link.ActivatePlayer == 0 &&
-                    link.ActivateLocation == CardLocation.SpellZone && (link.IsActivateCode(CardId.HarpiesFeatherDuster) ||
-                    _mirrorDispersion != null && link.IsActivateCode(CardId.Dispersion) && link.RelatedCard == _mirrorDispersion));
+            if (Duel.Player == 0)
+            {
+                foreach (var link in Duel.CurrentChainInfo.Where((c, i) => c.ActivatePlayer == 0 &&
+                    Duel.NegatedChainIndexList.Contains(i + 1)))
+                {
+                    if (Duel.Phase == DuelPhase.Standby && link.ActivateLocation == CardLocation.MonsterZone &&
+                        link.IsActivateCode(CardId.Shadow) && link.ActivateDescription == Util.GetStringId(CardId.Shadow, 1))
+                        _mirrorRedrawNegated = true;
+                    if (Duel.Phase == DuelPhase.Main1 && link.ActivateLocation == CardLocation.SpellZone &&
+                        (link.IsActivateCode(CardId.HarpiesFeatherDuster) || _mirrorDispersion != null &&
+                        link.IsActivateCode(CardId.Dispersion) && link.RelatedCard == _mirrorDispersion))
+                        _mirrorSpellNegated = true;
+                }
+            }
             _mirrorDispersion = null;
             _mirrorMasterHand = null;
             _mirrorDeckPicks = 0;
@@ -2521,6 +2530,15 @@ namespace WindBot.Game.AI.Decks
             return RevivalDiscard(Bot.Hand);
         }
 
+        private ClientCard CoveringNormal(int damage, int highest)
+        {
+            if (_normalUsed || damage <= 0 || damage >= Enemy.LifePoints ||
+                !Bot.MonsterZone.Take(5).Any(c => c == null)) return null;
+            return Duel.MainPhase.SummonableCards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                Bot.Hand.Contains(c) && c.Data != null && c.Data.Level <= 4 && c.Data.Attack < highest &&
+                damage + c.Data.Attack >= Enemy.LifePoints).OrderByDescending(c => c.Data.Attack).FirstOrDefault();
+        }
+
         // Trade a tied highest attacker for one that can strike before Caesar.
         // Only spend Shadow if the normal summon plus Lacrima falls short.
         private ClientCard MirrorRevival(ClientCard shadow, ClientCard normal, ClientCard discard, bool withoutNormal = false)
@@ -2545,9 +2563,7 @@ namespace WindBot.Game.AI.Decks
                 target.Data.Attack >= highest) return null;
             if (withoutNormal)
             {
-                if (Duel.MainPhase.SummonableCards.Any(c => Bot.Hand.Contains(c) && c.Data != null &&
-                    c.Data.Level <= 4 && c.Data.Attack < highest && damage + c.Data.Attack >= Enemy.LifePoints))
-                    return null;
+                if (CoveringNormal(damage, highest) != null) return null;
             }
             else if (_normalUsed)
             {
@@ -2649,6 +2665,16 @@ namespace WindBot.Game.AI.Decks
         private bool SummonBeforeMirror()
         {
             var menu = Duel.MainPhase;
+            // After a stopped redraw even a non-Gem can cover the damage gap
+            // without spending Shadow. Keep both spell routes independent.
+            if (_mirrorRedrawNegated && !_mirrorSpellNegated && !_normalUsed && MirrorMainPhase() &&
+                !Hand(CardId.HarpiesFeatherDuster) && !Hand(CardId.Dispersion))
+            {
+                int highest;
+                int damage = MirrorDamage(out highest);
+                var normal = CoveringNormal(damage, highest);
+                if (normal != null) return Card == normal;
+            }
             if (Card.IsCode(RevivalAttackers) && !_normalUsed && Bot.Hand.Count == 2 && MirrorMainPhase())
             {
                 var shadow = menu.ActivableCards.Where((c, i) => c.Id == CardId.Shadow &&

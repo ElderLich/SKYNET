@@ -1854,9 +1854,22 @@ internal static class GemKnightChecks
 
     private static void ShadowAfterAsh()
     {
-        ShadowFollowUp(0, C.InfiniteImpermanence, "stock", "reversed", "no set copy", "no public Mirror",
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.InfiniteImpermanence, "stock", "reversed", "no set copy", "no public Mirror",
             "no Lacrima", "no Engraver", "no fuel", "no Nepyrim", "no Shadow", "unknown effect", "stale menu",
             "reserved spell", "cheaper normal", "Crow", "Imperm", "5500", "5501", "7050", "7051");
+    }
+
+    private static void ShadowNormalAfterAsh()
+    {
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.Garnet, "stock", "reversed", "no solved callback",
+            "other link", "no marker", "unknown draw", "no public Mirror", "no normal", "no Lacrima", "reset",
+            "5500", "5501", "7400", "7401");
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.Armadillo, "stock", "reversed", "7200", "7201");
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.Quartz, "stock", "reversed", "7000", "7001");
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.Nepyrim, "stock", "reversed", "7050", "7051");
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.LacrimaTheCrimsonTears, "stock", "reversed", "6700", "6701");
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.Lazuli, "6100");
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.Hollow, "tribute");
     }
 
     private static void ShadowDusterFairies()
@@ -1867,26 +1880,26 @@ internal static class GemKnightChecks
             "no public Mirror", "no offer", "reset", "7050", "7051");
     }
 
-    private static void ShadowFollowUp(int spellId, int route, params string[] states)
+    private static void ShadowFollowUp(int setupId, int route, params string[] states)
     {
-        bool plain = spellId != C.HarpiesFeatherDuster;
-        bool revive = spellId == 0;
+        bool plain = setupId != C.HarpiesFeatherDuster;
+        bool afterAsh = setupId == C.AshBlossomJoyousSpring;
+        bool revive = setupId == 0;
         bool armadillo = revive && route == C.Armadillo;
         bool dry = revive && route == C.Lazuli;
-        bool afterAsh = revive && route == C.InfiniteImpermanence;
-        bool master = plain && !revive && route != C.Armadillo;
+        bool master = setupId == C.Dispersion && route != C.Armadillo;
         bool fairy = route == C.Quartz || route == C.Nepyrim;
         bool dusterFairy = !plain && fairy;
         foreach (string state in states)
         {
             var f = new Fixture();
             int life;
-            if (!int.TryParse(state, out life)) life = revive && !afterAsh ? 8000 : 6500;
+            if (!int.TryParse(state, out life)) life = revive ? 8000 : 6500;
             if (state == "cheaper normal") life = 6100;
             f.Bot.LifePoints = 7000;
-            f.Enemy.LifePoints = revive && !afterAsh ? life : life + 1500;
+            f.Enemy.LifePoints = revive ? life : life + 1500;
             if (state != "no public Mirror") f.Enemy.Graveyard.Add(Card(C.MindMirrorForce, CardLocation.Grave, 1));
-            else if (master || revive || dusterFairy) f.Enemy.Graveyard.Add(Card(78114463, CardLocation.Grave, 1));
+            else if (master || revive || dusterFairy || afterAsh) f.Enemy.Graveyard.Add(Card(78114463, CardLocation.Grave, 1));
             if (state == "Call of the Haunted") f.Enemy.Graveyard.Add(Card(89631139, CardLocation.Grave, 1));
             if (state == "Mind Crush") f.Enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
             if (state == "no Zirconia") f.Add(C.Zirconia, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
@@ -1894,7 +1907,7 @@ internal static class GemKnightChecks
             if (state == "blocker") f.Threat();
             int sets = master && (state == "no public Mirror" || state == "resolved") ? 2 : 4;
             if (dusterFairy && (state == "no public Mirror" || state == "cleared")) sets = 2;
-            if (revive && !afterAsh && (dry ? state == "reversed" || state == "no public Mirror" : state != "reversed")) sets = 2;
+            if (revive && (dry ? state == "reversed" || state == "no public Mirror" : state != "reversed")) sets = 2;
             for (int i = 0; i < sets; ++i)
             {
                 var set = f.Enemy.SpellZone[i] = Card(0, CardLocation.SpellZone, 1);
@@ -1936,19 +1949,20 @@ internal static class GemKnightChecks
             }
             f.Hand(plain ? C.EffectVeiler : C.HarpiesFeatherDuster);
             if (afterAsh)
-                f.Hand(state == "reserved spell" ? C.Dispersion : state == "cheaper normal" ? C.Lazuli : C.InfiniteImpermanence);
+                f.Hand(state == "reserved spell" ? C.Dispersion : state == "cheaper normal" ? C.Lazuli : route);
             else f.Hand(fairy || armadillo ? C.InfiniteImpermanence : state == "Armadillo" ? C.EffectVeiler : C.Garnet);
             f.Duel.Turn = 3;
             f.Duel.Phase = DuelPhase.Standby;
             f.AI.OnNewTurn();
             f.AI.OnNewPhase();
             Check(f.AI.OnSelectEffectYn(shadow, -1), "Accept the A Bao draw with possible follow-up in " + state);
-            f.Link(shadow, C.Shadow * 16 + 1, !afterAsh);
+            f.Link(shadow, state == "unknown draw" ? -1 : C.Shadow * 16 + 1, !afterAsh);
             if (afterAsh)
             {
-                ShadowStoppedDraw(f, shadow, fusion, state);
-                if (state == "stock" || state == "7050" || state == "no Engraver")
-                    ShadowFollowBattle(f, null, caesar, lacrima, noEngraver ? null : engraver);
+                bool normalRoute = route != C.InfiniteImpermanence;
+                ShadowStoppedDraw(f, shadow, fusion, state, normalRoute);
+                if (state == "stock" || state == "7050" || state == "no Engraver" || state == "6100")
+                    ShadowFollowBattle(f, normalRoute ? f.Bot.MonsterZone[2] : null, caesar, lacrima, noEngraver ? null : engraver);
                 continue;
             }
             var draws = revive && (fairy || armadillo) ?
@@ -1985,7 +1999,7 @@ internal static class GemKnightChecks
             }
             int attacker = state == "Armadillo" ? C.Armadillo : route;
             var normal = f.Bot.Hand.Single(c => c.Id == attacker);
-            var spell = f.Bot.Hand.Single(c => c.Id == spellId);
+            var spell = f.Bot.Hand.Single(c => c.Id == setupId);
             var offers = f.Bot.Hand.ToArray();
             if (state == "reversed") Array.Reverse(offers);
             var returned = f.AI.OnSelectCard(offers, 5, 5, HintMsg.ToDeck, false);
@@ -2116,7 +2130,7 @@ internal static class GemKnightChecks
         }
     }
 
-    private static void ShadowStoppedDraw(Fixture f, ClientCard shadow, ClientCard fusion, string state)
+    private static void ShadowStoppedDraw(Fixture f, ClientCard shadow, ClientCard fusion, string state, bool normalRoute)
     {
         // Ash stops the draw after Solemn negates Called by the Grave.
         var ash = Card(C.AshBlossomJoyousSpring, CardLocation.Hand, 1);
@@ -2138,15 +2152,26 @@ internal static class GemKnightChecks
         f.Link(solemn, solemn.Id * 16, true);
         f.AI.OnChainSolved(4);
         f.Pay(called, CardLocation.Grave);
-        f.Duel.NegatedChainIndexList.Add(3);
+        if (state != "no marker") f.Duel.NegatedChainIndexList.Add(3);
         f.Duel.SolvingChainIndex = 3;
         f.AI.OnChainSolved(3);
         f.Duel.SolvingChainIndex = 2;
         f.AI.OnChainSolved(2);
-        f.End(true, 1);
+        // Only a marker on the actual draw link should enable the extra Normal Summon.
+        if (state == "no solved callback")
+        {
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.FinishChain();
+        }
+        else f.End(state != "other link" && state != "no marker", 1);
         f.Enemy.SpellZone[1] = null;
         solemn.Location = CardLocation.Grave;
         f.Enemy.Graveyard.Add(solemn);
+        if (state == "reset")
+        {
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+        }
         f.Duel.Phase = DuelPhase.Main1;
         f.AI.OnNewPhase();
 
@@ -2154,6 +2179,8 @@ internal static class GemKnightChecks
         var cost = f.Bot.Hand.Single(c => c != veiler);
         if (state == "no fuel") f.Pay(f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsSequence), CardLocation.Removed);
         if (state == "no set copy") f.Pay(f.Bot.SpellZone[1], CardLocation.Grave);
+        // Above Garnet's ceiling, isolate the Normal Summon from the separate revival route.
+        if (state == "7401") f.Pay(f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim), CardLocation.Removed);
         var menu = f.Duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
         int desc = C.Shadow * 16;
         if (state == "reversed") Fixture.Offer(menu, fusion, C.Fusion * 16 + 1);
@@ -2162,10 +2189,12 @@ internal static class GemKnightChecks
         menu.SummonableCards.Add(veiler);
         if (cost.Id == C.InfiniteImpermanence) menu.SpellSetableCards.Add(cost);
         if (cost.Id == C.Dispersion) Fixture.Offer(menu, cost, C.Dispersion * 16);
-        if (cost.Id == C.Lazuli)
+        if (cost.IsMonster() && state != "no normal")
         {
-            cost.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
-            menu.SummonableCards.Add(cost);
+            menu.SummonableCards.Insert(state == "reversed" ? 0 : 1, cost);
+            foreach (var card in menu.SummonableCards)
+                card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = menu.SummonableCards.IndexOf(card);
+            if (cost.Id == C.Hollow) Fixture.Offer(menu, cost, C.Hollow * 16);
         }
         if (state == "stale menu")
         {
@@ -2174,6 +2203,43 @@ internal static class GemKnightChecks
             return;
         }
         var choice = f.AI.OnSelectIdleCmd(menu);
+        if (normalRoute)
+        {
+            bool summon = state != "other link" && state != "no marker" && state != "unknown draw" &&
+                state != "no public Mirror" && state != "no normal" && state != "no Lacrima" && state != "reset" &&
+                state != "tribute" && f.Enemy.LifePoints > 5500 && f.Enemy.LifePoints <= 5500 + cost.Attack;
+            Check((summon ? choice.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[choice.Index] == cost :
+                choice.Action == MainPhaseAction.MainAction.ToBattlePhase) && !f.AI.HaveSelectedCards(),
+                "Evaluate the offered " + cost.Name + " Normal Summon after Ash in " + state);
+            if (!summon) return;
+            f.Pay(cost, CardLocation.MonsterZone);
+            f.Bot.MonsterZone[cost.Sequence = 2] = cost;
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+            if (cost.IsCode(C.Nepyrim, C.Armadillo)) ShadowSummonSearch(f, cost, shadow, state);
+            if (cost.Id == C.LacrimaTheCrimsonTears)
+            {
+                Check(f.AI.OnSelectEffectYn(cost, cost.Id * 16), "Use Crimson Tears after the Normal Summon");
+                f.Link(cost, cost.Id * 16, true);
+                var targets = new[] { Card(C.Tract, CardLocation.Deck, 0), Card(C.FiendsmithEngraver, CardLocation.Deck, 0) };
+                if (state == "reversed") Array.Reverse(targets);
+                var selected = f.AI.OnSelectCard(targets, 1, 1, HintMsg.ToGrave, false).Single();
+                Check(targets.Contains(selected) && selected.Id == C.FiendsmithEngraver,
+                    "Send the offered Engraver with Crimson Tears");
+                var sent = f.Add(selected.Id, CardLocation.Grave);
+                f.AI.OnMove(sent, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+                f.End(false);
+            }
+            var battle = f.Duel.MainPhase = Activate(shadow, desc);
+            Fixture.Offer(battle, fusion, C.Fusion * 16 + 1);
+            var spell = f.Bot.Hand.FirstOrDefault(c => c.Id == C.Dispersion);
+            if (spell != null) Fixture.Offer(battle, spell, C.Dispersion * 16);
+            battle.CanBattlePhase = battle.CanEndPhase = true;
+            Check(f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase &&
+                f.Bot.Hand.Contains(veiler) && !f.AI.HaveSelectedCards(),
+                "Keep Veiler and enter battle after summoning " + cost.Name + " in " + state);
+            return;
+        }
         bool use = state == "stock" || state == "reversed" || state == "no Engraver" || state == "no set copy" ||
             state == "Crow" || state == "Imperm" || state == "5501" || state == "7050";
         bool accepted = choice.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[choice.Index] == shadow;
@@ -2522,10 +2588,10 @@ internal static class GemKnightChecks
         Check(f.AI.OnSelectEffectYn(lacrima, burn), "Use Lacrima after Caesar loses both materials");
         f.Link(lacrima, burn, false);
         var sequence = f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsSequence);
-        var fuels = engraver == null ? new[] { sequence } : new[] { engraver, sequence };
+        var fuels = f.Bot.Graveyard.Where(c => c.Id == C.FiendsmithEngraver || c == sequence).Reverse().ToArray();
         var fuel = f.AI.OnSelectCard(fuels, 1, 1, HintMsg.ToDeck, false).Single();
         Check(fuels.Contains(fuel), "Recycle an offered LIGHT Fiend as Lacrima's cost");
-        f.Pay(fuel, fuel == engraver ? CardLocation.Deck : CardLocation.Extra);
+        f.Pay(fuel, fuel == sequence ? CardLocation.Extra : CardLocation.Deck);
         if (fuel == sequence) f.Bot.ExtraDeck.Add(sequence);
         f.End(false);
         Check(f.Enemy.LifePoints <= 1200 && !f.AI.HaveSelectedCards(), "The resolved 1200 damage covers the remaining LP");
@@ -4740,7 +4806,7 @@ internal static class GemKnightChecks
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
-            ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowAfterAsh,
+            ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowAfterAsh, ShadowNormalAfterAsh,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
         })
