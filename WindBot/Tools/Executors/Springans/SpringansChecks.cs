@@ -2893,6 +2893,68 @@ internal static class SpringansChecks
             "Revive the graveyard copy and keep the searched Kitt in hand");
     }
 
+    private static void ElfAfterBelle(string scenario)
+    {
+        bool reverse = scenario == "reversed";
+        // Ogre destroyed the normal summon. Bearbrumm revived the other
+        // Fraktall, then the discarded Kitt sent Springans Kitt.
+        Start(1, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring, Id.Fraktall, Id.Fraktall,
+            Id.Nervall, Id.Kitt, Id.Kitt, Id.SpringKitt);
+        LeaveHand(Id.Nervall, CardLocation.Removed);
+        ClientCard lost = LeaveHand(Id.Fraktall, CardLocation.MonsterZone, 3);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        if (scenario != "unused Fraktall") ResolveSetup(lost, 1);
+        duel.RemoveCard(CardLocation.MonsterZone, lost, 0, 3);
+        duel.AddCard(CardLocation.Grave, lost, 0, 0, lost.Position, lost.Id);
+        ai.OnMove(lost, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        ClientCard bear = bot.ExtraDeck.First(c => c.Id == Id.Bearbrumm);
+        BullSummon(bear, reverse ? 6 : 5);
+        ClientCard kitt = LeaveHand(Id.Kitt, CardLocation.Grave);
+        LeaveHand(Id.Kitt, CardLocation.Grave);
+        if (scenario != "unused Bearbrumm") ResolveSetup(bear, 0);
+        ClientCard fraktall = LeaveHand(Id.Fraktall, CardLocation.MonsterZone, reverse ? 1 : 3);
+        if (scenario != "unused Kitt") ResolveSetup(kitt, 1);
+        ClientCard spring = LeaveHand(Id.SpringKitt, CardLocation.Grave);
+        BeginLink(spring, Id.SpringKitt * 16 + 1);
+        BeginLink(new ClientCard(0, CardLocation.Hand, 0, 1) { Controller = 1 }, -1);
+        duel.AddCard(CardLocation.Grave, 73642296, 1, 0, (int)CardPosition.FaceUpAttack);
+        duel.NegatedChainIndexList.Add(1);
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        // Belle negates the activation. The client can skip link one's resolution.
+        FinishChain();
+
+        ClientCard trap = bot.Hand.Single(c => c.Id == Id.InfiniteImpermanence);
+        if (scenario == "no Hammer") bot.SetInitialDeck(deck.Cards.Where(c => c.Id != Id.Hammer));
+        if (scenario == "no Shuraig") while (bot.HasInExtra(Id.Shuraig)) ExtraGrave(Id.Shuraig);
+        if (scenario == "no Fraktall") bot.Graveyard.Remove(lost);
+        if (scenario == "no Springans Kitt") bot.Graveyard.Remove(spring);
+        if (scenario == "extra body") Body(Id.Rockey, 2);
+        if (scenario == "face down") fraktall.Position = (int)CardPosition.FaceDownDefence;
+        if (scenario == "grave lock") duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 1, 5, (int)CardPosition.FaceUpAttack);
+        if (scenario == "no return") bot.Hand.Clear();
+        if (scenario == "full")
+            for (int i = 0; i < 5; i++) duel.AddCard(CardLocation.SpellZone, i < 3 ? Id.Watch : Id.Tally, 0, i, (int)CardPosition.FaceDownDefence);
+        if (scenario == "Hammer") bot.Hand.Add(Make(Id.Hammer, CardLocation.Hand));
+        if (scenario == "Regulus") bot.Hand.Add(Make(Id.Regulus, CardLocation.Hand));
+        if (scenario == "set Hammer") duel.AddCard(CardLocation.SpellZone, Id.Hammer, 0, 2, (int)CardPosition.FaceDownDefence);
+        if (scenario == "Maxx C") ResolveSetup(new ClientCard(23434538, CardLocation.Grave, 0, 1) { Controller = 1 }, 0);
+        if (scenario == "Droll") ResolveSetup(new ClientCard(94145021, CardLocation.Grave, 0, 1) { Controller = 1 }, 0);
+        if (scenario == "Macro Cosmos") duel.AddCard(CardLocation.SpellZone, 30241314, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (scenario == "reset") ai.OnNewTurn();
+        MainPhase menu = scenario == "unoffered" ? BullMenu(reverse, Id.Ferrijit, Id.Bearbrumm)
+            : BullMenu(reverse, Id.Elf, Id.Ferrijit, Id.Bearbrumm);
+        if (scenario != "no return" && scenario != "full") menu.SpellSetableCards.Add(trap);
+        MainPhaseAction move = scenario == "timeout" ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+        bool attempt = scenario == "stock" || reverse || scenario == "timeout" || scenario == "Ash";
+        bool link = move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Elf;
+        Check(link == attempt && (link || !ai.HaveSelectedCards()),
+            "Link Bearbrumm and the surviving Fraktall after Belle, " + scenario);
+        if (link) ElfForHammer(scenario, menu.SpecialSummonableCards[move.Index], bear, fraktall, trap,
+            Id.SpringKitt, Id.Kitt, Id.Kitt, Id.Fraktall);
+    }
+
     private static void ElfAfterOgre(string scenario)
     {
         bool reverse = scenario == "reversed";
@@ -2953,25 +3015,35 @@ internal static class SpringansChecks
         bool link = move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Elf;
         Check(link == attempt && (link || !ai.HaveSelectedCards()), "Link Kerass and Bearbrumm before discarding after Ogre, " + scenario);
         if (!link) return;
-        ClientCard elf = menu.SpecialSummonableCards[move.Index];
-        ClientCard first = BullPick(reverse, HintMsg.LinkMaterial, bear, kerass);
-        ClientCard other = first == bear ? kerass : bear;
-        Check((first == bear || first == kerass) && BullPick(reverse, HintMsg.LinkMaterial, other) == other,
-            "Spend only Kerass and Bearbrumm for Elf");
+        ElfForHammer(scenario, menu.SpecialSummonableCards[move.Index], bear, kerass, trap,
+            Id.Kitt, Id.Fraktall, Id.Kerass, Id.Bearbrumm);
+    }
+
+    private static void ElfForHammer(string scenario, ClientCard elf, ClientCard bear, ClientCard partner,
+        ClientCard trap, params int[] expectedCosts)
+    {
+        bool reverse = scenario == "reversed";
+        int handCount = bot.Hand.Count;
+        int banished = bot.Banished.Count;
+        int zone = bear.Sequence;
+        ClientCard first = BullPick(reverse, HintMsg.LinkMaterial, bear, partner);
+        ClientCard other = first == bear ? partner : bear;
+        Check((first == bear || first == partner) && BullPick(reverse, HintMsg.LinkMaterial, other) == other,
+            "Spend only Bearbrumm and its partner for Elf");
         ai.CleanSelectMaterials();
-        foreach (ClientCard material in new[] { bear, kerass })
+        foreach (ClientCard material in new[] { bear, partner })
         {
             duel.RemoveCard(CardLocation.MonsterZone, material, 0, material.Sequence);
             duel.AddCard(CardLocation.Grave, material, 0, bot.Graveyard.Count, material.Position, material.Id);
             ai.OnMove(material, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
         }
-        BullSummon(elf, 5);
+        BullSummon(elf, zone);
         Check(ai.OnSelectEffectYn(bear, Id.Bearbrumm * 16 + 1), "Use Bearbrumm's graveyard search");
         if (scenario == "Ash")
         {
             NegateWithAsh(bear, Id.Bearbrumm * 16 + 1);
-            Check(bot.Hand.Count == 3 && !bot.HasInHand(Id.Hammer) && !ai.HaveSelectedCards(),
-                "Keep both Ash and Impermanence after the search is negated");
+            Check(bot.Hand.Count == handCount && bot.Hand.Contains(trap) && !bot.HasInHand(Id.Hammer) && !ai.HaveSelectedCards(),
+                "Keep the original hand after the search is negated");
             return;
         }
         BeginLink(bear, Id.Bearbrumm * 16 + 1);
@@ -2979,15 +3051,15 @@ internal static class SpringansChecks
         ClientCard hammer = BullPick(reverse, HintMsg.AddToHand, DeckCard(Id.Hammer), DeckCard(Id.Hammer));
         duel.AddCard(CardLocation.Hand, hammer, 0, bot.Hand.Count, hammer.Position, hammer.Id);
         ai.OnMove(hammer, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
-        Check(BullPick(reverse, HintMsg.ToDeck, bot.Hand.ToArray()) == trap, "Preserve Hammer and both Ash copies");
+        Check(BullPick(reverse, HintMsg.ToDeck, bot.Hand.ToArray()) == trap, "Preserve Hammer and the remaining Ash copies");
         LeaveHand(Id.InfiniteImpermanence, CardLocation.Deck);
         ai.OnChainSolved(1);
         FinishChain();
-        menu = Menu();
+        MainPhase menu = Menu();
         menu.SpellSetableCards.Add(hammer);
         OfferEffect(menu, elf, 0);
         OfferEffect(menu, hammer, Id.Hammer * 16);
-        Check(ai.OnSelectIdleCmd(menu).Action == Action.SetSpell, "Set Hammer with four Tri-Brigades in the graveyard");
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SetSpell, "Set Hammer with at least four Tri-Brigades in the graveyard");
         LeaveHand(Id.Hammer, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
         duel.Turn++;
         OpposingMain();
@@ -2996,13 +3068,14 @@ internal static class SpringansChecks
         BeginLink(hammer, Id.Hammer * 16);
         var remaining = bot.Graveyard.ToList();
         if (reverse) remaining.Reverse();
-        var costs = new[] { kitt, fraktall, kerass, bear };
-        foreach (ClientCard cost in costs)
+        var costs = new List<ClientCard>();
+        foreach (int id in expectedCosts)
         {
-            bool optional = remaining.Count == 2;
+            bool optional = costs.Count == 2;
             var pick = ai.OnSelectCard(remaining, optional ? 0 : 1, 1, HintMsg.Remove, optional);
-            Check(pick.Count == 1 && pick.Single() == cost && remaining.Remove(cost),
-                "Pay a distinct Hammer cost after Elf, " + cost.Name);
+            Check(pick.Count == 1 && pick[0].Id == id && remaining.Remove(pick[0]),
+                "Pay a distinct Hammer cost after Elf, " + id);
+            costs.Add(pick[0]);
         }
         foreach (ClientCard cost in costs)
         {
@@ -3015,7 +3088,8 @@ internal static class SpringansChecks
         duel.SolvingChainIndex = 2;
         ai.OnChainSolved(2);
         FinishChain();
-        Check(bot.Banished.Count == 6 && bot.MonsterZone[5] == elf && bot.HasInExtra(Id.Shuraig) && !ai.HaveSelectedCards(),
+        Check(bot.Banished.Count == banished + 4 && costs.All(bot.Banished.Contains)
+            && bot.MonsterZone[zone] == elf && bot.HasInExtra(Id.Shuraig) && !ai.HaveSelectedCards(),
             "Keep all four cards banished after Regulus stops Hammer");
     }
 
@@ -8127,6 +8201,10 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "stock", "reversed", "Ash", "face down", "Maxx C", "no Kitt", "no Hammer",
             "no Shuraig", "Macro Cosmos", "reset", "no discard offer", "unoffered" })
             ElfAfterOgre(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "timeout", "Ash", "unused Fraktall", "unused Bearbrumm",
+            "unused Kitt", "no Hammer", "no Shuraig", "no Fraktall", "no Springans Kitt", "extra body", "Hammer", "Regulus",
+            "set Hammer", "face down", "grave lock", "no return", "full", "Maxx C", "Droll", "Macro Cosmos", "unoffered", "reset" })
+            ElfAfterBelle(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "both", "Barrage", "Barrage Droll", "Droll", "Decree",
             "spent", "reset", "hand effect", "disabled", "face down", "own body", "another monster", "normal used", "used Tenki", "no targets",
             "no battle", "unoffered", "no trap", "resolved" })

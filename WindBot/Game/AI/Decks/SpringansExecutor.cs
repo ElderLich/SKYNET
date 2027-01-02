@@ -2012,6 +2012,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Zexal, FutureSummon);
             AddExecutor(ExecutorType.Activate, CardId.Regulus, () => Ready() && Card.Location == CardLocation.Hand
                 && !Field(CardId.Regulus) && (!Field(CardId.GungHo) || Field(CardId.Zexal) || !Field(CardId.Merrymaker)));
+            AddExecutor(ExecutorType.SpSummon, CardId.Elf, ElfAfterMissedRevival);
             AddExecutor(ExecutorType.SpSummon, CardId.Elf, ElfAfterFraktall);
             AddExecutor(ExecutorType.Activate, CardId.Bearbrumm, BearbrummEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Merrymaker, Promote);
@@ -2440,6 +2441,30 @@ namespace WindBot.Game.AI.Decks
             if (Field(CardId.Champion) && (UseBodies(CardId.Twins, CardId.Merrymaker) || UseBodies(CardId.Twins, CardId.GungHo)
                 || UseBodies(CardId.GungHo, CardId.Broadbull) || UseBodies(CardId.GungHo, CardId.Merrymaker))) return true;
             return !Hand(CardId.Fraktall) && !Field(CardId.Ferrijit) && UseBodies(CardId.Broadbull, CardId.Tigermortar);
+        }
+
+        // A stopped Springans Kitt leaves just one Level 4 after Bearbrumm
+        // revives Fraktall. Link the spent pair to search and fund Hammer.
+        private bool ElfAfterMissedRevival()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1 || menu == null
+                || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || AI.HaveSelectedCards()
+                || Card.Controller != 0 || Card.Location != CardLocation.Extra || !menu.SpecialSummonableCards.Contains(Card)
+                || !fraktallLinkUsed || !bearUsed || !spent.Contains(CardId.Kitt) || bearLock || hammerLock
+                || disconnected.IsCancellationRequested || Bot.GetMonsterCount() != 2 || Bot.Hand.Count == 0
+                || Hand(CardId.Hammer) || Hand(CardId.Regulus) || Bot.HasInSpellZone(CardId.Hammer)
+                || !Grave(CardId.SpringKitt) || !Grave(CardId.Fraktall) || GraveLocked()
+                || !Bot.HasInExtra(CardId.Shuraig) || !Bot.SpellZone.Take(5).Any(c => c == null)
+                || !Searchable(CardId.Hammer) || DefaultCheckWhetherCardIdIsNegated(CardId.Bearbrumm)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+            ClientCard bear = Body(CardId.Bearbrumm);
+            ClientCard fraktall = Body(CardId.Fraktall);
+            return bear != null && bear.LinkCount == 2 && fraktall != null && fraktall.Level == 4
+                && (Util.GetBotAvailZonesFromExtraDeck(new[] { bear, fraktall }, CardType.Link) & Zones.ExtraMonsterZones) != 0
+                && UseBodies(CardId.Bearbrumm, CardId.Fraktall);
         }
 
         // With Fraktall gone, bringing back Kitt would leave only one
