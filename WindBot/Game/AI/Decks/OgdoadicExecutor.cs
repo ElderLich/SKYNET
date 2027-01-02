@@ -2663,7 +2663,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Duel.SolvingChainIndex != 0
                 || Duel.CurrentChainInfo.Count == 0 || Enemy.GetMonsterCount() != 0 || Enemy.GetSpellCount() != 1
-                || Bot.GetSpellCount() != 1 || !_habakiriUsed || !Hand(Habakiri))
+                || !_habakiriUsed || !Hand(Habakiri))
+                return false;
+            // Another set Called by the Grave can still answer Ash above Prayers.
+            if (Bot.GetSpells().Count(c => !c.IsCode(CalledByTheGrave) || !c.IsFacedown()) != 1)
                 return false;
             var wipe = Duel.CurrentChainInfo[0];
             return wipe.ActivatePlayer == 1 && wipe.ActivateLocation == CardLocation.SpellZone

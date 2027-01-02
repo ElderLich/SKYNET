@@ -561,7 +561,87 @@ internal class OgdoadicChecks
             "only the Prayers summon loses direct attacks" + label);
     }
 
-    private static void BaoAgainstDuster(string branch, bool reverse)
+    // After Aron's revival, Duster threatens Prayers and a set Called
+    // by the Grave. The same hand can have spent Called on the prior turn.
+    private static void PrayersWithCalled(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        var haba = f.Add(Habakiri, L.Hand);
+        var nunu = f.Add(Nunu, L.Hand);
+        var nauya = f.Add(Nauya, L.Hand);
+        f.Chain(haba);
+        f.Solve(1);
+        var saji = f.Add(Saji, L.Grave);
+        var old = f.Add(Aramasa, L.Grave);
+        var bao = f.Bot.ExtraDeck.First(c => c.Id == Bao);
+        f.Move(bao, L.MonsterZone, 1);
+        var aron = f.Add(Aron, L.Grave);
+        f.Move(aron, L.MonsterZone, 2);
+        var prayer = f.Bot.SpellZone[2] = f.Add(Prayers, L.SpellZone);
+        prayer.Sequence = 2;
+        prayer.Position = (int)CardPosition.FaceDownDefence;
+        var called = f.Bot.SpellZone[1] = f.Add(24224830, L.SpellZone);
+        called.Sequence = 1;
+        called.Position = (int)CardPosition.FaceDownDefence;
+        if (branch == "spent") f.Move(called, L.Grave);
+        if (branch == "another Called" || branch == "other set")
+        {
+            var other = f.Bot.SpellZone[0] = f.Add(branch == "other set" ? Lily : 24224830, L.SpellZone);
+            other.Position = (int)CardPosition.FaceDownDefence;
+        }
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = branch == "low LP" ? 800 : 7200;
+        var enemy = f.duel.Fields[1];
+        var duster = enemy.SpellZone[2] = Card(18144506, L.SpellZone, 1);
+        duster.Sequence = 2;
+        f.Chain(duster, description: 0);
+        string label = ", " + branch + ", reversed " + reverse;
+        var replies = reverse ? new[] { prayer, bao } : new[] { bao, prayer };
+        int choice = f.ai.OnSelectChain(replies, replies.Select(c => c.Id * 16).ToArray(), new bool[2]);
+        if (branch == "other set" || branch == "low LP")
+        {
+            Assert(choice == -1 && !f.ai.HaveSelectedCards(), "hold Prayers with another set or insufficient LP" + label);
+            return;
+        }
+        Assert(choice == Array.IndexOf(replies, prayer) && !f.ai.HaveSelectedCards(),
+            "chain Prayers to Duster with Called by the Grave set or spent" + label);
+        prayer.Position = (int)CardPosition.FaceUpAttack;
+        f.Chain(prayer);
+        var costs = new[] { haba, nunu, nauya, aron };
+        if (reverse) Array.Reverse(costs);
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 1)
+            && f.ai.OnSelectCard(costs, 1, 1, HintMsg.Release, false).Single() == haba,
+            "pay only the spent reveal and keep Aron and both Remnants" + label);
+        f.Move(haba, L.Grave);
+        f.duel.SolvingChainIndex = 2;
+        var search = new[] { Kusanagi, Aramasa, Futsu, Murakumo, Habakiri, Habakiri };
+        if (reverse) Array.Reverse(search);
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 2) && f.DeckPick(HintMsg.AddToHand, search) == Aramasa,
+            "search the remaining Aramasa above Duster" + label);
+        var added = f.Add(Aramasa, L.Hand);
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 3), "take 800 while the Mikoto summon is live" + label);
+        f.Bot.LifePoints -= 800;
+        var targets = reverse ? new[] { saji, old, added } : new[] { added, old, saji };
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 4), "accept a summon before losing Prayers" + label);
+        var target = f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single();
+        Assert((target == added || target == old) && f.ai.OnSelectPosition(target.Id,
+            new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence }) == CardPosition.FaceUpDefence,
+            "summon an offered Aramasa in defense" + label);
+        target.Position = (int)CardPosition.FaceUpDefence;
+        f.Move(target, L.MonsterZone, 3);
+        f.Solve(2);
+        f.duel.SolvingChainIndex = 1;
+        foreach (var card in f.Bot.GetSpells().ToArray()) f.Move(card, L.Grave);
+        f.Solve(1);
+        Assert(!f.ai.HaveSelectedCards() && f.Bot.LifePoints == 6400 && f.Bot.Graveyard.Contains(haba)
+            && f.Bot.Graveyard.Contains(called) && f.Bot.GetMonsters().Contains(target)
+            && f.Accept(haba, 2), "retain Habakiri's tribute trigger after the back row clears" + label);
+    }
+
+    private static void BaoAgainstDuster(string branch, bool reverse, bool calledSet = false)
     {
         var f = new OgdoadicChecks();
         var reveal = f.Add(Habakiri, L.Hand);
@@ -575,6 +655,12 @@ internal class OgdoadicChecks
         var aron = f.Add(Aron, L.MonsterZone);
         var set = f.Bot.SpellZone[0] = f.Add(branch == "alone" ? Lily : Prayers, L.SpellZone);
         set.Position = (int)CardPosition.FaceDownDefence;
+        if (calledSet)
+        {
+            var called = f.Bot.SpellZone[2] = f.Add(24224830, L.SpellZone);
+            called.Sequence = 2;
+            called.Position = (int)CardPosition.FaceDownDefence;
+        }
         var replies = new List<ClientCard> { bao };
         if (set.IsCode(Prayers)) replies.Add(set);
         ClientCard preferred = null;
@@ -6920,6 +7006,14 @@ internal class OgdoadicChecks
             PrayersAgainstDuster("low LP", false);
             PrayersAgainstDuster("no Habakiri", false);
             PrayersAgainstDuster("unused reveal", true);
+            PrayersWithCalled("paired", false);
+            PrayersWithCalled("paired", true);
+            PrayersWithCalled("another Called", true);
+            PrayersWithCalled("spent", true);
+            PrayersWithCalled("other set", false);
+            PrayersWithCalled("low LP", true);
+            BaoAgainstDuster("Murakumo", true, true);
+            BaoAgainstDuster("Purification", false, true);
             BaoAgainstDuster("prayers", false);
             BaoAgainstDuster("prayers", true);
             BaoAgainstDuster("alone", false);
