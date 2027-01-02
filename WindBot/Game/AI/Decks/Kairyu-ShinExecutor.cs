@@ -47,6 +47,7 @@ namespace WindBot.Game.AI.Decks
             public const int StealthKragen = 67557908; // Number 4: Stealth Kragen
             public const int KragenSpawn = 94942656; // Stealth Kragen Spawn
             public const int NightmareShark = 31320433; // Number 47: Nightmare Shark
+            public const int WhiteAuraWhale = 5614808; // White Aura Whale
 
             // Other card references
             public const int Umi = 22702055; // Umi
@@ -218,7 +219,7 @@ namespace WindBot.Game.AI.Decks
             public readonly Dictionary<int, int> Levels = new Dictionary<int, int>();
             public readonly HashSet<int> NonWater = new HashSet<int>();
             public readonly HashSet<int> Negated = new HashSet<int>();
-            public bool Search, Brionac, Ark, DarkArk, BanishSpell, BanishMonster, Drain, Necrovalley;
+            public bool Search, Brionac, WhiteAura, Ark, DarkArk, BanishSpell, BanishMonster, Drain, Necrovalley;
             public bool First, Battle, Maxx, Fuwalos, Purulia, OpposingUmi, OwnAttack, OwnReef;
             public bool Winda, NoSpecial, WaterOnly, NoDeckSummon, MonsterNegate, SpellNegate;
             public int EnemyLife, Life, EnemyPower, EnemyCount, NonWaterCount, EnemySets;
@@ -327,7 +328,8 @@ namespace WindBot.Game.AI.Decks
                 Logger.WriteErrorLine("[Kairyu-Shin] Model card definitions differ from the loaded database.");
             if (!MainCounts.All(entry => Bot.GetCardCountInDeck(entry.Key)
                 + known.Count(c => c.Id == entry.Key) == entry.Value)
-                || Bot.ExtraDeck.Count != 7 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.NightmareShark)
+                || Bot.ExtraDeck.Count != 8 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.WhiteAuraWhale)
+                || !Bot.HasInExtra(CardId.NightmareShark)
                 || !Bot.HasInExtra(CardId.Ark) || !Bot.HasInExtra(CardId.DarkArk)
                 || !Bot.HasInExtra(CardId.StealthKragen) || Bot.ExtraDeck.Count(c => c.IsCode(CardId.KragenSpawn)) != 2)
                 Logger.DebugWriteLine("[Kairyu-Shin] Tracked list differs from AI_Kairyu-Shin. Only observed resources will be used.");
@@ -380,6 +382,11 @@ namespace WindBot.Game.AI.Decks
                 Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
                 Purulia = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia),
                 Brionac = Bot.HasInExtra(CardId.Brionac), Ark = Bot.HasInExtra(CardId.Ark),
+                WhiteAura = Bot.HasInExtra(CardId.WhiteAuraWhale)
+                    && ValidReveal(CardId.WhiteAuraWhale, CardType.Synchro, NamedCard.Get(CardId.Whale).Level + 1)
+                    && NamedCard.Get(CardId.WhiteAuraWhale).Race == NamedCard.Get(CardId.Whale).Race
+                    && !_battlePrevented && !DefaultCheckWhetherNumber41IsActive()
+                    && !Enemy.HasInSpellZone(new[] { (int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace }, true, true),
                 DarkArk = Bot.HasInExtra(CardId.DarkArk), OpposingUmi = Enemy.GetSpells().Any(IsUmi),
                 OwnAttack = Bot.HasInSpellZone(CardId.StealthAttack), OwnReef = Bot.HasInSpellZone(CardId.Reef),
                 BanishSpell = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Deck),
@@ -493,11 +500,18 @@ namespace WindBot.Game.AI.Decks
             if (p.CanSpecial && p.Hand.Contains(CardId.Penguin) && !p.Bodies.Any(m => m.FaceUp)
                 && (!r.WaterOnly || !r.NonWater.Contains(CardId.Penguin)))
                 yield return new Move(ExecutorType.SpSummon, CardId.Penguin, CardLocation.Hand);
-            if (search && !dragon && !p.Hand.Contains(CardId.Kairyu) && p.Deck.Contains(CardId.Kairyu)
-                && p.Live(CardId.Penguin) && p.Available(Use.Penguin) && r.Brionac)
+            if (search && p.Live(CardId.Penguin) && p.Available(Use.Penguin))
             {
+                bool findDragon = r.Brionac && !dragon && !p.Hand.Contains(CardId.Kairyu) && p.Deck.Contains(CardId.Kairyu);
                 foreach (int pay in p.Hand.Distinct())
                 {
+                    if (PenguinWhaleFinish(p, pay))
+                        yield return new Move(CardId.Penguin, CardLocation.MonsterZone, CardId.Whale)
+                        {
+                            Payment = pay, PayFrom = CardLocation.Hand, Reveal = CardId.WhiteAuraWhale, SetPenguin = true
+                        };
+                    if (!findDragon)
+                        continue;
                     bool keepFaceUp = p.CanSummonKraken && p.Hand.Contains(CardId.Kraken) && pay != CardId.Kraken
                         || (p.Umi && r.OwnAttack && p.Bodies.Count == 1);
                     yield return new Move(CardId.Penguin, CardLocation.MonsterZone, CardId.Kairyu)
@@ -579,6 +593,29 @@ namespace WindBot.Game.AI.Decks
         private static Move Spell(Position p, int source, int target = 0)
         {
             return new Move(source, p.Set.Contains(source) ? CardLocation.SpellZone : CardLocation.Hand, target);
+        }
+
+        private static bool PenguinWhaleFinish(Position p, int payment)
+        {
+            Conditions r = p.Rules;
+            if (!r.WhiteAura || !r.Battle || r.First || r.EnemyCount == 0 || r.EnemyLife <= 0
+                || !p.Ocean || r.Drain || r.MonsterNegate || !p.Ready(CardId.Whale) || !p.Deck.Contains(CardId.Whale))
+                return false;
+            // Ocean reduces Mega Fortress Whale to one tribute. Penguin can
+            // pay that tribute even after turning face-down during resolution.
+            int power = r.Printed[CardId.Whale].Attack + 200 + p.Bodies.Where(m => m.Water && m.CanAttack
+                && m.Id != CardId.Penguin).Sum(m => Math.Max(0, m.Power));
+            if (p.Available(Use.Normal) && power >= r.EnemyLife)
+                return true;
+            // A second Ocean in the Deck lets Jellyfish summon Whale without
+            // switching off the direct attacks. Reserve Jellyfish at discard.
+            if (!p.CanSpecial || !p.Available(Use.Jellyfish) || r.BanishSpell || !p.Deck.Contains(CardId.Ocean))
+                return false;
+            if (p.Live(CardId.Jellyfish))
+                return power >= r.EnemyLife;
+            return p.Available(Use.Normal) && p.Spaces >= 2 && p.Ready(CardId.Jellyfish)
+                && p.Hand.Count(id => id == CardId.Jellyfish) > (payment == CardId.Jellyfish ? 1 : 0)
+                && power + r.Printed[CardId.Jellyfish].Attack + 200 >= r.EnemyLife;
         }
 
         private static bool CanReplaceLastUmi(Position p)

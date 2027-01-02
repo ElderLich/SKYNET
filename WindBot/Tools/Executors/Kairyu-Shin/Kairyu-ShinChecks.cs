@@ -19,7 +19,7 @@ internal sealed class KairyuShinChecks
     private const int Dragon = 23931679, Jelly = 95824983, Giga = 43793530, Whale = 96546575;
     private const int Penguin = 12975671, Sonar = 22819092, Tachyon = 7477101, Kraken = 69436288;
     private const int Ark = 48739166, DarkArk = 12744567, Brionac = 50321796;
-    private const int Kragen = 67557908, Spawn = 94942656, Shark = 31320433;
+    private const int Kragen = 67557908, Spawn = 94942656, Shark = 31320433, WhiteAuraWhale = 5614808;
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
@@ -211,6 +211,105 @@ internal sealed class KairyuShinChecks
         action = _ai.OnSelectIdleCmd(menu);
         Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 3 && Bot.Graveyard.Contains(giga),
             "use the reduced Normal Summon with the original cost still paid");
+    }
+
+    private void PenguinWhale(int life, bool reverse, bool interrupted = false)
+    {
+        _duel.Turn = 2;
+        Bot.LifePoints = _duel.Fields[1].LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Opponent(69247929, 0);
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var penguin = Place(Penguin, CardLocation.Hand);
+        for (int i = 1; i <= 3; ++i) Place(Ash, CardLocation.Hand, i);
+        Place(Imperm, CardLocation.Hand, 4);
+        bool lethal = life == 2750;
+        string label = " at " + life + " LP, reversed " + reverse + ", interrupted " + interrupted;
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.SummonableCards.Add(penguin);
+        menu.SpecialSummonableCards.Add(penguin);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SpSummon,
+            "special summon Penguin and preserve the Normal Summon" + label);
+        Move(penguin, CardLocation.MonsterZone);
+        penguin.IsSpecialSummoned = true;
+        penguin.Position = (int)CardPosition.FaceUpDefence;
+        typeof(ClientCard).GetProperty("Type").SetValue(penguin, penguin.Type | (int)CardType.Tuner);
+        _duel.SummoningCards.Add(penguin);
+        _ai.OnSpSummoned();
+        _duel.SummoningCards.Clear();
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, penguin, 0, Penguin * 16 + 1);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
+            "start Penguin's WATER search without preselecting a reveal" + label);
+        Chain(penguin, Penguin * 16 + 1);
+        var costs = Bot.Hand.ToArray();
+        var reveals = Bot.ExtraDeck.Where(c => c.IsCode(Brionac, WhiteAuraWhale)).ToArray();
+        if (reverse)
+        {
+            Array.Reverse(costs);
+            Array.Reverse(reveals);
+        }
+        var paid = Pick(HintMsg.Discard, costs);
+        Check(paid.Id == Ash, "discard a duplicate Ash before revealing a Synchro" + label);
+        Move(paid, CardLocation.Grave);
+        Check(Pick(HintMsg.Confirm, reveals).Id == (lethal ? WhiteAuraWhale : Brionac),
+            (lethal ? "reveal White Aura Whale for direct lethal through Warwolf" : "keep Brionac for the Kairyu-Shin lock") + label);
+        if (interrupted)
+        {
+            NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+            Check(Bot.Graveyard.Contains(paid) && Bot.HasInDeck(Whale) && !Bot.HasInHand(Whale)
+                && penguin.IsFaceup() && !_ai.HaveSelectedCards(), "Ash stops the add and set but leaves the discard spent" + label);
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        // Only the Level 7 Fish or the three Level 5 Sea Serpents match the chosen reveal.
+        var offers = lethal ? new[] { Card(Whale) } : new[] { Card(Dragon), Card(Dragon), Card(Dragon) };
+        if (reverse) Array.Reverse(offers);
+        var added = Pick(HintMsg.AddToHand, offers);
+        Check(offers.Contains(added) && added.Id == (lethal ? Whale : Dragon) && !_ai.HaveSelectedCards(),
+            "add an offered WATER of the revealed Type and printed Level minus one" + label);
+        var summon = Place(added.Id, CardLocation.Hand);
+        typeof(ClientCard).GetProperty("Level").SetValue(summon, summon.Data.Level - 1);
+        if (_ai.OnSelectYesNo(Penguin * 16 + 2))
+        {
+            penguin.Position = (int)CardPosition.FaceDownDefence;
+            typeof(ClientCard).GetProperty("Type").SetValue(penguin, penguin.Data.Type);
+            _ai.OnPosChange(penguin, (int)CardPosition.FaceUpDefence, penguin.Position);
+        }
+        End();
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.SummonableCards.Add(summon);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Summon,
+            "normal summon " + summon.Name + " under Ocean" + label);
+        if (!lethal) return;
+        penguin.OpParam1 = 1;
+        Check(_ai.OnSelectTribute(new[] { penguin }, 1, 1, HintMsg.Release, false).Single() == penguin,
+            "tribute Penguin for the Level 6 Mega Fortress Whale" + label);
+        Move(penguin, CardLocation.Grave);
+        Move(summon, CardLocation.MonsterZone);
+        typeof(ClientCard).GetProperty("Attack").SetValue(summon, summon.Data.Attack + 200);
+        _duel.LastSummonPlayer = 0;
+        _duel.SummoningCards.Add(summon);
+        _ai.OnSummoning();
+        _duel.SummoningCards.Clear();
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, summon, 0, Whale * 16);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "activate Whale's direct attack effect in Main Phase 1" + label);
+        Chain(summon, Whale * 16);
+        End();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        summon.CanDirectAttack = true;
+        battle.AttackableCards.Add(summon);
+        Check(summon.Attack == life && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && _ai.OnSelectBattleDirectAttack(), "take 2750 direct instead of battling Warwolf" + label);
     }
 
     private void PreserveBackupSearch()
@@ -2731,8 +2830,13 @@ internal sealed class KairyuShinChecks
         }
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null)
             && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id)
-                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark }.OrderBy(id => id)),
+                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale }.OrderBy(id => id)),
             "deck entries in configured Standard database");
+        new KairyuShinChecks().PenguinWhale(2750, false);
+        new KairyuShinChecks().PenguinWhale(2750, true);
+        new KairyuShinChecks().PenguinWhale(2751, false);
+        new KairyuShinChecks().PenguinWhale(2751, true);
+        new KairyuShinChecks().PenguinWhale(2750, true, interrupted: true);
         new KairyuShinChecks().SharkOpening(2200, true);
         new KairyuShinChecks().SharkOpening(2200, true, reverse: true);
         new KairyuShinChecks().SharkOpening(2201, false);
