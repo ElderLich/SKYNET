@@ -1864,6 +1864,13 @@ internal static class GemKnightChecks
             "no Nepyrim", "no normal", "no Shadow", "lost offer", "Iron Wall", "7000", "7001", "8550", "8551");
     }
 
+    private static void ShadowCrimsonRedraw()
+    {
+        ShadowFollowUp(C.Lazuli, C.LacrimaTheCrimsonTears, "stock", "reversed", "Garnet", "Armadillo", "Quartz",
+            "no public Mirror", "no Lacrima", "no Nepyrim", "no normal", "no Shadow", "no send", "Ash",
+            "lost offer", "lost target", "Crow", "Imperm", "Iron Wall", "reset", "6700", "6701", "8250", "8251");
+    }
+
     private static void ShadowAfterAsh()
     {
         ShadowFollowUp(C.AshBlossomJoyousSpring, C.InfiniteImpermanence, "stock", "reversed", "no set copy", "no public Mirror",
@@ -2191,7 +2198,8 @@ internal static class GemKnightChecks
             if (revive)
             {
                 ShadowReviveTurn(f, shadow, fusion, state);
-                if (heldLazuli && (state == "8750" || state == "8600" || state == "8550") ||
+                if (route == C.LacrimaTheCrimsonTears && (state == "stock" || state == "8250") ||
+                    heldLazuli && (state == "8750" || state == "8600" || state == "8550") ||
                     (route == C.Quartz || dry) && (state == "stock" || state == "8950") ||
                     armadillo && (state == "stock" || state == "9150") ||
                     route == C.Nepyrim && (state == "stock" || state == "9000"))
@@ -2450,19 +2458,7 @@ internal static class GemKnightChecks
             f.Duel.LastSummonPlayer = 0;
             f.AI.OnSummoning();
             if (cost.IsCode(C.Nepyrim, C.Armadillo)) ShadowSummonSearch(f, cost, shadow, state);
-            if (cost.Id == C.LacrimaTheCrimsonTears)
-            {
-                Check(f.AI.OnSelectEffectYn(cost, cost.Id * 16), "Use Crimson Tears after the Normal Summon");
-                f.Link(cost, cost.Id * 16, true);
-                var targets = new[] { Card(C.Tract, CardLocation.Deck, 0), Card(C.FiendsmithEngraver, CardLocation.Deck, 0) };
-                if (state == "reversed") Array.Reverse(targets);
-                var selected = f.AI.OnSelectCard(targets, 1, 1, HintMsg.ToGrave, false).Single();
-                Check(targets.Contains(selected) && selected.Id == C.FiendsmithEngraver,
-                    "Send the offered Engraver with Crimson Tears");
-                var sent = f.Add(selected.Id, CardLocation.Grave);
-                f.AI.OnMove(sent, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
-                f.End(false);
-            }
+            if (cost.Id == C.LacrimaTheCrimsonTears) ShadowCrimsonSend(f, cost, shadow, state);
             var battle = f.Duel.MainPhase = Activate(shadow, desc);
             Fixture.Offer(battle, fusion, C.Fusion * 16 + 1);
             var spell = f.Bot.Hand.FirstOrDefault(c => c.Id == C.Dispersion);
@@ -2924,6 +2920,33 @@ internal static class GemKnightChecks
         Check(f.Enemy.LifePoints <= 0 && !f.AI.HaveSelectedCards(), "The three attacks cover the remaining LP");
     }
 
+    private static void ShadowCrimsonSend(Fixture f, ClientCard crimson, ClientCard shadow, string state)
+    {
+        int send = crimson.Id * 16;
+        Check(f.AI.OnSelectEffectYn(crimson, send), "Use Crimson Tears after the Normal Summon");
+        f.Link(crimson, send, false);
+        Check(f.AI.OnSelectChain(new[] { shadow }, new[] { C.Shadow * 16 }, new[] { false }, 0) == -1 &&
+            !f.AI.HaveSelectedCards(), "Wait for the Crimson Tears send before paying for A Bao in " + state);
+        if (state == "Ash")
+        {
+            f.Link(Card(C.AshBlossomJoyousSpring, CardLocation.Hand, 1), C.AshBlossomJoyousSpring * 16, true);
+            f.AI.OnChainSolved(2);
+            f.End(true, 1);
+            Check(!f.Bot.HasInGraveyard(C.FiendsmithEngraver) && f.Bot.Hand.Single().Id == C.Lazuli,
+                "A negated send leaves Lazuli available and Engraver in the Deck");
+            return;
+        }
+        f.Duel.SolvingChainIndex = 1;
+        var targets = new[] { Card(C.Tract, CardLocation.Deck, 0), Card(C.FiendsmithEngraver, CardLocation.Deck, 0) };
+        if (state == "reversed") Array.Reverse(targets);
+        var selected = f.AI.OnSelectCard(targets, 1, 1, HintMsg.ToGrave, false).Single();
+        Check(targets.Contains(selected) && selected.Id == C.FiendsmithEngraver && !f.AI.HaveSelectedCards(),
+            "Send the offered Engraver with Crimson Tears");
+        var sent = f.Add(selected.Id, CardLocation.Grave);
+        f.AI.OnMove(sent, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        f.End(false);
+    }
+
     private static void ShadowSummonSearch(Fixture f, ClientCard monster, ClientCard shadow, string state)
     {
         int search = monster.Id * 16;
@@ -2963,19 +2986,21 @@ internal static class GemKnightChecks
         var offers = f.Bot.Hand.ToArray();
         if (reverse) Array.Reverse(offers);
         var normal = offers.FirstOrDefault(c => c.Id == C.Garnet) ?? offers.FirstOrDefault(c => c.Id == C.Armadillo) ??
-            offers.FirstOrDefault(c => c.Id == C.Quartz) ?? offers.Single(c => c.Id == C.Nepyrim);
+            offers.FirstOrDefault(c => c.Id == C.Quartz) ?? offers.FirstOrDefault(c => c.Id == C.Nepyrim) ??
+            offers.Single(c => c.Id == C.LacrimaTheCrimsonTears);
+        bool crimson = normal.Id == C.LacrimaTheCrimsonTears;
         bool quartz = normal.Id == C.Quartz;
         bool armadillo = normal.Id == C.Armadillo;
         bool nepyrim = normal.Id == C.Nepyrim;
         bool dry = !offers.Any(c => c.Id == C.Hollow);
         int costId = dry ? (offers.Any(c => c.Id == C.Lazuli) ? C.Lazuli : C.EffectVeiler) : C.Hollow;
         var returned = f.AI.OnSelectCard(offers, 5, 5, HintMsg.ToDeck, false);
-        int threshold = quartz ? 7000 : armadillo ? 7200 : nepyrim ? 7050 : 7400;
+        int threshold = crimson ? 6700 : quartz ? 7000 : armadillo ? 7200 : nepyrim ? 7050 : 7400;
         int ceiling = dry ? threshold + 1550 : quartz ? 8950 : armadillo ? 9150 : nepyrim ? 9000 : 8150;
         bool line = state != "no public Mirror" && state != "Iron Wall" && state != "no Nepyrim" &&
             state != "no Lacrima" && f.Enemy.LifePoints > threshold && f.Enemy.LifePoints <= ceiling;
-        // The original return keeps Armadillo or Nepyrim, but returns Lazuli.
-        bool keep = armadillo || nepyrim || line;
+        // The original return keeps these attackers and returns Lazuli.
+        bool keep = armadillo || nepyrim || crimson || line;
         var kept = offers.Except(returned).ToArray();
         Check(returned.Count == 5 && kept.Length == 2 && kept.Contains(normal) == keep &&
             kept.Count(c => c.Id == costId) == (dry && !line ? 0 : keep ? 1 : 2),
@@ -2983,7 +3008,7 @@ internal static class GemKnightChecks
         if (!line && (armadillo || nepyrim || dry))
         {
             var order = !dry ? new[] { 0, 1, 2, 3, 4 } : quartz ? new[] { 6, 1, 0, 2, 3 } :
-                armadillo || nepyrim ? new[] { 1, 0, 2, 3, 4 } : new[] { 1, 2, 0, 3, 4 };
+                armadillo || nepyrim || crimson ? new[] { 1, 0, 2, 3, 4 } : new[] { 1, 2, 0, 3, 4 };
             Check(returned.SequenceEqual(order.Select(i => offers[i])), "Preserve the original five returns in " + state);
         }
         foreach (var card in returned.ToArray()) f.Pay(card, CardLocation.Deck);
@@ -3029,6 +3054,8 @@ internal static class GemKnightChecks
         f.Duel.LastSummonedCards.Add(normal);
         bool search = (armadillo || nepyrim) && state != "no search";
         if (search) ShadowSummonSearch(f, normal, shadow, state);
+        bool send = crimson && state != "no send";
+        if (send) ShadowCrimsonSend(f, normal, shadow, state);
         if (state == "reset")
         {
             f.Duel.Turn += 2;
@@ -3058,7 +3085,7 @@ internal static class GemKnightChecks
             return;
         }
         // Stock offers A Bao after the search or at summon success. Also test a later idle offer.
-        int timing = search ? 0x208000 : 64;
+        int timing = send ? 0x808000 : search ? 0x208000 : 64;
         bool accepted = chain ? f.AI.OnSelectChain(new[] { shadow }, new[] { desc }, new[] { false }, timing) == 0 :
             f.Select(after) == shadow;
         Check(accepted && !f.AI.HaveSelectedCards(), "Use the current A Bao offer after " + normal.Name + " in " + state);
@@ -3117,7 +3144,8 @@ internal static class GemKnightChecks
         }
         f.Duel.SolvingChainIndex = 1;
         f.Pay(shadow, CardLocation.Removed);
-        var targets = f.Bot.Graveyard.Where(c => c.IsCode(C.Nepyrim, C.Masquerena, C.FiendsmithsSequence, C.Hollow, C.EffectVeiler)).ToList();
+        var targets = f.Bot.Graveyard.Where(c => c.IsCode(C.Nepyrim, C.Masquerena, C.FiendsmithsSequence,
+            C.Hollow, C.EffectVeiler, C.FiendsmithEngraver)).ToList();
         if (!reverse) targets.Reverse();
         var revived = f.AI.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single();
         if (state == "Crow")
@@ -5508,7 +5536,7 @@ internal static class GemKnightChecks
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
-            ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw,
+            ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw,
             ShadowAfterAsh, ShadowNormalAfterAsh,
             QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion, DispersionAfterIllusion,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,

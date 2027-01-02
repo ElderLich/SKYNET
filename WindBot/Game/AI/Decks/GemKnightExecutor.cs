@@ -2529,7 +2529,7 @@ namespace WindBot.Game.AI.Decks
         }
 
         // Quartz can finish without opening another search window.
-        private static readonly int[] RevivalAttackers = { CardId.Garnet, CardId.Armadillo, CardId.Quartz, CardId.Nepyrim };
+        private static readonly int[] RevivalAttackers = { CardId.Garnet, CardId.Armadillo, CardId.Quartz, CardId.Nepyrim, Crimson };
 
         private static ClientCard RevivalAttacker(IList<ClientCard> cards)
         {
