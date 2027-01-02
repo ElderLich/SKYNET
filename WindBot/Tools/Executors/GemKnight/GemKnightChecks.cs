@@ -468,6 +468,158 @@ internal static class GemKnightChecks
             "Keep the Engraver search live with Lurrie in hand");
     }
 
+    // The fallback can also activate Tract when no search permit is
+    // available. Check the planner's reservation separately from dispatch.
+    private static bool ReservesCrimson(Fixture f, MainPhase menu)
+    {
+        var executor = typeof(GemKnightExecutor);
+        var offers = executor.GetNestedType("Offers", System.Reflection.BindingFlags.NonPublic);
+        var snapshot = Activator.CreateInstance(offers, new object[] { menu });
+        return (bool)executor.GetMethod("PreserveTractNormal", System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Static).Invoke(null, new[] { ObserveTable(f), snapshot });
+    }
+
+    private static void DrawnCrimsonTract()
+    {
+        foreach (string state in new[] { "stock", "reversed", "held Ash", "held Maxx", "held Engraver", "fallback",
+            "Ash", "no offer", "unknown effect", "zero", "wrong offset", "disabled", "held Lurrie", "both Engravers",
+            "no Crimson", "no Crystal", "no Nepyrim", "no Requiem", "no Sequence", "no Sprind", "no Lacrima",
+            "normal spent", "spent Requiem", "recycled", "Droll", "draw tax", "Iron Wall", "reset" })
+        {
+            var f = new Fixture();
+            UnknownHand(f);
+            var tract = f.Hand(C.Tract);
+            var crimson = f.Hand(C.LacrimaTheCrimsonTears);
+            f.Hand(state == "both Engravers" ? C.FiendsmithEngraver : C.InfiniteImpermanence);
+            var spare = f.Hand(state == "held Ash" ? C.AshBlossomJoyousSpring : state == "held Maxx" ? C.MaxxC :
+                state == "held Lurrie" ? C.Lurrie : state == "held Engraver" || state == "both Engravers" ?
+                C.FiendsmithEngraver : C.InfiniteImpermanence);
+            f.Hand(state == "Ash" ? C.HarpiesFeatherDuster : C.CalledByTheGrave);
+            if (state == "no Crimson") f.Add(C.LacrimaTheCrimsonTears, CardLocation.Grave);
+            if (state == "no Crystal") f.Add(C.Crystal, CardLocation.Grave);
+            if (state == "no Nepyrim")
+                while (f.Bot.HasInDeck(C.Nepyrim)) f.Add(C.Nepyrim, CardLocation.Grave);
+            if (state == "no Requiem") f.Add(C.FiendsmithsRequiem, CardLocation.Removed);
+            if (state == "no Sequence") f.Add(C.FiendsmithsSequence, CardLocation.Removed);
+            if (state == "no Sprind") f.Add(C.Sprind, CardLocation.Removed);
+            if (state == "no Lacrima") f.Add(C.FiendsmithsLacrima, CardLocation.Removed);
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(tract, 1, null);
+            if (state == "normal spent")
+            {
+                f.Duel.LastSummonPlayer = 0;
+                f.AI.OnSummoning();
+            }
+            if (state == "recycled") RecycleRequiem(f);
+            if (state == "spent Requiem" || state == "reset")
+            {
+                var old = SmithBody(f, C.FiendsmithsRequiem, 6);
+                f.Link(old, old.Id * 16, false);
+                f.Pay(old, CardLocation.Grave);
+                f.End(true);
+                f.Pay(old, CardLocation.Extra);
+                f.Bot.ExtraDeck.Add(old);
+                if (state == "reset")
+                {
+                    f.Duel.Turn += 2;
+                    f.AI.OnNewTurn();
+                    f.AI.OnNewPhase();
+                }
+            }
+            if (state == "Droll" || state == "draw tax")
+            {
+                int id = state == "Droll" ? 94145021 : C.MaxxC;
+                f.Link(Card(id, CardLocation.Hand, 1), id * 16, true);
+                f.End(false);
+            }
+            if (state == "Iron Wall") f.Enemy.SpellZone[1] = Card(30459350, CardLocation.SpellZone, 1);
+
+            int desc = C.Tract * 16;
+            var menu = new MainPhase();
+            menu.SummonableCards.Add(crimson);
+            if (spare.IsMonster() && spare.Level <= 4)
+            {
+                spare.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+                menu.SummonableCards.Add(spare);
+            }
+            if (state != "no offer")
+                Fixture.Offer(menu, tract, state == "unknown effect" ? -1 : state == "zero" ? 0 :
+                    state == "wrong offset" ? desc + 1 : desc);
+            if (state == "held Maxx") Fixture.Offer(menu, spare, C.MaxxC * 16);
+            bool open = state == "stock" || state == "reversed" || state == "held Ash" || state == "held Maxx" ||
+                state == "held Engraver" || state == "fallback" || state == "Ash" || state == "reset";
+            bool reserve = ReservesCrimson(f, menu);
+            if (!open)
+            {
+                Check(!reserve && !f.AI.HaveSelectedCards(), "Do not reserve the Normal for an unsupported Tract in " + state);
+                if (state == "no offer") Check(f.Select(menu) == crimson, "Normal Crimson without the Tract offer");
+                continue;
+            }
+
+            if (state == "fallback") StartColdTract(f, tract, menu);
+            else
+            {
+                Check(f.Select(menu) == tract && reserve && !f.AI.HaveSelectedCards(),
+                    "Activate Tract before Normal Crimson in " + state);
+                f.Pay(tract, CardLocation.SpellZone);
+                f.Bot.SpellZone[tract.Sequence = 2] = tract;
+                f.Link(tract, desc, false);
+            }
+            if (state == "Ash")
+            {
+                var ash = Card(C.AshBlossomJoyousSpring, CardLocation.Hand, 1);
+                f.Link(ash, ash.Id * 16, true);
+                ash.Location = CardLocation.Grave;
+                f.Enemy.Graveyard.Add(ash);
+                f.AI.OnChainSolved(2);
+                f.End(true, 1);
+                f.Pay(tract, CardLocation.Grave);
+                var backup = new MainPhase();
+                backup.SummonableCards.Add(crimson);
+                Check(f.Bot.Hand.Count == 4 && f.Bot.HasInDeck(C.Lurrie) && !f.AI.HaveSelectedCards() &&
+                    f.Select(backup) == crimson, "After Ash negates Tract, Normal Crimson without discarding");
+                continue;
+            }
+
+            f.Duel.SolvingChainIndex = 1;
+            var choices = new[] { C.Lurrie, C.LacrimaTheCrimsonTears, C.FiendsmithEngraver }
+                .SelectMany(id => Enumerable.Range(0, f.Bot.GetCardCountInDeck(id)).Select(i => Card(id, CardLocation.Deck, 0))).ToList();
+            if (state == "reversed") choices.Reverse();
+            var pick = f.AI.OnSelectCard(choices, 1, 1, HintMsg.AddToHand, false).Single();
+            Check(pick == choices.Single(c => c.Id == C.Lurrie), "Add Lurrie with Crimson in hand");
+            var lurrie = f.Hand(pick.Id);
+            f.AI.OnMove(lurrie, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            var hand = f.Bot.Hand.ToList();
+            if (state == "stock" || state == "fallback")
+            {
+                var ids = new[] { C.CalledByTheGrave, C.InfiniteImpermanence, C.Lurrie,
+                    C.LacrimaTheCrimsonTears, C.InfiniteImpermanence };
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    hand[i].SetId(ids[i]);
+                    Fixture.RefreshStats(hand[i]);
+                }
+                lurrie = hand[2];
+                crimson = hand[3];
+            }
+            if (state == "reversed") hand.Reverse();
+            Check(f.AI.OnSelectCard(hand, 1, 1, HintMsg.Discard, false).Single() == lurrie &&
+                !f.AI.HaveSelectedCards(), "Discard the offered Lurrie after the hand shuffle");
+            f.Pay(lurrie, CardLocation.Grave);
+            f.End(false);
+            f.Pay(tract, CardLocation.Grave);
+            f.Link(lurrie, C.Lurrie * 16, true);
+            Revive(f, lurrie, 2, CardPosition.FaceUpAttack);
+            f.End(false);
+            var link = Activate(tract, desc + 1);
+            link.SummonableCards.Add(crimson);
+            Check(f.Select(link, C.FiendsmithsRequiem) == f.Extra(C.FiendsmithsRequiem) &&
+                f.AI.OnSelectCard(new[] { lurrie }, 1, 1, HintMsg.LinkMaterial, true).Single() == lurrie &&
+                Slots(f, "Normals") == 1 && f.Bot.Hand.Contains(crimson),
+                "Use Lurrie for Requiem with the Normal still available in " + state);
+            f.AI.CleanSelectMaterials();
+        }
+    }
+
     private static void TractNormal()
     {
         foreach (string state in new[] { "stock", "reversed", "Engraver opener", "both drawn", "no link", "no offer",
@@ -2250,7 +2402,7 @@ internal static class GemKnightChecks
     private static void HollowPayment() { HollowResponse(true); }
     private static void HoldAfterHollow() { HollowResponse(false); }
 
-    private static void StartColdTract(Fixture f, ClientCard tract)
+    private static void StartColdTract(Fixture f, ClientCard tract, MainPhase menu = null)
     {
         var pool = (System.Threading.SemaphoreSlim)typeof(GemKnightExecutor).GetField("Capacity",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
@@ -2259,7 +2411,7 @@ internal static class GemKnightChecks
         {
             while (acquired < 2 && pool.Wait(0)) acquired++;
             Check(acquired == 2 && pool.CurrentCount == 0, "Saturate the search capacity for one idle menu");
-            Check(f.Select(Activate(tract, C.Tract * 16)) == tract,
+            Check(f.Select(menu ?? Activate(tract, C.Tract * 16)) == tract,
                 "The fallback accepts the actual Tract offer without a search permit");
         }
         finally
@@ -7583,7 +7735,7 @@ internal static class GemKnightChecks
             GarnetWithFieldNepyrim, GarnetAfterCompulsory,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
-            TractWithLurrie, EngraverWithLurrie, TractNormal, TractKeepAsh, TractKeepCalled,
+            TractWithLurrie, EngraverWithLurrie, DrawnCrimsonTract, TractNormal, TractKeepAsh, TractKeepCalled,
             LittleKnightMirror, QuartzRevival, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
             FiendsmithGuards, CrystalSpace, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,

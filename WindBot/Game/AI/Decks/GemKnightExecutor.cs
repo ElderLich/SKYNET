@@ -326,6 +326,7 @@ namespace WindBot.Game.AI.Decks
         private sealed class Offers
         {
             private readonly HashSet<string> _entries = new HashSet<string>();
+            public readonly bool HandTract;
 
             private static string Key(ExecutorType kind, int id, CardLocation from, int index)
             {
@@ -342,6 +343,8 @@ namespace WindBot.Game.AI.Decks
                 {
                     var c = live.ActivableCards[i];
                     if (c == null || c.Controller != 0 || c.IsDisabled()) continue;
+                    if (c.Id == CardId.Tract && c.Location == CardLocation.Hand &&
+                        live.ActivableDescs[i] == CardId.Tract * 16) HandTract = true;
                     int offset = Index(c.Id, live.ActivableDescs[i]);
                     if (offset >= 0) _entries.Add(Key(ExecutorType.Activate, c.Id, c.Location, offset));
                 }
@@ -438,7 +441,7 @@ namespace WindBot.Game.AI.Decks
             public int Normals, Space, FreeSpells, LP, Summons, EnemyCount, EnemyHand, Exposure, Depth, Value, Risk;
             public int EnemyLife, Wall, DiamondPower;
             public bool Battle;
-            public bool SerSpent, DispFusion, DispSearch, FailedSearch, Protected;
+            public bool SerSpent, DispFusion, DispSearch, FailedSearch, Protected, RequiemSummoned;
             public Move First;
             public string Expected;
 
@@ -550,7 +553,7 @@ namespace WindBot.Game.AI.Decks
                 if (Enemy.MonsterZone.Contains(lockSource.Key) && lockSource.Key.IsFaceup()) sealedZones |= lockSource.Value;
             var t = new Table
             {
-                Used = new HashSet<int>(_uses), Summons = _summons, LP = Bot.LifePoints,
+                Used = new HashSet<int>(_uses), Summons = _summons, RequiemSummoned = _requiemSummoned, LP = Bot.LifePoints,
                 Search = DefaultCheckWhetherBotCanSearch(), GemOnly = _gemOnly,
                 DispFusion = _dispersionFusion, DispSearch = _dispersionSearch, FailedSearch = _failedSearch,
                 Normals = _normalUsed ? 0 : 1, SerSpent = _serSpent,
@@ -1192,11 +1195,20 @@ namespace WindBot.Game.AI.Decks
         // and spends the summon needed for Nepyrim after Quartz.
         private static bool PreserveTractNormal(Table t, Offers menu)
         {
-            return t.Normals > 0 && t.Field.Count == 1 && t.Grave.Contains(CardId.Tract) &&
-                t.CanLink && !t.Redirect && !t.DeckLock && t.Open(Requiem) && t.Open(Engraver, 2) &&
+            if (t.Normals <= 0 || !t.CanLink || t.Redirect || t.DeckLock || !t.Open(Requiem) ||
+                !t.Open(Engraver, 2) || !t.Extra.Contains(Sequence) || !t.Extra.Contains(Lacrima) ||
+                !t.Extra.Contains(CardId.Sprind) || !t.Deck.Contains(CardId.Crystal)) return false;
+            // Open with Tract while Lurrie can supply Requiem. If that
+            // search is stopped, Crimson remains available on the next menu.
+            if (t.Field.Count == 0)
+                return menu.HandTract && t.Space == 5 && t.FreeSpells > 0 && t.Search && !t.RedirectSpells &&
+                    !t.NoBanish && !t.Tax && !t.RequiemSummoned && t.Zone(true, false) >= 0 &&
+                    t.Hand.Contains(CardId.Tract) && t.Open(CardId.Tract) && t.Deck.Contains(CardId.Lurrie) &&
+                    t.Open(CardId.Lurrie) && t.Open(Crimson) && t.Deck.Contains(Crimson) && t.Deck.Contains(Engraver) &&
+                    t.Deck.Contains(CardId.Nepyrim) && t.Open(CardId.Nepyrim, 2);
+            return t.Field.Count == 1 && t.Grave.Contains(CardId.Tract) &&
                 (t.Grave.Contains(Engraver) || t.Open(Crimson) && t.Deck.Contains(Engraver)) &&
-                t.Extra.Contains(Sequence) && t.Extra.Contains(Lacrima) && t.Extra.Contains(CardId.Sprind) &&
-                t.Deck.Contains(CardId.Crystal) && t.Original.Any(c => c.Id == CardId.Lurrie &&
+                t.Original.Any(c => c.Id == CardId.Lurrie &&
                     (c.Race & (int)CardRace.Fiend) != 0 && (c.Attribute & (int)CardAttribute.Light) != 0) &&
                 menu.Accepts(new Move(Requiem, CardId.Lurrie)) && t.Zone(true, false, CardId.Lurrie) >= 0;
         }
