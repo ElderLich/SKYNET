@@ -1359,6 +1359,25 @@ namespace WindBot.Game.AI.Decks
                     || c.IsCode(CardId.Rockey) && Grave(CardId.SpringKitt));
         }
 
+        private bool TwinBootyBeforeRockey()
+        {
+            // Magia can stop Rockey from recovering the lost field. With
+            // another Booty in reserve, keep Rockey for the discard instead.
+            MainPhase menu = Duel.MainPhase;
+            if (menu == null || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn
+                || AI.HaveSelectedCards() || Card.Controller != 0 || Card.Location != CardLocation.Hand
+                || ActivateDescription != 0 || !menu.ActivableCards.Contains(Card) || !Ready()
+                || DefaultSpellWillBeNegated(Card) || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || normalUsed || !Bot.IsFieldEmpty() || !Grave(CardId.Golgonda) || Hand(CardId.Golgonda)
+                || Grave(CardId.SpringKitt) || !CanProtectBooty() || !SpentDragonResponses()) return false;
+            return menu.SpecialSummonableCards.Count == 0
+                && menu.SummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                    && c.IsCode(CardId.Rockey) && LiveAttachment(c))
+                && !menu.ActivableCards.Any(c => Starters.Contains(c.Id) && !c.IsCode(CardId.Booty))
+                && menu.ActivableCards.Any(c => c != Card && c.Controller == 0 && c.Location == CardLocation.Hand
+                    && c.IsCode(CardId.Booty) && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c));
+        }
+
         // After losing the field, expose Brothers before committing Booty.
         // Removal can still leave Brothers ready to attach from the grave.
         private bool SetUpWatch()
@@ -1765,6 +1784,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Twins, TwinsSummon);
             AddExecutor(ExecutorType.Activate, CardId.Twins, TwinsEffect);
 
+            AddExecutor(ExecutorType.Activate, CardId.Booty, TwinBootyBeforeRockey);
             AddExecutor(ExecutorType.Summon, CardId.Brothers, SetUpWatch);
             AddExecutor(ExecutorType.Activate, CardId.Booty, SetUpWatch);
             AddExecutor(ExecutorType.Activate, CardId.Watch, SetUpWatch);

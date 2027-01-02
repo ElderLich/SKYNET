@@ -450,7 +450,9 @@ internal static class SpringansChecks
     {
         int[] hand = { Id.Golgonda, Id.Booty, Id.Fraktall, spare, body, Id.InfiniteImpermanence };
         if (spare != Id.Watch && scenario == "reversed") Array.Reverse(hand);
+        if (scenario == "grave Kitt") hand = hand.Concat(new[] { Id.SpringKitt }).ToArray();
         Start(2, hand);
+        if (scenario == "grave Kitt") LeaveHand(Id.SpringKitt, CardLocation.Grave);
         Opponent(Id.BlueEyes, 0, true);
         ClientCard sifr = Opponent(Id.Sifr, 1);
         Opponent(Id.Tyrant, 2);
@@ -480,13 +482,14 @@ internal static class SpringansChecks
         if (scenario == "spent") ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
     }
 
-    private static void TwinBooty(string scenario)
+    private static void TwinBooty(string scenario, int body = Id.Brothers)
     {
-        LoseFirstGolgonda(scenario, Id.Booty, Id.Brothers);
-        MainPhase menu = FraktallOpeningMenu(false);
+        LoseFirstGolgonda(scenario, Id.Booty, body);
+        bool reverse = scenario == "reversed";
+        MainPhase menu = FraktallOpeningMenu(reverse);
         MainPhaseAction move = ai.OnSelectIdleCmd(menu);
-        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Booty,
-            "Place one of the two offered copies of Booty, " + scenario);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Booty
+            && !ai.HaveSelectedCards(), "Place Booty before summoning " + NamedCard.Get(body).Name + ", " + scenario);
         ClientCard first = menu.ActivableCards[move.Index];
         duel.RemoveCard(CardLocation.Hand, first, 0, first.Sequence);
         duel.AddCard(CardLocation.SpellZone, first, 0, 0, first.Position, first.Id);
@@ -541,6 +544,56 @@ internal static class SpringansChecks
         move = fallback ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
         bool retry = move.Action == Action.Activate && menu.ActivableCards[move.Index] == bot.Hand.Single(c => c.Id == Id.Booty);
         Check(retry == (!ignition && scenario != "unoffered"), "Retry Booty after lost placement only, " + scenario);
+        if (!retry || body != Id.Rockey) return;
+
+        ClientCard field = RestoreWithBooty(bot.Graveyard.Single(c => c.Id == Id.Golgonda), scenario);
+        menu = FraktallOpeningMenu(reverse);
+        OfferEffect(menu, field, Id.Golgonda * 16);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == field,
+            "Activate the restored field before summoning Rockey");
+        BeginLink(field, Id.Golgonda * 16);
+        ClientCard rockey = bot.Hand.Single();
+        Check(rockey.Id == Id.Rockey && BullPick(reverse, HintMsg.Discard, rockey) == rockey
+            && !ai.HaveSelectedCards(), "Pay the saved Rockey after Majesty and Booty");
+    }
+
+    private static void BootyOrRockey(string scenario)
+    {
+        LoseFirstGolgonda(scenario, Id.Booty, Id.Rockey);
+        if (scenario == "single") LeaveHand(Id.Booty, CardLocation.Grave);
+        if (scenario == "reset")
+        {
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        MainPhase menu = FraktallOpeningMenu(false);
+        if (scenario == "one offer" || scenario == "no offer")
+        {
+            menu.ActivableCards.Clear();
+            menu.ActivableIndexes.Clear();
+            menu.ActivableDescs.Clear();
+            if (scenario == "one offer") OfferHandEffect(menu, Id.Booty);
+        }
+        MainPhaseAction move = scenario == "no offer" ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+        if (scenario == "single")
+        {
+            Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Booty,
+                "Preserve the single Booty line when another copy is already in the graveyard");
+            return;
+        }
+        Check(move.Action == Action.Summon && menu.SummonableCards[move.Index].Id == Id.Rockey
+            && !ai.HaveSelectedCards(), "Keep the normal Rockey opening, " + scenario);
+        if (scenario != "grave Kitt") return;
+        ClientCard rockey = LeaveHand(Id.Rockey, CardLocation.MonsterZone);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        Check(ai.OnSelectEffectYn(rockey, Id.Rockey * 16), "Use Rockey with a public Kitt to recover");
+        BeginLink(rockey, Id.Rockey * 16);
+        ClientCard kitt = bot.Graveyard.Single(c => c.Id == Id.SpringKitt);
+        ClientCard field = bot.Graveyard.Single(c => c.Id == Id.Golgonda);
+        Check(BullPick(false, HintMsg.AddToHand, field, kitt) == kitt, "Recover Kitt ahead of Golgonda");
     }
 
     private static void SetBeforeBooty(int spare, string scenario)
@@ -666,16 +719,23 @@ internal static class SpringansChecks
         MainPhaseAction move = ai.OnSelectIdleCmd(menu);
         Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Booty
             && !ai.HaveSelectedCards(), "Place Booty after Majesty destroys " + monster.Name + ", " + scenario);
+        return RestoreWithBooty(first, scenario);
+    }
+
+    private static ClientCard RestoreWithBooty(ClientCard first, string scenario)
+    {
+        bool reversed = scenario == "reversed";
         ClientCard booty = LeaveHand(Id.Booty, CardLocation.SpellZone, 2);
         BeginLink(booty);
         duel.SolvingChainIndex = 1;
         ai.OnChainSolved(1);
         FinishChain();
-        menu = Menu();
+        MainPhase menu = Menu();
+        if (bot.HasInHand(Id.Rockey)) Normal(menu, Id.Rockey);
         if (reversed) OfferEffect(menu, booty, Id.Booty * 16 + 1);
         if (bot.HasInHand(Id.Watch)) OfferHandEffect(menu, Id.Watch);
         if (!reversed) OfferEffect(menu, booty, Id.Booty * 16 + 1);
-        move = ai.OnSelectIdleCmd(menu);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
         Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == booty
             && !ai.HaveSelectedCards(), "Ignite face-up Booty after Majesty, " + scenario);
         BeginLink(booty, Id.Booty * 16 + 1);
@@ -5556,6 +5616,11 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "stock", "reversed", "live", "negated", "unoffered",
             "retry fallback", "live fallback", "spent fallback" })
             TwinBooty(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "live", "negated", "unoffered", "retry fallback" })
+            TwinBooty(scenario, Id.Rockey);
+        foreach (string scenario in new[] { "grave Kitt", "single", "one offer", "no offer", "spent", "no set",
+            "live Ultimate", "reset" })
+            BootyOrRockey(scenario);
         foreach (string scenario in new[] { "no removal", "sole", "stock", "reversed", "no trap", "unknown", "spent", "no Tyrant" })
             GolgondaAfterZexal(scenario);
         foreach (string scenario in new[] { "draw", "reversed", "paid", "Sage", "link", "Maiden", "Bingo", "our draw", "tag", "reset" })
