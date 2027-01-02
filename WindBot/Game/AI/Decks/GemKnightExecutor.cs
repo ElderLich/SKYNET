@@ -258,13 +258,13 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
-            if (player == 0 && location == CardLocation.SpellZone && _mirrorRedrawNegated && _normalUsed &&
-                (_mirrorDispersion != null && (cardId == 0 || cardId == CardId.Dispersion) ||
-                _impermFusion != null && (cardId == 0 || cardId == CardId.Fusion)))
+            // The column remains negated through Main Phase 2, even after
+            // the chain and the planned spell have both been cleared.
+            if (player == 0 && location == CardLocation.SpellZone && infiniteImpermanenceNegatedColumns.Count != 0)
             {
                 int safe = available;
                 foreach (int column in infiniteImpermanenceNegatedColumns) safe &= ~(1 << column);
-                if (safe != 0) return safe;
+                if (safe != 0 && safe != available) return safe;
             }
             if (player == 0 && location == CardLocation.MonsterZone)
             {

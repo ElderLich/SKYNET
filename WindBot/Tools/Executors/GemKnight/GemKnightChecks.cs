@@ -1901,6 +1901,49 @@ internal static class GemKnightChecks
             "returned to hand", "negated recovery", "reset", "7200", "7201", "9900", "9901");
     }
 
+    private static void Main2ImpermColumns()
+    {
+        foreach (int slot in new[] { 1, 3 })
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Duel.Phase = DuelPhase.Standby;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.CalledByTheGrave, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+            var shadow = f.Add(C.Shadow, CardLocation.MonsterZone, 4);
+            f.Link(shadow, C.Shadow * 16 + 1, false);
+            var trap = f.Enemy.SpellZone[slot] = Card(C.InfiniteImpermanence, CardLocation.SpellZone, 1);
+            trap.Sequence = slot;
+            f.Link(trap, 0, true);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(shadow);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(shadow, 1, null);
+            f.AI.OnHintZone(1, 0x100 << slot);
+            f.AI.OnChainSolved(2);
+            f.End(true, 1);
+            f.Enemy.SpellZone[slot] = null;
+            trap.Location = CardLocation.Grave;
+            f.Enemy.Graveyard.Add(trap);
+
+            // No Normal Summon or Main Phase 1 Fusion plan preceded these placement prompts.
+            f.Duel.Phase = DuelPhase.Main2;
+            f.AI.OnNewPhase();
+            foreach (int hint in new[] { 0, C.Dispersion, C.Fusion })
+                Check(f.AI.OnSelectPlace(hint, 1, 0x1900u) == (slot == 1 ? 0x100u : 0x800u),
+                    "Use a safe Main Phase 2 column after opposing Imperm in slot " + slot + " with hint " + hint);
+            if (slot != 1) continue;
+            Check(f.AI.OnSelectPlace(0, 1, 0x1800u) == 0x1000u, "Use the only safe offered edge");
+            Check(f.AI.OnSelectPlace(0, 1, 0x800u) == 0x800u, "Honor the sole offered negated column");
+            Check(f.AI.OnSelectPlace(0, 1, 0x9u) == 0x8u && f.AI.OnSelectPlace(0, 1, 0x19000000u) == 0x8000000u,
+                "Preserve monster and opposing zone preferences");
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            Check(f.AI.OnSelectPlace(0, 1, 0x1900u) == 0x800u, "Restore the usual column on a new turn");
+        }
+    }
+
     private static void TwinNepyrim()
     {
         foreach (string state in new[] { "stock", "reversed", "one set", "empty hand", "no shield", "no second Nepyrim",
@@ -6413,7 +6456,7 @@ internal static class GemKnightChecks
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
-            ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, TwinNepyrim, ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion, CrimsonRedrawAfterIllusion,
+            ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, Main2ImpermColumns, TwinNepyrim, ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion, CrimsonRedrawAfterIllusion,
             CrimsonAfterSolemn,
             QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion, DispersionAfterIllusion,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
