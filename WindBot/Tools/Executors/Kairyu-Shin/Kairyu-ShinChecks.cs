@@ -1674,7 +1674,10 @@ internal sealed class KairyuShinChecks
             && _ai.OnSelectBattleDirectAttack(), "attack directly once Warwolf is gone" + label);
     }
 
-    private void DelayedBarrier(int life, StealthState state = StealthState.Active, bool reverse = false)
+    private enum BarrierBoard { Warwolf, Skull, LateSkull, Door }
+
+    private void WhaleAttackOrder(int life, StealthState state = StealthState.Active, bool reverse = false,
+        BarrierBoard board = BarrierBoard.Warwolf, bool jellyFirst = false)
     {
         _duel.Turn = 2;
         var enemy = _duel.Fields[1];
@@ -1686,52 +1689,64 @@ internal sealed class KairyuShinChecks
         var jelly = Place(Jelly, CardLocation.MonsterZone, 2);
         var whale = Place(Whale, CardLocation.MonsterZone, 1);
         whale.IsSpecialSummoned = true;
-        var wolf = Opponent(69247929, 0);
-        enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence)
-            { Controller = 1 };
-        string label = " at " + life + " LP, late Spirit Barrier " + state + ", reversed " + reverse;
+        var blocker = Opponent(board == BarrierBoard.Warwolf ? 69247929 : 32274490, 0);
+        bool late = board == BarrierBoard.Warwolf || board == BarrierBoard.LateSkull;
+        if (board == BarrierBoard.Door) enemy.SpellZone[1] = Card(30606547, CardLocation.SpellZone, 1);
+        enemy.SpellZone[0] = late ? new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence)
+            { Controller = 1 } : Card(53239672, CardLocation.SpellZone, 1);
+        string label = " at " + life + " LP, " + board + ", Spirit Barrier " + state + ", reversed " + reverse;
         var menu = Menu();
         menu.CanBattlePhase = true;
         Offer(menu, whale, 0, Whale * 16);
-        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
-            "use Whale before the face-down card is known" + label);
-        Chain(whale, Whale * 16);
-        if (state != StealthState.Set)
+        if (late)
         {
-            enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
-            Chain(enemy.SpellZone[0]);
-            _duel.SolvingChainIndex = 2;
-            if (state == StealthState.Disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(enemy.SpellZone[0], 1);
-            _ai.OnChainSolved(2);
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+                "use Whale before the face-down card is known" + label);
+            Chain(whale, Whale * 16);
+            if (state != StealthState.Set)
+            {
+                enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
+                Chain(enemy.SpellZone[0]);
+                _duel.SolvingChainIndex = 2;
+                if (state == StealthState.Disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(enemy.SpellZone[0], 1);
+                _ai.OnChainSolved(2);
+            }
+            End();
         }
-        End();
+        else
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                "skip the direct attack grant into a visible Barrier" + label);
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
         var battle = new BattlePhase { CanMainPhaseTwo = true };
         foreach (var attacker in reverse ? new[] { whale, jelly } : new[] { jelly, whale })
         {
             typeof(ClientCard).GetProperty("Attack").SetValue(attacker, attacker.Data.Attack + 200);
-            attacker.CanDirectAttack = true;
+            attacker.CanDirectAttack = late;
             attacker.ActionIndex[1] = battle.AttackableCards.Count;
             battle.AttackableCards.Add(attacker);
         }
         var attack = _ai.OnSelectBattleCmd(battle);
-        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == whale,
-            "lead with Whale" + label);
+        var lead = jellyFirst ? jelly : whale;
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == lead,
+            "lead with " + lead.Name + label);
         if (state != StealthState.Active)
         {
             Check(_ai.OnSelectBattleDirectAttack(), "retain the direct attack when damage is available" + label);
             return;
         }
-        Check(!_ai.OnSelectBattleDirectAttack() && Pick(HintMsg.AttackTarget, wolf) == wolf,
-            "decline direct damage and destroy the blocker" + label);
-        SendOpponentToGrave(wolf);
-        whale.Attacked = true;
-        battle.AttackableCards.Remove(whale);
-        jelly.ActionIndex[1] = 0;
+        Check((!late || !_ai.OnSelectBattleDirectAttack()) && Pick(HintMsg.AttackTarget, blocker) == blocker
+            && lead.Attack > blocker.Attack, "clear the blocker without direct damage" + label);
+        if (board == BarrierBoard.Door) return;
+        SendOpponentToGrave(blocker);
+        lead.Attacked = true;
+        battle.AttackableCards.Remove(lead);
+        var last = battle.AttackableCards.Single();
+        last.ActionIndex[1] = 0;
+        last.CanDirectAttack = true;
         Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
-            && _ai.OnSelectBattleDirectAttack() && jelly.Attack == 1600,
-            "allow Jellyfish's direct hit once Spirit Barrier stops applying" + label);
+            && _ai.OnSelectBattleDirectAttack() && last.Attack == (jellyFirst ? 2750 : 1600),
+            "take the remaining direct hit once Spirit Barrier stops applying" + label);
     }
 
     private void WhaleBarrierRecovery()
@@ -5121,10 +5136,16 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().WhaleBarrier(100);
         foreach (var state in new[] { StealthState.Set, StealthState.Disabled, StealthState.Removed })
             new KairyuShinChecks().WhaleBarrier(2750, state);
-        new KairyuShinChecks().DelayedBarrier(1600);
-        new KairyuShinChecks().DelayedBarrier(3201, reverse: true);
-        new KairyuShinChecks().DelayedBarrier(1600, StealthState.Disabled);
-        new KairyuShinChecks().DelayedBarrier(1600, StealthState.Set, reverse: true);
+        new KairyuShinChecks().WhaleAttackOrder(1600);
+        new KairyuShinChecks().WhaleAttackOrder(3201, reverse: true);
+        new KairyuShinChecks().WhaleAttackOrder(1600, StealthState.Disabled);
+        new KairyuShinChecks().WhaleAttackOrder(1600, StealthState.Set, reverse: true);
+        new KairyuShinChecks().WhaleAttackOrder(2750, board: BarrierBoard.Skull, jellyFirst: true);
+        new KairyuShinChecks().WhaleAttackOrder(2750, reverse: true, board: BarrierBoard.LateSkull, jellyFirst: true);
+        new KairyuShinChecks().WhaleAttackOrder(1601, board: BarrierBoard.LateSkull, jellyFirst: true);
+        new KairyuShinChecks().WhaleAttackOrder(1600, board: BarrierBoard.Skull);
+        new KairyuShinChecks().WhaleAttackOrder(2751, board: BarrierBoard.Skull);
+        new KairyuShinChecks().WhaleAttackOrder(2750, board: BarrierBoard.Door);
         new KairyuShinChecks().WhaleBarrierRecovery();
         new KairyuShinChecks().Battle();
         new KairyuShinChecks().BattleEscape();

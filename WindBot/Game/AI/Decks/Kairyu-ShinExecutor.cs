@@ -1928,9 +1928,9 @@ namespace WindBot.Game.AI.Decks
             {
                 // Stealth destroys the lone blocker before damage calculation.
                 // The opening attacker spends its attack even against a weaker monster.
-                var lead = StealthAttacker(attackers.Where(c => !c.CanDirectAttack));
-                if (lead == null && barrier)
-                    lead = SpiritBarrierLead(attackers, defenders);
+                var lead = barrier ? SpiritBarrierLead(attackers, defenders) : null;
+                if (lead == null)
+                    lead = StealthAttacker(attackers.Where(c => !c.CanDirectAttack));
                 if (lead == null && (barrier || oneAttack))
                 {
                     // Otherwise GameAI leads with the strongest attacker.
@@ -3001,17 +3001,24 @@ namespace WindBot.Game.AI.Decks
                 return null;
             var direct = SpiritStopsDirect() ? null : attackers.Where(c => c.CanDirectAttack && c.HasAttribute(CardAttribute.Water))
                 .OrderByDescending(c => c.Attack).FirstOrDefault();
-            return direct ?? StealthAttacker(attackers) ?? SpiritBarrierLead(attackers, defenders);
+            return direct ?? SpiritBarrierLead(attackers, defenders) ?? StealthAttacker(attackers);
         }
 
         private ClientCard SpiritBarrierLead(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
-            // Spend Dragon's attack to clear the last blocker and keep Giga's
-            // higher ATK for the direct hit after Spirit Barrier stops applying.
             if (defenders.Count != 1 || !defenders[0].IsFaceup() || !defenders[0].HasType(CardType.Normal)
-                || !HasUmi() || !Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true)
-                || Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true) || Enemy.LifePoints <= 0
-                || !attackers.Any(c => c.IsCode(CardId.Gagagigo) && c.Attack >= Enemy.LifePoints))
+                || !SpiritStopsDirect() || Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true) || Enemy.LifePoints <= 0)
+                return null;
+            // Spend the weaker attack when only the stronger direct hit wins.
+            if (attackers.Count == 2 && attackers.Any(c => c.Attack >= Enemy.LifePoints)
+                && !defenders[0].IsMonsterInvincible() && !defenders[0].IsMonsterDangerous())
+            {
+                var lead = attackers.FirstOrDefault(c => c.Attack < Enemy.LifePoints && c.Attack > defenders[0].GetDefensePower());
+                if (lead != null)
+                    return lead;
+            }
+            // Keep Giga's direct hit when Dragon already clears the blocker.
+            if (!HasUmi() || !attackers.Any(c => c.IsCode(CardId.Gagagigo) && c.Attack >= Enemy.LifePoints))
                 return null;
             return attackers.FirstOrDefault(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled()
                 && c.Attack > defenders[0].GetDefensePower());
