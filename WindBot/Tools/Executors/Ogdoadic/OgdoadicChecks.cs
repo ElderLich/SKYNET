@@ -5021,6 +5021,119 @@ internal class OgdoadicChecks
             "Futsu returns beside the saved Aron");
     }
 
+    // After Duster and an interrupted Ritual, King has already detached
+    // Night Sword. Purification can revive it before releasing King.
+    private static void KingUnderNegate(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.duel.Fields[1].LifePoints = branch == "direct" ? 2300 : 8000;
+        f.Add(24224830, L.Grave);
+        var trap = f.Add(Purification, L.Grave);
+        f.Add(Ritual, L.Grave);
+        f.Add(Aron, L.Hand);
+        var king = f.Bot.ExtraDeck.First(c => c.Id == King);
+        f.Move(king, L.MonsterZone, 2);
+        var sword = f.Add(NightSword, L.Overlay);
+        var zohah = f.Add(Zohah, L.Overlay);
+        king.RawOverlays.Add(sword.RawId);
+        king.RawOverlays.Add(zohah.RawId);
+        string label = ", " + branch + ", reversed " + reverse;
+        bool locked = branch == "Droll";
+        if (locked)
+        {
+            // Droll prevents opening a search. The grave trap is still
+            // live against a separate activation targeting this monster.
+            f.Resolve(94145021);
+            f.Add(Nunu, L.Grave);
+        }
+        else
+        {
+            var menu = f.Menu();
+            menu.CanBattlePhase = true;
+            Offer(menu, king, 0, King * 16);
+            var detach = reverse ? new[] { zohah, sword } : new[] { sword, zohah };
+            Assert(f.ai.OnSelectIdleCmd(menu).Action == A.Activate, "start King's search" + label);
+            f.Chain(king);
+            Assert(f.Pick(HintMsg.RemoveXyz, detach) == NightSword, "detach Night Sword before the answer" + label);
+            king.RawOverlays.Remove(sword.RawId);
+            f.Move(sword, L.Grave);
+        }
+
+        bool veiler = branch == "Veiler";
+        var negate = Card(veiler ? 97268402 : 10045474, veiler ? L.Hand : L.SpellZone, 1);
+        if (!veiler) f.duel.AddCard(L.SpellZone, negate, 1, 2, (int)CardPosition.FaceUp, negate.Id);
+        f.Chain(negate, description: veiler ? negate.Id * 16 : 0);
+        if (veiler)
+        {
+            f.duel.AddCard(L.Grave, negate, 1, 0, (int)CardPosition.FaceUp, negate.Id);
+            f.ai.OnMove(negate, 1, (int)L.Hand, 1, (int)L.Grave);
+        }
+        var target = king;
+        if (branch == "other")
+        {
+            target = f.Bot.ExtraDeck.First(c => c.Id == King);
+            f.Move(target, L.MonsterZone, 3);
+        }
+        f.duel.CurrentChainInfo.Last().Targets.Add(target);
+        f.duel.ChainTargets.Add(target);
+        int reply = f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false }, 0);
+        if (locked || branch == "other" || branch == "direct")
+        {
+            Assert(reply == -1 && !f.ai.HaveSelectedCards(), "preserve Purification when saving the search is unnecessary" + label);
+            return;
+        }
+        Assert(reply == 0 && !f.ai.HaveSelectedCards(), "save King's search with grave Purification" + label);
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        var revival = reverse ? new[] { f.Add(Nunu, L.Grave), sword } : new[] { sword };
+        Assert(f.Pick(HintMsg.SpSummon, revival) == NightSword, "target the detached Night Sword" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(sword);
+        if (branch == "Crow" || branch == "Belle")
+        {
+            bool crow = branch == "Crow";
+            f.Chain(Card(crow ? 24508238 : 73642296, L.Hand, 1));
+            if (crow)
+            {
+                f.duel.CurrentChainInfo.Last().Targets.Add(sword);
+                f.duel.SolvingChainIndex = 4;
+                f.Move(sword, L.Removed);
+            }
+            f.Solve(4);
+            f.Solve(3, !crow);
+            f.Solve(2);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(king, 1);
+            f.Solve(1, true);
+            Assert(f.Bot.Banished.Contains(trap) && f.Bot.GetMonsters().Single() == king
+                && king.RawOverlays.SequenceEqual(new[] { Zohah }) && !f.ai.HaveSelectedCards(),
+                "no release after an interrupted revival, with both costs spent" + label);
+            return;
+        }
+        f.duel.SolvingChainIndex = 3;
+        f.Move(sword, L.MonsterZone, 1);
+        Assert(f.Pick(HintMsg.Release, king) == King && !f.ai.HaveSelectedCards(),
+            "release King only after Night Sword arrives" + label);
+        king.RawOverlays.Clear();
+        f.Move(zohah, L.Grave);
+        f.Move(king, L.Grave);
+        f.Solve(3);
+        f.Solve(2);
+        f.duel.SolvingChainIndex = 1;
+        var search = reverse ? new[] { Nauya, Habakiri, Keurse } : new[] { Keurse, Habakiri, Nauya };
+        Assert(f.DeckPick(HintMsg.AddToHand, search) == Nauya && !f.ai.HaveSelectedCards(),
+            "resolve the original King search after it left the field" + label);
+        f.Add(Nauya, L.Hand);
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        Assert(f.ai.Executor.OnSelectCard(new[] { sword }, 1, 1, HintMsg.Release, false) == null
+            && !f.ai.HaveSelectedCards(), "retire the Purification release after the chain and turn" + label);
+    }
+
     private static void NauyaAgainstBaldrake(string branch)
     {
         var f = new OgdoadicChecks();
@@ -5776,6 +5889,15 @@ internal class OgdoadicChecks
             FutsuAgainstBaldrake("spent");
             FutsuAgainstBaldrake("unconfirmed");
             FutsuAgainstBaldrake("Droll");
+            KingUnderNegate("Impermanence", false);
+            KingUnderNegate("Impermanence", true);
+            KingUnderNegate("Veiler", false);
+            KingUnderNegate("Veiler", true);
+            KingUnderNegate("other", false);
+            KingUnderNegate("direct", false);
+            KingUnderNegate("Droll", false);
+            KingUnderNegate("Crow", true);
+            KingUnderNegate("Belle", false);
             NauyaAgainstBaldrake("spent");
             NauyaAgainstBaldrake("absent");
             NauyaAgainstBaldrake("unspent");

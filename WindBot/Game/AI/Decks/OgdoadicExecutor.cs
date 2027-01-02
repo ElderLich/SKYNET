@@ -2702,6 +2702,27 @@ namespace WindBot.Game.AI.Decks
             return target;
         }
 
+        private ClientCard KingFacingDisable()
+        {
+            // King searches even if Purification releases it before the
+            // targeted negate resolves. Only follow the threatened copy.
+            var links = Duel.CurrentChainInfo;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || links.Count < 2
+                || Duel.NegatedChainIndexList.Contains(1) || Duel.NegatedChainIndexList.Contains(2))
+                return null;
+            var search = links[0];
+            var threat = links[1];
+            if (search.ActivatePlayer != 0 || !search.IsActivateCode(King)
+                || search.ActivateLocation != CardLocation.MonsterZone || threat.ActivatePlayer != 1
+                || threat.Targets.Count != 1 || threat.Targets[0] != search.RelatedCard
+                || !(threat.IsActivateCode(_CardId.InfiniteImpermanence) && threat.ActivateLocation == CardLocation.SpellZone
+                    || threat.IsActivateCode(_CardId.EffectVeiler) && threat.ActivateLocation == CardLocation.Hand))
+                return null;
+            var king = search.RelatedCard;
+            return king != null && king.Controller == 0 && king.Location == CardLocation.MonsterZone
+                && SpentKing(king) && !DefaultCheckWhetherCardIsNegated(king) ? king : null;
+        }
+
         private bool SpentKing(ClientCard card)
         {
             return card.IsCode(King) && card.IsFaceup() && _spentKings.Contains(card);
@@ -2776,6 +2797,17 @@ namespace WindBot.Game.AI.Decks
                 if (answer.ActivatePlayer == 0 && answer.IsActivateCode(Knight)
                     && answer.ActivateDescription == Util.GetStringId(Knight, 1) && KnightWipeAt(i - 1) != null)
                     return false;
+            }
+            var king = Respond() && Duel.CurrentChainInfo.Count == 2 ? KingFacingDisable() : null;
+            if (king != null
+                && ActivateDescription == Util.GetStringId(Purification, 1) && Grave(NightSword)
+                && (_used & Use.Trap) == 0 && !LimitSummons() && CanSearch() && Bot.HasInDeck(Reptiles)
+                && Capture(null).CanSpecial(NightSword, CardLocation.Grave))
+            {
+                // A targeted negate leaves King's direct attack available.
+                return !(Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0 && Duel.MainPhase != null
+                    && Duel.MainPhase.CanBattlePhase && king.IsAttack() && !king.Attacked
+                    && DirectAllowed(king) && king.Attack >= Enemy.LifePoints);
             }
             bool spare = Bot.GetFaceupMonsters().Any(c => c.IsCode(King, Token, Saji, Aramasa, Zohah, NightSword));
             ClientCard rescue = Respond() ? PurificationRescue() : null;
@@ -3186,6 +3218,15 @@ namespace WindBot.Game.AI.Decks
                     if (solving && (Duel.GetCurrentSolvingChainInfo() == null || Duel.IsCurrentSolvingChainNegated()
                         || link.Targets.Any(t => t.Location != CardLocation.MonsterZone || cards.Contains(t))))
                         return null;
+                    var king = KingFacingDisable();
+                    if (king != null && !cancelable)
+                    {
+                        if (!solving && Duel.CurrentChainInfo.Count <= 3 && cards.Any(c => c.IsCode(NightSword)))
+                            return Prefer(cards, min, max, NightSword);
+                        if (Duel.SolvingChainIndex == 3 && cards.Contains(king) && link.Targets.Count == 1
+                            && link.Targets[0].Controller == 0 && link.Targets[0].IsCode(NightSword))
+                            return new[] { king };
+                    }
                 }
                 else if (solving || hint == HintMsg.SpSummon)
                     return null;
