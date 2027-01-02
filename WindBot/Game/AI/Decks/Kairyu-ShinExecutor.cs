@@ -2531,22 +2531,28 @@ namespace WindBot.Game.AI.Decks
             return target != null && power - target.Attack >= Enemy.LifePoints;
         }
 
-        private bool FortressFinish(ClientCard fortress)
+        private bool FortressFinish(ClientCard fortress, int burn = 0)
         {
-            // Fortress transfers a Rank 3 without Lancer's Spell/Trap discard.
+            // Fortress transfers a Rank 3 or 4 without Lancer's Spell/Trap discard.
             return fortress != null && fortress.Controller == 0 && fortress.Location == CardLocation.Extra
                 && fortress.Data != null && ExtraAllowed(fortress) && LancerDiscard() == null
-                && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0
-                && fortress.Data.Attack + FieldAttackBonus(CardAttribute.Water) >= Enemy.LifePoints
+                && Enemy.LifePoints > 0
+                && fortress.Data.Attack + FieldAttackBonus(CardAttribute.Water) + burn >= Enemy.LifePoints
                 && !Enemy.HasInSpellZone(new[] { (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords,
                     CardId.VengefulBogSpirit, CardId.Stumbling }, true, true);
         }
 
-        private bool FortressAfterRemoval()
+        private bool FortressAfterRemoval(int burn = 0)
         {
             var fortress = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.Fortress));
-            if (!FortressFinish(fortress))
+            if (!FortressFinish(fortress, burn))
                 return false;
+            // Spend the Dragon/Giga lock only after Dragon has used its search.
+            // Kragen must clear the sole monster before a direct transfer can win.
+            if (Card.IsCode(CardId.StealthKragen))
+                return Card.Location == CardLocation.Extra && Enemy.GetMonsterCount() == 1
+                    && Bot.GetMonsterCount() == 2 && Bot.HasInSpellZone(CardId.Ocean, true, true)
+                    && (_used & Use.Kairyu) != 0 && Active(CardId.Kairyu) && Field(CardId.Gagagigo);
             if (Card.Location == CardLocation.Extra)
                 return Bot.GetMonsterCount() == 2;
             // Even the last detach is safe if a transfer is still offered.
@@ -2556,16 +2562,17 @@ namespace WindBot.Game.AI.Decks
 
         private bool SummonFortress()
         {
-            // Recheck the cleared lock, the surviving material and Ocean's
-            // bonus after Grampulse resolves. No Armored Xyz search is needed.
-            if (!FortressFinish(Card) || !BattleDamageAvailable(Duel.MainPhase)
+            // Recheck the actual damage, surviving material and Ocean bonus
+            // after Grampulse or Kragen resolves. Never transfer past a blocker.
+            if (Enemy.GetMonsterCount() != 0 || !FortressFinish(Card) || !BattleDamageAvailable(Duel.MainPhase)
                 || Bot.GetMonsterCount() != 1 || DirectPower() >= Enemy.LifePoints)
                 return false;
-            var gram = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Grampulse)
-                && c.HasType(CardType.Xyz) && c.Rank == 3 && !c.IsMonsterNotBeXyzMaterial());
-            if (gram == null || Util.GetBotAvailZonesFromExtraDeck(gram, CardType.Xyz) == 0)
+            var material = Bot.GetFaceupMonsters().FirstOrDefault(c => c.HasType(CardType.Xyz)
+                && !c.IsMonsterNotBeXyzMaterial() && ((c.IsCode(CardId.Grampulse) && c.Rank == 3)
+                    || (c.IsCode(CardId.StealthKragen) && c.Rank == 4)));
+            if (material == null || Util.GetBotAvailZonesFromExtraDeck(material, CardType.Xyz) == 0)
                 return false;
-            AI.SelectMaterials(gram, HintMsg.XyzMaterial);
+            AI.SelectMaterials(material, HintMsg.XyzMaterial);
             return true;
         }
 
@@ -3029,7 +3036,8 @@ namespace WindBot.Game.AI.Decks
             // through an attack lock or after the Battle Phase has ended.
             return burn >= Enemy.LifePoints || (victims.Count == 1 && NeedDirectAttack()
                 && !Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true)
-                && (Card.Data.Attack + bonus + burn >= Enemy.LifePoints || LancerAfterRemoval(burn)));
+                && (Card.Data.Attack + bonus + burn >= Enemy.LifePoints
+                    || LancerAfterRemoval(burn) || FortressAfterRemoval(burn)));
         }
 
         private bool SummonKragen()

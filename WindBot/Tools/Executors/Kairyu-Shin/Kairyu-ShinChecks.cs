@@ -5361,7 +5361,69 @@ internal sealed class KairyuShinChecks
     private enum LancerBoard
     {
         Clear, Kraken, Imperm, Swords, Steelcage, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost, NoLancer,
-        Typhoon, TrapOnly, Barrier, BarrierDoor, Wrath
+        Typhoon, TrapOnly, Barrier, BarrierDoor, Wrath, NoFortress, MissingTransfer
+    }
+
+    private void KragenFortress(int life, bool trade, bool transfer, LancerBoard board = LancerBoard.Clear, bool reverse = false)
+    {
+        KragenLockBoard(life, 69247929, 0);
+        var enemy = _duel.Fields[1];
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+        Place(81275309, CardLocation.Hand, 3);
+        var fortress = Bot.ExtraDeck.SingleOrDefault(c => c.Id == Fortress);
+        if (board == LancerBoard.NoFortress) Bot.ExtraDeck.Remove(fortress);
+        if (board == LancerBoard.Swords) enemy.SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1);
+        Chain(dragon);
+        var ash = Card(Ash, CardLocation.Grave, 1);
+        enemy.Graveyard.Add(ash);
+        NegateFirstLink(ash);
+        string label = " after Ash on Dragon at " + life + " LP, " + board + ", reversed " + reverse;
+        RankFourOffer(trade ? Kragen : 0, reverse, (trade ? "take Kragen without a discard" : "keep Dragon and Giga")
+            + label, dragon, giga, battle: true);
+        if (!trade) return;
+        var source = KragenAgainstWarwolf(dragon, giga, enemy.MonsterZone[0], board, label, reverse);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        if (board != LancerBoard.MissingTransfer)
+        {
+            fortress.ActionIndex[1] = 0;
+            menu.SpecialSummonableCards.Add(fortress);
+        }
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (!transfer)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "keep Kragen without a necessary and available Fortress finish" + label);
+            if (board == LancerBoard.Imperm)
+                Check(enemy.LifePoints == life && enemy.GetMonsterCount() == 1, "no burn through Impermanence" + label);
+            if (board != LancerBoard.Clear) return;
+        }
+        else
+        {
+            Check(action.Action == MainPhaseAction.MainAction.SpSummon && menu.SpecialSummonableCards[action.Index] == fortress,
+                "select Fortress over Rank 4 Kragen" + label);
+            Check(Pick(HintMsg.XyzMaterial, source) == source, "transfer the offered Kragen" + label);
+            _ai.CleanSelectMaterials();
+            Check(!_ai.HaveSelectedCards() && Bot.Hand.Count == 4 && Bot.Hand.All(c => c.IsMonster()),
+                "keep all four monsters in hand through the transfer" + label);
+            Move(source, CardLocation.Overlay);
+            FieldExtra(Fortress);
+            fortress.RawOverlays.AddRange(source.RawOverlays);
+            source.RawOverlays.Clear();
+            fortress.RawOverlays.Add(source.RawId);
+            typeof(ClientCard).GetProperty("Attack").SetValue(fortress, Bot.SpellZone[5] == null ? 2500 : 2700);
+            source = fortress;
+        }
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        source.CanDirectAttack = enemy.GetMonsterCount() == 0;
+        battle.AttackableCards.Add(source);
+        Check(source.OverlayCount == (transfer ? 3 : 2) && source.CanDirectAttack && source.Attack >= enemy.LifePoints
+            && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && _ai.OnSelectBattleDirectAttack(), "finish directly with " + source.Name + label);
     }
 
     private void KragenLockTransfer(int life, bool trade, bool summon, LancerBoard board = LancerBoard.Clear, bool reverse = false)
@@ -5474,7 +5536,7 @@ internal sealed class KairyuShinChecks
             typeof(ClientCard).GetProperty("Attack").SetValue(warwolf, 2200);
         }
         Check(_ai.OnSelectChain(new[] { source }, new[] { Kragen * 16 }, new[] { false }) == 0,
-            "accept Kragen's destruction before considering Lancer" + label);
+            "accept Kragen's destruction before considering a transfer" + label);
         Chain(source, Kragen * 16);
         if (board == LancerBoard.Imperm)
         {
@@ -7606,6 +7668,21 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().AnemoneFinish(3400, Anemone, reverse: true, negate: true);
         foreach (int stop in new[] { 47355498, 30241314, SkillDrain, 72302403, 30606547, 85742772 })
             new KairyuShinChecks().AnemoneFinish(3400, 0, stop: stop);
+        new KairyuShinChecks().KragenFortress(3201, false, false, LancerBoard.NoFortress);
+        if (Extra.Contains(Fortress))
+        {
+            new KairyuShinChecks().KragenFortress(3800, true, true);
+            new KairyuShinChecks().KragenFortress(3201, true, true, reverse: true);
+            new KairyuShinChecks().KragenFortress(3200, true, false);
+            new KairyuShinChecks().KragenFortress(3801, false, false);
+            new KairyuShinChecks().KragenFortress(2850, false, false, reverse: true);
+            new KairyuShinChecks().KragenFortress(3500, true, true, LancerBoard.Typhoon);
+            new KairyuShinChecks().KragenFortress(3501, true, false, LancerBoard.Typhoon);
+            new KairyuShinChecks().KragenFortress(3800, false, false, LancerBoard.Swords);
+            new KairyuShinChecks().KragenFortress(3800, true, false, LancerBoard.Imperm);
+            new KairyuShinChecks().KragenFortress(3800, true, false, LancerBoard.UnknownRank);
+            new KairyuShinChecks().KragenFortress(3800, true, false, LancerBoard.MissingTransfer);
+        }
         // Kragen destroys Warwolf for 1100. With Ocean, Kragen hits for 2100 or Lancer for 2700.
         new KairyuShinChecks().KragenLockTransfer(3201, true, true);
         new KairyuShinChecks().KragenLockTransfer(3800, true, true, reverse: true);
