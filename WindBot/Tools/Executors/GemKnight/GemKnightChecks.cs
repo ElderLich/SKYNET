@@ -1871,6 +1871,13 @@ internal static class GemKnightChecks
             "lost offer", "lost target", "Crow", "Imperm", "Iron Wall", "reset", "6700", "6701", "8250", "8251");
     }
 
+    private static void ShadowLazuliNormal()
+    {
+        ShadowFollowUp(C.Lazuli, C.Hollow, "stock", "reversed", "no public Mirror", "no Lacrima", "no Nepyrim",
+            "no normal", "no Shadow", "unknown effect", "lost offer", "Crow", "Imperm", "Iron Wall", "reset",
+            "6100", "6101", "7450", "7451", "7600", "8050", "8051");
+    }
+
     private static void ShadowAfterAsh()
     {
         ShadowFollowUp(C.AshBlossomJoyousSpring, C.InfiniteImpermanence, "stock", "reversed", "no set copy", "no public Mirror",
@@ -2121,7 +2128,8 @@ internal static class GemKnightChecks
             if (state == "no Nepyrim")
             {
                 f.Pay(f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim), CardLocation.Removed);
-                if (afterAsh) f.Add(C.EffectVeiler, CardLocation.Grave);
+                // Sequence and I:P in this fixture have no proper summon history.
+                if (afterAsh || heldLazuli && route == C.Hollow) f.Add(C.EffectVeiler, CardLocation.Grave);
             }
             if (plain || fairy)
             {
@@ -2198,7 +2206,8 @@ internal static class GemKnightChecks
             if (revive)
             {
                 ShadowReviveTurn(f, shadow, fusion, state);
-                if (route == C.LacrimaTheCrimsonTears && (state == "stock" || state == "8250") ||
+                if (heldLazuli && route == C.Hollow && (state == "stock" || state == "8050") ||
+                    route == C.LacrimaTheCrimsonTears && (state == "stock" || state == "8250") ||
                     heldLazuli && (state == "8750" || state == "8600" || state == "8550") ||
                     (route == C.Quartz || dry) && (state == "stock" || state == "8950") ||
                     armadillo && (state == "stock" || state == "9150") ||
@@ -2987,7 +2996,8 @@ internal static class GemKnightChecks
         if (reverse) Array.Reverse(offers);
         var normal = offers.FirstOrDefault(c => c.Id == C.Garnet) ?? offers.FirstOrDefault(c => c.Id == C.Armadillo) ??
             offers.FirstOrDefault(c => c.Id == C.Quartz) ?? offers.FirstOrDefault(c => c.Id == C.Nepyrim) ??
-            offers.Single(c => c.Id == C.LacrimaTheCrimsonTears);
+            offers.FirstOrDefault(c => c.Id == C.LacrimaTheCrimsonTears) ?? offers.Single(c => c.Id == C.Lazuli);
+        bool lazuli = normal.Id == C.Lazuli;
         bool crimson = normal.Id == C.LacrimaTheCrimsonTears;
         bool quartz = normal.Id == C.Quartz;
         bool armadillo = normal.Id == C.Armadillo;
@@ -2995,20 +3005,21 @@ internal static class GemKnightChecks
         bool dry = !offers.Any(c => c.Id == C.Hollow);
         int costId = dry ? (offers.Any(c => c.Id == C.Lazuli) ? C.Lazuli : C.EffectVeiler) : C.Hollow;
         var returned = f.AI.OnSelectCard(offers, 5, 5, HintMsg.ToDeck, false);
-        int threshold = crimson ? 6700 : quartz ? 7000 : armadillo ? 7200 : nepyrim ? 7050 : 7400;
-        int ceiling = dry ? threshold + 1550 : quartz ? 8950 : armadillo ? 9150 : nepyrim ? 9000 : 8150;
-        bool line = state != "no public Mirror" && state != "Iron Wall" && state != "no Nepyrim" &&
+        int threshold = lazuli ? 6100 : crimson ? 6700 : quartz ? 7000 : armadillo ? 7200 : nepyrim ? 7050 : 7400;
+        int ceiling = dry ? threshold + 1550 : lazuli ? 8050 : quartz ? 8950 : armadillo ? 9150 : nepyrim ? 9000 : 8150;
+        bool line = state != "no public Mirror" && state != "Iron Wall" && (lazuli || state != "no Nepyrim") &&
             state != "no Lacrima" && f.Enemy.LifePoints > threshold && f.Enemy.LifePoints <= ceiling;
         // The original return keeps these attackers and returns Lazuli.
         bool keep = armadillo || nepyrim || crimson || line;
         var kept = offers.Except(returned).ToArray();
-        Check(returned.Count == 5 && kept.Length == 2 && kept.Contains(normal) == keep &&
-            kept.Count(c => c.Id == costId) == (dry && !line ? 0 : keep ? 1 : 2),
+        Check(returned.Count == 5 && returned.Distinct().Count() == 5 && returned.All(c => offers.Contains(c)) &&
+            !f.AI.HaveSelectedCards() && kept.Length == 2 && kept.Contains(normal) == keep &&
+            kept.Count(c => c.Id == costId) == (dry && !line ? 0 : keep || lazuli ? 1 : 2),
             "Check the " + normal.Name + " redraw with " + offers.First(c => c.Id == costId).Name + " in " + state);
-        if (!line && (armadillo || nepyrim || dry))
+        if (!line && (armadillo || nepyrim || dry || lazuli))
         {
-            var order = !dry ? new[] { 0, 1, 2, 3, 4 } : quartz ? new[] { 6, 1, 0, 2, 3 } :
-                armadillo || nepyrim || crimson ? new[] { 1, 0, 2, 3, 4 } : new[] { 1, 2, 0, 3, 4 };
+            var order = !dry && !lazuli ? new[] { 0, 1, 2, 3, 4 } : quartz ? new[] { 6, 1, 0, 2, 3 } :
+                armadillo || nepyrim || crimson || lazuli ? new[] { 1, 0, 2, 3, 4 } : new[] { 1, 2, 0, 3, 4 };
             Check(returned.SequenceEqual(order.Select(i => offers[i])), "Preserve the original five returns in " + state);
         }
         foreach (var card in returned.ToArray()) f.Pay(card, CardLocation.Deck);
@@ -3019,6 +3030,8 @@ internal static class GemKnightChecks
         var before = f.Duel.MainPhase = state == "Iron Wall" ? new MainPhase() : Activate(fusion, C.Fusion * 16 + 1);
         before.CanBattlePhase = before.CanEndPhase = true;
         if (!reverse && state != "no Shadow") Fixture.Offer(before, shadow, desc);
+        // Lose the spare after the redraw. Lazuli alone cannot both attack and pay for Nepyrim.
+        if (lazuli && state == "7600") f.Pay(f.Bot.Hand.Single(c => c.Id == C.Hollow), CardLocation.Removed);
         var hand = f.Bot.Hand.ToList();
         if (reverse) hand.Reverse();
         foreach (var card in hand)
@@ -3031,6 +3044,12 @@ internal static class GemKnightChecks
         }
         if (reverse) Fixture.Offer(before, shadow, desc);
         var choice = f.AI.OnSelectIdleCmd(before);
+        if (lazuli && state == "7600")
+        {
+            Check(choice.Action == MainPhaseAction.MainAction.ToBattlePhase && hand.Single() == normal &&
+                !f.AI.HaveSelectedCards(), "Do not count Lazuli twice at 7600 LP after losing Hollowcore");
+            return;
+        }
         if (dry && quartz && state == "7000")
         {
             Check(choice.Action == MainPhaseAction.MainAction.Activate && before.ActivableCards[choice.Index] == shadow &&
@@ -3069,6 +3088,9 @@ internal static class GemKnightChecks
             state == "Veiler" || state == "spare Armadillo" || state == "spare";
         if (!chain || state == "stale menu") f.Duel.MainPhase = after;
         var discard = f.Bot.Hand.Single(c => c.Id == costId);
+        if (lazuli)
+            Check(discard != normal && discard.Id == C.Hollow && f.Bot.MonsterZone[2] == normal,
+                "Preserve the summoned Lazuli and pay a separate Hollowcore in " + state);
         var target = dry ? f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim) : discard;
         if (state == "lost target") f.Pay(target, CardLocation.Removed);
         if (state == "unknown effect")
@@ -5536,7 +5558,7 @@ internal static class GemKnightChecks
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
-            ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw,
+            ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
             ShadowAfterAsh, ShadowNormalAfterAsh,
             QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion, DispersionAfterIllusion,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,

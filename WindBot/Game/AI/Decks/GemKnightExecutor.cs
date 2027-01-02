@@ -2533,7 +2533,7 @@ namespace WindBot.Game.AI.Decks
 
         private static ClientCard RevivalAttacker(IList<ClientCard> cards)
         {
-            return Prefer(cards, 1, 1, RevivalAttackers)?.FirstOrDefault();
+            return Prefer(cards, 1, 1, RevivalAttackers)?.FirstOrDefault() ?? cards.FirstOrDefault(c => c.Id == CardId.Lazuli);
         }
 
         private static ClientCard RevivalDiscard(IList<ClientCard> cards)
@@ -2582,8 +2582,10 @@ namespace WindBot.Game.AI.Decks
             if (shadow == null || shadow.Id != CardId.Shadow || !Bot.MonsterZone.Take(5).Contains(shadow) ||
                 !shadow.IsFaceup() || !shadow.IsAttack() || shadow.Attacked || !DirectAllowed(shadow) ||
                 DefaultCheckWhetherCardIsNegated(shadow) || _uses.Contains(CardId.Shadow * 16) ||
-                !withoutNormal && (normal == null || !normal.IsCode(RevivalAttackers) || normal.Data == null) ||
                 discard == null || !Bot.Hand.Contains(discard) || !CanReviveWithShadow(shadow) ||
+                // Lazuli usually pays for Nepyrim. Only count its attack with a separate Hollowcore.
+                !withoutNormal && (normal == null || normal == discard || normal.Data == null ||
+                    !normal.IsCode(RevivalAttackers) && !(normal.Id == CardId.Lazuli && discard.Id == CardId.Hollow)) ||
                 discard.Id == CardId.Hollow && DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
                 return null;
 
@@ -2823,7 +2825,8 @@ namespace WindBot.Game.AI.Decks
                 var normal = CoveringNormal(damage, highest);
                 if (normal != null) return Card == normal;
             }
-            if (Card.IsCode(RevivalAttackers) && !_normalUsed && Bot.Hand.Count == 2 && MirrorMainPhase())
+            if ((Card.IsCode(RevivalAttackers) || Card.Id == CardId.Lazuli) &&
+                !_normalUsed && Bot.Hand.Count == 2 && MirrorMainPhase())
             {
                 var shadow = menu.ActivableCards.Where((c, i) => c.Id == CardId.Shadow &&
                     menu.ActivableDescs[i] == Util.GetStringId(CardId.Shadow, 0)).FirstOrDefault();
