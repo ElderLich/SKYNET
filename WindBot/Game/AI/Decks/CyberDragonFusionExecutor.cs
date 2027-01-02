@@ -351,6 +351,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Regulus, RegulusEffect);
             AddExecutor(ExecutorType.Activate, CardId.Bond, PowerBondEffect);
             AddExecutor(ExecutorType.Activate, CardId.Rampage, RampageEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Cyberload, DefendWithRampage);
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, () => Monster(CardId.Core) && Monster(CardId.Rampage)
                 && Bot.GetFaceupMonsters().Count(c => c.Id == CardId.Rampage) == 1 && Util.IsTurn1OrMain2());
             AddExecutor(ExecutorType.Activate, CardId.Rev, () => !Monster(CardId.Nova) && !Monster(CardId.Rampage));
@@ -1725,6 +1726,42 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool DefendWithRampage()
+        {
+            const int battleStart = 0x8;
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.BattleStart || CurrentTiming < 0
+                || (CurrentTiming & battleStart) == 0 || Duel.CurrentChain.Count != 0
+                || Card.Controller != 0 || Card.Location != CardLocation.SpellZone || !Card.IsFacedown()
+                || ActivateDescription != 0 || DefaultSpellWillBeNegated() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || !Bot.HasInSpellZone(CardId.Night, true, true) || Bot.GetMonsterCount() != 2
+                || !Monster(CardId.Herz) || !Monster(CardId.Nachster)) return false;
+
+            var pair = Bot.GetFaceupMonsters();
+            var rampage = Bot.ExtraDeck.FirstOrDefault(c => c.Id == CardId.Rampage);
+            if (rampage == null || rampage.Data == null || !pair.All(c => c.IsDisabled() && c.IsAttack())) return false;
+
+            // Both bodies are exposed. A fresh Rampage receives Night's boost
+            // and can outmatch every visible attacker for this battle.
+            int power = rampage.Data.Attack + 500;
+            int exposed = pair.Max(c => c.Attack);
+            var attackers = IncomingAttackers().ToList();
+            return attackers.Count(c => c.GetAttackPower() > exposed) >= 2
+                && attackers.All(c => c.GetAttackPower() < power);
+        }
+
+        private IEnumerable<ClientCard> IncomingAttackers()
+        {
+            return Enemy.GetFaceupMonsters().Where(c => !c.Attacked && (c.IsAttack() || c.IsMonsterAttackWhileInDefPos()));
+        }
+
+        private bool BattleCyberload(ChainInfo link)
+        {
+            return Duel.Player == 1 && Duel.Phase == DuelPhase.BattleStart && Duel.SolvingChainIndex == 1
+                && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Cyberload)
+                && link.ActivateLocation == CardLocation.SpellZone && link.ActivateDescription == 0
+                && !Duel.IsCurrentSolvingChainNegated();
+        }
+
         private bool RampageEffect()
         {
             if (!Ready() || Card.Location != CardLocation.MonsterZone) return false;
@@ -2095,6 +2132,15 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
+            if (cardId == CardId.Rampage && fusionTarget == cardId && fusionLink == Duel.GetCurrentSolvingChainInfo()
+                && BattleCyberload(fusionLink))
+            {
+                // A response can remove Night or change the opposing attackers.
+                int power = YGOSharp.OCGWrapper.NamedCard.Get(cardId).Attack + (Bot.HasInSpellZone(CardId.Night, true, true) ? 500 : 0);
+                if (IncomingAttackers().Any(c => c.GetAttackPower() > power) && positions.Contains(CardPosition.FaceUpDefence))
+                    return CardPosition.FaceUpDefence;
+                if (positions.Contains(CardPosition.FaceUpAttack)) return CardPosition.FaceUpAttack;
+            }
             if ((cardId == CardId.Herz && Monster(CardId.Spectra) || cardId == CardId.Nachster && earlyRampage
                 || cardId == CardId.FinalStrike)
                 && positions.Contains(CardPosition.FaceUpAttack))
@@ -2312,7 +2358,31 @@ namespace WindBot.Game.AI.Decks
                 return materials;
             }
             if (source == CardId.Cyberload)
+            {
+                if (Duel.Player == 1 && Duel.Phase == DuelPhase.BattleStart)
+                {
+                    ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                    if (!BattleCyberload(link)) return null;
+                    if (hint == HintMsg.SpSummon && min == 1 && max == 1)
+                    {
+                        var rampage = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
+                            && c.Id == CardId.Rampage);
+                        if (rampage == null) return null;
+                        fusionLink = link;
+                        fusionTarget = rampage.Id;
+                        return new List<ClientCard> { rampage };
+                    }
+                    if (hint != HintMsg.FusionMaterial || fusionLink != link || fusionTarget != CardId.Rampage) return null;
+                    // Finish as soon as both materials are selected. If one
+                    // disappeared before resolution, Core can replace it.
+                    if (min == 0 && cancelable) return new List<ClientCard>();
+                    var bodies = cards.Where(c => c.Controller == 0 && c.IsFaceup()
+                        && (c.Location == CardLocation.MonsterZone && c.IsCode(CardId.Nachster, CardId.Herz)
+                            || c.Location == CardLocation.Removed && c.Id == CardId.Core)).ToList();
+                    return Prefer(bodies, min, max, CardId.Nachster, CardId.Herz, CardId.Core);
+                }
                 return Prefer(cards, min, max, hint == HintMsg.SpSummon ? CardId.Rampage : CardId.Core, CardId.Luminous, CardId.Wurm);
+            }
             if (source == CardId.Night) return Prefer(cards, min, max, Monster(CardId.Genius) ? CardId.Traveler : CardId.Regulus);
             if (source == CardId.Traveler) return Prefer(cards, min, max, CardId.Switchyard, CardId.Knight);
             if (source == CardId.Convex)

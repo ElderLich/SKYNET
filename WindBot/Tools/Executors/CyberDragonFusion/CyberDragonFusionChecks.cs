@@ -3317,6 +3317,106 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum BattleLoad
+    {
+        Native, Reversed, OneThreat, EqualPower, LiveHerz, DisabledNight, NoRampage, Chained, LostHerz, LostNight, Negated
+    }
+
+    private static void CyberloadAtBattleStart(BattleLoad test)
+    {
+        Start(3, Id.Switchyard, Id.Cyberload, Id.Night, Id.Nachster, Id.Herz, Id.Core);
+        duel.Player = 1;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 5800;
+        ClientCard core = LeaveHand(Id.Core, CardLocation.Removed);
+        ClientCard cyberload = LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1);
+        cyberload.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard night = LeaveHand(Id.Night, CardLocation.SpellZone, 2);
+        if (test == BattleLoad.DisabledNight) Disable(night);
+        ClientCard nachster = LeaveHand(Id.Nachster, CardLocation.MonsterZone, 1);
+        ClientCard herz = LeaveHand(Id.Herz, CardLocation.MonsterZone, 3);
+        Disable(nachster);
+        if (test != BattleLoad.LiveHerz) Disable(herz);
+        MoveFusionCard(bot.ExtraDeck.First(c => c.Id == Id.Rampage), CardLocation.Grave);
+        ClientCard rampage = bot.ExtraDeck.Single(c => c.Id == Id.Rampage);
+        ClientCard eternity = bot.ExtraDeck.Single(c => c.Id == Id.Eternity);
+        if (test == BattleLoad.NoRampage) MoveFusionCard(rampage, CardLocation.Grave);
+        CardPosition roar = test == BattleLoad.OneThreat ? CardPosition.FaceUpDefence : CardPosition.FaceUpAttack;
+        duel.AddCard(CardLocation.MonsterZone, 29596581, 1, 2, (int)roar);
+        duel.AddCard(CardLocation.MonsterZone, 29596581, 1, 3, (int)roar);
+        duel.AddCard(CardLocation.MonsterZone, 98127546, 1, 5, (int)CardPosition.FaceUpAttack);
+        int boost = night.IsDisabled() ? 0 : 500;
+        foreach (ClientCard card in bot.GetMonsters()) UpdateStats(card, card.Data.Attack + boost);
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card, card.Data.Attack - boost);
+        if (test == BattleLoad.EqualPower) UpdateStats(enemy.MonsterZone[5], 2600);
+
+        Func<int, int> offer = timing => ai.OnSelectChain(new[] { cyberload }, new[] { 0 }, new bool[1], timing);
+        if (test == BattleLoad.Native)
+            Check(offer(4) == -1 && !ai.HaveSelectedCards(), "Keep set Cyberload until the opposing Battle Phase");
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        if (test == BattleLoad.Chained)
+        {
+            duel.AddCard(CardLocation.SpellZone, 14087893, 1, 0, (int)CardPosition.FaceUpAttack); // Book of Moon
+            BeginLink(enemy.SpellZone[0]);
+            duel.CurrentChainInfo.Last().Targets.Add(herz);
+        }
+        bool lost = test == BattleLoad.LostHerz;
+        bool reverse = test == BattleLoad.Reversed;
+        bool activate = test == BattleLoad.Native || reverse || lost || test == BattleLoad.LostNight || test == BattleLoad.Negated;
+        Check(offer(8) == (activate ? 0 : -1) && !ai.HaveSelectedCards(),
+            (activate ? "Protect the two disabled Machines with Battle Start Cyberload for "
+                : "Keep Cyberload set at Battle Start for ") + test);
+        if (!activate) return;
+
+        cyberload.Position = (int)CardPosition.FaceUpAttack;
+        BeginLink(cyberload);
+        if (lost)
+        {
+            duel.AddCard(CardLocation.SpellZone, 94192409, 1, 0, (int)CardPosition.FaceUpAttack); // Compulsory Evacuation Device
+            BeginLink(enemy.SpellZone[0]);
+            duel.CurrentChainInfo.Last().Targets.Add(herz);
+            duel.SolvingChainIndex = 2;
+            MoveFusionCard(herz, CardLocation.Hand);
+            ai.OnChainSolved(2);
+        }
+        duel.SolvingChainIndex = 1;
+        if (test == BattleLoad.LostNight)
+        {
+            MoveFusionCard(night, CardLocation.Grave);
+            foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
+        }
+        var extra = lost ? new[] { rampage } : reverse ? new[] { eternity, rampage } : new[] { rampage, eternity };
+        if (test == BattleLoad.Negated)
+        {
+            duel.NegatedChainIndexList.Add(1);
+            Check(ai.Executor.OnSelectCard(extra, 1, 1, HintMsg.SpSummon, false) == null && !ai.HaveSelectedCards(),
+                "A negated Cyberload owns no Fusion choices");
+            ai.OnChainSolved(1);
+            FinishChain();
+            return;
+        }
+        Check(ai.OnSelectCard(extra, 1, 1, HintMsg.SpSummon, false).Single() == rampage,
+            "Select the offered Rampage at resolution for " + test);
+        var bodies = lost ? new[] { core, nachster } : reverse ? new[] { core, herz, nachster } : new[] { nachster, herz, core };
+        var rest = bodies.Where(c => c != nachster).ToArray();
+        Check(ai.OnSelectCard(bodies, 1, 1, HintMsg.FusionMaterial, false).Single() == nachster
+            && ai.OnSelectCard(rest, 1, 1, HintMsg.FusionMaterial, false).Single() == (lost ? core : herz),
+            "Use the disabled pair or replace the missing Herz with banished Core for " + test);
+        if (!lost)
+            Check(ai.OnSelectCard(new[] { core }, 0, 1, HintMsg.FusionMaterial, true).Count == 0,
+                "Finish the Fusion without shuffling an unnecessary third card for " + test);
+        var positions = new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack };
+        CardPosition expected = test == BattleLoad.LostNight ? CardPosition.FaceUpDefence : CardPosition.FaceUpAttack;
+        Check(ai.Executor.OnSelectPosition(Id.Rampage, positions) == expected && !ai.HaveSelectedCards(),
+            "Recheck the attack values before placing Rampage for " + test);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ai.Executor.OnSelectPosition(Id.Rampage, positions) == 0
+            && ai.Executor.OnSelectCard(rest, 1, 1, HintMsg.FusionMaterial, false) == null,
+            "Retire the Cyberload material and position choices after resolution for " + test);
+    }
+
     private enum LubellionReply
     {
         Paid, Reversed, Unknown, Ash, Field, NoCalled, NoInfinity, DisabledInfinity, NegatedColumn, Missing, Interrupted
@@ -3630,6 +3730,8 @@ internal static class CyberDragonFusionChecks
             CalledBeforeInfinity(test);
         foreach (FusionReply test in Enum.GetValues(typeof(FusionReply)))
             InfinityForFusion(test);
+        foreach (BattleLoad test in Enum.GetValues(typeof(BattleLoad)))
+            CyberloadAtBattleStart(test);
         foreach (LubellionReply test in Enum.GetValues(typeof(LubellionReply)))
             CalledForLubellion(test);
         BudgetChecks();
