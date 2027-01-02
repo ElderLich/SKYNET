@@ -77,7 +77,7 @@ namespace WindBot.Game.AI.Decks
         private bool _mirrorSpellNegated;
         private ClientCard _mirrorMasterHand;
         private int _mirrorDeckPicks;
-        private ClientCard _mirrorShadow, _mirrorHollow;
+        private ClientCard _mirrorShadow, _mirrorDiscard, _mirrorTarget;
         private ChainInfo _fusion, _zirconia, _recycledMaster, _mirrorMaster, _returnedNepyrim;
         private int _firstMaterial;
         private readonly List<ClientCard> _diamondSelected = new List<ClientCard>();
@@ -206,7 +206,7 @@ namespace WindBot.Game.AI.Decks
             _mirrorSpellNegated = false;
             _mirrorMasterHand = null;
             _mirrorDeckPicks = 0;
-            _mirrorShadow = _mirrorHollow = null;
+            _mirrorShadow = _mirrorDiscard = _mirrorTarget = null;
             _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
             _summons = _pending = _targetStage = _mode = 0;
             _uses.Clear();
@@ -230,7 +230,7 @@ namespace WindBot.Game.AI.Decks
             _mirrorDispersion = null;
             _mirrorMasterHand = null;
             _mirrorDeckPicks = 0;
-            _mirrorShadow = _mirrorHollow = null;
+            _mirrorShadow = _mirrorDiscard = _mirrorTarget = null;
             _announcedZones = 0;
             _zoneLinks.Clear();
             _mode = _pending = _targetStage = 0;
@@ -1465,10 +1465,10 @@ namespace WindBot.Game.AI.Decks
             // Native payment can arrive after the link has been announced,
             // while an effect-YN client may request it before OnChaining.
             ChainInfo link = RouteLink();
-            if (_mirrorHollow != null && hint == HintMsg.Discard && min == 1 && max == 1 &&
+            if (_mirrorDiscard != null && hint == HintMsg.Discard && min == 1 && max == 1 &&
                 Duel.SolvingChainIndex == 0 && !AI.HaveSelectedCards() &&
                 (_pending == CardId.Shadow && Duel.CurrentChain.Count == 0 || MirrorShadowLink(link)) &&
-                Bot.Hand.Contains(_mirrorHollow) && cards.Contains(_mirrorHollow)) return new[] { _mirrorHollow };
+                Bot.Hand.Contains(_mirrorDiscard) && cards.Contains(_mirrorDiscard)) return new[] { _mirrorDiscard };
             if (hint == HintMsg.Remove && min == 1 && max == 1 && !AI.HaveSelectedCards() &&
                 Duel.SolvingChainIndex == 0 && (_pending == CardId.Crystal && Duel.CurrentChain.Count == 0 ||
                 link != null && link.ActivateId == CardId.Crystal && link.ActivateLocation == CardLocation.Grave))
@@ -2018,12 +2018,14 @@ namespace WindBot.Game.AI.Decks
                 // Armadillo can add a second card before Shadow is offered.
                 // Recheck the discard after the search or its interruption.
                 var normal = RevivalAttacker(Bot.GetFaceupMonsters());
-                var hollow = Bot.Hand.FirstOrDefault(c => c.Id == CardId.Hollow);
-                if ((Bot.Hand.Count == 1 || Bot.Hand.Count == 2 && normal?.Id == CardId.Armadillo &&
-                    _uses.Contains(CardId.Armadillo * 16)) && MirrorRevival(Card, normal, hollow))
+                var discard = RevivalDiscard(Bot.Hand);
+                var target = MirrorRevival(Card, normal, discard);
+                if (target != null && (Bot.Hand.Count == 1 || Bot.Hand.Count == 2 &&
+                    normal.Id == CardId.Armadillo && _uses.Contains(CardId.Armadillo * 16)))
                 {
                     _mirrorShadow = Card;
-                    _mirrorHollow = hollow;
+                    _mirrorDiscard = discard;
+                    _mirrorTarget = target;
                     return Payment(CardId.Shadow);
                 }
             }
@@ -2493,35 +2495,50 @@ namespace WindBot.Game.AI.Decks
                 cards.FirstOrDefault(c => c.Id == CardId.Armadillo) ?? cards.FirstOrDefault(c => c.Id == CardId.Quartz);
         }
 
+        private static ClientCard RevivalDiscard(IList<ClientCard> cards)
+        {
+            return Prefer(cards, 1, 1, CardId.Hollow, CardId.Lazuli, CardId.EffectVeiler,
+                CardId.InfiniteImpermanence, CardId.AshBlossomJoyousSpring)?.FirstOrDefault();
+        }
+
         // Trade a tied highest attacker for one that can strike before Caesar.
         // Only spend Shadow if the normal summon plus Lacrima falls short.
-        private bool MirrorRevival(ClientCard shadow, ClientCard normal, ClientCard hollow)
+        private ClientCard MirrorRevival(ClientCard shadow, ClientCard normal, ClientCard discard)
         {
             if (shadow == null || shadow.Id != CardId.Shadow || !Bot.MonsterZone.Take(5).Contains(shadow) ||
                 !shadow.IsFaceup() || !shadow.IsAttack() || shadow.Attacked || !DirectAllowed(shadow) ||
                 DefaultCheckWhetherCardIsNegated(shadow) || _uses.Contains(CardId.Shadow * 16) ||
                 normal == null || !normal.IsCode(CardId.Garnet, CardId.Armadillo, CardId.Quartz) || normal.Data == null ||
-                hollow == null || hollow.Id != CardId.Hollow || hollow.Data == null || !Bot.Hand.Contains(hollow) ||
-                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand) || !CanReviveWithShadow(shadow))
-                return false;
+                discard == null || !Bot.Hand.Contains(discard) || !CanReviveWithShadow(shadow) ||
+                discard.Id == CardId.Hollow && DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
+                return null;
+
+            // Without Hollowcore, Garnet can still finish with a Nepyrim
+            // already in the graveyard. The discard is only a cost.
+            var target = discard.Id == CardId.Hollow ? discard : null;
+            if (target == null && normal.Id == CardId.Garnet)
+                target = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Nepyrim && c.IsCanRevive() &&
+                    c.HasAttribute(CardAttribute.Light | CardAttribute.Dark));
             int highest;
             int damage = MirrorDamage(out highest);
-            if (damage == 0 || shadow.Attack != highest || hollow.Data.Attack >= highest) return false;
+            if (damage == 0 || shadow.Attack != highest || target == null || target.Data == null ||
+                target.Data.Attack >= highest) return null;
             if (_normalUsed)
             {
                 if (normal.Location != CardLocation.MonsterZone || !normal.IsAttack() || normal.Attacked ||
-                    !DirectAllowed(normal) || normal.Attack >= highest) return false;
+                    !DirectAllowed(normal) || normal.Attack >= highest) return null;
             }
             else
             {
                 if (!Bot.Hand.Contains(normal) || normal.Data.Attack >= highest ||
-                    !Bot.MonsterZone.Take(5).Any(c => c == null)) return false;
+                    !Bot.MonsterZone.Take(5).Any(c => c == null)) return null;
                 damage += normal.Data.Attack;
             }
-            // Garnet keeps the direct finish. Armadillo and Quartz can leave the last
-            // damage to Lacrima if Mirror stops Caesar and releases it.
-            int finish = damage + hollow.Data.Attack - (normal.Id == CardId.Garnet ? 1200 : 0);
-            return damage < Enemy.LifePoints && finish >= Enemy.LifePoints;
+            // Keep the direct finish for Garnet plus Hollowcore. Other pairs
+            // can leave the last damage to Lacrima if Mirror stops Caesar.
+            bool direct = normal.Id == CardId.Garnet && target.Id == CardId.Hollow;
+            int finish = damage + target.Data.Attack - (direct ? 1200 : 0);
+            return damage < Enemy.LifePoints && finish >= Enemy.LifePoints ? target : null;
         }
 
         private static readonly int[] DeckKnights = { CardId.Hollow, CardId.Garnet, CardId.Quartz, CardId.Nepyrim };
@@ -2607,12 +2624,12 @@ namespace WindBot.Game.AI.Decks
         {
             var menu = Duel.MainPhase;
             if (Card.IsCode(CardId.Garnet, CardId.Armadillo, CardId.Quartz) && !_normalUsed && Bot.Hand.Count == 2 &&
-                Hand(CardId.Hollow) && MirrorMainPhase())
+                MirrorMainPhase())
             {
                 var shadow = menu.ActivableCards.Where((c, i) => c.Id == CardId.Shadow &&
                     menu.ActivableDescs[i] == Util.GetStringId(CardId.Shadow, 0)).FirstOrDefault();
                 if (shadow != null && menu.SummonableCards.Contains(Card) &&
-                    MirrorRevival(shadow, Card, Bot.Hand.First(c => c.Id == CardId.Hollow))) return true;
+                    MirrorRevival(shadow, Card, RevivalDiscard(Bot.Hand)) != null) return true;
             }
             if (!MirrorNormal(Card, _mirrorSpellNegated) ||
                 !Grave(CardId.HarpiesFeatherDuster) && !_mirrorSpellNegated) return false;
@@ -2667,9 +2684,9 @@ namespace WindBot.Game.AI.Decks
                         cards.Distinct().Count() == cards.Count)
                     {
                         var normal = RevivalAttacker(cards);
-                        var hollow = cards.FirstOrDefault(c => c.Id == CardId.Hollow);
-                        if (MirrorRevival(link.RelatedCard, normal, hollow))
-                            return cards.Where(c => c != normal && c != hollow).ToList();
+                        var discard = RevivalDiscard(cards);
+                        if (MirrorRevival(link.RelatedCard, normal, discard) != null)
+                            return cards.Where(c => c != normal && c != discard).ToList();
                     }
                     var material = CanKeepSpell(spell) ? MirrorMaterial(cards) : null;
                     if (material != null)
@@ -2753,10 +2770,10 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.Destroy) return Threat(cards, min, max);
                 if (hint == HintMsg.SpSummon && min == 1 && max == 1 && MirrorShadowLink(Duel.GetCurrentSolvingChainInfo()) &&
-                    !Duel.IsCurrentSolvingChainNegated() && Bot.Graveyard.Contains(_mirrorHollow) && cards.Contains(_mirrorHollow))
+                    !Duel.IsCurrentSolvingChainNegated() && Bot.Graveyard.Contains(_mirrorTarget) && cards.Contains(_mirrorTarget))
                 {
                     AI.SelectPosition(CardPosition.FaceUpAttack);
-                    return new[] { _mirrorHollow };
+                    return new[] { _mirrorTarget };
                 }
                 if (hint == HintMsg.SpSummon)
                     return Field(CardId.Masquerena) ? Prefer(cards, min, max, Sequence, CardId.Crystal, CardId.Hollow, CardId.Nepyrim)

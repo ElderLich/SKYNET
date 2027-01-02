@@ -1838,6 +1838,13 @@ internal static class GemKnightChecks
             "no normal", "no Shadow", "no search", "Ash", "lost offer", "reset", "7200", "7201", "9150", "9151");
     }
 
+    private static void ShadowReviveNepyrim()
+    {
+        ShadowFollowUp(0, C.Lazuli, "stock", "reversed", "Veiler", "spare Armadillo", "Hollowcore",
+            "no public Mirror", "no Lacrima", "no Nepyrim", "no normal", "no Shadow", "lost offer",
+            "lost target", "Imperm", "Crow", "Iron Wall", "reset", "7400", "7401", "8950", "8951");
+    }
+
     private static void ShadowDusterFairies()
     {
         ShadowFollowUp(C.HarpiesFeatherDuster, C.Quartz, "stock", "reversed", "cleared",
@@ -1851,6 +1858,7 @@ internal static class GemKnightChecks
         bool plain = spellId != C.HarpiesFeatherDuster;
         bool revive = spellId == 0;
         bool armadillo = revive && route == C.Armadillo;
+        bool dry = revive && route == C.Lazuli;
         bool master = plain && !revive && route != C.Armadillo;
         bool fairy = route == C.Quartz || route == C.Nepyrim;
         bool dusterFairy = !plain && fairy;
@@ -1870,7 +1878,7 @@ internal static class GemKnightChecks
             if (state == "blocker") f.Threat();
             int sets = master && (state == "no public Mirror" || state == "resolved") ? 2 : 4;
             if (dusterFairy && (state == "no public Mirror" || state == "cleared")) sets = 2;
-            if (revive && state != "reversed") sets = 2;
+            if (revive && (dry ? state == "reversed" || state == "no public Mirror" : state != "reversed")) sets = 2;
             for (int i = 0; i < sets; ++i)
             {
                 var set = f.Enemy.SpellZone[i] = Card(0, CardLocation.SpellZone, 1);
@@ -1893,6 +1901,7 @@ internal static class GemKnightChecks
                 C.Seraphinite, C.AshBlossomJoyousSpring, C.Masquerena, C.FiendsmithsSequence })
                 f.Add(id, CardLocation.Grave);
             var fusion = f.Add(C.Fusion, CardLocation.Grave);
+            if (state == "no Nepyrim") f.Pay(f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim), CardLocation.Removed);
             if (plain || fairy)
             {
                 f.Add(C.Phantom, CardLocation.Removed);
@@ -1922,6 +1931,14 @@ internal static class GemKnightChecks
                 fairy ? new[] { C.Hollow, state == "both Fairies" ? C.Quartz : C.Hollow, C.Fusion, C.Dispersion, route } :
                 new[] { master ? C.InfiniteImpermanence : C.Armadillo,
                     limited ? C.EffectVeiler : C.Hollow, limited ? C.MaxxC : C.Hollow, C.Fusion, C.Dispersion };
+            if (dry)
+            {
+                draws = new[] { C.Lazuli, C.InfiniteImpermanence, C.InfiniteImpermanence,
+                    C.AshBlossomJoyousSpring, state == "Hollowcore" ? C.Hollow : C.AshBlossomJoyousSpring };
+                if (state == "Veiler" || state == "spare Armadillo")
+                    draws = new[] { C.InfiniteImpermanence, C.InfiniteImpermanence, C.AshBlossomJoyousSpring,
+                        C.AshBlossomJoyousSpring, state == "Veiler" ? C.EffectVeiler : C.Armadillo };
+            }
             foreach (int id in draws)
             {
                 var drawn = f.Hand(id);
@@ -1931,7 +1948,7 @@ internal static class GemKnightChecks
             if (revive)
             {
                 ShadowReviveTurn(f, shadow, fusion, state);
-                if (route == C.Quartz && (state == "stock" || state == "8950") ||
+                if ((route == C.Quartz || dry) && (state == "stock" || state == "8950") ||
                     armadillo && (state == "stock" || state == "9150"))
                     ShadowFollowBattle(f, f.Bot.MonsterZone[2], caesar, lacrima, engraver);
                 continue;
@@ -2106,16 +2123,23 @@ internal static class GemKnightChecks
             offers.Single(c => c.Id == C.Quartz);
         bool quartz = normal.Id == C.Quartz;
         bool armadillo = normal.Id == C.Armadillo;
+        bool dry = !offers.Any(c => c.Id == C.Hollow);
+        int costId = dry ? (offers.Any(c => c.Id == C.Lazuli) ? C.Lazuli : C.EffectVeiler) : C.Hollow;
         var returned = f.AI.OnSelectCard(offers, 5, 5, HintMsg.ToDeck, false);
-        bool line = state != "no public Mirror" && state != "Iron Wall" &&
+        bool line = state != "no public Mirror" && state != "Iron Wall" && state != "no Nepyrim" &&
             state != "no Lacrima" && f.Enemy.LifePoints > (quartz ? 7000 : armadillo ? 7200 : 7400) &&
-            f.Enemy.LifePoints <= (quartz ? 8950 : armadillo ? 9150 : 8150);
+            f.Enemy.LifePoints <= (quartz || dry ? 8950 : armadillo ? 9150 : 8150);
         // The original stock return already leaves Armadillo with one Hollowcore.
         bool keep = armadillo || line;
-        Check(returned.Count == 5 && returned.Distinct().Count() == 5 && returned.All(c => offers.Contains(c)) &&
-            returned.Contains(normal) != keep && returned.Count(c => c.Id == C.Hollow) == (keep ? 1 : 0) &&
-            (!armadillo || line || returned.SequenceEqual(offers.Take(5))),
-            "Keep " + normal.Name + " with one Hollowcore for A Bao before Mirror in " + state);
+        var kept = offers.Except(returned).ToArray();
+        Check(returned.Count == 5 && kept.Length == 2 && kept.Contains(normal) == keep &&
+            kept.Count(c => c.Id == costId) == (keep ? 1 : dry ? 0 : 2),
+            "Check the " + normal.Name + " redraw with " + offers.First(c => c.Id == costId).Name + " in " + state);
+        if (!line && (armadillo || dry))
+        {
+            var order = dry ? new[] { 1, 2, 0, 3, 4 } : new[] { 0, 1, 2, 3, 4 };
+            Check(returned.SequenceEqual(order.Select(i => offers[i])), "Preserve the original five returns in " + state);
+        }
         foreach (var card in returned.ToArray()) f.Pay(card, CardLocation.Deck);
         f.End(false);
         f.Duel.Phase = DuelPhase.Main1;
@@ -2161,20 +2185,23 @@ internal static class GemKnightChecks
         var after = Activate(fusion, C.Fusion * 16 + 1);
         after.CanBattlePhase = after.CanEndPhase = true;
         if (state != "lost offer" && state != "stale menu") Fixture.Offer(after, shadow, desc);
-        bool chain = state == "stock" || state == "unknown effect" || state == "stale menu";
+        bool chain = state == "stock" || state == "unknown effect" || state == "stale menu" ||
+            state == "Veiler" || state == "spare Armadillo";
         if (!chain || state == "stale menu") f.Duel.MainPhase = after;
-        var hollow = f.Bot.Hand.Single(c => c.Id == C.Hollow);
+        var discard = f.Bot.Hand.Single(c => c.Id == costId);
+        var target = dry ? f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim) : discard;
+        if (state == "lost target") f.Pay(target, CardLocation.Removed);
         if (state == "unknown effect")
         {
             Check(f.AI.OnSelectChain(new[] { shadow }, new[] { -1 }, new[] { false }, 64) == -1 &&
-                f.Bot.Hand.Contains(hollow) && !f.AI.HaveSelectedCards(),
+                f.Bot.Hand.Contains(discard) && !f.AI.HaveSelectedCards(),
                 "Do not use the prior idle description for an unknown post-summon effect");
             return;
         }
-        if (state == "lost offer" || state == "reset")
+        if (state == "lost offer" || state == "lost target" || state == "reset")
         {
             Check(f.AI.OnSelectIdleCmd(after).Action == MainPhaseAction.MainAction.ToBattlePhase &&
-                f.Bot.Hand.Contains(hollow) && !f.AI.HaveSelectedCards(), "Keep the discard after " + state);
+                f.Bot.Hand.Contains(discard) && !f.AI.HaveSelectedCards(), "Keep the discard after " + state);
             return;
         }
         // Stock offers A Bao after the search or at summon success. Also test a later idle offer.
@@ -2185,9 +2212,9 @@ internal static class GemKnightChecks
         if (!reverse) f.Link(shadow, desc, false);
         var costs = f.Bot.Hand.ToArray();
         if (reverse) Array.Reverse(costs);
-        Check(f.AI.OnSelectCard(costs, 1, 1, HintMsg.Discard, false).Single() == hollow,
-            "Discard the remaining Hollowcore in " + state);
-        f.Pay(hollow, CardLocation.Grave);
+        Check(f.AI.OnSelectCard(costs, 1, 1, HintMsg.Discard, false).Single() == discard,
+            "Discard " + discard.Name + " in " + state);
+        f.Pay(discard, CardLocation.Grave);
         if (armadillo && costs.Length == 2)
             Check(f.Bot.Hand.Single().Id == C.Nepyrim, "Retain the searched Nepyrim after the discard in " + state);
         var modes = new[] { desc + 2, desc + 3 };
@@ -2209,7 +2236,7 @@ internal static class GemKnightChecks
             f.Link(trap, 0, true);
             f.AI.OnChainSolved(2);
             f.End(true, 1);
-            Check(f.Bot.Graveyard.Contains(hollow) && f.Bot.Hand.Count == 0 && f.Bot.MonsterZone[4] == shadow &&
+            Check(f.Bot.Graveyard.Contains(discard) && f.Bot.Hand.Count == 0 && f.Bot.MonsterZone[4] == shadow &&
                 !f.AI.HaveSelectedCards(), "Negating A Bao leaves the discard spent and Shadow on the field");
             return;
         }
@@ -2221,32 +2248,48 @@ internal static class GemKnightChecks
             f.Enemy.Hand.Remove(crow);
             crow.Location = CardLocation.Grave;
             f.Enemy.Graveyard.Add(crow);
-            f.Pay(hollow, CardLocation.Removed);
+            f.Pay(target, CardLocation.Removed);
             f.AI.OnChainSolved(2);
         }
         f.Duel.SolvingChainIndex = 1;
         f.Pay(shadow, CardLocation.Removed);
-        var targets = f.Bot.Graveyard.Where(c => c.IsCode(C.Nepyrim, C.Masquerena, C.FiendsmithsSequence, C.Hollow)).ToList();
+        var targets = f.Bot.Graveyard.Where(c => c.IsCode(C.Nepyrim, C.Masquerena, C.FiendsmithsSequence, C.Hollow, C.EffectVeiler)).ToList();
         if (!reverse) targets.Reverse();
         var revived = f.AI.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single();
         if (state == "Crow")
         {
-            Check(targets.Contains(revived) && f.Bot.Banished.Contains(hollow) && !f.AI.HaveSelectedCards(),
+            Check(targets.Contains(revived) && f.Bot.Banished.Contains(target) && !f.AI.HaveSelectedCards(),
                 "After Crow use a remaining offered DARK or LIGHT monster");
             return;
         }
         var positions = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
         if (reverse) Array.Reverse(positions);
-        Check(revived == hollow && f.AI.OnSelectPosition(revived.Id, positions) == CardPosition.FaceUpAttack,
-            "Revive the discarded Hollowcore in attack position in " + state);
+        Check(revived == target && f.AI.OnSelectPosition(revived.Id, positions) == CardPosition.FaceUpAttack,
+            "Revive " + target.Name + " in attack position in " + state);
         f.Pay(revived, CardLocation.MonsterZone);
         f.Bot.MonsterZone[revived.Sequence = 4] = revived;
         f.End(false);
         var battle = f.Duel.MainPhase = Activate(fusion, C.Fusion * 16 + 1);
+        if (dry)
+        {
+            Check(f.AI.OnSelectEffectYn(revived, C.Nepyrim * 16), "Use the revived Nepyrim search in " + state);
+            f.Link(revived, C.Nepyrim * 16, true);
+            var pool = new[] { C.Dispersion, C.Fusion, C.Lazuli, C.Quartz, C.Hollow }
+                .SelectMany(id => Enumerable.Range(0, f.Bot.GetCardCountInDeck(id)).Select(i => Card(id, CardLocation.Deck, 0))).ToArray();
+            for (int i = 0; i < pool.Length; ++i) pool[i].Sequence = i;
+            if (reverse) Array.Reverse(pool);
+            Check(f.AI.OnSelectCard(pool, 1, 1, HintMsg.AddToHand, false).Single() == pool.Single(c => c.Id == C.Dispersion),
+                "Search Dispersion after reviving Nepyrim in " + state);
+            var spell = f.Hand(C.Dispersion);
+            f.AI.OnMove(spell, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            f.End(false);
+            Fixture.Offer(battle, spell, C.Dispersion * 16);
+        }
         battle.CanBattlePhase = battle.CanEndPhase = true;
+        int damage = (dry ? 5850 : 6250) + normal.Attack;
         Check(f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase &&
-            f.Bot.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack < 2800).Sum(c => c.Attack) == 6250 + normal.Attack,
-            "Enter battle with " + (6250 + normal.Attack) + " damage before Caesar attacks in " + state);
+            f.Bot.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack < 2800).Sum(c => c.Attack) == damage,
+            "Enter battle with " + damage + " damage before Caesar attacks in " + state);
     }
 
     private static void ShadowPlainFusion(Fixture f, ClientCard spell, ClientCard normal, string state)
@@ -2334,8 +2377,9 @@ internal static class GemKnightChecks
         f.AI.OnNewPhase();
         var battle = f.Duel.BattlePhase;
         battle.CanMainPhaseTwo = true;
-        bool revived = f.Bot.MonsterZone[4].Id == C.Hollow;
-        int expected = f.Enemy.LifePoints - 4300 - normal.Attack - (revived ? 1950 : 0);
+        var extra = f.Bot.MonsterZone[4];
+        bool revived = extra.IsCode(C.Hollow, C.Nepyrim);
+        int expected = f.Enemy.LifePoints - 4300 - normal.Attack - (revived ? extra.Attack : 0);
         int safe = revived ? 4 : 3;
         for (int i = 0; i <= safe; ++i)
         {
@@ -4589,7 +4633,7 @@ internal static class GemKnightChecks
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
-            ShadowReviveArmadillo,
+            ShadowReviveArmadillo, ShadowReviveNepyrim,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
         })
