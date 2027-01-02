@@ -2701,15 +2701,38 @@ namespace WindBot.Game.AI.Decks
                 && p.CanSpecial(Saji, CardLocation.Deck) && ExtraChoices(p).Any(m => m.Source == King);
         }
 
+        // The exchange can load Keurse itself. A spare card in hand is unnecessary.
+        private bool CanLoadKeurse()
+        {
+            if (!Bot.DeckTrackingActive || Duel.CurrentChainInfo.Count == 0
+                || (_used & (Use.KeurseRevive | Use.KeurseCall | Use.GetSpell)) != 0
+                || !Bot.Graveyard.Any(c => c.IsCode(Nauya) && c.Level <= 4 && c.IsCanRevive()))
+                return false;
+            var first = Duel.CurrentChainInfo[0];
+            if (first.ActivatePlayer != 0 || !first.IsActivateCode(Echidna)
+                || first.ActivateLocation != CardLocation.MonsterZone || first.ActivateDescription != Util.GetStringId(Echidna, 0)
+                || first.Targets.Count != 1 || first.Targets[0].Controller != 1
+                || first.Targets[0].Location != CardLocation.MonsterZone || !first.Targets[0].IsFaceup())
+                return false;
+            var p = Capture(null);
+            return p.Field.Count == 1 && p.Has(Echidna) && p.Backrow > 0 && p.Deck.Contains(Keurse)
+                && p.Rules.Search && !p.Rules.Banish && !p.Rules.Maxx
+                && !p.Rules.Winda && !p.Rules.Drain && !p.Rules.Negated.Contains(Keurse)
+                && !p.Rules.Negated.Contains(Nauya) && p.CanSpecial(Keurse, CardLocation.Grave)
+                && p.CanSpecial(Nauya, CardLocation.Grave)
+                && (!p.Spent(Use.Dawn) && p.Deck.Contains(Daybreak)
+                    || !p.Spent(Use.Water) && p.Deck.Contains(Lily) && CanMill());
+        }
+
         private bool UseZohah()
         {
-            // The exchange would give a draw before the Echidna search.
-            // Keep the Ritual monster when there is no other discard.
+            // Give the opponent a draw only for a second route through the milled Nauya.
             const Use spent = Use.Trap | Use.Self | Use.Recover | Use.Normal;
             if ((_used & spent) == spent && Card.Location == CardLocation.Grave && Duel.Player == 0
                 && Duel.Phase == DuelPhase.Main1 && Field(Echidna) && Grave(Aron)
                 && Bot.Hand.All(c => c.IsCode(Futsu)) && ZohahDescription() == Util.GetStringId(Zohah, 0))
-                return false;
+                return Duel.CurrentChainInfo.Count == 1 && Duel.SolvingChainIndex == 0 && (_used & Use.SendBoth) == 0
+                    && Enemy.Deck.Count > 0 && DefaultCheckWhetherEnemyCanDraw() && CanLoadKeurse();
             if (ZohahDescription() == Util.GetStringId(CardId.Zohah, 0) || Card.Location == CardLocation.MonsterZone)
                 return CanSearch() && (Field(CardId.Aron) || !Hand(CardId.Nauya) && !Grave(CardId.Nauya)
                     && !KeepZohahForKing());
@@ -3569,6 +3592,12 @@ namespace WindBot.Game.AI.Decks
                         return Prefer(cards, min, max, Grave(CardId.Zohah) || Hand(CardId.Zohah) ? CardId.Nauya : CardId.Zohah, CardId.Nauya, CardId.Zohah, CardId.Saji);
                     break;
                 case CardId.Zohah:
+                    if (hint == HintMsg.AddToHand && min == 1 && max == 1 && Duel.SolvingChainIndex == 2
+                        && !Duel.IsCurrentSolvingChainNegated() && Duel.GetCurrentSolvingChainInfo()?.ActivateLocation == CardLocation.Grave
+                        && Duel.GetCurrentSolvingChainInfo().ActivateDescription == Util.GetStringId(Zohah, 0)
+                        && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Deck)
+                        && cards.Any(c => c.IsCode(Keurse)) && CanLoadKeurse())
+                        return Prefer(cards, min, max, Keurse);
                     if (hint == HintMsg.AddToHand && KeurseAndZohah() && CanLoadAron(Capture(null)))
                         return Prefer(cards, min, max, Aron, Nauya, Nunu, Keurse);
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Nauya, CardId.Nunu, CardId.Keurse, CardId.Aron);

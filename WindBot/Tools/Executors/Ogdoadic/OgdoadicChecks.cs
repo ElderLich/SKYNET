@@ -6867,9 +6867,10 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
-    // Ash stops Nunu's hand effect before any Reptile is milled. Zohah
-    // recovers by sending Aron, and the same Nunu returns under its lock.
-    private static void AronAfterAsh(string branch, bool futsu, bool reverse, string continuation = "search")
+    // With or without Nunu's mill, Zohah recovers by sending Aron,
+    // and the same Nunu returns under its lock.
+    private static void AronAfterNunu(string branch, bool futsu, bool reverse, string continuation = "search",
+        string exchange = null)
     {
         var f = new OgdoadicChecks();
         f.duel.Turn = 5;
@@ -6900,18 +6901,28 @@ internal class OgdoadicChecks
         string label = ", " + branch + ", Futsu " + futsu + ", reversed " + reverse;
         f.Chain(nunu);
         f.Move(nunu, L.Grave);
-        var ash = Card(14558127, L.Hand, 1);
-        f.Chain(ash);
-        f.duel.AddCard(L.Grave, ash, 1, 0, (int)CardPosition.FaceUp, ash.Id);
-        f.ai.OnMove(ash, 1, (int)L.Hand, 1, (int)L.Grave);
-        f.Solve(2);
-        f.Solve(1, true);
+        if (exchange == null)
+        {
+            var ash = Card(14558127, L.Hand, 1);
+            f.Chain(ash);
+            f.duel.AddCard(L.Grave, ash, 1, 0, (int)CardPosition.FaceUp, ash.Id);
+            f.ai.OnMove(ash, 1, (int)L.Hand, 1, (int)L.Grave);
+            f.Solve(2);
+            f.Solve(1, true);
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = 1;
+            Assert(f.DeckPick(HintMsg.ToGrave, Nauya, Aramasa, Saji) == Nauya, "mill Nauya before recovering Zohah" + label);
+            f.Add(Nauya, L.Grave);
+            f.Solve(1);
+        }
         var menu = f.Menu();
         menu.CanBattlePhase = true;
         Offer(menu, zohah, 0, Zohah * 16 + 1);
         Offer(menu, nunu, 1, Nunu * 16 + 1);
         var action = f.ai.OnSelectIdleCmd(menu);
-        Assert(action.Action == A.Activate && action.Index == 0, "recover Zohah after Ash stopped Nunu" + label);
+        Assert(action.Action == A.Activate && action.Index == 0, "recover Zohah after Nunu" + label);
         f.Chain(zohah, 1);
         var payments = futsu ? new[] { aron, partner } : new[] { aron };
         if (reverse) Array.Reverse(payments);
@@ -6944,7 +6955,7 @@ internal class OgdoadicChecks
             Assert(reply == -1 && !f.ai.HaveSelectedCards(), "keep Nunu without a live Baldrake rescue" + label);
             return;
         }
-        Assert(reply == 0 && !f.ai.HaveSelectedCards(), "save Aron from hand Baldrake after Ash stopped Nunu" + label);
+        Assert(reply == 0 && !f.ai.HaveSelectedCards(), "save Aron from hand Baldrake after Nunu" + label);
         f.Chain(trap, 1);
         f.Move(trap, L.Removed);
         var targets = new[] { aron, fallen, sword };
@@ -6984,11 +6995,11 @@ internal class OgdoadicChecks
         f.duel.LastSummonPlayer = 0;
         f.ai.OnSummoning();
         f.Move(zohah, L.MonsterZone, 2);
-        EchidnaAfterAron(f, aron, zohah, magnamhut, continuation, reverse, label);
+        EchidnaAfterAron(f, aron, zohah, magnamhut, continuation, reverse, label, exchange);
     }
 
     private static void EchidnaAfterAron(OgdoadicChecks f, ClientCard aron, ClientCard zohah, ClientCard magnamhut,
-        string branch, bool reverse, string label)
+        string branch, bool reverse, string label, string exchange)
     {
         const int Echidna = 8602351;
         label += ", Echidna " + branch;
@@ -7032,12 +7043,22 @@ internal class OgdoadicChecks
         f.duel.SummoningCards.Add(echidna);
         f.ai.OnSpSummoned();
         f.duel.SummoningCards.Clear();
+        if (exchange == "spent")
+        {
+            f.Chain(Card(Nauya, L.MonsterZone), 1);
+            f.Solve(1, true);
+        }
         var triggers = reverse ? new[] { echidna, zohah } : new[] { zohah, echidna };
         int reply = f.ai.OnSelectChain(triggers, triggers.Select(c => c.Id * 16).ToArray(), new bool[2], 128);
         Assert(reply >= 0 && triggers[reply] == echidna, "target with Echidna before exchanging hands" + label);
         f.Chain(echidna);
         Assert(f.Pick(HintMsg.Faceup, magnamhut) == magnamhut.Id, "target Magnamhut for zero ATK" + label);
         f.duel.CurrentChainInfo.Last().Targets.Add(magnamhut);
+        if (exchange != null)
+        {
+            ExchangeAfterEchidna(f, echidna, zohah, magnamhut, exchange, reverse, label);
+            return;
+        }
         Assert(f.ai.OnSelectChain(new[] { zohah }, new[] { Zohah * 16 }, new[] { false }, 0) == -1
             && !f.ai.HaveSelectedCards(), "skip Zohah's exchange with no expendable card" + label);
         f.duel.SolvingChainIndex = 1;
@@ -7078,6 +7099,134 @@ internal class OgdoadicChecks
         Assert(f.Pick(HintMsg.Release, costs) == Echidna && !f.ai.HaveSelectedCards(),
             "release spent Echidna and keep Saji" + label);
         f.Move(echidna, L.Grave);
+        f.Solve(1);
+    }
+
+    // The opponent has not responded yet. Zohah can add and send the same
+    // card even when the only other card is Futsu or the hand is empty.
+    private static void ExchangeAfterEchidna(OgdoadicChecks f, ClientCard echidna, ClientCard zohah,
+        ClientCard magnamhut, string branch, bool reverse, string label)
+    {
+        label += ", exchange " + branch;
+        var enemy = f.duel.Fields[1];
+        var nauya = f.Bot.Graveyard.Single(c => c.Id == Nauya);
+        if (branch == "no Keurse") f.Move(f.Add(Keurse, L.Grave), L.Removed);
+        if (branch == "lock") enemy.SpellZone[5] = Card(47355498, L.SpellZone, 1);
+        int reply = f.ai.OnSelectChain(new[] { zohah }, new[] { Zohah * 16 }, new[] { false }, 0);
+        if (branch == "no Keurse" || branch == "lock" || branch == "spent")
+        {
+            Assert(reply == -1 && !f.ai.HaveSelectedCards(), "skip exchange without live Keurse and Nauya" + label);
+            return;
+        }
+        Assert(reply == 0 && !f.ai.HaveSelectedCards(), "chain Zohah to load Keurse after milling Nauya" + label);
+        f.Chain(zohah);
+        if (f.Bot.Hand.Count != 0)
+            Assert(f.ai.Executor.OnSelectCard(f.Bot.Hand, 1, 1, HintMsg.ToGrave, false) == null,
+                "Zohah's exchange has no activation cost" + label);
+        if (branch == "Ash")
+        {
+            f.Chain(f.Add(14558127, L.Grave, 1));
+            f.Solve(3);
+            f.Solve(2, true);
+            f.duel.SolvingChainIndex = 1;
+            typeof(ClientCard).GetProperty("Attack").SetValue(magnamhut, 0);
+            f.Solve(1);
+            Assert(f.Bot.HasInDeck(Keurse) && f.Bot.Hand.Single().Id == Futsu && !f.ai.HaveSelectedCards(),
+                "no search or send when Ash stops the exchange" + label);
+            f.duel.Turn = 7;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+            f.Add(Nunu, L.Grave);
+            Assert(f.Accept(zohah, 1) && f.Pick(HintMsg.ToGrave, f.Bot.Hand.Single()) == Futsu,
+                "Zohah can pay its own recovery cost next turn" + label);
+            return;
+        }
+        f.duel.SolvingChainIndex = 2;
+        enemy.Deck.RemoveAt(0);
+        var draw = f.Add(0, L.Hand, 1);
+        var choices = new[] { Nauya, Nauya, Nunu, Nunu, Keurse };
+        if (reverse) Array.Reverse(choices);
+        Assert(f.DeckPick(HintMsg.AddToHand, choices) == Keurse, "add Keurse after the opposing draw" + label);
+        var keurse = f.Add(Keurse, L.Hand);
+        var hand = f.Bot.Hand.ToArray();
+        if (reverse) Array.Reverse(hand);
+        Assert(f.ai.OnSelectCard(hand, 1, 1, HintMsg.ToGrave, false).Single() == keurse && !f.ai.HaveSelectedCards(),
+            "send the searched Keurse by effect and keep any Futsu" + label);
+        f.Move(keurse, L.Grave);
+        enemy.Hand.Remove(draw);
+        var sent = f.Add(15381421, L.Grave, 1);
+        f.Solve(2);
+        f.duel.SolvingChainIndex = 1;
+        typeof(ClientCard).GetProperty("Attack").SetValue(magnamhut, 0);
+        f.Solve(1);
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, echidna, 0, echidna.Id * 16 + 1);
+        Offer(menu, keurse, 1, Keurse * 16);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 0, "search on zero ATK before spending Echidna" + label);
+        f.Chain(echidna, 1);
+        bool veiler = branch == "Veiler";
+        var negate = Card(veiler ? 97268402 : 10045474, veiler ? L.Hand : L.SpellZone, 1);
+        if (!veiler) f.duel.AddCard(L.SpellZone, negate, 1, 3, (int)CardPosition.FaceUp, negate.Id);
+        f.Chain(negate, description: veiler ? negate.Id * 16 : 0);
+        if (veiler)
+        {
+            f.duel.AddCard(L.Grave, negate, 1, 0, (int)CardPosition.FaceUp, negate.Id);
+            f.ai.OnMove(negate, 1, (int)L.Hand, 1, (int)L.Grave);
+        }
+        f.duel.CurrentChainInfo.Last().Targets.Add(echidna);
+        f.Solve(2);
+        typeof(ClientCard).GetProperty("Disabled").SetValue(echidna, 1);
+        f.Solve(1, true);
+        Assert(f.CanProject(Masquerena, L.Extra) && !f.Bot.Hand.Any(c => c.Id == Habakiri),
+            "negating Echidna's search leaves the Extra Deck free" + label);
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, keurse, 1, Keurse * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 1 && f.Pick(HintMsg.Release, echidna) == echidna.Id,
+            "release the disabled Echidna to revive Keurse" + label);
+        f.Move(echidna, L.Grave);
+        f.Chain(keurse);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(keurse, L.MonsterZone);
+        if (branch != "Veiler")
+        {
+            f.duel.RemoveCard(L.Grave, sent, 1, sent.Sequence);
+            f.duel.AddCard(L.MonsterZone, sent, 1, 0, (int)CardPosition.FaceUpDefence, sent.Id);
+            f.ai.OnMove(sent, 1, (int)L.Grave, 1, (int)L.MonsterZone);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(sent, 1);
+        }
+        f.Solve(1);
+        var targets = reverse ? new[] { nauya, zohah } : new[] { zohah, nauya };
+        Assert(f.Accept(keurse, 1) && f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == nauya,
+            "target Nauya over Zohah in Keurse's separate trigger" + label);
+        f.Chain(keurse, 1);
+        f.duel.CurrentChainInfo.Last().Targets.Add(nauya);
+        if (branch == "Crow")
+        {
+            f.Chain(f.Add(24508238, L.Grave, 1));
+            f.duel.CurrentChainInfo.Last().Targets.Add(nauya);
+            f.duel.SolvingChainIndex = 2;
+            f.Move(nauya, L.Removed);
+            f.Solve(2);
+            f.Solve(1);
+            Assert(f.Bot.GetMonsters().Single() == keurse && f.Bot.Graveyard.Contains(zohah)
+                && !f.ai.HaveSelectedCards(), "no retarget or spell search after Crow removes Nauya" + label);
+            return;
+        }
+        f.duel.SolvingChainIndex = 1;
+        nauya.LastLocation = L.Grave;
+        f.Move(nauya, L.MonsterZone, 1);
+        f.Solve(1);
+        Assert(f.Accept(nauya, 1), "search after Keurse revives Nauya" + label);
+        f.Chain(nauya, 1);
+        f.duel.SolvingChainIndex = 1;
+        var spells = new[] { Daybreak, Daybreak, Lily, Lily };
+        if (reverse) Array.Reverse(spells);
+        Assert(f.DeckPick(HintMsg.AddToHand, spells) == Daybreak && !f.ai.HaveSelectedCards(),
+            "Nauya reaches Daybreak after the stopped Echidna search" + label);
         f.Solve(1);
     }
 
@@ -8429,14 +8578,19 @@ internal class OgdoadicChecks
             foreach (string branch in new[] { "short", "empty grave", "blocker", "missing boss", "restricted",
                 "locked", "closed", "negated", "reset" })
                 BattleAfterBaldrake(branch, false);
-            AronAfterAsh("save", true, false);
-            AronAfterAsh("save", true, true);
-            AronAfterAsh("save", false, false);
-            AronAfterAsh("save", false, true);
+            AronAfterNunu("save", true, false);
+            AronAfterNunu("save", true, true);
+            AronAfterNunu("save", false, false);
+            AronAfterNunu("save", false, true);
             foreach (string branch in new[] { "other", "Druiswurm", "negated", "no fodder", "no Zohah", "normal spent", "Belle" })
-                AronAfterAsh(branch, false, false);
+                AronAfterNunu(branch, false, false);
             foreach (string branch in new[] { "Veiler", "no target", "Maxx", "reset" })
-                AronAfterAsh("save", true, false, branch);
+                AronAfterNunu("save", true, false, branch);
+            foreach (bool futsu in new[] { true, false })
+                foreach (bool reverse in new[] { false, true })
+                    AronAfterNunu("save", futsu, reverse, exchange: "Imperm");
+            foreach (string branch in new[] { "Veiler", "no Keurse", "lock", "Ash", "Crow", "spent" })
+                AronAfterNunu("save", true, false, exchange: branch);
             ReserveNunu("Veiler", false);
             ReserveNunu("Veiler", true);
             ReserveNunu("Impermanence", false);
