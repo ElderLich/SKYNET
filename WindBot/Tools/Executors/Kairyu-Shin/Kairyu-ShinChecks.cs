@@ -976,6 +976,159 @@ internal sealed class KairyuShinChecks
         End();
     }
 
+    private void TachyonWhale(int life, bool haveJelly, bool reverse = false, int stop = 0)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Opponent(69247929, 0);
+        if (stop == Whale) Place(Whale, CardLocation.Grave);
+        if (stop == 53239672) enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
+        var first = Place(haveJelly ? Tachyon : Ocean, CardLocation.Hand);
+        var sonar = Place(Sonar, CardLocation.Hand, 1);
+        Place(haveJelly ? Jelly : Tachyon, CardLocation.Hand, 2);
+        var giga = Place(Giga, CardLocation.Hand, 3);
+        Place(Ash, CardLocation.Hand, 4);
+        Place(Ash, CardLocation.Hand, 5);
+        bool direct = life == 7000 && (stop == 0 || stop == Ash);
+        string label = " with " + first.Name + " at " + life + " LP, reversed " + reverse;
+        if (stop != 0) label += " with " + NamedCard.Get(stop).Name;
+        // Allow independent starters in either order. The reveal must match the
+        // missing card, and the same Giga must return before Sonar can find it.
+        for (int step = 0; step < 6; ++step)
+        {
+            var menu = Menu();
+            menu.CanBattlePhase = true;
+            var hand = Bot.Hand.ToArray();
+            if (reverse) Array.Reverse(hand);
+            var jelly = Bot.MonsterZone[0];
+            bool ocean = Bot.SpellZone[5] != null;
+            foreach (var card in hand)
+            {
+                if (card.IsCode(Tachyon, Sonar, Ocean, 43797906))
+                    Offer(menu, card, menu.ActivableCards.Count, card.Id == 43797906 ? 43797906 * 16 : 0);
+                if (jelly == null && (card.IsCode(Jelly, 43797906) || (card.Id == Giga && ocean)))
+                {
+                    card.ActionIndex[0] = menu.SummonableCards.Count;
+                    menu.SummonableCards.Add(card);
+                }
+            }
+            if (jelly != null && hand.Any(c => c.HasAttribute(CardAttribute.Water)))
+                Offer(menu, jelly, menu.ActivableCards.Count, Jelly * 16);
+            var choice = _ai.OnSelectIdleCmd(menu);
+            if (choice.Action == MainPhaseAction.MainAction.Summon)
+            {
+                var normal = menu.SummonableCards[choice.Index];
+                Check(normal.Id == Jelly, "reserve the Normal Summon for Jellyfish" + label);
+                Move(normal, CardLocation.MonsterZone);
+                _duel.LastSummonPlayer = 0;
+                _duel.SummoningCards.Add(normal);
+                _ai.OnSummoning();
+                _duel.SummoningCards.Clear();
+            }
+            else
+            {
+                Check(choice.Action == MainPhaseAction.MainAction.Activate, "continue the Tachyon and Sonar line" + label);
+                var source = menu.ActivableCards[choice.Index];
+                if (source.IsCode(Tachyon, Sonar, Ocean)) Move(source, CardLocation.SpellZone, source.Id == Ocean ? 5 : 0);
+                Chain(source, menu.ActivableDescs[choice.Index]);
+                if (source.Id == Tachyon)
+                {
+                    var reveal = Bot.ExtraDeck.Where(c => c.IsCode(Ark, DarkArk)).ToArray();
+                    if (reverse) Array.Reverse(reveal);
+                    Check(Pick(HintMsg.Confirm, reveal).Id == (direct ? Ark : DarkArk),
+                        (direct ? "reveal 101 to complete the direct line" : "retain C101 for Dragon") + label);
+                    if (stop == Ash)
+                    {
+                        NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+                        Move(source, CardLocation.Grave);
+                        Check(Bot.Hand.Contains(giga) && Bot.Hand.Contains(sonar) && !Bot.HasInDeck(Giga)
+                            && !_ai.HaveSelectedCards(), "Ash prevents both the search and the return to Deck" + label);
+                        return;
+                    }
+                    _duel.SolvingChainIndex = 1;
+                    var ids = direct ? new[] { Jelly, Kraken, 43797906 } : new[] { Dragon };
+                    var candidates = ids.SelectMany(id => Enumerable.Range(0, Bot.GetCardCountInDeck(id))
+                        .Select(i => Card(id))).ToArray();
+                    if (reverse) Array.Reverse(candidates);
+                    var added = Pick(HintMsg.AddToHand, candidates);
+                    Check(added.Id == (direct ? haveJelly ? 43797906 : Jelly : Dragon),
+                        "add the matching monster from the offered Rank" + label);
+                    if (!direct) return;
+                    Place(added.Id, CardLocation.Hand, Bot.Hand.Count);
+                    var returns = Bot.Hand.ToArray();
+                    if (reverse) Array.Reverse(returns);
+                    Check(Pick(HintMsg.ToDeck, returns) == giga && !_ai.HaveSelectedCards(),
+                        "put the drawn Giga back for Sonar" + label);
+                    Move(giga, CardLocation.Deck);
+                    typeof(ClientField).GetMethod("TrackAddToDeck", BindingFlags.NonPublic | BindingFlags.Instance)
+                        .Invoke(Bot, new object[] { giga.RawId });
+                    Bot.Deck.Add(new ClientCard(0, CardLocation.Deck, Bot.Deck.Count));
+                }
+                else if (source.Id == 43797906)
+                {
+                    Move(source, CardLocation.Grave);
+                    _duel.SolvingChainIndex = 1;
+                    // Warrior searches the first available Ocean without a selection prompt.
+                    Place(Ocean, CardLocation.Hand, Bot.Hand.Count);
+                }
+                else if (source.Id == Sonar)
+                {
+                    Check(ocean && Bot.GetCardCountInDeck(Giga) == 1, "resolve Sonar with Ocean and Giga available" + label);
+                    _duel.SolvingChainIndex = 1;
+                    var offers = new[] { Jelly, Kraken, Giga, Dragon, Whale }.SelectMany(id =>
+                        Enumerable.Range(0, Bot.GetCardCountInDeck(id)).Select(i => Card(id))).ToArray();
+                    if (reverse) Array.Reverse(offers);
+                    Check(Pick(HintMsg.AddToHand, offers).Id == Whale, "add Mega Fortress Whale" + label);
+                    Place(Whale, CardLocation.Hand, Bot.Hand.Count);
+                    Check(_ai.OnSelectYesNo(Sonar * 16) && Pick(HintMsg.SpSummon, Card(Giga)).Id == Giga,
+                        "take the Giga returned by Tachyon" + label);
+                    var normal = Place(Giga, CardLocation.MonsterZone, 1);
+                    normal.IsSpecialSummoned = true;
+                    SpecialSummoned(normal);
+                }
+                else if (source.Id == Jelly)
+                {
+                    Check(Bot.HasInHand(Whale) && ocean && Bot.HasInMonstersZone(Giga),
+                        "save Jellyfish for the searched Mega" + label);
+                    var payments = Enumerable.Range(0, Bot.GetCardCountInDeck(Ocean)).Select(i => Card(Ocean)).ToList();
+                    payments.Insert(0, Bot.SpellZone[5]);
+                    Check(Pick(HintMsg.ToGrave, payments.ToArray()).Location == CardLocation.Deck,
+                        "keep the active Ocean" + label);
+                    Place(Ocean, CardLocation.Grave);
+                    _duel.SolvingChainIndex = 1;
+                    var mega = Bot.Hand.Single(c => c.Id == Whale);
+                    Check(Pick(HintMsg.SpSummon, mega) == mega, "deploy the offered Mega" + label);
+                    Move(mega, CardLocation.MonsterZone, 2);
+                    mega.IsSpecialSummoned = true;
+                    SpecialSummoned(mega);
+                }
+                End();
+                if (source.IsCode(Tachyon, Sonar)) Move(source, CardLocation.Grave);
+            }
+            if (Bot.SpellZone[5] != null)
+            {
+                foreach (var card in Bot.Hand.Concat(Bot.GetFaceupMonsters()).Where(c => c.HasAttribute(CardAttribute.Water)))
+                {
+                    typeof(ClientCard).GetProperty("Level").SetValue(card, card.Data.Level - 1);
+                    if (card.Location == CardLocation.MonsterZone)
+                        typeof(ClientCard).GetProperty("Attack").SetValue(card, card.Data.Attack + 200);
+                }
+            }
+            if (Bot.MonsterZone[2] != null) break;
+        }
+        var grant = Menu();
+        grant.CanBattlePhase = true;
+        var whale = Bot.MonsterZone[2];
+        Check(whale != null && Bot.GetFaceupMonsters().Sum(c => c.Attack) == life && Bot.GetCardCountInDeck(Giga) == 0,
+            "reach 7000 without another draw" + label);
+        Offer(grant, whale, 1, Whale * 16);
+        Check(_ai.OnSelectIdleCmd(grant).Action == MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
+            "grant direct attacks for the 7000 finish" + label);
+    }
+
     private void InterruptedTachyon()
     {
         var ocean = Place(Ocean, CardLocation.Hand);
@@ -6508,6 +6661,15 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().DefensiveChoices();
         new KairyuShinChecks().InterruptedPenguin();
         new KairyuShinChecks().PreserveBackupSearch();
+        foreach (bool haveJelly in new[] { false, true })
+        {
+            new KairyuShinChecks().TachyonWhale(7000, haveJelly);
+            new KairyuShinChecks().TachyonWhale(7000, haveJelly, reverse: true);
+            new KairyuShinChecks().TachyonWhale(7001, haveJelly);
+            new KairyuShinChecks().TachyonWhale(7000, haveJelly, stop: Ash);
+            new KairyuShinChecks().TachyonWhale(7000, haveJelly, stop: 53239672);
+            new KairyuShinChecks().TachyonWhale(7000, haveJelly, stop: Whale);
+        }
         new KairyuShinChecks().InterruptedTachyon();
         new KairyuShinChecks().SearchLock(true);
         new KairyuShinChecks().SearchLock(false);

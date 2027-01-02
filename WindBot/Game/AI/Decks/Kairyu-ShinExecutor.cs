@@ -256,6 +256,7 @@ namespace WindBot.Game.AI.Decks
             public bool Winda, NoSpecial, WaterOnly, NoDeckSummon, MonsterNegate, SpellNegate, ReefFinish;
             public int EnemyLife, Life, EnemyPower, EnemyCount, NonWaterCount, EnemySets;
             public int InitialOceans, DisabledColumns;
+            public bool TachyonWhale;
         }
 
         private sealed class Position
@@ -498,6 +499,15 @@ namespace WindBot.Game.AI.Decks
             foreach (ClientCard card in menu.SpecialSummonableCards.Where(c => c.Controller == 0 && c.IsCode(CardId.Penguin)))
                 rules.Offers.Add(new Move(ExecutorType.SpSummon, card.Id, card.Location));
             rules.ReefFinish = ReefAttackWindow(position, menu);
+            rules.TachyonWhale = rules.Battle && !rules.NewAttackBlocked && !rules.GravityBind && !rules.Drain
+                && rules.Search && !rules.NoDeckSummon && !rules.BanishSpell && rules.EnemyCount == 1
+                && enemies.Count == 1 && enemies[0].HasType(CardType.Normal)
+                && ((position.Have(CardId.Tachyon) && position.Hand.Contains(CardId.Gagagigo))
+                    || !position.Available(Use.Tachyon))
+                && !Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor, (int)Floodgate.LevelLimitAreaB,
+                    (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords, (int)Floodgate.Lose1Turn }, true, true)
+                && rules.EnemyLife <= rules.Printed[CardId.Jellyfish].Attack + rules.Printed[CardId.Gagagigo].Attack
+                    + rules.Printed[CardId.Whale].Attack + 3 * 200;
             return position;
         }
 
@@ -1003,12 +1013,33 @@ namespace WindBot.Game.AI.Decks
             return score;
         }
 
+        private static bool TachyonWhaleSetup(Position p)
+        {
+            // Tachyon returns Giga to the Deck during resolution. Sonar can
+            // summon it from there without waiting to draw the top card.
+            if (!p.Rules.TachyonWhale || p.Available(Use.Tachyon) || !p.Available(Use.Jellyfish)
+                || !p.CanSpecial || !p.Ready(CardId.Jellyfish) || !p.Ready(CardId.Whale) || !p.Deck.Contains(CardId.Ocean))
+                return false;
+            bool jelly = p.Live(CardId.Jellyfish);
+            bool giga = p.Live(CardId.Gagagigo);
+            if ((!jelly && (!p.Available(Use.Normal) || !p.Hand.Contains(CardId.Jellyfish)))
+                || p.Spaces < 1 + (jelly ? 0 : 1) + (giga ? 0 : 1))
+                return false;
+            // Keep a second Ocean for Jellyfish if Warrior must find the field.
+            if (!p.Ocean && !p.CanUseSpell(CardId.Ocean) && (!p.Hand.Contains(CardId.Atlantis)
+                || !p.Ready(CardId.Atlantis) || p.Rules.BanishMonster || p.Deck.Count(id => id == CardId.Ocean) < 2))
+                return false;
+            return giga ? p.Hand.Contains(CardId.Whale)
+                : p.Available(Use.Sonar) && p.CanUseSpell(CardId.Sonar)
+                    && p.Deck.Contains(CardId.Gagagigo) && p.Deck.Contains(CardId.Whale);
+        }
+
         private sealed class Node
         {
             public Position State;
             public Decision Start;
             public int Score;
-            public bool WhaleReveal;
+            public bool WhaleSetup;
         }
 
         private static Decision Search(Position root, Stopwatch clock, CancellationToken token)
@@ -1040,7 +1071,8 @@ namespace WindBot.Game.AI.Decks
                         }
                         next.Add(new Node
                         {
-                            Start = start, State = after, Score = score, WhaleReveal = move.Reveal == CardId.WhiteAuraWhale
+                            Start = start, State = after, Score = score,
+                            WhaleSetup = move.Reveal == CardId.WhiteAuraWhale || TachyonWhaleSetup(after)
                         });
                         if (next.Count >= perDepth)
                             break;
@@ -1048,10 +1080,9 @@ namespace WindBot.Game.AI.Decks
                 }
                 if (token.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
                     break;
-                // This reveal is generated only for a possible direct finish.
-                // Keep it through the next expansion without scoring damage
-                // until the summons have actually been modeled.
-                frontier = next.OrderByDescending(n => n.WhaleReveal).ThenByDescending(n => n.Score).Take(width).ToList();
+                // Retain possible Whale finishes through the next expansion.
+                // Score the damage only after modeling the actual summons.
+                frontier = next.OrderByDescending(n => n.WhaleSetup).ThenByDescending(n => n.Score).Take(width).ToList();
             }
             return best;
         }
