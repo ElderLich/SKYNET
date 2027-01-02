@@ -2570,11 +2570,39 @@ namespace WindBot.Game.AI.Decks
                 && Duel.MainPhase.SpecialSummonableCards.Contains(fortress);
         }
 
+        private bool FortressWithSpawns(ClientCard target)
+        {
+            // After Kragen floats, a third attacker can make the transfer
+            // decisive. Leave the other Spawn and Jellyfish free to attack.
+            if (target == null || !CanPlanBattle() || Enemy.LifePoints <= 0
+                || Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed()
+                || Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor, CardId.VengefulBogSpirit, CardId.Stumbling,
+                    (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB }, true, true))
+                return false;
+            var attackers = Bot.GetFaceupMonsters().Where(c => WaterAttacker(c)
+                && c.IsCode(CardId.KragenSpawn, CardId.Jellyfish)).ToList();
+            var spawns = attackers.Where(c => c.IsCode(CardId.KragenSpawn) && c.HasType(CardType.Xyz)
+                && c.Rank == 4 && c.OverlayCount > 0 && !Duel.MainPhase.ActivableCards.Contains(c)).ToList();
+            if (spawns.Count != 2 || !attackers.Any(c => c.IsCode(CardId.Jellyfish))
+                || OrdinaryLethal(Enemy.GetFaceupMonsters()))
+                return false;
+            var material = spawns.Where(c => !c.IsMonsterNotBeXyzMaterial()
+                && Util.GetBotAvailZonesFromExtraDeck(c, CardType.Xyz) != 0).OrderBy(c => c.Attack).FirstOrDefault();
+            int power = Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            if (material == null || power <= target.Attack
+                || power - target.Attack + attackers.Where(c => c != material).Sum(c => c.Attack) < Enemy.LifePoints)
+                return false;
+            AI.SelectMaterials(material, HintMsg.XyzMaterial);
+            return true;
+        }
+
         private bool SummonFortress()
         {
             // Recheck the surviving monster, actual damage and Ocean bonus.
             // A stopped Kragen must not transfer past the surviving monster.
             var target = LoneNormalAttacker();
+            if (Bot.GetMonsterCount() >= 3)
+                return FortressWithSpawns(target);
             if (target == null && (Enemy.GetMonsterCount() != 0 || DirectPower() >= Enemy.LifePoints))
                 return false;
             if (Bot.GetMonsterCount() != 1 || !FortressFinish(Card, blocker: target) || !BattleDamageAvailable(Duel.MainPhase))

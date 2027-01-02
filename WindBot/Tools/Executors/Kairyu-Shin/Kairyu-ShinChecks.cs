@@ -5501,6 +5501,71 @@ internal sealed class KairyuShinChecks
         LancerChoice(source, payment, summon, label, after == LancerBoard.Wrath);
     }
 
+    private void SpawnFortress(int life, bool transfer, int stop = 0, bool reverse = false)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var wolf = Opponent(69247929, 2);
+        if (stop != 0) enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
+        Place(SeaII, CardLocation.SpellZone);
+        Place(Jelly, CardLocation.Grave);
+        Place(Jelly, CardLocation.Grave);
+        var kragen = FieldExtra(Kragen);
+        Move(kragen, CardLocation.Grave);
+        var pair = RecoverSpawns(kragen, 2).ToArray();
+        foreach (var spawn in pair)
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(spawn, 0);
+            typeof(ClientCard).GetProperty("Rank").SetValue(spawn, 4);
+        }
+        _duel.Turn += 2;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var jelly = Place(Jelly, CardLocation.MonsterZone, 2);
+        var fortress = Bot.ExtraDeck.Single(c => c.Id == Fortress);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.SpecialSummonableCards.Add(fortress);
+        var action = _ai.OnSelectIdleCmd(menu);
+        string label = " with both Spawn and Jellyfish at " + life + " LP, stop " + stop;
+        if (!transfer)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.SpSummon && !_ai.HaveSelectedCards(),
+                "keep both Spawn without a Fortress finish" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && menu.SpecialSummonableCards[action.Index] == fortress,
+            "upgrade one Spawn before repositioning" + label);
+        if (reverse) Array.Reverse(pair);
+        var selected = Pick(HintMsg.XyzMaterial, pair);
+        _ai.CleanSelectMaterials();
+        var retained = pair.Single(c => c != selected);
+        Check(pair.Contains(selected) && retained.OverlayCount == 1 && !_ai.HaveSelectedCards(),
+            "spend just one of the two offered Spawn" + label);
+        Move(selected, CardLocation.Overlay);
+        FieldExtra(Fortress);
+        fortress.RawOverlays.AddRange(selected.RawOverlays);
+        selected.RawOverlays.Clear();
+        fortress.RawOverlays.Add(selected.RawId);
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(jelly);
+        battle.AttackableCards.Add(retained);
+        battle.AttackableCards.Add(fortress);
+        for (int i = 0; i < battle.AttackableCards.Count; ++i)
+            battle.AttackableCards[i].ActionIndex[1] = i;
+        var hit = _ai.OnSelectBattleCmd(battle);
+        Check(hit.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[hit.Index] == fortress
+            && Pick(HintMsg.AttackTarget, wolf) == wolf, "lead with Fortress over Warwolf" + label);
+        enemy.LifePoints -= fortress.Attack - wolf.Attack;
+        SendOpponentToGrave(wolf);
+        FinishAttacks(retained, jelly, label);
+    }
+
     private void SpawnTransfer(int life, bool summon, LancerBoard board = LancerBoard.Clear)
     {
         // Start at Kragen's graveyard trigger after Divine Wrath. Both materials are available again.
@@ -7810,6 +7875,14 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenThroughImperm(3201, true, reverse: true);
         new KairyuShinChecks().KragenThroughImperm(3800, true, LancerBoard.Wrath);
         new KairyuShinChecks().KragenThroughImperm(3800, false, LancerBoard.Roar);
+        if (Extra.Contains(Fortress))
+        {
+            new KairyuShinChecks().SpawnFortress(3500, true);
+            new KairyuShinChecks().SpawnFortress(3800, true, reverse: true);
+            new KairyuShinChecks().SpawnFortress(3801, false);
+            foreach (int stop in new[] { 30606547, 53239672, 95220856, 72302403 })
+                new KairyuShinChecks().SpawnFortress(3500, false, stop);
+        }
         new KairyuShinChecks().SpawnTransfer(3800, true);
         new KairyuShinChecks().SpawnTransfer(2200, false);
         new KairyuShinChecks().SpawnTransfer(2201, true);
