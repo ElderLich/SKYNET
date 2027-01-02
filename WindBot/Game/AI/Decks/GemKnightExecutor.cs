@@ -77,6 +77,7 @@ namespace WindBot.Game.AI.Decks
         private bool _mirrorDispersionNegated;
         private ClientCard _mirrorMasterHand;
         private int _mirrorDeckPicks;
+        private ClientCard _mirrorShadow, _mirrorHollow;
         private ChainInfo _fusion, _zirconia, _recycledMaster, _mirrorMaster, _returnedNepyrim;
         private int _firstMaterial;
         private readonly List<ClientCard> _diamondSelected = new List<ClientCard>();
@@ -205,6 +206,7 @@ namespace WindBot.Game.AI.Decks
             _mirrorDispersionNegated = false;
             _mirrorMasterHand = null;
             _mirrorDeckPicks = 0;
+            _mirrorShadow = _mirrorHollow = null;
             _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
             _summons = _pending = _targetStage = _mode = 0;
             _uses.Clear();
@@ -228,6 +230,7 @@ namespace WindBot.Game.AI.Decks
             _mirrorDispersion = null;
             _mirrorMasterHand = null;
             _mirrorDeckPicks = 0;
+            _mirrorShadow = _mirrorHollow = null;
             _announcedZones = 0;
             _zoneLinks.Clear();
             _mode = _pending = _targetStage = 0;
@@ -1462,6 +1465,10 @@ namespace WindBot.Game.AI.Decks
             // Native payment can arrive after the link has been announced,
             // while an effect-YN client may request it before OnChaining.
             ChainInfo link = RouteLink();
+            if (_mirrorHollow != null && hint == HintMsg.Discard && min == 1 && max == 1 &&
+                Duel.SolvingChainIndex == 0 && !AI.HaveSelectedCards() &&
+                (_pending == CardId.Shadow && Duel.CurrentChain.Count == 0 || MirrorShadowLink(link)) &&
+                Bot.Hand.Contains(_mirrorHollow) && cards.Contains(_mirrorHollow)) return new[] { _mirrorHollow };
             if (hint == HintMsg.Remove && min == 1 && max == 1 && !AI.HaveSelectedCards() &&
                 Duel.SolvingChainIndex == 0 && (_pending == CardId.Crystal && Duel.CurrentChain.Count == 0 ||
                 link != null && link.ActivateId == CardId.Crystal && link.ActivateLocation == CardLocation.Grave))
@@ -1910,7 +1917,7 @@ namespace WindBot.Game.AI.Decks
             return shadow != null && ShadowPressure(shadow.GetAttackPower(), rock) && BattleWall() > rock.GetAttackPower();
         }
 
-        private bool ShadowRevival()
+        private bool ShadowRevival(ClientCard shadow)
         {
             const int necrovalley = 47355498, chaosHunter = 97940434;
             if (resolvedEffectIdList.Contains(_CardId.ArtifactLancea) ||
@@ -1926,7 +1933,7 @@ namespace WindBot.Game.AI.Decks
             for (int i = 0; i < 5; i++)
             {
                 var body = Bot.MonsterZone[i];
-                if ((blocked & (1 << i)) == 0 && (body == null || body == Card && body.Id == CardId.Shadow))
+                if ((blocked & (1 << i)) == 0 && (body == null || body == shadow && body.Id == CardId.Shadow))
                     return true;
             }
             return false;
@@ -1973,7 +1980,12 @@ namespace WindBot.Game.AI.Decks
         private bool ShadowEscape()
         {
             // Banish Shadow until the End Phase and let the revived monster take the hit.
-            if (!ShadowWipe() || _gemOnly || !ShadowRevival()) return false;
+            return ShadowWipe() && CanReviveWithShadow(Card);
+        }
+
+        private bool CanReviveWithShadow(ClientCard shadow)
+        {
+            if (_gemOnly || !ShadowRevival(shadow)) return false;
             if (Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
                 c.IsCode(_CardId.ImperialOrder, _CardId.SkillDrain, CardId.VanitysEmptiness)) ||
                 Bot.GetFaceupMonsters().Concat(Enemy.GetFaceupMonsters()).Any(c => !c.IsDisabled() &&
@@ -1999,11 +2011,21 @@ namespace WindBot.Game.AI.Decks
                 return Duel.LastChainPlayer != 0 && Bot.Hand.Count > 0 && (HasLastingTarget() ||
                     Card.Location == CardLocation.MonsterZone && Index(Card.Id, ActivateDescription) == 0 &&
                     !_uses.Contains(CardId.Shadow * 16) && ShadowEscape()) && Payment(CardId.Shadow);
+            // The first offer after the Normal Summon can be a chain prompt.
+            // Its candidate and description supersede the earlier idle menu.
+            if (_normalUsed && Bot.Hand.Count == 1 && MirrorMainPhase() &&
+                ActivateDescription == Util.GetStringId(CardId.Shadow, 0) &&
+                MirrorRevival(Card, Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Garnet), Bot.Hand[0]))
+            {
+                _mirrorShadow = Card;
+                _mirrorHollow = Bot.Hand[0];
+                return Payment(CardId.Shadow);
+            }
             if (Duel.CurrentChain.Count == 0 && Bot.Hand.Count > 0 && Card.Location == CardLocation.MonsterZone &&
                 Index(Card.Id, ActivateDescription) == 0 && !_uses.Contains(CardId.Shadow * 16) && ShadowClear())
                 return Payment(CardId.Shadow);
             if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
-                Duel.CurrentChain.Count != 0 || !Hand(CardId.Fusion) || ShadowLethal() || !ShadowRevival()) return false;
+                Duel.CurrentChain.Count != 0 || !Hand(CardId.Fusion) || ShadowLethal() || !ShadowRevival(Card)) return false;
             return (Field(CardId.Masquerena) && Grave(Sequence) || Grave(CardId.Nepyrim) ||
                 Grave(CardId.Crystal) || Grave(CardId.Hollow)) && Payment(CardId.Shadow);
         }
@@ -2380,8 +2402,16 @@ namespace WindBot.Game.AI.Decks
             int revive = options.IndexOf(Util.GetStringId(CardId.Shadow, 3));
             if (destroy >= 0 && ShadowClear(true)) return destroy;
             if (revive >= 0 && ShadowWipe(true)) return revive;
-            if (revive >= 0 && (destroy < 0 || ShadowRevival() && (Duel.Player == 0 ||
-                Field(CardId.Masquerena) && Grave(Sequence) && Bot.HasInExtra(CardId.LittleKnight)))) return revive;
+            if (revive >= 0)
+            {
+                // A prompt before OnChaining still belongs to the accepted
+                // Shadow. After announcement use the actual activating card.
+                var shadow = _pending == CardId.Shadow
+                    ? _mirrorShadow ?? Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Shadow)
+                    : Duel.GetCurrentChainCard();
+                if (destroy < 0 || ShadowRevival(shadow) && (Duel.Player == 0 ||
+                    Field(CardId.Masquerena) && Grave(Sequence) && Bot.HasInExtra(CardId.LittleKnight))) return revive;
+            }
             if (destroy >= 0) return destroy;
             int choice = _mode == 0 ? (!_dispersionFusion && (_dispersionSearch || Grave(CardId.Fusion)) ? 1 : 2) : _mode;
             foreach (int candidate in new[] { choice, 3 - choice })
@@ -2401,33 +2431,82 @@ namespace WindBot.Game.AI.Decks
             return card.IsCode(CardId.Garnet, CardId.Armadillo);
         }
 
-        private ClientCard MirrorAttacker(IEnumerable<ClientCard> offered, bool standby, bool dispersion = false)
+        private int MirrorDamage(out int highest)
         {
-            if (Duel.Player != 0 || Duel.Turn <= 1 || _normalUsed || _allNoDirect || Enemy.GetMonsterCount() != 0 ||
-                !Bot.MonsterZone.Take(5).Any(c => c == null) ||
+            highest = 0;
+            if (Duel.Player != 0 || Duel.Turn <= 1 || _allNoDirect || Enemy.GetMonsterCount() != 0 ||
                 !Enemy.GetSpells().Any(c => c.IsFacedown()) || !Enemy.HasInGraveyard(CardId.MindMirrorForce) ||
                 _uses.Contains(Lacrima * 16 + 1) || DefaultCheckWhetherCardIdIsNegated(Lacrima) ||
                 DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Overlay) ||
                 Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
-                    c.IsCode(CardId.SoulDrain, CardId.Necrovalley))) return null;
+                    c.IsCode(CardId.SoulDrain, CardId.Necrovalley))) return 0;
             var bodies = Bot.GetFaceupMonsters();
             var caesar = bodies.FirstOrDefault(c => c.Id == Caesar && c.IsAttack() && !c.Attacked &&
                 DirectAllowed(c) && c.Overlays.Contains(Lacrima));
             if (caesar == null || !caesar.Overlays.Contains(Engraver) &&
-                !Bot.Graveyard.Any(c => c.HasRace(CardRace.Fiend) && c.HasAttribute(CardAttribute.Light))) return null;
+                !Bot.Graveyard.Any(c => c.HasRace(CardRace.Fiend) && c.HasAttribute(CardAttribute.Light))) return 0;
 
             // Direct attacks go from lowest ATK to highest. Mind Mirror Force
             // can stop any tied highest attacker, releasing Lacrima for 1200.
-            int highest = bodies.Max(c => c.Attack);
-            if (caesar.Attack != highest) return null;
-            int damage = 1200 + bodies.Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c) &&
-                c.Attack < highest).Sum(c => Math.Max(0, c.GetAttackPower()));
-            if (damage >= Enemy.LifePoints) return null;
+            highest = bodies.Max(c => c.Attack);
+            if (caesar.Attack != highest) return 0;
+            return 1200 + bodies.Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c) &&
+                c.Attack < caesar.Attack).Sum(c => Math.Max(0, c.GetAttackPower()));
+        }
+
+        private ClientCard MirrorAttacker(IEnumerable<ClientCard> offered, bool standby, bool dispersion = false)
+        {
+            if (_normalUsed || !Bot.MonsterZone.Take(5).Any(c => c == null)) return null;
+            int highest;
+            int damage = MirrorDamage(out highest);
+            if (damage == 0 || damage >= Enemy.LifePoints) return null;
             // A freshly drawn monster can still show zero ATK in hand. Recheck
             // the damage gap at the actual summon offer after the spell chain.
             return offered.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand && Bot.Hand.Contains(c) &&
                 MirrorNormal(c, dispersion) && c.Data != null && c.Data.Attack < highest &&
                 (standby || damage + c.Data.Attack >= Enemy.LifePoints)).OrderByDescending(c => c.Data.Attack).FirstOrDefault();
+        }
+
+        private bool MirrorShadowLink(ChainInfo link)
+        {
+            return _mirrorShadow != null && link != null && link.ActivatePlayer == 0 &&
+                link.ActivateLocation == CardLocation.MonsterZone && link.RelatedCard == _mirrorShadow &&
+                link.IsActivateCode(CardId.Shadow) && link.ActivateDescription == Util.GetStringId(CardId.Shadow, 0);
+        }
+
+        private bool MirrorMainPhase()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
+                Duel.MainPhase.CanBattlePhase && Duel.CurrentChain.Count == 0 && !AI.SelectingEffectYn &&
+                !_lifetime.IsCancellationRequested;
+        }
+
+        // Trade a tied highest attacker for one that can strike before Caesar.
+        // Only spend Shadow if Garnet plus Lacrima still falls short.
+        private bool MirrorRevival(ClientCard shadow, ClientCard garnet, ClientCard hollow)
+        {
+            if (shadow == null || shadow.Id != CardId.Shadow || !Bot.MonsterZone.Take(5).Contains(shadow) ||
+                !shadow.IsFaceup() || !shadow.IsAttack() || shadow.Attacked || !DirectAllowed(shadow) ||
+                DefaultCheckWhetherCardIsNegated(shadow) || _uses.Contains(CardId.Shadow * 16) ||
+                garnet == null || garnet.Id != CardId.Garnet || garnet.Data == null ||
+                hollow == null || hollow.Id != CardId.Hollow || hollow.Data == null || !Bot.Hand.Contains(hollow) ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand) || !CanReviveWithShadow(shadow))
+                return false;
+            int highest;
+            int damage = MirrorDamage(out highest);
+            if (damage == 0 || shadow.Attack != highest || hollow.Data.Attack >= highest) return false;
+            if (_normalUsed)
+            {
+                if (garnet.Location != CardLocation.MonsterZone || !garnet.IsAttack() || garnet.Attacked ||
+                    !DirectAllowed(garnet) || garnet.Attack >= highest) return false;
+            }
+            else
+            {
+                if (!Bot.Hand.Contains(garnet) || garnet.Data.Attack >= highest ||
+                    !Bot.MonsterZone.Take(5).Any(c => c == null)) return false;
+                damage += garnet.Data.Attack;
+            }
+            return damage < Enemy.LifePoints && damage - 1200 + hollow.Data.Attack >= Enemy.LifePoints;
         }
 
         private static readonly int[] DeckKnights = { CardId.Hollow, CardId.Garnet, CardId.Quartz, CardId.Nepyrim };
@@ -2511,10 +2590,17 @@ namespace WindBot.Game.AI.Decks
 
         private bool SummonBeforeMirror()
         {
+            var menu = Duel.MainPhase;
+            if (Card.Id == CardId.Garnet && !_normalUsed && Bot.Hand.Count == 2 && Hand(CardId.Hollow) && MirrorMainPhase())
+            {
+                var shadow = menu.ActivableCards.Where((c, i) => c.Id == CardId.Shadow &&
+                    menu.ActivableDescs[i] == Util.GetStringId(CardId.Shadow, 0)).FirstOrDefault();
+                if (shadow != null && menu.SummonableCards.Contains(Card) &&
+                    MirrorRevival(shadow, Card, Bot.Hand.First(c => c.Id == CardId.Hollow))) return true;
+            }
             if (!MirrorNormal(Card, _mirrorDispersionNegated) ||
                 !Grave(CardId.HarpiesFeatherDuster) && !_mirrorDispersionNegated) return false;
             Decide();
-            var menu = Duel.MainPhase;
             return _stop && Duel.Phase == DuelPhase.Main1 && menu != null && menu.CanBattlePhase &&
                 Duel.CurrentChain.Count == 0 && !_lifetime.IsCancellationRequested &&
                 !Hand(CardId.HarpiesFeatherDuster) && Card == MirrorAttacker(menu.SummonableCards, false, _mirrorDispersionNegated);
@@ -2561,6 +2647,14 @@ namespace WindBot.Game.AI.Decks
                 if (duster == null && cards.Count >= min + 2)
                 {
                     var spell = cards.FirstOrDefault(c => c.Id == CardId.Dispersion);
+                    if (spell == null && cards.Count == min + 2 && cards.Count == Bot.Hand.Count &&
+                        cards.Distinct().Count() == cards.Count)
+                    {
+                        var garnet = cards.FirstOrDefault(c => c.Id == CardId.Garnet);
+                        var hollow = cards.FirstOrDefault(c => c.Id == CardId.Hollow);
+                        if (MirrorRevival(link.RelatedCard, garnet, hollow))
+                            return cards.Where(c => c != garnet && c != hollow).ToList();
+                    }
                     var material = CanKeepSpell(spell) ? MirrorMaterial(cards) : null;
                     if (material != null)
                     {
@@ -2642,6 +2736,12 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Shadow)
             {
                 if (hint == HintMsg.Destroy) return Threat(cards, min, max);
+                if (hint == HintMsg.SpSummon && min == 1 && max == 1 && MirrorShadowLink(Duel.GetCurrentSolvingChainInfo()) &&
+                    !Duel.IsCurrentSolvingChainNegated() && Bot.Graveyard.Contains(_mirrorHollow) && cards.Contains(_mirrorHollow))
+                {
+                    AI.SelectPosition(CardPosition.FaceUpAttack);
+                    return new[] { _mirrorHollow };
+                }
                 if (hint == HintMsg.SpSummon)
                     return Field(CardId.Masquerena) ? Prefer(cards, min, max, Sequence, CardId.Crystal, CardId.Hollow, CardId.Nepyrim)
                         : Prefer(cards, min, max, CardId.Crystal, CardId.Nepyrim, CardId.Hollow, Crimson, Engraver);
