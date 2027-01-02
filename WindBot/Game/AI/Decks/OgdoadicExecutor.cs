@@ -2903,8 +2903,14 @@ namespace WindBot.Game.AI.Decks
                     return null;
                 // These cards have no grave effect. Prefer an offered set
                 // while keeping live grave threats such as Released.
-                var targets = cards.Where(c => c.Location != CardLocation.Grave
-                    || !c.IsCode(AshBlossomJoyousSpring, _CardId.HarpiesFeatherDuster, SeventhTachyon)).ToList();
+                var targets = cards.Where(c => c.Controller == 1 && (c.Location != CardLocation.Grave
+                    || !c.IsCode(AshBlossomJoyousSpring, _CardId.HarpiesFeatherDuster, SeventhTachyon))).ToList();
+                // Baldrake cannot summon itself from the grave. Prefer an
+                // offered set when no other opposing resource is offered.
+                if (index == 0 && Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && Enemy.GetMonsterCount() == 0
+                    && targets.All(c => c.Location == CardLocation.SpellZone && c.IsFacedown()
+                        || c.Location == CardLocation.Grave && c.IsCode(Baldrake)))
+                    targets.RemoveAll(c => c.Location == CardLocation.Grave);
                 return Threat(targets, 1, 1)?.FirstOrDefault();
             }
             bool chained = last != null && last.ActivatePlayer == 0 && last.IsActivateCode(Knight)

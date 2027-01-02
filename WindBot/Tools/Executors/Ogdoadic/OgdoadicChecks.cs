@@ -3004,6 +3004,78 @@ internal class OgdoadicChecks
             "remove the lone attacker over newly summoned disabled Galactic Spiral" + label);
     }
 
+    private static void KnightAgainstBaldrake(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 4;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7200;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 1700;
+        var boss = f.Add(Murakumo, L.Hand);
+        f.Move(boss, L.MonsterZone, 2);
+        var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        f.Move(sp, L.MonsterZone, 6);
+        sp.LastLocation = L.Extra;
+        sp.IsSpecialSummoned = true;
+        f.duel.LastSummonedCards.Add(sp);
+        var offers = new List<ClientCard>();
+        var sets = new List<ClientCard>();
+        string label = ", " + branch + ", reversed " + reverse;
+        ClientCard expected = null;
+        if (branch == "Regained")
+        {
+            expected = enemy.SpellZone[0] = Card(34090915, L.SpellZone, 1);
+            offers.Add(expected);
+        }
+        int count = branch == "bare" ? 0 : branch == "Seventh" ? 2 : 3;
+        for (int i = 1; i <= count; ++i)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+            sets.Add(set);
+        }
+        offers.AddRange(sets);
+        f.Add(18144506, L.Grave, 1);
+        f.Add(14558127, L.Grave, 1);
+        if (branch == "Lubellion") f.Add(32731036, L.Grave, 1);
+        var baldrake = f.Add(72656408, L.Grave, 1);
+        if (branch == "Seventh") f.Add(7477101, L.Grave, 1);
+        if (branch == "Released") expected = f.Add(38776201, L.Grave, 1);
+        if (branch == "Lubellion" || branch == "bare") expected = baldrake;
+        if (branch == "temporary")
+        {
+            var dragon = f.Add(33854624, L.MonsterZone, 1);
+            f.Chain(dragon, description: 0);
+            Assert(f.Accept(sp, 1), "respond to Magnamhut after its summon" + label);
+            f.Chain(sp, 1);
+            Assert(f.Pick(HintMsg.Remove, boss, sp) == Knight && f.Pick(HintMsg.Remove, dragon, boss) == dragon.Id,
+                "temporarily remove S:P with Magnamhut in separate field prompts" + label);
+            return;
+        }
+        offers.AddRange(enemy.Graveyard.Reverse());
+        offers.Add(boss);
+        offers.Add(sp);
+        offers.Add(Card(Nauya, L.Grave));
+        offers.Add(Card(Masquerena, L.Grave));
+        offers.Add(Card(King, L.Grave));
+        // When Baldrake discards itself, its target still leaves the grave.
+        if (branch != "discard" && branch != "bare") offers.Add(Card(Aramasa, L.Grave));
+        foreach (int id in new[] { Kusanagi, Aramasa, Saji, Nunu, Prayers, Habakiri, Lily, Zohah, King, NightSword, Ritual, 24224830 })
+            offers.Add(Card(id, L.Grave));
+        if (reverse) offers.Reverse();
+        Assert(f.Accept(sp), "take the on-Link offer after Murakumo's discard" + label);
+        f.Chain(sp);
+        var chosen = f.ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single();
+        if (expected == null)
+            Assert(sets.Contains(chosen), "banish an offered set over discarded Baldrake and spent cards" + label);
+        else
+            Assert(chosen == expected, "retain the existing offered target outside the spent graveyard" + label);
+    }
+
     private static void KnightOverlap(bool linked, bool alternative, bool negated)
     {
         var f = new OgdoadicChecks();
@@ -4701,6 +4773,15 @@ internal class OgdoadicChecks
             KnightAgainstSchwarzschild("live", true);
             KnightAgainstSchwarzschild("both", false);
             KnightAgainstSchwarzschild("temporary", true);
+            KnightAgainstBaldrake("discard", false);
+            KnightAgainstBaldrake("discard", true);
+            KnightAgainstBaldrake("Seventh", false);
+            KnightAgainstBaldrake("Seventh", true);
+            KnightAgainstBaldrake("Lubellion", false);
+            KnightAgainstBaldrake("Regained", false);
+            KnightAgainstBaldrake("Released", false);
+            KnightAgainstBaldrake("bare", false);
+            KnightAgainstBaldrake("temporary", false);
             KnightOverlap(false, true, false);
             KnightOverlap(true, true, false);
             KnightOverlap(true, false, false);
