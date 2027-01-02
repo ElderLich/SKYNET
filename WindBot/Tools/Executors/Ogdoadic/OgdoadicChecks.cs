@@ -5243,6 +5243,159 @@ internal class OgdoadicChecks
 
     // After Duster and an interrupted Ritual, King has already detached
     // Night Sword. Purification can revive it before releasing King.
+    // After the first King falls in battle, Baldrake banishes Aron.
+    // Its field effect then threatens the second King before ignition.
+    private static void KingAgainstFieldBaldrake(string branch, bool reverse)
+    {
+        const int baldrake = 72656408;
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7800;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 5700;
+        var trap = f.Add(Purification, L.Grave);
+        f.Add(24224830, L.Grave);
+        f.Add(24224830, L.Grave);
+        var sword = f.Add(NightSword, L.Grave);
+        if (branch == "three names") f.Move(sword, L.Removed);
+        var fallen = f.Bot.ExtraDeck.First(c => c.Id == King);
+        f.Move(fallen, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(fallen, 1);
+        var zohah = f.Add(Zohah, L.Grave);
+        var aron = f.Add(Aron, L.Hand);
+        var nunu = f.Add(Nunu, L.Hand);
+        f.Chain(nunu);
+        f.Move(nunu, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        var nauya = f.Add(Nauya, L.Grave);
+        f.Solve(1);
+        f.Chain(zohah, 1);
+        f.Move(aron, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(zohah, L.Hand);
+        f.Solve(1);
+        f.Chain(nunu, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(nunu, L.MonsterZone, 2);
+        nunu.Position = (int)CardPosition.FaceUpDefence;
+        f.Solve(1);
+        f.Move(aron, L.Removed);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        f.Move(zohah, L.MonsterZone, 1);
+        var king = f.Bot.ExtraDeck.First(c => c.Id == King);
+        foreach (var material in new[] { nunu, zohah })
+        {
+            f.Move(material, L.Overlay);
+            king.RawOverlays.Add(material.RawId);
+        }
+        f.Move(king, L.MonsterZone, 2);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(king, 1);
+        if (branch == "no Nauya") f.Move(nauya, L.Removed);
+        if (branch == "no Lily")
+            foreach (int id in MainDeck.Where(i => i == Lily)) f.Add(id, L.Grave);
+        if (branch == "extra body") f.Add(Token, L.MonsterZone);
+        if (branch == "Droll") f.Resolve(94145021);
+        if (branch == "Maxx") f.Resolve(23434538);
+        if (branch == "Drain") enemy.SpellZone[0] = Card(82732705, L.SpellZone, 1);
+        if (branch == "spent search")
+        {
+            f.Chain(Card(Nauya, L.MonsterZone), 1);
+            f.Solve(1, true);
+        }
+        if (branch == "spent trap")
+        {
+            f.Chain(Card(Purification, L.SpellZone), description: 0);
+            f.Solve(1, true);
+        }
+        for (int i = 1; i <= 3; i++)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        if (branch == "hand")
+            f.DragonLink(baldrake, nauya);
+        else
+        {
+            f.Add(33854624, L.Grave, 1);
+            var dragon = enemy.MonsterZone[1] = Card(baldrake, L.MonsterZone, 1);
+            dragon.Sequence = 1;
+            f.Chain(dragon, 1);
+            if (branch != "no target")
+            {
+                f.duel.CurrentChainInfo.Last().Targets.Add(king);
+                f.duel.ChainTargets.Add(king);
+                f.duel.LastChainTargets.Add(king);
+            }
+        }
+        string label = ", " + branch + ", reversed " + reverse;
+        int reply = f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false }, 0);
+        bool interrupted = branch == "Crow" || branch == "Belle";
+        if (branch != "recover" && !interrupted)
+        {
+            Assert(reply == -1 && !f.ai.HaveSelectedCards(), "hold Purification without the King to Lily line" + label);
+            return;
+        }
+        Assert(reply == 0 && !f.ai.HaveSelectedCards(), "recover Nauya against field Baldrake targeting King" + label);
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        var targets = reverse ? new[] { sword, fallen, nauya } : new[] { nauya, fallen, sword };
+        Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == nauya
+            && f.Bot.Banished.Contains(trap) && f.Bot.GetMonsters().Single() == king && king.RawOverlays.Count == 2,
+            "banish Purification and target Nauya before releasing anything" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(nauya);
+        if (interrupted)
+        {
+            bool crow = branch == "Crow";
+            f.Chain(Card(crow ? 24508238 : 73642296, L.Hand, 1));
+            if (crow)
+            {
+                f.duel.CurrentChainInfo.Last().Targets.Add(nauya);
+                f.duel.SolvingChainIndex = 3;
+                f.Move(nauya, L.Removed);
+            }
+            f.Solve(3);
+            f.Solve(2, !crow);
+            f.duel.SolvingChainIndex = 1;
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = 2;
+            f.Move(nauya, L.MonsterZone, 1);
+            nauya.Position = (int)CardPosition.FaceUpDefence;
+            Assert(f.Pick(HintMsg.Release, king) == King && !f.ai.HaveSelectedCards(),
+                "release the targeted King after Nauya is summoned" + label);
+        }
+        king.RawOverlays.Clear();
+        f.Move(nunu, L.Grave);
+        f.Move(zohah, L.Grave);
+        f.Move(king, interrupted ? L.Removed : L.Grave);
+        if (!interrupted) f.Solve(2);
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        if (interrupted)
+        {
+            Assert(f.Bot.Banished.Contains(king) && f.Bot.Banished.Contains(trap)
+                && f.Bot.GetMonsterCount() == 0 && !f.ai.HaveSelectedCards(),
+                "a failed revival leaves King for Baldrake with no release" + label);
+            return;
+        }
+        Assert(f.Bot.Graveyard.Contains(king) && f.Bot.Graveyard.Contains(nunu) && f.Bot.Graveyard.Contains(zohah)
+            && f.Bot.GetMonsters().Single() == nauya && f.Accept(nauya, 1),
+            "Nauya triggers after the chain with four distinct Reptiles in grave" + label);
+        f.Chain(nauya, 1);
+        f.duel.SolvingChainIndex = 1;
+        var spells = reverse ? new[] { Lily, Lily, Daybreak, Daybreak } : new[] { Daybreak, Daybreak, Lily, Lily };
+        Assert(f.DeckPick(HintMsg.AddToHand, spells) == Lily && !f.ai.HaveSelectedCards(),
+            "Nauya finds Water Lily after field Baldrake" + label);
+        f.Add(Lily, L.Hand);
+        f.Solve(1);
+    }
+
     private static void KingUnderNegate(string branch, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -6129,6 +6282,11 @@ internal class OgdoadicChecks
             FutsuAgainstBaldrake("spent");
             FutsuAgainstBaldrake("unconfirmed");
             FutsuAgainstBaldrake("Droll");
+            KingAgainstFieldBaldrake("recover", false);
+            KingAgainstFieldBaldrake("recover", true);
+            foreach (string branch in new[] { "three names", "no Nauya", "no Lily", "extra body", "Droll", "Maxx",
+                "Drain", "spent search", "spent trap", "hand", "no target", "Crow", "Belle" })
+                KingAgainstFieldBaldrake(branch, false);
             KingUnderNegate("Impermanence", false);
             KingUnderNegate("Impermanence", true);
             KingUnderNegate("Veiler", false);

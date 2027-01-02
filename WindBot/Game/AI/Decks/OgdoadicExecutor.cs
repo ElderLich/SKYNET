@@ -2734,6 +2734,38 @@ namespace WindBot.Game.AI.Decks
                 && SpentKing(king) && !DefaultCheckWhetherCardIsNegated(king) ? king : null;
         }
 
+        private ClientCard KingFacingBanish()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.CurrentChainInfo.Count == 0
+                || Duel.NegatedChainIndexList.Contains(1) || UsefulRitualInGrave())
+                return null;
+            var threat = Duel.CurrentChainInfo[0];
+            if (threat.ActivatePlayer != 1 || !threat.IsActivateCode(Baldrake)
+                || threat.ActivateLocation != CardLocation.MonsterZone
+                || threat.ActivateDescription != Util.GetStringId(Baldrake, 1) || threat.Targets.Count != 1
+                || threat.RelatedCard == null || !threat.RelatedCard.IsFaceup() || DefaultCheckWhetherCardIsNegated(threat.RelatedCard))
+                return null;
+            var target = threat.Targets[0];
+            return target.IsCode(King) && Bot.GetFaceupMonsters().Contains(target) ? target : null;
+        }
+
+        private bool RecoverKingWithNauya()
+        {
+            if (Duel.CurrentChainInfo.Count != 1 || KingFacingBanish() == null || Bot.GetMonsterCount() != 1
+                || ActivateDescription != Util.GetStringId(Purification, 1) || LimitSummons() || !CanMill()
+                || !Bot.DeckTrackingActive || !Bot.Graveyard.Any(c => c.IsCode(Nauya) && c.IsCanRevive()))
+                return false;
+            // Releasing King drops its materials. Count them only after
+            // the revival and require a live Nauya search into Lily.
+            var p = Capture(null);
+            var revive = Raise(p).FirstOrDefault(m => m.Source == Purification && m.Target == Nauya);
+            if (revive == null) return false;
+            var raised = Resolve(p, revive);
+            var search = FollowUp(raised);
+            return search != null && search.Source == Nauya && search.Add == Lily
+                && Mills(Resolve(raised, search)).Any(m => m.Source == Lily && m.Target != 0);
+        }
+
         private bool SpentKing(ClientCard card)
         {
             return card.IsCode(King) && card.IsFaceup() && _spentKings.Contains(card);
@@ -2823,6 +2855,8 @@ namespace WindBot.Game.AI.Decks
                     && Duel.MainPhase.CanBattlePhase && king.IsAttack() && !king.Attacked
                     && DirectAllowed(king) && king.Attack >= Enemy.LifePoints);
             }
+            if (Respond() && RecoverKingWithNauya())
+                return true;
             bool spare = Bot.GetFaceupMonsters().Any(c => c.IsCode(King, Token, Saji, Aramasa, Zohah, NightSword));
             ClientCard rescue = Respond() ? PurificationRescue() : null;
             if (rescue != null && Bot.Graveyard.Contains(rescue) && rescue.IsCanRevive())
@@ -3232,6 +3266,15 @@ namespace WindBot.Game.AI.Decks
                     if (solving && (Duel.GetCurrentSolvingChainInfo() == null || Duel.IsCurrentSolvingChainNegated()
                         || link.Targets.Any(t => t.Location != CardLocation.MonsterZone || cards.Contains(t))))
                         return null;
+                    var threatened = KingFacingBanish();
+                    if (threatened != null && !cancelable)
+                    {
+                        if (!solving && Duel.CurrentChainInfo.Count <= 2 && Bot.GetMonsterCount() == 1)
+                            return Prefer(cards, min, max, Nauya);
+                        if (Duel.SolvingChainIndex == 2 && cards.Contains(threatened) && link.Targets.Count == 1
+                            && link.Targets[0].Controller == 0 && link.Targets[0].IsCode(Nauya))
+                            return new[] { threatened };
+                    }
                     var king = KingFacingDisable();
                     if (king != null && !cancelable)
                     {
