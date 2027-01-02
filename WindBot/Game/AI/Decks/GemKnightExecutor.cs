@@ -2015,13 +2015,13 @@ namespace WindBot.Game.AI.Decks
             // Its candidate and description supersede the earlier idle menu.
             if (_normalUsed && MirrorMainPhase() && ActivateDescription == Util.GetStringId(CardId.Shadow, 0))
             {
-                // Armadillo can add a second card before Shadow is offered.
+                // Armadillo and Nepyrim can add a card before Shadow is offered.
                 // Recheck the discard after the search or its interruption.
                 var normal = RevivalAttacker(Bot.GetFaceupMonsters());
                 var discard = RevivalDiscard(Bot.Hand);
                 var target = MirrorRevival(Card, normal, discard);
                 if (target != null && (Bot.Hand.Count == 1 || Bot.Hand.Count == 2 &&
-                    normal.Id == CardId.Armadillo && _uses.Contains(CardId.Armadillo * 16)))
+                    normal.IsCode(CardId.Armadillo, CardId.Nepyrim) && _uses.Contains(normal.Id * 16)))
                 {
                     _mirrorShadow = Card;
                     _mirrorDiscard = discard;
@@ -2489,10 +2489,12 @@ namespace WindBot.Game.AI.Decks
                 !_lifetime.IsCancellationRequested;
         }
 
-        private static ClientCard RevivalAttacker(IEnumerable<ClientCard> cards)
+        // Quartz can finish without opening another search window.
+        private static readonly int[] RevivalAttackers = { CardId.Garnet, CardId.Armadillo, CardId.Quartz, CardId.Nepyrim };
+
+        private static ClientCard RevivalAttacker(IList<ClientCard> cards)
         {
-            return cards.FirstOrDefault(c => c.Id == CardId.Garnet) ??
-                cards.FirstOrDefault(c => c.Id == CardId.Armadillo) ?? cards.FirstOrDefault(c => c.Id == CardId.Quartz);
+            return Prefer(cards, 1, 1, RevivalAttackers)?.FirstOrDefault();
         }
 
         private static ClientCard RevivalDiscard(IList<ClientCard> cards)
@@ -2508,7 +2510,7 @@ namespace WindBot.Game.AI.Decks
             if (shadow == null || shadow.Id != CardId.Shadow || !Bot.MonsterZone.Take(5).Contains(shadow) ||
                 !shadow.IsFaceup() || !shadow.IsAttack() || shadow.Attacked || !DirectAllowed(shadow) ||
                 DefaultCheckWhetherCardIsNegated(shadow) || _uses.Contains(CardId.Shadow * 16) ||
-                normal == null || !normal.IsCode(CardId.Garnet, CardId.Armadillo, CardId.Quartz) || normal.Data == null ||
+                normal == null || !normal.IsCode(RevivalAttackers) || normal.Data == null ||
                 discard == null || !Bot.Hand.Contains(discard) || !CanReviveWithShadow(shadow) ||
                 discard.Id == CardId.Hollow && DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
                 return null;
@@ -2623,8 +2625,7 @@ namespace WindBot.Game.AI.Decks
         private bool SummonBeforeMirror()
         {
             var menu = Duel.MainPhase;
-            if (Card.IsCode(CardId.Garnet, CardId.Armadillo, CardId.Quartz) && !_normalUsed && Bot.Hand.Count == 2 &&
-                MirrorMainPhase())
+            if (Card.IsCode(RevivalAttackers) && !_normalUsed && Bot.Hand.Count == 2 && MirrorMainPhase())
             {
                 var shadow = menu.ActivableCards.Where((c, i) => c.Id == CardId.Shadow &&
                     menu.ActivableDescs[i] == Util.GetStringId(CardId.Shadow, 0)).FirstOrDefault();
