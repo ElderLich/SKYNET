@@ -2743,6 +2743,29 @@ namespace WindBot.Game.AI.Decks
                 && (!CanNormalFour() || Hand(CardId.Keurse)) && (Grave(CardId.Nunu) || LevelFours() == 1 || Grave(CardId.Keurse));
         }
 
+        // After the exchange, Keurse has already revived Nauya. A live
+        // fifth name gives access to Habakiri without releasing either body.
+        private bool LilyAfterEchidna()
+        {
+            const Use spent = Use.Trap | Use.Recover | Use.SendBoth | Use.KeurseRevive | Use.KeurseCall;
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(Nauya)
+                || link.ActivateLocation != CardLocation.MonsterZone || link.ActivateDescription != Util.GetStringId(Nauya, 1)
+                || Duel.IsCurrentSolvingChainNegated() || !_banishOnLeave.Contains(link.RelatedCard)
+                || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || (_used & spent) != spent
+                || !Bot.DeckTrackingActive || !Field(Keurse) || !Grave(Echidna) || Hand(Lily) || Bot.HasInSpellZone(Lily)
+                || Used(Lily, CardLocation.Hand | CardLocation.SpellZone) || !CanMill())
+                return false;
+            var p = Capture(null);
+            return !p.Spent(Use.Water | Use.FindMonster | Use.Reveal | Use.FindRitual)
+                && p.Backrow > 0 && p.Rules.Search && !p.Rules.Maxx && !p.Rules.Winda && !p.Rules.Drain
+                && p.Deck.Contains(Aramasa) && p.Deck.Contains(Habakiri) && p.Deck.Contains(Saji)
+                && !p.Rules.Negated.Contains(Aramasa) && !p.Rules.Negated.Contains(Habakiri)
+                && p.CanSpecial(Aramasa, CardLocation.Grave) && p.CanSpecial(Saji, CardLocation.Deck)
+                && Bot.Graveyard.Where(c => c.HasRace(CardRace.Reptile)).Select(c => c.CurrentCode)
+                    .Concat(new[] { Aramasa }).Distinct().Count() >= 5;
+        }
+
         private bool ReviveKeurse()
         {
             if (Card.Location != CardLocation.Grave || LimitSummons()) return false;
@@ -3605,6 +3628,10 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Nauya:
                     if (hint == HintMsg.ToGrave)
                         return Prefer(cards, min, max, Grave(CardId.Keurse) ? CardId.Nunu : CardId.Keurse, CardId.Nunu, CardId.Aron);
+                    if (hint == HintMsg.AddToHand && min == 1 && max == 1
+                        && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Deck)
+                        && cards.Any(c => c.IsCode(Lily)) && LilyAfterEchidna())
+                        return Prefer(cards, min, max, Lily);
                     if (hint == HintMsg.AddToHand)
                         return Prefer(cards, min, max, Field(CardId.Keurse) && !Hand(CardId.Daybreak) && (_normalUsed || !Bot.Banished.Any(c => c.IsCode(Nunu)) || !Bot.HasInDeck(NightSword)) || Hand(CardId.Lily) ? CardId.Daybreak : CardId.Lily, CardId.Lily, CardId.Daybreak);
                     break;

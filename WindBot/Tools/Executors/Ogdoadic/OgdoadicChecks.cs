@@ -7220,13 +7220,93 @@ internal class OgdoadicChecks
         nauya.LastLocation = L.Grave;
         f.Move(nauya, L.MonsterZone, 1);
         f.Solve(1);
+        LilyAfterEchidna(f, nauya, branch, reverse, label);
+    }
+
+    // Continue from the revived Nauya. Count names again after a response,
+    // including the name that Lily can actually send from the Deck.
+    private static void LilyAfterEchidna(OgdoadicChecks f, ClientCard nauya, string branch, bool reverse, string label)
+    {
+        if (branch == "reset")
+        {
+            f.duel.Turn = 7;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+            f.duel.LastSummonPlayer = 0;
+            f.ai.OnSummoning();
+            nauya = f.Add(Nauya, L.MonsterZone);
+        }
+        if (branch == "short") f.Move(f.Bot.Graveyard.Single(c => c.Id == Zohah), L.Removed);
+        if (branch == "full")
+            foreach (int id in new[] { Nunu, Saji, Kusanagi }) f.Add(id, L.MonsterZone);
+        if (branch == "no Lily")
+            for (int i = 0; i < 2; i++) f.Move(f.Add(Lily, L.Grave), L.Removed);
         Assert(f.Accept(nauya, 1), "search after Keurse revives Nauya" + label);
         f.Chain(nauya, 1);
+        if (branch == "four" || branch == "short")
+        {
+            var king = f.Bot.Graveyard.Single(c => c.Id == King);
+            f.Chain(f.Add(24508238, L.Grave, 1));
+            f.duel.CurrentChainInfo.Last().Targets.Add(king);
+            f.duel.SolvingChainIndex = 2;
+            f.Move(king, L.Removed);
+            f.Solve(2);
+        }
         f.duel.SolvingChainIndex = 1;
-        var spells = new[] { Daybreak, Daybreak, Lily, Lily };
+        var spells = branch == "no Lily" ? new[] { Daybreak, Daybreak } : new[] { Daybreak, Daybreak, Lily, Lily };
         if (reverse) Array.Reverse(spells);
-        Assert(f.DeckPick(HintMsg.AddToHand, spells) == Daybreak && !f.ai.HaveSelectedCards(),
-            "Nauya reaches Daybreak after the stopped Echidna search" + label);
+        if (branch == "short" || branch == "full" || branch == "no Lily" || branch == "reset")
+        {
+            Assert(f.DeckPick(HintMsg.AddToHand, spells) == Daybreak && !f.ai.HaveSelectedCards(),
+                "keep Daybreak outside the live Lily continuation" + label);
+            f.Solve(1);
+            return;
+        }
+        Assert(f.DeckPick(HintMsg.AddToHand, spells) == Lily && !f.ai.HaveSelectedCards(),
+            "choose Water Lily after Keurse revives Nauya for the stopped Echidna search" + label);
+        var lily = f.Add(Lily, L.Hand);
+        f.Solve(1);
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        menu.SpellSetableCards.Add(lily);
+        Offer(menu, lily, 0);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 0, "activate the searched Lily over setting it" + label);
+        f.Move(lily, L.SpellZone, 2);
+        f.Chain(lily, description: 0);
+        if (branch == "Ash Lily")
+        {
+            f.Chain(f.Add(14558127, L.Grave, 1));
+            f.Solve(2);
+            f.Solve(1, true);
+            f.Move(lily, L.Grave);
+            Assert(f.Bot.HasInDeck(Aramasa) && !f.Bot.Graveyard.Any(c => c.Id == Aramasa)
+                && f.Bot.GetMonsterCount() == 2 && !f.ai.HaveSelectedCards(),
+                "Ash stops Lily before the send or revival" + label);
+            return;
+        }
+        f.duel.SolvingChainIndex = 1;
+        var mill = new[] { Nunu, Nauya, Aramasa, Aramasa, Saji, Kusanagi };
+        if (reverse) Array.Reverse(mill);
+        Assert(f.DeckPick(HintMsg.ToGrave, mill) == Aramasa, "send Aramasa by Lily's effect" + label);
+        var aramasa = f.Add(Aramasa, L.Grave);
+        var targets = f.Bot.Graveyard.Where(c => c.HasRace(CardRace.Reptile)).ToArray();
+        if (reverse) Array.Reverse(targets);
+        Assert(targets.Select(c => c.CurrentCode).Distinct().Count() == (branch == "four" ? 5 : 6)
+            && f.ai.OnSelectYesNo(Lily * 16)
+            && f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == aramasa,
+            "revive Aramasa after the fifth distinct name is present" + label);
+        f.Move(aramasa, L.MonsterZone, 2);
+        f.Solve(1);
+        f.Move(lily, L.Grave);
+        Assert(f.Accept(aramasa), "activate the revived Aramasa" + label);
+        f.Chain(aramasa);
+        f.duel.SolvingChainIndex = 1;
+        var monsters = new[] { Murakumo, Kusanagi, Habakiri, Saji };
+        if (reverse) Array.Reverse(monsters);
+        Assert(f.DeckPick(HintMsg.AddToHand, monsters) == Habakiri && !f.ai.HaveSelectedCards(),
+            "find Habakiri through Lily and Aramasa" + label);
+        f.Add(Habakiri, L.Hand);
         f.Solve(1);
     }
 
@@ -8589,7 +8669,8 @@ internal class OgdoadicChecks
             foreach (bool futsu in new[] { true, false })
                 foreach (bool reverse in new[] { false, true })
                     AronAfterNunu("save", futsu, reverse, exchange: "Imperm");
-            foreach (string branch in new[] { "Veiler", "no Keurse", "lock", "Ash", "Crow", "spent" })
+            foreach (string branch in new[] { "Veiler", "no Keurse", "lock", "Ash", "Crow", "spent",
+                "four", "short", "full", "no Lily", "reset", "Ash Lily" })
                 AronAfterNunu("save", true, false, exchange: branch);
             ReserveNunu("Veiler", false);
             ReserveNunu("Veiler", true);
