@@ -3187,6 +3187,13 @@ namespace WindBot.Game.AI.Decks
         private bool UseBao()
         {
             if (Duel.Phase == DuelPhase.Standby) return DefaultCheckWhetherBotCanDraw() && Bot.Deck.Count > 5;
+            // Destroying a resolving Feather Duster will not stop its wipe.
+            // Keep the discard and Bao's response for a later threat.
+            if (Duel.Player == 1 && Enemy.GetMonsterCount() == 0 && Enemy.GetSpellCount() == 1
+                && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1
+                    && link.ActivateLocation == CardLocation.SpellZone && link.IsActivateCode(_CardId.HarpiesFeatherDuster)
+                    && Enemy.GetSpells().Contains(link.RelatedCard)))
+                return false;
             if (Bot.Hand.Count == 0) return false;
             return Duel.Player == 0 ? Duel.CurrentChain.Count == 0 && (NeedsLevelFour() || EnemyBoard() || UsefulRitualInGrave())
                 : EnemyBoard() && (Respond() || Enemy.GetMonsterCount() > 0);

@@ -489,6 +489,82 @@ internal class OgdoadicChecks
         Assert(f.Pick(HintMsg.Release, futsu, Card(King, L.MonsterZone)) == King, "Purification releases spare monster");
     }
 
+    // Bao destroys on resolution. Duster still clears our set cards.
+    private static void BaoAgainstDuster(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        var reveal = f.Add(Habakiri, L.Hand);
+        f.Chain(reveal);
+        f.Solve(1);
+        f.Add(Nunu, L.Hand);
+        f.Add(Kusanagi, L.Grave);
+        f.Add(Saji, L.Grave);
+        var bao = f.Bot.ExtraDeck.First(c => c.Id == Bao);
+        f.Move(bao, L.MonsterZone, 5);
+        var aron = f.Add(Aron, L.MonsterZone);
+        var set = f.Bot.SpellZone[0] = f.Add(branch == "alone" ? Lily : Prayers, L.SpellZone);
+        set.Position = (int)CardPosition.FaceDownDefence;
+        var replies = new List<ClientCard> { bao };
+        if (set.IsCode(Prayers)) replies.Add(set);
+        ClientCard preferred = null;
+        if (branch == "monster")
+        {
+            f.Add(18294799, L.MonsterZone, 1);
+            preferred = bao;
+        }
+        if (branch == "Murakumo" || branch == "Purification")
+        {
+            preferred = f.Add(Murakumo, L.MonsterZone);
+            replies.Add(preferred);
+            if (branch == "Purification")
+            {
+                preferred = f.Bot.SpellZone[1] = f.Add(Purification, L.SpellZone);
+                preferred.Sequence = 1;
+                preferred.Position = (int)CardPosition.FaceDownDefence;
+                replies.Add(preferred);
+            }
+        }
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var enemy = f.duel.Fields[1];
+        var duster = enemy.SpellZone[0] = Card(18144506, L.SpellZone, 1);
+        f.Chain(duster, description: 0);
+        if (reverse) replies.Reverse();
+        string label = ", " + branch + ", reversed " + reverse;
+        int choice = f.ai.OnSelectChain(replies, replies.Select(c => c.IsCode(Purification) ? 0
+            : c.Id * 16 + (c.IsCode(Murakumo) ? 1 : 0)).ToArray(), new bool[replies.Count]);
+        if (preferred != null)
+        {
+            Assert(choice == replies.IndexOf(preferred), "keep the useful response to Duster" + label);
+            return;
+        }
+        Assert(choice == -1 && !f.ai.HaveSelectedCards(), "hold Bao against Duster alone" + label);
+        f.Solve(1);
+        f.Move(set, L.Grave);
+        f.duel.RemoveCard(L.SpellZone, duster, 1, 0);
+        f.duel.AddCard(L.Grave, duster, 1, 0, duster.Position, duster.Id);
+        var dragon = f.Add(44698398, L.MonsterZone, 1);
+        dragon.RawOverlays.Add(18294799);
+        dragon.RawOverlays.Add(88774734);
+        f.duel.LastSummonedCards.Add(dragon);
+        f.Chain(dragon);
+        Assert(f.ai.OnSelectChain(new[] { bao }, new[] { Bao * 16 }, new[] { false }) == 0,
+            "Bao responds to Dragluxion after Duster" + label);
+        var costs = f.Bot.Hand.ToArray();
+        if (reverse) Array.Reverse(costs);
+        var paid = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Discard, false).Single();
+        Assert(costs.Contains(paid), "pay only an offered discard on the new chain" + label);
+        f.Move(paid, L.Grave);
+        Assert(f.ai.OnSelectOption(new[] { Bao * 16 + 3, Bao * 16 + 2 }) == 1,
+            "choose destruction against Dragluxion" + label);
+        f.Chain(bao);
+        f.duel.SolvingChainIndex = 2;
+        Assert(f.Pick(HintMsg.Destroy, aron, dragon, bao) == dragon.Id,
+            "destroy the opposing Xyz monster on the new chain" + label);
+    }
+
     private static void Responses()
     {
         var f = new OgdoadicChecks();
@@ -6185,6 +6261,12 @@ internal class OgdoadicChecks
             Interruptions();
             Recovery();
             Responses();
+            BaoAgainstDuster("prayers", false);
+            BaoAgainstDuster("prayers", true);
+            BaoAgainstDuster("alone", false);
+            BaoAgainstDuster("monster", true);
+            BaoAgainstDuster("Murakumo", false);
+            BaoAgainstDuster("Purification", true);
             Extensions();
             RainAgainstAsh(false);
             RainAgainstAsh(true);
