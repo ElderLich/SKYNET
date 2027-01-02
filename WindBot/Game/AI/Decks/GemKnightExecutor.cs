@@ -2599,7 +2599,7 @@ namespace WindBot.Game.AI.Decks
         private bool ShadowBeforeIllusion()
         {
             var links = Duel.CurrentChainInfo;
-            if (!_mirrorRedrawNegated || !_normalUsed || _dispersionFusion || _allNoDirect ||
+            if (!_normalUsed || _dispersionFusion || _allNoDirect || Enemy.LifePoints <= 1200 ||
                 Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase ||
                 Duel.CurrentChain.Count != 3 || links.Count != 3 || Duel.SolvingChainIndex != 0 ||
                 Duel.NegatedChainIndexList.Count != 0 || AI.SelectingEffectYn || _lifetime.IsCancellationRequested)
@@ -2617,8 +2617,7 @@ namespace WindBot.Game.AI.Decks
                 DefaultCheckWhetherCardIsNegated(caesar.RelatedCard) ||
                 !caesar.RelatedCard.Overlays.Contains(Engraver)) return false;
 
-            // Require the resources for Rose and her shield after the bounce.
-            // Count only half the burn in case Nepyrim searches first.
+            // Both recoveries need Dispersion and Hollowcore after the bounce.
             if (Enemy.GetMonsterCount() != 0 || !Enemy.HasInGraveyard(CardId.MindMirrorForce) ||
                 GraveRecoveryBlocked() || DefaultCheckWhetherCardIsNegated(Card) ||
                 Bot.Hand.Count != 1 || Hand(CardId.Hollow) || !Bot.MonsterZone.Take(5).Contains(Card) ||
@@ -2631,7 +2630,20 @@ namespace WindBot.Game.AI.Decks
                 !t.Open(CardId.Hollow, 1) || !t.Open(Engraver, 2) || !t.Open(Lacrima, 1) ||
                 new[] { CardId.Nepyrim, CardId.Hollow, Engraver, Lacrima }.Any(DefaultCheckWhetherCardIdIsNegated))
                 return false;
-            return Enemy.LifePoints > 1200 && RoseDamage() + 600 >= Enemy.LifePoints;
+            if (_mirrorRedrawNegated)
+                return RoseDamage() + 600 >= Enemy.LifePoints;
+
+            // Crimson sends Engraver. Lacrima can return it before Nepyrim
+            // searches. Seraphinite then gives Crimson a second Normal Summon
+            // and Requiem replaces it with the other copy from the Deck.
+            if (t.Open(CardId.Shadow, 1) || _serSpent || !Hand(CardId.Lazuli) || !t.Active(Crimson) ||
+                !t.CanLink || t.DeckLock || !t.Open(Requiem) || !Bot.HasInExtra(CardId.Seraphinite) ||
+                !Bot.HasInDeck(Crimson) || !Bot.HasInDeck(Engraver) || !Bot.HasInDeck(CardId.Nepyrim) ||
+                !CanPlayMirrorSpell() || new[] { Crimson, Requiem, CardId.Seraphinite }.Any(DefaultCheckWhetherCardIdIsNegated))
+                return false;
+            var bodies = new[] { Crimson, CardId.Nepyrim, Engraver, CardId.Seraphinite }
+                .Select(YGOSharp.OCGWrapper.NamedCard.Get).ToList();
+            return bodies.All(c => c != null) && bodies.Sum(c => c.Attack) + 1200 >= Enemy.LifePoints;
         }
 
         // Trade a tied highest attacker for one that can strike before Caesar.
@@ -3143,8 +3155,22 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Armadillo)
                 return Prefer(cards, min, max, SearchKnight(ReadTable()), CardId.Hollow, CardId.Nepyrim, CardId.Quartz, CardId.Garnet);
             if (source == CardId.Nepyrim && hint == HintMsg.ToGrave)
+            {
+                // Send the returned Nepyrim and keep Crimson for Seraphinite.
+                var link = Duel.GetCurrentSolvingChainInfo();
+                if (min == 1 && max == 1 && link != null && link.ActivatePlayer == 0 &&
+                    link.IsActivateCode(CardId.Nepyrim) && link.ActivateLocation == CardLocation.Grave &&
+                    link.ActivateDescription == Util.GetStringId(CardId.Nepyrim, 2) && !Duel.IsCurrentSolvingChainNegated() &&
+                    _dispersionFusion && _normalUsed && !_serSpent && !_mirrorRedrawNegated &&
+                    _uses.Contains(CardId.Shadow * 16) && _uses.Contains(CardId.Shadow * 16 + 1) &&
+                    Field(CardId.Seraphinite) && Grave(Engraver) && Hand(Crimson))
+                {
+                    var fairy = cards.FirstOrDefault(c => c.Id == CardId.Nepyrim && c.Location == CardLocation.Hand && Bot.Hand.Contains(c));
+                    if (fairy != null) return new[] { fairy };
+                }
                 return Prefer(cards, min, max, CardId.Hollow, CardId.Garnet, CardId.Lazuli, CardId.Fusion, _CardId.HarpiesFeatherDuster,
                     _CardId.EffectVeiler, _CardId.AshBlossom);
+            }
             if (source == CardId.Nepyrim && hint == HintMsg.Summon)
                 return Prefer(cards, min, max, CardId.Armadillo, CardId.Nepyrim, CardId.Quartz, CardId.Garnet, CardId.Lazuli);
             if (source == CardId.Nepyrim && hint == HintMsg.AddToHand && _failedSearch &&
