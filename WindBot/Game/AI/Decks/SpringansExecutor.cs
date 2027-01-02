@@ -1197,11 +1197,13 @@ namespace WindBot.Game.AI.Decks
         }
 
         // A second Kitt can arrive directly from the deck while the
-        // detached copy revives Rockey. Preserve Regulus on other lines.
+        // detached copy revives Rockey or, after trading Ratpier for
+        // removal and restoring the field, Fraktall. Keep Regulus otherwise.
         private bool KittRecovery()
         {
             return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && normalUsed && fieldUsed
-                && rockeyRecoveryUsed && spent.Contains(CardId.Tally) && spent.Contains(CardId.SpringKitt)
+                && (rockeyRecoveryUsed || bootyFieldUsed && Grave(CardId.Ratpier) && !Grave(CardId.Rockey))
+                && spent.Contains(CardId.Tally) && spent.Contains(CardId.SpringKitt)
                 && Body(CardId.Champion) != null && !Field(CardId.Regulus) && !Hand(CardId.Regulus)
                 && !bearLock && !hammerLock && !GraveLocked() && !disconnected.IsCancellationRequested;
         }
@@ -1214,12 +1216,19 @@ namespace WindBot.Game.AI.Decks
                     && !DefaultCheckWhetherCardIsNegated(c));
         }
 
+        private int KittRevivalTarget()
+        {
+            return rockeyRecoveryUsed ? CardId.Rockey : CardId.Fraktall;
+        }
+
         private bool SummonSecondKitt()
         {
             ClientCard gung = Body(CardId.GungHo);
             return ResolvingMonster(CardId.GungHo, 1) && KittRecovery() && !springUsed
                 && gung != null && gung.OverlayCount == 0 && Body(CardId.Champion).OverlayCount == 0
-                && Bot.Hand.Count == 0 && Grave(CardId.SpringKitt) && Grave(CardId.Rockey)
+                && Bot.Hand.Count == 0 && Grave(CardId.SpringKitt)
+                && Grave(KittRevivalTarget()) && (rockeyRecoveryUsed || Searchable(CardId.Fraktall)
+                    && !DefaultCheckWhetherCardIdIsNegated(CardId.Broadbull))
                 && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2 && SpentDragonResponses() && ExposedSifr()
                 && Bot.HasInExtra(CardId.Broadbull) && Bot.HasInExtra(CardId.Drident) && Bot.HasInExtra(CardId.Zexal)
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt)
@@ -1249,7 +1258,7 @@ namespace WindBot.Game.AI.Decks
                 && Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Zexal)))
             {
                 ClientCard bull = Body(CardId.Broadbull);
-                if (bull != null && bull.OverlayCount == 1 && bull.Overlays.Contains(CardId.Rockey)
+                if (bull != null && bull.OverlayCount == 1 && bull.Overlays.Contains(KittRevivalTarget())
                     && UseBody(CardId.Broadbull)) return true;
             }
             // Save Ratpier for Tiger. Send a second copy, then detach
@@ -2168,7 +2177,7 @@ namespace WindBot.Game.AI.Decks
             if (Field(CardId.Zexal)) return false;
             ClientCard drident = Body(CardId.Drident);
             if (drident != null && drident.OverlayCount == 1 && ClearedSifr()
-                && (drident.Overlays.Contains(CardId.Rockey) || drident.Overlays.Contains(CardId.Broadbull))
+                && (drident.Overlays.Contains(KittRevivalTarget()) || drident.Overlays.Contains(CardId.Broadbull))
                 && UseBodies(CardId.GungHo, CardId.Drident)) return true;
             if (Field(CardId.Champion) && (UseBodies(CardId.Twins, CardId.Merrymaker) || UseBodies(CardId.Twins, CardId.GungHo)
                 || UseBodies(CardId.GungHo, CardId.Broadbull) || UseBodies(CardId.GungHo, CardId.Merrymaker))) return true;
