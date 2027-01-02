@@ -136,7 +136,7 @@ namespace WindBot.Game.AI.Decks
                 && Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Penguin))
                 && UseNightmareShark());
             // First Penguin can search after a Normal Summon. Only its own Special Summon makes it a Tuner.
-            AddExecutor(ExecutorType.Summon, CardId.Penguin, () => PenguinDirectFinish()
+            AddExecutor(ExecutorType.Summon, CardId.Penguin, () => PenguinDirectFinish() || PenguinForCodaedalus()
                 || TryPlan(() => Bot.GetMonsterCount() == 0));
 
             AddExecutor(ExecutorType.Repos, CardId.Gagagigo, StealthFinishPosition);
@@ -2710,17 +2710,57 @@ namespace WindBot.Game.AI.Decks
                 && _summonedThisTurn.Contains(c) && !DefaultCheckWhetherCardIsNegated(c) && c.Attack >= Enemy.LifePoints);
         }
 
+        private bool CodaedalusClearsSwords(ClientCard link)
+        {
+            // Keep Dragon and the Link. Sending Ocean removes both WATER
+            // bonuses, so recheck the damage before paying for Swords.
+            var ocean = Bot.SpellZone[5];
+            if (link == null || link.Controller != 0 || !link.IsCode(CardId.Codaedalus) || link.Data == null
+                || ocean == null || !ocean.IsCode(CardId.Ocean) || !ocean.IsFaceup() || ocean.IsDisabled()
+                || Duel.MainPhase == null || !BattleDamageAvailable(Duel.MainPhase, true) || _directAttack
+                || Enemy.GetMonsterCount() != 0 || Enemy.LifePoints <= 0 || AttackLocks().Count() != 1
+                || !Enemy.HasInSpellZone((int)Floodgate.SwordsofRevealingLight, true, true)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)
+                || Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor, CardId.VengefulBogSpirit, CardId.Stumbling,
+                    (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB, (int)Floodgate.Lose1Turn,
+                    (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords, _CardId.SkillDrain }, true, true)
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true))
+                return false;
+            var dragon = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Kairyu) && WaterAttacker(c));
+            if (dragon == null)
+                return false;
+            if (link.Location == CardLocation.Extra)
+                return ExtraAllowed(link) && !DefaultCheckWhetherCardIsNegated(link)
+                    && Duel.MainPhase.SpecialSummonableCards.Contains(link)
+                    && dragon.Attack - 200 + link.Data.Attack + AttributeBonus(Enemy.SpellZone[5], CardAttribute.Water)
+                        >= Enemy.LifePoints;
+            return WaterAttacker(link) && dragon.Attack + link.Attack - 400 >= Enemy.LifePoints;
+        }
+
+        private bool PenguinForCodaedalus()
+        {
+            var menu = Duel.MainPhase;
+            return menu != null && Card.Controller == 0 && Card.Location == CardLocation.Hand
+                && menu.SummonableCards.Contains(Card) && Bot.GetMonsterCount() == 2
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Penguin) && c.HasAttribute(CardAttribute.Water))
+                && menu.SpecialSummonableCards.Any(CodaedalusClearsSwords);
+        }
+
         private bool SummonCodaedalus()
         {
-            // With no Umi, convert the spent searcher and Jellyfish into
-            // the field name Mega needs. Neither can attack through Bog.
             if (Card.Controller != 0 || Card.Location != CardLocation.Extra || !ExtraAllowed() || !Ready()
-                || Bot.GetMonsterCount() != 3 || HasUmi() || _directAttack || (_used & Use.Whale) != 0
-                || (_used & Use.Jellyfish) == 0 || !CodaedalusFinish())
+                || Bot.GetMonsterCount() != 3 || _directAttack)
+                return false;
+            // Keep Dragon by using both Penguins against Swords. With no
+            // Umi, instead convert the spent searcher and Jellyfish for Mega.
+            bool swords = CodaedalusClearsSwords(Card);
+            if (!swords && (HasUmi() || (_used & Use.Whale) != 0 || (_used & Use.Jellyfish) == 0 || !CodaedalusFinish()))
                 return false;
             var pair = Util.GetLinkMaterials(Bot.GetFaceupMonsters(), 2, 2, 2, c => c.HasAttribute(CardAttribute.Water)
-                && _summonedThisTurn.Contains(c) && c.IsCode(CardId.Penguin, CardId.Jellyfish)).FirstOrDefault();
-            if (pair == null || !pair.Any(c => c.IsCode(CardId.Penguin)) || !pair.Any(c => c.IsCode(CardId.Jellyfish)))
+                && (swords ? c.IsCode(CardId.Penguin)
+                    : _summonedThisTurn.Contains(c) && c.IsCode(CardId.Penguin, CardId.Jellyfish))).FirstOrDefault();
+            if (pair == null || !pair.Any(c => c.IsCode(CardId.Penguin))
+                || (!swords && !pair.Any(c => c.IsCode(CardId.Jellyfish))))
                 return false;
             AI.SelectMaterials(pair, HintMsg.LinkMaterial);
             return true;
@@ -2728,8 +2768,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool UseCodaedalus()
         {
-            return CodaedalusUmi(Card)
-                && ActivateDescription == Util.GetStringId(CardId.Codaedalus, 2) && _directAttack && CodaedalusFinish();
+            return CodaedalusUmi(Card) && ActivateDescription == Util.GetStringId(CardId.Codaedalus, 2)
+                && (_directAttack ? CodaedalusFinish() : CodaedalusClearsSwords(Card));
         }
 
         private IList<ClientCard> SelectCodaedalus(IList<ClientCard> cards, int min, int max)
@@ -2741,6 +2781,12 @@ namespace WindBot.Game.AI.Decks
             if (Duel.SolvingChainIndex == 0)
             {
                 var cost = link.RelatedCard;
+                if (!_directAttack && cost == Duel.GetCurrentChainCard() && CodaedalusUmi(cost))
+                {
+                    var ocean = Bot.SpellZone[5];
+                    return ocean != null && cards.Contains(ocean) && ocean.IsCode(CardId.Ocean) && ocean.IsFaceup()
+                        && !ocean.IsDisabled() ? new[] { ocean } : null;
+                }
                 return cost != null && cost == Duel.GetCurrentChainCard() && cards.Contains(cost)
                     && CodaedalusUmi(cost) ? new[] { cost } : null;
             }
@@ -2752,6 +2798,8 @@ namespace WindBot.Game.AI.Decks
                 CardId.SpiritBarrier, (int)Floodgate.GravityBind, (int)Floodgate.SwordsofRevealingLight,
                 (int)Floodgate.MessengerofPeace, CardId.NightmaresSteelcage)).ToList();
             int limit = Math.Min(2, max);
+            if (!_directAttack && locks.Count <= limit && locks.Any(c => c.IsCode((int)Floodgate.SwordsofRevealingLight)))
+                return locks;
             if (locks.Count > 0 && locks.Count <= limit && _directAttack && !_battlePrevented && _noDamageThrough == 0
                 && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Whale) && WaterAttacker(c) && c.Attack >= Enemy.LifePoints))
                 return locks;

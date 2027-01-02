@@ -4157,6 +4157,147 @@ internal sealed class KairyuShinChecks
             "finish with Dragon and both Penguins under Ocean" + label);
     }
 
+    private enum SwordsBoard { Clear, NoNormal, NoLink, Door, Bog, Imperm, Wrath }
+
+    private void PenguinThroughSwords(int life, bool summon, SwordsBoard board = SwordsBoard.Clear, bool reverse = false)
+    {
+        _duel.Turn = 6;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var swords = enemy.SpellZone[2] = Card(72302403, CardLocation.SpellZone, 1);
+        swords.Sequence = 2;
+        if (board == SwordsBoard.Door || board == SwordsBoard.Bog)
+            enemy.SpellZone[0] = Card(board == SwordsBoard.Door ? 30606547 : 95220856, CardLocation.SpellZone, 1);
+        if (board == SwordsBoard.Imperm || board == SwordsBoard.Wrath)
+            enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        var ocean = Place(Ocean, CardLocation.SpellZone, 5);
+        var stealth = Place(Stealth, CardLocation.SpellZone);
+        var dragon = Place(Dragon, CardLocation.MonsterZone, 1);
+        var older = Place(Penguin, CardLocation.MonsterZone, 2);
+        foreach (int id in new[] { Ocean, Jelly, 43797906, Ash }) Place(id, CardLocation.Grave);
+        var gram = Bot.ExtraDeck.Single(c => c.Id == Grampulse);
+        Bot.ExtraDeck.Remove(gram);
+        Move(gram, CardLocation.Grave);
+        foreach (int id in new[] { Penguin, Reef, Ash, Ash }) Place(id, CardLocation.Hand, Bot.Hand.Count);
+        Chain(dragon);
+        End();
+        var fresh = Bot.Hand[0];
+        foreach (var card in new[] { fresh, older, dragon })
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(card, card.Data.Level - 1);
+            if (card != fresh) typeof(ClientCard).GetProperty("Attack").SetValue(card, card.Data.Attack + 200);
+        }
+        var link = Bot.ExtraDeck.Single(c => c.Id == Codaedalus);
+        var anemone = Bot.ExtraDeck.First(c => c.Id == Anemone);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        var hand = Bot.Hand.ToList();
+        if (reverse) hand.Reverse();
+        foreach (var card in hand)
+        {
+            if (card == fresh && board == SwordsBoard.NoNormal) continue;
+            if (card.IsCode(Reef)) menu.SpellSetableCards.Add(card);
+            else
+            {
+                card.ActionIndex[0] = menu.SummonableCards.Count;
+                menu.SummonableCards.Add(card);
+                menu.MonsterSetableCards.Add(card);
+            }
+        }
+        if (board != SwordsBoard.NoLink) menu.SpecialSummonableCards.Add(link);
+        menu.SpecialSummonableCards.Add(anemone);
+        menu.ReposableCards.Add(dragon);
+        Offer(menu, stealth, 0, Stealth * 16 + 1);
+        Offer(menu, older, 1, Penguin * 16 + 1);
+        string label = " through Swords at " + life + " LP, " + board + ", reversed " + reverse;
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (!summon)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Summon && !_ai.HaveSelectedCards(),
+                "keep the second Penguin without a Codaedalus finish" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index] == fresh,
+            "Normal Summon another First Penguin to preserve Dragon" + label);
+        Move(fresh, CardLocation.MonsterZone, 3);
+        typeof(ClientCard).GetProperty("Attack").SetValue(fresh, 300);
+        _duel.LastSummonPlayer = 0;
+        _duel.SummoningCards.Add(fresh);
+        _ai.OnSummoning();
+        _duel.SummoningCards.Clear();
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.SpecialSummonableCards.Add(reverse ? anemone : link);
+        menu.SpecialSummonableCards.Add(reverse ? link : anemone);
+        foreach (var card in menu.SpecialSummonableCards) card.ActionIndex[1] = menu.SpecialSummonableCards.IndexOf(card);
+        Offer(menu, stealth, 0, Stealth * 16 + 1);
+        Offer(menu, older, 1, Penguin * 16 + 1);
+        Offer(menu, fresh, 2, Penguin * 16 + 1);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && menu.SpecialSummonableCards[action.Index] == link,
+            "Link Summon Codaedalus before searching" + label);
+        var offers = reverse ? new[] { fresh, older, dragon } : new[] { dragon, older, fresh };
+        var first = Pick(HintMsg.LinkMaterial, offers);
+        var second = Pick(HintMsg.LinkMaterial, offers.Where(c => c != first).ToArray());
+        Check((first == older && second == fresh) || (first == fresh && second == older),
+            "use both Penguins while preserving Dragon" + label);
+        _ai.CleanSelectMaterials();
+        Move(first, CardLocation.Grave);
+        Move(second, CardLocation.Grave);
+        Bot.ExtraDeck.Remove(link);
+        Move(link, CardLocation.MonsterZone, reverse ? 5 : 6);
+        link.IsSpecialSummoned = true;
+        SpecialSummoned(link);
+        typeof(ClientCard).GetProperty("Alias").SetValue(link, 22702055);
+        typeof(ClientCard).GetProperty("Attack").SetValue(link, 1600);
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, stealth, 0, Stealth * 16 + 1);
+        Offer(menu, link, 1, Codaedalus * 16 + 2);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "clear Swords with Codaedalus" + label);
+        Chain(link, Codaedalus * 16 + 2);
+        Check(Pick(HintMsg.ToGrave, reverse ? ocean : link, reverse ? link : ocean) == ocean,
+            "pay field Ocean and keep the attacking Link" + label);
+        Move(ocean, CardLocation.Grave);
+        typeof(ClientCard).GetProperty("Attack").SetValue(link, 1400);
+        typeof(ClientCard).GetProperty("Attack").SetValue(dragon, 2000);
+        typeof(ClientCard).GetProperty("Level").SetValue(dragon, 5);
+        if (board == SwordsBoard.Imperm || board == SwordsBoard.Wrath)
+        {
+            if (board == SwordsBoard.Imperm) ThreatenBackrow(Imperm, link, 0);
+            else
+            {
+                enemy.SpellZone[0] = Card(49010598, CardLocation.SpellZone, 1);
+                Chain(enemy.SpellZone[0]);
+            }
+            _duel.SolvingChainIndex = 2;
+            _duel.NegatedChainIndexList.Add(1);
+            if (board == SwordsBoard.Imperm) typeof(ClientCard).GetProperty("Disabled").SetValue(link, 1);
+            else Move(link, CardLocation.Grave);
+            _ai.OnChainSolved(2);
+            if (board == SwordsBoard.Imperm) End();
+            else FinishChain();
+            Check(Bot.Graveyard.Contains(ocean) && enemy.SpellZone[2] == swords && !_ai.HaveSelectedCards(),
+                "keep Ocean spent and Swords in place after negation" + label);
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.ToGrave, swords) == swords && !_ai.HaveSelectedCards(),
+            "send Swords on resolution" + label);
+        enemy.SpellZone[2] = null;
+        swords.Location = CardLocation.Grave;
+        enemy.Graveyard.Add(swords);
+        _ai.OnMove(swords, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+        End();
+        FinishAttacks(dragon, link, label);
+        Check(life - enemy.LifePoints == 3400, "lose both Ocean bonuses" + label);
+    }
+
     private void SharkBeforePenguin(int response, bool offer = true, SharkSetup setup = SharkSetup.Bog)
     {
         const int wrath = 49010598;
@@ -7282,6 +7423,16 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PenguinAfterReef(2700, false, omitted: true);
         foreach (int stop in new[] { 30606547, 95220856, 34646691, 85742772, 72302403 })
             new KairyuShinChecks().PenguinAfterReef(2700, false, stop);
+        if (Extra.Contains(Codaedalus))
+        {
+            new KairyuShinChecks().PenguinThroughSwords(2700, true);
+            new KairyuShinChecks().PenguinThroughSwords(3400, true, reverse: true);
+            new KairyuShinChecks().PenguinThroughSwords(3401, false);
+            foreach (var board in new[] { SwordsBoard.NoNormal, SwordsBoard.NoLink, SwordsBoard.Door, SwordsBoard.Bog })
+                new KairyuShinChecks().PenguinThroughSwords(2700, false, board);
+            foreach (var board in new[] { SwordsBoard.Imperm, SwordsBoard.Wrath })
+                new KairyuShinChecks().PenguinThroughSwords(2700, true, board);
+        }
         new KairyuShinChecks().SharkBeforePenguin(49010598);
         new KairyuShinChecks().SharkBeforePenguin(Imperm);
         new KairyuShinChecks().SharkBeforePenguin(0);
