@@ -396,7 +396,11 @@ namespace WindBot.Game.AI.Decks
                 MonsterNegate = enemies.Any(c => !c.IsDisabled() && !_spentNegates.Contains(c.Id) && Disruption(c) >= 3),
                 SpellNegate = enemies.Any(c => !c.IsDisabled() && !_spentNegates.Contains(c.Id)
                     && (Disruption(c) == 2 || Disruption(c) == 4)),
-                First = Duel.Turn == 1, Battle = BattleDamageAvailable(menu),
+                First = Duel.Turn == 1,
+                // Mega can attack directly through a monster, but Spirit Barrier
+                // prevents that damage until the last monster leaves.
+                Battle = BattleDamageAvailable(menu)
+                    && (Enemy.GetMonsterCount() == 0 || !Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true)),
                 Life = Bot.LifePoints, EnemyLife = Enemy.LifePoints,
                 EnemyCount = Enemy.GetMonsterCount(),
                 EnemyPower = enemies.Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)),
@@ -1886,9 +1890,11 @@ namespace WindBot.Game.AI.Decks
                 // Stealth destroys the lone blocker before damage calculation.
                 // The opening attacker spends its attack even against a weaker monster.
                 var lead = StealthAttacker(attackers.Where(c => !c.CanDirectAttack));
+                if (lead == null && barrier)
+                    lead = SpiritBarrierLead(attackers, defenders);
                 if (lead == null && (barrier || (locked && oneAttack)))
                 {
-                    // Without Stealth, GameAI leads with the strongest attacker.
+                    // Otherwise GameAI leads with the strongest attacker.
                     // Spirit Barrier stops its damage until the monster is gone.
                     lead = attackers.OrderByDescending(c => c.Attack).FirstOrDefault();
                     if (lead == null || lead.Attack <= defenders[0].GetDefensePower())
@@ -2864,7 +2870,20 @@ namespace WindBot.Game.AI.Decks
                 return null;
             var direct = attackers.Where(c => c.CanDirectAttack && c.HasAttribute(CardAttribute.Water))
                 .OrderByDescending(c => c.Attack).FirstOrDefault();
-            return direct ?? StealthAttacker(attackers);
+            return direct ?? StealthAttacker(attackers) ?? SpiritBarrierLead(attackers, defenders);
+        }
+
+        private ClientCard SpiritBarrierLead(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            // Spend Dragon's attack to clear the last blocker and keep Giga's
+            // higher ATK for the direct hit after Spirit Barrier stops applying.
+            if (defenders.Count != 1 || !defenders[0].IsFaceup() || !defenders[0].HasType(CardType.Normal)
+                || !HasUmi() || !Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true)
+                || Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true) || Enemy.LifePoints <= 0
+                || !attackers.Any(c => c.IsCode(CardId.Gagagigo) && c.Attack >= Enemy.LifePoints))
+                return null;
+            return attackers.FirstOrDefault(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled()
+                && c.Attack > defenders[0].GetDefensePower());
         }
 
         private ClientCard StealthAttacker(IEnumerable<ClientCard> attackers)

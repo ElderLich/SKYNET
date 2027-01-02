@@ -450,11 +450,11 @@ internal sealed class KairyuShinChecks
         if (main2) _duel.Phase = DuelPhase.Main2;
         _ai.OnNewPhase();
         Opponent(69247929, 0);
-        if (effect == 72302403)
+        if (effect == 72302403 || effect == 53239672)
         {
-            var swords = Card(effect, CardLocation.SpellZone, 1);
-            if (negated) typeof(ClientCard).GetProperty("Disabled").SetValue(swords, 1);
-            enemy.SpellZone[0] = swords;
+            var restriction = Card(effect, CardLocation.SpellZone, 1);
+            if (negated) typeof(ClientCard).GetProperty("Disabled").SetValue(restriction, 1);
+            enemy.SpellZone[0] = restriction;
         }
         var ocean = Place(Ocean, CardLocation.Hand);
         var sonar = Place(Sonar, CardLocation.Hand, 1);
@@ -470,7 +470,7 @@ internal sealed class KairyuShinChecks
         Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3, "activate Ocean before Sonar" + label);
         Move(ocean, CardLocation.SpellZone, 5);
         Chain(ocean);
-        if (effect != 0 && effect != 72302403)
+        if (effect != 0 && effect != 72302403 && effect != 53239672)
         {
             // Re-evaluate the finish when the opponent stops attacks in response to Ocean.
             Chain(Card(effect, CardLocation.SpellZone, 1));
@@ -1956,6 +1956,32 @@ internal sealed class KairyuShinChecks
         RankFourOffer(trade ? Kragen : 0, interrupted,
             (trade ? "take Kragen when normal combat falls short" : "preserve Dragon and Giga") + label,
             dragon, giga, battle: true);
+        if (restriction != 53239672 || trade || stealth || life > giga.Attack) return;
+        var wolf = enemy.MonsterZone[0];
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        foreach (var attacker in life == 2201 ? new[] { dragon, giga } : new[] { giga, dragon })
+        {
+            attacker.ActionIndex[1] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(attacker);
+        }
+        var attack = _ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == dragon
+            && Pick(HintMsg.AttackTarget, wolf) == wolf, "lead with Dragon through Spirit Barrier" + label);
+        Bot.BattlingMonster = dragon;
+        enemy.BattlingMonster = wolf;
+        _ai.OnAttack();
+        // Warwolf was still on the field during damage calculation, so Spirit Barrier prevented the first hit.
+        SendOpponentToGrave(wolf);
+        Bot.BattlingMonster = enemy.BattlingMonster = null;
+        dragon.Attacked = true;
+        battle.AttackableCards.Remove(dragon);
+        _duel.Phase = DuelPhase.BattleStep;
+        giga.ActionIndex[1] = 0;
+        giga.CanDirectAttack = true;
+        Check(enemy.LifePoints <= giga.Attack && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
+            "attack directly with Giga after clearing the last monster" + label);
     }
 
     private void KragenStealth(int life, bool trade, StealthState state = StealthState.Active, bool reverse = false)
@@ -4382,6 +4408,11 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().SonarBattle(1100, 0, Dragon, main2: true);
         new KairyuShinChecks().SonarBattle(2750, 0, Whale, reverse: true);
         new KairyuShinChecks().SonarBattle(2751, 0, Dragon);
+        new KairyuShinChecks().SonarBattle(2200, 53239672, Dragon);
+        new KairyuShinChecks().SonarBattle(2201, 53239672, Dragon, reverse: true);
+        new KairyuShinChecks().SonarBattle(2650, 53239672, Dragon);
+        new KairyuShinChecks().SonarBattle(2651, 53239672, Dragon);
+        new KairyuShinChecks().SonarBattle(2650, 53239672, Whale, negated: true);
         new KairyuShinChecks().PenguinSynchro(false);
         new KairyuShinChecks().PenguinSynchro(true);
         new KairyuShinChecks().PenguinSynchro(false, destroyed: true);
@@ -4562,11 +4593,13 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().KragenRestricted(restriction, 3200, true);
             new KairyuShinChecks().KragenRestricted(restriction, 3201, false);
         }
-        // The Dark Door permits only Giga's 650. Spirit Barrier leaves only Dragon's 2200 direct hit.
+        // The Dark Door permits only Giga's 650. Against Spirit Barrier, save Giga for 2650 direct.
         new KairyuShinChecks().KragenRestricted(30606547, 650, false);
         new KairyuShinChecks().KragenRestricted(30606547, 651, true);
         new KairyuShinChecks().KragenRestricted(53239672, 2200, false);
-        new KairyuShinChecks().KragenRestricted(53239672, 2201, true);
+        new KairyuShinChecks().KragenRestricted(53239672, 2201, false);
+        new KairyuShinChecks().KragenRestricted(53239672, 2650, false);
+        new KairyuShinChecks().KragenRestricted(53239672, 2651, true);
         new KairyuShinChecks().KragenRestricted(53239672, 2650, false, stealth: true);
         new KairyuShinChecks().KragenRestricted(53239672, 2651, true, stealth: true);
         // A 1500 ATK Blue-Eyes reduced by Shrink supplies only 750 burn.
