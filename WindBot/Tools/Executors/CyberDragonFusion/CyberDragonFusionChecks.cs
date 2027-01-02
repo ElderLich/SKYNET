@@ -1759,6 +1759,10 @@ internal static class CyberDragonFusionChecks
         MoveFusionCard(rampage, CardLocation.MonsterZone, 1);
         ai.OnChainSolved(1);
         FinishChain();
+        BeginLink(LeaveHand(Id.Night, CardLocation.SpellZone, 2));
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
         menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
         menu.ActivableCards.Add(rampage);
         menu.ActivableDescs.Add(0);
@@ -1827,6 +1831,97 @@ internal static class CyberDragonFusionChecks
         OfferExtra(menu, Id.Nova);
         Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && !ai.HaveSelectedCards(),
             "Keep Rampage and the revived Luminous for combat before Nova");
+        BreakColossus(luminous, rampage, nachster, reverse);
+    }
+
+    private static void AttackOffer(ClientCard[] attackers, ClientCard[] targets, ClientCard expected, string message)
+    {
+        var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+        foreach (ClientCard card in attackers)
+        {
+            card.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(card);
+        }
+        foreach (ClientCard card in bot.GetMonsters()) card.Attacked = !battle.AttackableCards.Contains(card);
+        BattlePhaseAction move = ai.OnSelectBattleCmd(battle);
+        Check(move.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[move.Index] == attackers.First(c => c.Attack == attackers.Max(a => a.Attack))
+            && ai.OnSelectCard(targets, 1, 1, HintMsg.AttackTarget, true).Single() == expected
+            && !ai.HaveSelectedCards(), message);
+    }
+
+    private static void BreakColossus(ClientCard luminous, ClientCard rampage, ClientCard nachster, bool controls)
+    {
+        // Night puts both Level 5 attackers over Dragonlord and Colossus. Each Thunder in the
+        // opponent's GY can replace one destruction. Defeating Dragonlord first adds another.
+        ClientField enemy = duel.Fields[1];
+        ClientCard lord = enemy.MonsterZone[1];
+        ClientCard colossus = enemy.MonsterZone[2];
+        ClientCard carrier = enemy.MonsterZone[6];
+        foreach (ClientCard card in bot.GetMonsters()) UpdateStats(card, card.Data.Attack + 500);
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card, card.Data.Attack - 500);
+        foreach (int id in new[] { 31786629, 31786629, 44586426, 95238394 })
+        {
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.Graveyard.Last());
+        }
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        // Match the native menu's Luminous-first attack at the 2600 ATK tie.
+        var opening = new[] { nachster, luminous, rampage };
+        var follow = new[] { nachster, rampage };
+        var targets = new[] { lord, colossus, carrier };
+        if (controls)
+        {
+            // Independent alternatives to the same declaration, before any attack is confirmed.
+            enemy.LifePoints = 2100;
+            AttackOffer(opening, targets, carrier, "Take lethal through Carrier before trying to exhaust Colossus");
+            enemy.LifePoints = 8000;
+            AttackOffer(opening, new[] { carrier, lord }, lord, "Respect a target offer without Colossus");
+            ClientCard infinity = bot.ExtraDeck.Single(c => c.Id == Id.Infinity);
+            bot.ExtraDeck.Remove(infinity);
+            AttackOffer(opening, targets, lord, "Remove Dragonlord in battle when Infinity is unavailable");
+            bot.ExtraDeck.Add(infinity);
+            Array.Reverse(targets);
+        }
+        AttackOffer(opening, targets, colossus, "Attack Colossus before Dragonlord with four attacks against three replacements");
+        ai.OnAttack();
+        for (int i = 0; i < 3; ++i)
+        {
+            enemy.LifePoints -= 500;
+            ClientCard paid = enemy.Graveyard.Last(c => c.HasRace(CardRace.Thunder));
+            duel.RemoveCard(CardLocation.Grave, paid, 1, paid.Sequence);
+            duel.AddCard(CardLocation.Removed, paid, 1, -1, paid.Position, paid.RawId);
+            ai.OnMove(paid, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+            if (controls)
+            {
+                // A fresh Thunder makes the remaining three attacks insufficient.
+                duel.AddCard(CardLocation.Grave, 31786629, 1, -1, (int)CardPosition.FaceUpAttack);
+                UpdateStats(enemy.Graveyard.Last());
+                AttackOffer(follow, targets, lord, "Return to Dragonlord after the opponent replenishes the graveyard");
+                duel.Turn += 2;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                AttackOffer(opening, targets, lord, "Do not reuse Rampage's extra attacks next turn");
+                return;
+            }
+            Array.Reverse(targets);
+            AttackOffer(follow, targets, colossus, "Keep attacking Colossus after replacement " + (i + 1));
+            ai.OnAttack();
+        }
+        enemy.LifePoints -= 500;
+        duel.RemoveCard(CardLocation.MonsterZone, colossus, 1, colossus.Sequence);
+        duel.AddCard(CardLocation.Grave, colossus, 1, -1, colossus.Position, colossus.RawId);
+        ai.OnMove(colossus, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        AttackOffer(new[] { nachster }, new[] { lord, carrier }, carrier, "Use Nachster against Carrier after Colossus falls");
+        ai.OnAttack();
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        OfferExtra(menu, Id.Nova);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon
+            && ai.OnSelectCard(new[] { luminous, rampage }, 2, 2, HintMsg.XyzMaterial, true).Count == 2,
+            "Preserve the two Level 5 Machines for Nova after breaking Colossus");
+        ai.CleanSelectMaterials();
     }
 
     private static void BondRampageMaterials(bool attacker, int sets)

@@ -66,6 +66,7 @@ namespace WindBot.Game.AI.Decks
             public const int Linkuriboh = 41999284; // Linkuriboh
             public const int PotOfAvarice = 67169062; // Pot of Avarice
             public const int TheBystialLubellion = 32731036; // The Bystial Lubellion
+            public const int ThunderDragonlord = 5206415; // Thunder Dragonlord
         }
 
         // Only identity counts and observed values cross the planning boundary.
@@ -97,6 +98,8 @@ namespace WindBot.Game.AI.Decks
         private bool usedWurm, usedTraveler, usedChimera, chimeraGraveFusion, normalSpent;
         private int summonCount;
         private ClientCard kaijuTarget;
+        private ClientCard rampageAttacker;
+        private int rampageAttacks;
         private ChainInfo dawnCostLink, fusionLink;
         private ChainInfo calledOffer, pendingCalled;
         private int fusionTarget, fusionMaterialCount;
@@ -1010,6 +1013,8 @@ namespace WindBot.Game.AI.Decks
             machineOnly = extraMachineOnly = noDamage = futureLock = false;
             usedCore = usedHerz = usedChimera = chimeraGraveFusion = normalSpent = false;
             bondDamagePending = false;
+            rampageAttacker = null;
+            rampageAttacks = 0;
             summonCount = 0;
             if (Duel.Turn == 1)
             {
@@ -1253,13 +1258,48 @@ namespace WindBot.Game.AI.Decks
             ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
         {
             if (attacker == null) return null;
+            // A replay still belongs to the attack already declared.
+            if (attacker == rampageAttacker && Bot.BattlingMonster != attacker && rampageAttacks > 0)
+                rampageAttacks--;
             foreach (var target in legalTargets.Where(c => c.Controller == 1 && c.IsFaceup() && c.IsAttack())
                 .OrderBy(c => c.GetDefensePower()))
             {
                 if (CanDealBattleDamage(attacker, target, Enemy.LifePoints))
                     return new List<ClientCard> { target };
             }
+            ClientCard colossus = ColossusBeforeDragonlord(attacker, preferred, legalTargets);
+            if (colossus != null) return new List<ClientCard> { colossus };
             return base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable);
+        }
+
+        private ClientCard ColossusBeforeDragonlord(ClientCard attacker, ClientCard preferred, IList<ClientCard> legalTargets)
+        {
+            // Destroying Dragonlord first supplies another Thunder for Colossus.
+            // Leave it for Infinity only when the current attackers can clear Colossus.
+            var battle = Duel.BattlePhase;
+            if (Duel.Player != 0 || noDamage || !usedLuminousFusion || !usedNachsterRevival
+                || rampageAttacker == null || !Monster(CardId.Nachster) || !Bot.HasInSpellZone(CardId.Night, true, true)
+                || battle == null || !battle.CanMainPhaseTwo || !battle.AttackableCards.Contains(attacker)
+                || !Bot.HasInExtra(CardId.Nova) || !Bot.HasInExtra(CardId.Infinity)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Infinity)
+                || Enemy.MonsterZone.Any(BlocksNovaRevival) || Enemy.SpellZone.Any(BlocksNovaRevival)
+                || preferred == null || preferred.Controller != 1 || !preferred.IsFaceup() || !preferred.IsAttack()
+                || !preferred.IsCode(CardId.ThunderDragonlord) || !legalTargets.Contains(preferred)) return null;
+
+            var luminous = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Luminous && IsLevelFive(c));
+            if (luminous == null || !luminous.IsAttack() || attacker != luminous && attacker != rampageAttacker
+                || !rampageAttacker.IsFaceup() || !rampageAttacker.IsAttack() || !IsLevelFive(rampageAttacker)) return null;
+            var colossus = legalTargets.FirstOrDefault(c => c.Controller == 1 && c.IsFaceup() && c.IsAttack()
+                && c.IsCode(_CardId.ThunderDragonColossus) && !DefaultCheckWhetherCardIsNegated(c)
+                && c.Attack < preferred.Attack);
+            if (colossus == null || !CanDealBattleDamage(attacker, colossus, 1)) return null;
+
+            int attacks = 1;
+            if (attacker != luminous && battle.AttackableCards.Contains(luminous)
+                && CanDealBattleDamage(luminous, colossus, 1)) attacks++;
+            if (battle.AttackableCards.Contains(rampageAttacker) && CanDealBattleDamage(rampageAttacker, colossus, 1))
+                attacks += rampageAttacks;
+            return attacks > Enemy.Graveyard.Count(c => c.HasRace(CardRace.Thunder)) ? colossus : null;
         }
 
         private bool EmergencyEffect()
@@ -1371,18 +1411,36 @@ namespace WindBot.Game.AI.Decks
             return Enemy.GetFaceupMonsters().Any(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget());
         }
 
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            base.OnPosChange(card, previousPosition, currentPosition);
+            if (card == rampageAttacker && (currentPosition & (int)CardPosition.FaceDown) != 0)
+                rampageAttacker = null;
+        }
+
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
             int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
-            if (previousControler != 0 || currentControler != 0 || previousLocation != (int)CardLocation.Extra
-                || currentLocation != (int)CardLocation.MonsterZone || card == null || card.Data == null || card.Data.Attack <= 0)
-                return;
+            if (card == rampageAttacker) rampageAttacker = null;
+            if (previousControler != 0 || currentControler != 0 || card == null) return;
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            // Count only cards actually sent by this Rampage, never its initial selection.
+            if (rampageAttacker != null && previousLocation == (int)CardLocation.Deck
+                && currentLocation == (int)CardLocation.Grave && link != null && link.ActivatePlayer == 0
+                && link.RelatedCard == rampageAttacker && link.IsActivateCode(CardId.Rampage)
+                && !Duel.IsCurrentSolvingChainNegated())
+                rampageAttacks++;
+            if (previousLocation != (int)CardLocation.Extra || currentLocation != (int)CardLocation.MonsterZone
+                || card.Data == null || card.Data.Attack <= 0) return;
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Luminous, CardId.Bond)
                 && card.Id == CardId.Rampage && !normalSpent && !usedCore
                 && !Monster(CardId.Little) && !Monster(CardId.Genius) && !Monster(CardId.Knuckle) && !Monster(CardId.Knight))
+            {
                 earlyRampage = true;
+                rampageAttacker = card;
+                rampageAttacks = 1;
+            }
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Bond)
                 && !Duel.IsCurrentSolvingChainNegated())
                 bondDamagePending = true;
