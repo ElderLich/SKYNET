@@ -3033,7 +3033,7 @@ internal class OgdoadicChecks
     private void DragonLink(int id, ClientCard target, L source = L.Hand)
     {
         // The announced activation supplies the ID and location, with no description.
-        Chain(Card(id, source, 1), -id * 16);
+        Chain(Add(id, source, 1), -id * 16);
         duel.CurrentChainInfo.Last().Targets.Add(target);
         duel.ChainTargets.Add(target);
         duel.LastChainTargets.Clear();
@@ -3191,6 +3191,73 @@ internal class OgdoadicChecks
         Assert(f.DeckPick(HintMsg.AddToHand, Ritual, Prayers, Saji) == Prayers && !f.ai.HaveSelectedCards(),
             "the original Murakumo still searches Prayers, " + branch);
         f.Add(Prayers, L.Hand);
+        f.Solve(1);
+    }
+
+    private static void KusanagiAgainstBaldrake(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var kusa = f.Add(Kusanagi, L.MonsterZone);
+        var trap = f.Add(Purification, L.Grave);
+        var ritual = branch == "missing" ? null : f.Add(Ritual, branch == "spent" ? L.Grave : L.Hand);
+        var aron = f.Add(Aron, ritual == null ? L.Grave : L.Hand);
+        f.Add(Zohah, L.Hand);
+        if (branch == "spent")
+        {
+            f.Chain(kusa);
+            f.duel.CurrentChainInfo.Last().Targets.Add(ritual);
+            f.duel.SolvingChainIndex = 1;
+            f.Move(ritual, L.Hand);
+            f.Solve(1);
+        }
+        if (ritual != null)
+        {
+            f.Move(ritual, L.SpellZone);
+            f.Chain(ritual);
+            f.duel.SolvingChainIndex = 1;
+            f.Move(aron, L.Grave);
+        }
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        if (ritual != null)
+        {
+            f.Solve(1);
+            f.Move(ritual, L.Grave);
+        }
+        // Baldrake is still in hand. A last-card Crow leaves none to discard.
+        if (branch == "Crow") f.BanishThreat(aron, true);
+        else f.DragonLink(72656408, aron);
+        var offers = reverse ? new[] { trap, boss } : new[] { boss, trap };
+        int reply = f.ai.OnSelectChain(offers, offers.Select(c => c.Id * 16 + 1).ToArray(), new[] { false, false });
+        if (branch != "live")
+        {
+            Assert(reply >= 0 && offers[reply] == boss, "keep Murakumo's response with " + branch + " Kusanagi line");
+            return;
+        }
+        Assert(reply >= 0 && offers[reply] == trap, "save Aron from Baldrake using a live Kusanagi");
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        Assert(f.Pick(HintMsg.SpSummon, aron) == Aron, "revive Baldrake's target before paying Kusanagi");
+        f.duel.CurrentChainInfo.Last().Targets.Add(aron);
+        f.duel.SolvingChainIndex = 2;
+        f.Move(aron, L.MonsterZone, 2);
+        var costs = reverse ? new[] { boss, kusa } : new[] { kusa, boss };
+        Assert(f.ai.Executor.OnSelectCard(costs, 1, 1, HintMsg.ToGrave, false) == null
+            && f.Pick(HintMsg.Release, costs) == Kusanagi, "release Kusanagi and keep Murakumo, reversed " + reverse);
+        f.Move(kusa, L.Grave);
+        f.Solve(2);
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        Assert(f.Accept(kusa), "use Kusanagi after the rescue chain ends");
+        f.Chain(kusa);
+        Assert(f.Pick(HintMsg.AddToHand, trap, ritual) == Ritual, "recover Ritual ahead of banished Purification");
+        f.duel.CurrentChainInfo.Last().Targets.Add(ritual);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(ritual, L.Hand);
         f.Solve(1);
     }
 
@@ -3684,6 +3751,11 @@ internal class OgdoadicChecks
             MagnamhutAfterDaybreak("Crow", true);
             MagnamhutAfterDaybreak("unrelated", false);
             MagnamhutAfterDaybreak("negated", true);
+            KusanagiAgainstBaldrake("live", false);
+            KusanagiAgainstBaldrake("live", true);
+            KusanagiAgainstBaldrake("missing", true);
+            KusanagiAgainstBaldrake("spent", false);
+            KusanagiAgainstBaldrake("Crow", true);
             BaoOrder(new[] { Aramasa, Nauya, Lily }, true);
             BaoOrder(new[] { Lily, Nauya, Aramasa }, false);
             BaoOrder(new[] { Nauya, Lily, Aramasa }, true);

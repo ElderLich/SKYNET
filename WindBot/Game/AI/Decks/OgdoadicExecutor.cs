@@ -2618,6 +2618,13 @@ namespace WindBot.Game.AI.Decks
                 && Bot.HasInDeck(Ritual, Prayers, Purification, Futsu, Murakumo, Saji, Aramasa, Kusanagi);
         }
 
+        private bool CanReleaseKusanagi(ClientCard card)
+        {
+            return card.Controller == 0 && card.Location == CardLocation.MonsterZone && card.IsFaceup()
+                && card.IsCode(Kusanagi) && (_used & Use.Retrieve) == 0
+                && !DefaultCheckWhetherCardIdIsNegated(Kusanagi) && Grave(Ritual) && !GraveLocked();
+        }
+
         private bool UsePurification()
         {
             if (Card.Location != CardLocation.Grave) return Respond();
@@ -2639,6 +2646,9 @@ namespace WindBot.Game.AI.Decks
                 if ((_used & Use.Trap) != 0 || !p.CanSpecial(rescue.Id, CardLocation.Grave))
                     return false;
                 if (spare || rescue.IsCode(Aron) && Field(Nauya) && Used(Nauya, CardLocation.MonsterZone))
+                    return true;
+                // With no opposing discard, leave the certain negate to Murakumo.
+                if (rescue.IsCode(Aron) && Enemy.Hand.Count > 0 && Bot.GetFaceupMonsters().Any(CanReleaseKusanagi))
                     return true;
                 // Reviving LIGHT Aron must leave the DARK Ritual free to return after its search.
                 if (rescue.IsCode(Aron) && (p.Rules.Winda || p.Rules.LightOnly || LimitSummons()))
@@ -3167,6 +3177,8 @@ namespace WindBot.Game.AI.Decks
                                 // Zohah stays expendable even after its hand exchange was used.
                                 var spare = Prefer(cards, min, max, Token, King, Saji, Aramasa, NightSword, Zohah);
                                 if (spare != null) return spare;
+                                ClientCard kusanagi = cards.FirstOrDefault(CanReleaseKusanagi);
+                                if (kusanagi != null) return new[] { kusanagi };
                             }
                             ClientCard partner = cards.FirstOrDefault(CanReleaseHabakiri);
                             if (partner != null) return new[] { partner };
