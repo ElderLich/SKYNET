@@ -2026,14 +2026,15 @@ namespace WindBot.Game.AI.Decks
                 && c.HasType(CardType.Spell | CardType.Trap));
         }
 
-        private bool LancerAfterGrampulse()
+        private bool LancerAfterRemoval(int burn = 0)
         {
-            // Both summons are WATER Xyz. Require the whole second step before
-            // spending the only pair, then check its actual offer before detaching.
+            // Grampulse and Kragen can both transfer into Lancer after clearing
+            // the field. Check the actual Lancer offer again after resolution.
             var lancer = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.Lancer));
             if (lancer == null || lancer.Data == null || !ExtraAllowed() || LancerDiscard() == null
-                || lancer.Data.Attack + FieldAttackBonus(CardAttribute.Water) < Enemy.LifePoints
-                || Enemy.HasInSpellZone(new[] { (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords }, true, true))
+                || lancer.Data.Attack + FieldAttackBonus(CardAttribute.Water) + burn < Enemy.LifePoints
+                || Enemy.HasInSpellZone(new[] { (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords,
+                    CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
                 return false;
             if (Card.Location == CardLocation.Extra)
                 return Bot.GetMonsterCount() == 2;
@@ -2056,7 +2057,7 @@ namespace WindBot.Game.AI.Decks
                 && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0
                 && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true) && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
                 && !Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true)
-                && GrampulseTarget() != null && (power >= Enemy.LifePoints || (considerLancer && LancerAfterGrampulse()));
+                && GrampulseTarget() != null && (power >= Enemy.LifePoints || (considerLancer && LancerAfterRemoval()));
         }
 
         private bool SummonGrampulse()
@@ -2193,7 +2194,7 @@ namespace WindBot.Game.AI.Decks
             // Kragen destroys just one monster. Its effect damage can finish
             // through an attack lock or after the Battle Phase has ended.
             return burn >= Enemy.LifePoints || (victims.Count == 1 && NeedDirectAttack()
-                && Card.Data.Attack + bonus + burn >= Enemy.LifePoints);
+                && (Card.Data.Attack + bonus + burn >= Enemy.LifePoints || LancerAfterRemoval(burn)));
         }
 
         private bool SummonKragen()

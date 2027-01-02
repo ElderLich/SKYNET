@@ -2623,7 +2623,46 @@ internal sealed class KairyuShinChecks
         }
     }
 
-    private enum LancerBoard { Clear, Kraken, Imperm, Swords, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost }
+    private enum LancerBoard
+    {
+        Clear, Kraken, Imperm, Swords, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost, NoLancer, Typhoon, TrapOnly
+    }
+
+    private void KragenLockTransfer(int life, bool trade, bool summon, LancerBoard board = LancerBoard.Clear, bool reverse = false)
+    {
+        KragenLockBoard(life, 69247929, 0);
+        var enemy = _duel.Fields[1];
+        enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+        ClientCard payment = null;
+        if (board != LancerBoard.NoCost)
+        {
+            if (board != LancerBoard.TrapOnly) payment = Place(24224830, CardLocation.Hand, 3);
+            var trap = Place(Stealth, CardLocation.Hand, Bot.Hand.Count);
+            if (payment == null) payment = trap;
+        }
+        if (board == LancerBoard.NoLancer) Bot.ExtraDeck.Remove(Bot.ExtraDeck.Single(c => c.Id == Lancer));
+        string label = " through Spirit Barrier at " + life + " LP, " + board + ", reversed " + reverse;
+        if (board == LancerBoard.Roar)
+        {
+            Chain(Card(36361633, CardLocation.SpellZone, 1));
+            End();
+            RankFourOffer(0, reverse, "keep the lock while Roar prevents Lancer's attack" + label, battle: true);
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            label += " after Roar expires";
+        }
+        if (board == LancerBoard.Swords || board == LancerBoard.BogSpirit)
+            enemy.SpellZone[1] = Card(board == LancerBoard.Swords ? 72302403 : 95220856, CardLocation.SpellZone, 1);
+        RankFourOffer(trade ? Kragen : 0, reverse, (trade ? "take Kragen" : "keep the active lock") + label,
+            dragon, giga, battle: true);
+        if (!trade) return;
+        var source = KragenAgainstWarwolf(dragon, giga, enemy.MonsterZone[0], board, label);
+        LancerChoice(source, payment, summon, label);
+    }
 
     private void LancerFinish(int life, bool summon, LancerBoard board = LancerBoard.Clear)
     {
@@ -2643,34 +2682,7 @@ internal sealed class KairyuShinChecks
         var payment = board == LancerBoard.NoCost ? null : Place(24224830, CardLocation.Hand, 3);
         string label = " at " + life + " starting LP, " + board;
         RankFourOffer(Kragen, false, "start with Kragen against Warwolf" + label, first, second, battle: true);
-        Move(first, CardLocation.Overlay);
-        Move(second, CardLocation.Overlay);
-        var source = FieldExtra(Kragen);
-        source.RawOverlays.Add(first.RawId);
-        source.RawOverlays.Add(second.RawId);
-        typeof(ClientCard).GetProperty("Level").SetValue(source, 0);
-        if (board != LancerBoard.UnknownRank) typeof(ClientCard).GetProperty("Rank").SetValue(source, 4);
-        typeof(ClientCard).GetProperty("Attribute").SetValue(warwolf, (int)CardAttribute.Water);
-        Check(_ai.OnSelectChain(new[] { source }, new[] { Kragen * 16 }, new[] { false }) == 0,
-            "accept Kragen's destruction before considering Lancer" + label);
-        Chain(source, Kragen * 16);
-        if (board == LancerBoard.Imperm)
-        {
-            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
-            typeof(ClientCard).GetProperty("Disabled").SetValue(source, 1);
-            typeof(ClientCard).GetProperty("Attribute").SetValue(warwolf, warwolf.Data.Attribute);
-        }
-        else
-        {
-            _duel.SolvingChainIndex = 1;
-            Check(Pick(HintMsg.Destroy, warwolf) == warwolf, "destroy Warwolf on resolution" + label);
-            enemy.MonsterZone[warwolf.Sequence] = null;
-            warwolf.Location = CardLocation.Grave;
-            enemy.Graveyard.Add(warwolf);
-            _ai.OnMove(warwolf, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
-            enemy.LifePoints -= warwolf.Attack / 2;
-            End();
-        }
+        var source = KragenAgainstWarwolf(first, second, warwolf, board, label);
         if (board == LancerBoard.Ally) Move(Bot.Hand[0], CardLocation.MonsterZone, 1);
         if (board == LancerBoard.Swords || board == LancerBoard.BogSpirit)
             enemy.SpellZone[0] = Card(board == LancerBoard.Swords ? 72302403 : 95220856, CardLocation.SpellZone, 1);
@@ -2690,6 +2702,55 @@ internal sealed class KairyuShinChecks
             Move(shark, CardLocation.Grave);
         }
         LancerChoice(source, payment, summon, label);
+    }
+
+    private ClientCard KragenAgainstWarwolf(ClientCard first, ClientCard second, ClientCard warwolf, LancerBoard board,
+        string label)
+    {
+        var enemy = _duel.Fields[1];
+        var ocean = Bot.SpellZone[5];
+        Move(first, CardLocation.Overlay);
+        Move(second, CardLocation.Overlay);
+        var source = FieldExtra(Kragen);
+        source.RawOverlays.Add(first.RawId);
+        source.RawOverlays.Add(second.RawId);
+        typeof(ClientCard).GetProperty("Level").SetValue(source, 0);
+        if (board != LancerBoard.UnknownRank) typeof(ClientCard).GetProperty("Rank").SetValue(source, 4);
+        typeof(ClientCard).GetProperty("Attribute").SetValue(warwolf, (int)CardAttribute.Water);
+        if (ocean != null)
+        {
+            typeof(ClientCard).GetProperty("Attack").SetValue(source, 2100);
+            typeof(ClientCard).GetProperty("Attack").SetValue(warwolf, 2200);
+        }
+        Check(_ai.OnSelectChain(new[] { source }, new[] { Kragen * 16 }, new[] { false }) == 0,
+            "accept Kragen's destruction before considering Lancer" + label);
+        Chain(source, Kragen * 16);
+        if (board == LancerBoard.Imperm)
+        {
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+            typeof(ClientCard).GetProperty("Disabled").SetValue(source, 1);
+            typeof(ClientCard).GetProperty("Attribute").SetValue(warwolf, warwolf.Data.Attribute);
+            typeof(ClientCard).GetProperty("Attack").SetValue(warwolf, warwolf.Data.Attack);
+        }
+        else
+        {
+            if (board == LancerBoard.Typhoon)
+            {
+                Chain(Card(5318639, CardLocation.SpellZone, 1));
+                _duel.CurrentChainInfo[1].Targets.Add(ocean);
+                _duel.SolvingChainIndex = 2;
+                Move(ocean, CardLocation.Grave);
+                typeof(ClientCard).GetProperty("Attack").SetValue(source, source.Data.Attack);
+                typeof(ClientCard).GetProperty("Attack").SetValue(warwolf, warwolf.Data.Attack);
+                _ai.OnChainSolved(2);
+            }
+            _duel.SolvingChainIndex = 1;
+            Check(Pick(HintMsg.Destroy, warwolf) == warwolf, "destroy Warwolf on resolution" + label);
+            enemy.LifePoints -= warwolf.Attack / 2;
+            SendOpponentToGrave(warwolf);
+            End();
+        }
+        return source;
     }
 
     private void GrampulseUpgrade(int life, bool summon, int stop = 0)
@@ -2730,8 +2791,9 @@ internal sealed class KairyuShinChecks
         if (payment != null)
         {
             menu.SpecialSummonableCards.Add(lancer);
-            menu.SpellSetableCards.Add(payment);
-            if (enemy.Graveyard.Any(c => c.IsMonster())) Offer(menu, payment, 0);
+            foreach (var card in Bot.Hand.Where(c => c.HasType(CardType.Spell | CardType.Trap)))
+                menu.SpellSetableCards.Add(card);
+            if (payment.IsCode(24224830) && enemy.Graveyard.Any(c => c.IsMonster())) Offer(menu, payment, 0);
         }
         var action = _ai.OnSelectIdleCmd(menu);
         if (!summon)
@@ -2743,7 +2805,8 @@ internal sealed class KairyuShinChecks
         Check(action.Action == MainPhaseAction.MainAction.SpSummon && menu.SpecialSummonableCards[action.Index] == lancer,
             "select Lancer before setting " + payment.Name + label);
         // GameBehavior suppresses cancellation on the first select_unselect pick.
-        Check(Pick(HintMsg.XyzMaterial, source) == source && Pick(HintMsg.Discard, payment) == payment,
+        var costs = menu.SpellSetableCards.AsEnumerable().Reverse().ToArray();
+        Check(Pick(HintMsg.XyzMaterial, source) == source && Pick(HintMsg.Discard, costs) == payment,
             "overlay " + source.Name + " and discard " + payment.Name + label);
         _ai.CleanSelectMaterials();
         Check(!_ai.HaveSelectedCards(), "no extra choice queued at Lancer's summon" + label);
@@ -4509,6 +4572,19 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().GrampulseUpgrade(2501, false);
         foreach (int stop in new[] { 72302403, 36361633, 69247929 })
             new KairyuShinChecks().GrampulseUpgrade(2000, false, stop);
+        // Kragen destroys Warwolf for 1100. With Ocean, Kragen hits for 2100 or Lancer for 2700.
+        new KairyuShinChecks().KragenLockTransfer(3201, true, true);
+        new KairyuShinChecks().KragenLockTransfer(3800, true, true, reverse: true);
+        new KairyuShinChecks().KragenLockTransfer(3200, true, false);
+        new KairyuShinChecks().KragenLockTransfer(3801, false, false);
+        new KairyuShinChecks().KragenLockTransfer(4000, false, false, reverse: true);
+        new KairyuShinChecks().KragenLockTransfer(3800, true, true, LancerBoard.TrapOnly);
+        new KairyuShinChecks().KragenLockTransfer(3500, true, true, LancerBoard.Typhoon);
+        new KairyuShinChecks().KragenLockTransfer(3501, true, false, LancerBoard.Typhoon);
+        new KairyuShinChecks().KragenLockTransfer(3800, true, false, LancerBoard.Imperm);
+        new KairyuShinChecks().KragenLockTransfer(3800, true, true, LancerBoard.Roar);
+        foreach (var board in new[] { LancerBoard.NoCost, LancerBoard.NoLancer, LancerBoard.Swords, LancerBoard.BogSpirit })
+            new KairyuShinChecks().KragenLockTransfer(3201, false, false, board);
         new KairyuShinChecks().LancerFinish(2900, false);
         new KairyuShinChecks().LancerFinish(2901, true);
         new KairyuShinChecks().LancerFinish(3500, true);
