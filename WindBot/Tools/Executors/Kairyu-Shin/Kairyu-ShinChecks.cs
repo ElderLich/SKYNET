@@ -2270,13 +2270,74 @@ internal sealed class KairyuShinChecks
             "attack directly with Giga after clearing the last monster" + label);
     }
 
+    private void BogTribute(int life, bool interrupted = true, bool called = false, bool main2 = false, bool stopped = false)
+    {
+        KragenLockBoard(life, 69247929, 0, turn: 4);
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        _duel.Fields[1].SpellZone[0] = Card(95220856, CardLocation.SpellZone, 1);
+        for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+        var draw = called ? Place(24224830, CardLocation.SpellZone, 1) : Place(81275309, CardLocation.Hand, 3);
+        if (called) draw.Position = (int)CardPosition.FaceDownDefence;
+        else typeof(ClientCard).GetProperty("Level").SetValue(draw, draw.Data.Level - 1);
+        Place(Penguin, CardLocation.Hand, Bot.Hand.Count);
+        string label = " under Bog Spirit at " + life + " LP with " + draw.Name
+            + (interrupted ? " after Ash" : " after finding Reef") + (main2 ? " in Main 2" : stopped ? " after Waboku" : "");
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, dragon, 1);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "use Dragon's search" + label);
+        Chain(dragon);
+        if (interrupted)
+            NegateFirstLink(Card(Ash, CardLocation.Hand, 1));
+        else
+        {
+            _duel.SolvingChainIndex = 1;
+            var found = Pick(HintMsg.AddToHand, Card(Ocean), Card(SeaII), Card(Stealth), Card(Reef));
+            Check(found.Id == Reef, "add Dark Reef while Stealth is active" + label);
+            Place(found.Id, CardLocation.Hand, Bot.Hand.Count);
+            End();
+        }
+        if (stopped)
+        {
+            Chain(Card(12607053, CardLocation.SpellZone, 1));
+            End();
+        }
+        if (main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        menu = Menu();
+        menu.CanBattlePhase = !main2;
+        if (!called) menu.SummonableCards.Add(draw);
+        foreach (var rank in Bot.ExtraDeck.Where(c => c.IsCode(Ark, Kragen, Spawn, Spider)))
+        {
+            rank.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(rank);
+        }
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (main2 || stopped || life > giga.Attack)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index] == draw,
+                "allow the nonlethal tribute for Raiho" + label);
+            dragon.OpParam1 = giga.OpParam1 = 1;
+            Check(_ai.OnSelectTribute(new[] { dragon, giga }, 1, 1, HintMsg.Release, false).Single() == giga
+                && !_ai.HaveSelectedCards(), "keep the Dragon lock when paying the tribute" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+            "keep attack-ready Giga for the winning direct attack" + label);
+        WarwolfBattle(trap, StealthState.Active, interrupted, label);
+    }
+
     private void KragenStealth(int life, bool trade, StealthState state = StealthState.Active, bool reverse = false)
     {
         KragenLockBoard(life, 69247929, 0, turn: 3);
-        var enemy = _duel.Fields[1];
         var dragon = Bot.MonsterZone[0];
         var giga = Bot.MonsterZone[1];
-        var wolf = enemy.MonsterZone[0];
         var trap = Place(Stealth, CardLocation.SpellZone);
         if (state == StealthState.Set) trap.Position = (int)CardPosition.FaceDownDefence;
         if (state == StealthState.Disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(trap, 1);
@@ -2285,6 +2346,16 @@ internal sealed class KairyuShinChecks
         RankFourOffer(trade ? Kragen : 0, reverse, (trade ? "take Kragen over mandatory destruction" : "keep the lock")
             + label, dragon, giga, battle: true);
         if (trade) return;
+        WarwolfBattle(trap, state, reverse, label);
+    }
+
+    private void WarwolfBattle(ClientCard trap, StealthState state, bool reverse, string label)
+    {
+        var enemy = _duel.Fields[1];
+        int life = enemy.LifePoints;
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        var wolf = enemy.MonsterZone[0];
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
         var battle = new BattlePhase { CanMainPhaseTwo = true };
@@ -5443,6 +5514,12 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenLockFinish(3951, false, field: Umiiruka);
         new KairyuShinChecks().KragenLockFinish(3875, true, blocker: 49003308, field: Umiiruka);
         new KairyuShinChecks().KragenLockFinish(3876, false, blocker: 49003308, field: Umiiruka);
+        new KairyuShinChecks().BogTribute(2650);
+        new KairyuShinChecks().BogTribute(2650, interrupted: false);
+        new KairyuShinChecks().BogTribute(2650, interrupted: false, called: true);
+        new KairyuShinChecks().BogTribute(2651);
+        new KairyuShinChecks().BogTribute(2650, main2: true);
+        new KairyuShinChecks().BogTribute(2650, stopped: true);
         new KairyuShinChecks().KragenStealth(2850, true);
         new KairyuShinChecks().KragenStealth(2651, true, reverse: true);
         new KairyuShinChecks().KragenStealth(2650, false);

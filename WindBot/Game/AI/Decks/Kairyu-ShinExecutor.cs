@@ -119,7 +119,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Jellyfish, () => TryPlan(() => !Active(CardId.Jellyfish) || HasUmi()));
             AddExecutor(ExecutorType.Summon, CardId.Kairyu, () => TryPlan(() => !Active(CardId.Kairyu) || TributeFree()));
             AddExecutor(ExecutorType.Summon, CardId.Whale, () => TryPlan(() => HasUmi() && SpareTributes()));
-            AddExecutor(ExecutorType.Summon, CardId.Raiho, () => TryPlan(SpareTributes));
+            // Defer Raiho to Main Phase 2 when the current attackers can finish.
+            AddExecutor(ExecutorType.Summon, CardId.Raiho, () => !KeepRankFourAttackers() && TryPlan(SpareTributes));
             AddExecutor(ExecutorType.Summon, CardId.Gagagigo, () => TryPlan(() => TributeFree() || SpareTributes()));
             AddExecutor(ExecutorType.Summon, CardId.Atlantis, () => TryPlan(() => Field(CardId.Ocean) || !Searchable(CardId.Ocean)));
             AddExecutor(ExecutorType.Summon, CardId.Kraken, () => TryPlan(() => !HasUmi() || Bot.GetMonsterCount() == 0));
