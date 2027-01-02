@@ -2170,6 +2170,103 @@ internal class OgdoadicChecks
             "add Habakiri and take Murakumo's return offer");
     }
 
+    private static void PurificationAfterPrayers(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.Chain(Card(Habakiri, L.Hand));
+        f.Solve(1);
+        f.duel.Turn = branch == "opponent" ? 7 : 6;
+        f.duel.Player = branch == "opponent" ? 1 : 0;
+        f.duel.Phase = branch == "main" ? DuelPhase.Main1 : DuelPhase.BattleStart;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7200;
+        var enemy = f.duel.Fields[1];
+        for (int i = 0; i < 4; ++i) f.Add(0, L.Hand, 1);
+        var daruma = f.Add(30748475, L.Grave, 1);
+        var rollback = f.Add(6351147, L.Grave, 1);
+        rollback.Sequence = 1;
+        enemy.Banished.Add(Card(6351147, L.Removed, 1));
+        foreach (int id in new[] { Nunu, 14558127, Habakiri, Zohah }) f.Add(id, L.Hand);
+        foreach (int id in new[] { Prayers, Saji, Kusanagi, Ritual, 14558127, King, Aramasa, Spider, Nauya,
+            Lizardose, 23434538, Ritual, Prayers, 14558127, King, Nunu, Habakiri, Keurse, Masquerena, Nunu, Nauya })
+        {
+            if (branch == "ritual" && id == Ritual && f.Bot.Graveyard.Any(c => c.Id == Ritual)) continue;
+            if (Extra.Contains(id)) f.Move(f.Bot.ExtraDeck.First(c => c.Id == id), L.Grave);
+            else f.Add(id, L.Grave);
+        }
+        for (int i = 0; i < 2; ++i) f.Move(f.Add(Daybreak, L.Hand), L.Removed);
+        // Resolving Prayers exchanged the Habakiri in hand for the last copy.
+        // Holding it leaves a search and return for the tributed Murakumo.
+        bool held = branch == "held";
+        var trap = f.Add(Purification, L.SpellZone);
+        trap.Sequence = held ? 1 : 2;
+        trap.Position = (int)CardPosition.FaceDown;
+        f.Bot.SpellZone[trap.Sequence] = trap;
+        if (!held)
+        {
+            f.Add(Habakiri, L.Grave);
+            f.Add(Prayers, L.Grave);
+        }
+        else
+        {
+            var prayers = f.Bot.SpellZone[2] = f.Add(Prayers, L.SpellZone);
+            prayers.Sequence = 2;
+            prayers.Position = (int)CardPosition.FaceDown;
+        }
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        var aron = f.Add(Aron, L.MonsterZone);
+        var futsu = f.Add(Futsu, L.MonsterZone);
+        var sword = f.Add(NightSword, L.MonsterZone);
+        f.Add(Aramasa, L.MonsterZone);
+        aron.Position = sword.Position = futsu.Position = (int)CardPosition.FaceDownDefence;
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+        if (branch == "unavailable") f.Move(futsu, L.Grave);
+        if (branch == "faceup") futsu.Position = (int)CardPosition.FaceUpDefence;
+        if (branch == "blocker") f.Add(18294799, L.MonsterZone, 1);
+        if (branch == "backrow")
+        {
+            var set = enemy.SpellZone[0] = Card(0, L.SpellZone, 1);
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        if (branch == "locked")
+        {
+            f.Chain(Card(Knight, L.MonsterZone));
+            f.Solve(1);
+        }
+        f.Chain(rollback, description: 0);
+        enemy.LifePoints = branch == "enough" ? 1200 : branch == "short" ? 3201 : branch == "exact" ? 3200 : 1400;
+        enemy.Graveyard.Remove(rollback);
+        rollback.Location = L.Removed;
+        enemy.Banished.Add(rollback);
+        f.duel.CurrentChainInfo[0].Targets.Add(daruma);
+        f.duel.ChainTargets.Add(daruma);
+        var replies = new List<ClientCard> { trap, boss };
+        if (held) replies.Add(f.Bot.SpellZone[2]);
+        if (reverse) replies.Reverse();
+        string label = ", " + branch + ", reversed " + reverse;
+        int choice = f.ai.OnSelectChain(replies, replies.Select(c => c == trap ? 0 : c.Id * 16 + (c == boss ? 1 : 0)).ToArray(),
+            new bool[replies.Count], 0);
+        Assert(choice == replies.IndexOf(trap), "answer Rollback with the set Purification" + label);
+        trap.Position = (int)CardPosition.FaceUp;
+        if (branch != "early") f.Chain(trap, description: 0);
+        var costs = new List<ClientCard> { boss, aron };
+        if (branch != "unavailable") costs.Add(futsu);
+        if (reverse) costs.Reverse();
+        var selected = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Release, false).Single();
+        bool keep = branch == "spent" || branch == "early" || branch == "exact";
+        Assert(selected == (keep ? futsu : boss), "pay with set Futsu only to retain otherwise lost lethal damage" + label);
+        if (branch == "early") f.Chain(trap, description: 0);
+        f.Move(selected, L.Grave);
+        f.Solve(2);
+        f.Solve(1, true);
+        f.Move(trap, L.Grave);
+        if (keep)
+            Assert(f.Bot.Deck.Count == 10 && boss.Location == L.MonsterZone && !f.ai.HaveSelectedCards(),
+                "keep Murakumo available after the interrupted Battle Start" + label);
+    }
+
     private static void BattleOrder()
     {
         var f = new OgdoadicChecks();
@@ -4820,6 +4917,21 @@ internal class OgdoadicChecks
             PrayersAfterFlip("unavailable");
             PrayersAfterFlip("ordinary");
             PrayersAfterFlip("response");
+            PurificationAfterPrayers("spent", false);
+            PurificationAfterPrayers("spent", true);
+            PurificationAfterPrayers("early", true);
+            PurificationAfterPrayers("held", false);
+            PurificationAfterPrayers("ritual", true);
+            PurificationAfterPrayers("exact", false);
+            PurificationAfterPrayers("short", true);
+            PurificationAfterPrayers("enough", false);
+            PurificationAfterPrayers("unavailable", true);
+            PurificationAfterPrayers("faceup", false);
+            PurificationAfterPrayers("locked", true);
+            PurificationAfterPrayers("blocker", false);
+            PurificationAfterPrayers("backrow", true);
+            PurificationAfterPrayers("opponent", true);
+            PurificationAfterPrayers("main", false);
             BattleOrder();
             DamageTarget(600, true, false, false, false);
             DamageTarget(700, true, false, false, false);

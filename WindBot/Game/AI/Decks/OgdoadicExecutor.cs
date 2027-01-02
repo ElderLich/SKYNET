@@ -2674,6 +2674,28 @@ namespace WindBot.Game.AI.Decks
                 && !DefaultCheckWhetherCardIdIsNegated(Kusanagi) && Grave(Ritual) && !GraveLocked();
         }
 
+        private ClientCard BattleTribute(IList<ClientCard> cards, ChainInfo link)
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.BattleStart || !Enemy.IsFieldEmpty()
+                || Enemy.LifePoints <= 0 || !Bot.DeckTrackingActive)
+                return null;
+            bool setTrap = _offered == Purification
+                ? _offeredLocation == CardLocation.SpellZone && _offeredDesc == 0
+                : link != null && link.ActivateLocation == CardLocation.SpellZone && link.ActivateDescription == 0;
+            // Murakumo can return only after a successful search. Keep the
+            // attacker if paying it would leave insufficient direct damage.
+            if (!setTrap || Bot.HasInDeck(Habakiri, Futsu, Saji, Aramasa, Kusanagi, Ritual, Prayers, Purification))
+                return null;
+            var boss = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
+                && c.IsCode(Murakumo) && c.IsFaceup() && c.IsAttack() && !c.Attacked && DirectAllowed(c));
+            if (boss == null || boss.Attack < Enemy.LifePoints || Bot.GetFaceupMonsters()
+                .Where(c => c != boss && c.IsAttack() && !c.Attacked && DirectAllowed(c))
+                .Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints)
+                return null;
+            return cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
+                && c.IsCode(Futsu) && c.IsFacedown() && c.IsDefense());
+        }
+
         private bool UsePurification()
         {
             if (Card.Location != CardLocation.Grave) return Respond();
@@ -3069,6 +3091,11 @@ namespace WindBot.Game.AI.Decks
                 }
                 else if (solving || hint == HintMsg.SpSummon)
                     return null;
+                else if (hint == HintMsg.Release && min == 1 && max == 1 && !cancelable)
+                {
+                    ClientCard tribute = BattleTribute(cards, link);
+                    if (tribute != null) return new[] { tribute };
+                }
             }
             if (min == 0 && cancelable && (hint == HintMsg.Release || hint == HintMsg.LinkMaterial))
                 return new List<ClientCard>();
