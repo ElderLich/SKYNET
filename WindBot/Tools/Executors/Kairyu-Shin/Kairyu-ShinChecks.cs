@@ -718,7 +718,8 @@ internal sealed class KairyuShinChecks
     }
 
     private void BrionacFinish(int life, bool summon, int blocker = 69247929, bool swords = false,
-        bool reverse = false, bool negate = false, bool shortHand = false)
+        bool reverse = false, bool negate = false, bool shortHand = false, bool leaveMonster = false,
+        bool twoLocks = false, int barrier = 0)
     {
         _duel.Turn = 2;
         var enemy = _duel.Fields[1];
@@ -734,6 +735,17 @@ internal sealed class KairyuShinChecks
         }
         if (swords)
             targets.Add(enemy.SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1));
+        if (twoLocks)
+        {
+            var second = Card(72302403, CardLocation.SpellZone, 1);
+            second.Sequence = 2;
+            targets.Add(enemy.SpellZone[2] = second);
+        }
+        if (barrier != 0)
+        {
+            enemy.SpellZone[3] = Card(barrier, CardLocation.SpellZone, 1);
+            enemy.SpellZone[3].Sequence = 3;
+        }
         if (negate)
             enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence)
                 { Controller = 1 };
@@ -766,9 +778,11 @@ internal sealed class KairyuShinChecks
         if (reverse) costs.Reverse();
         var paid = new List<ClientCard> { Pick(HintMsg.Discard, costs.ToArray()) };
         var offered = targets.ToList();
+        if (leaveMonster) targets.RemoveAll(c => c.IsMonster());
+        if (barrier != 0) offered.Add(enemy.SpellZone[3]);
         if (negate) offered.Insert(0, enemy.SpellZone[1]);
         if (reverse) offered.Reverse();
-        if (offered.Count > 1)
+        if (offered.Count > 1 && costs.Count > 1)
             paid.AddRange(_ai.OnSelectCard(costs.Except(paid).ToList(), 0, 1, HintMsg.Discard, true));
         Check(paid.Distinct().Count() == targets.Count && paid.All(Bot.Hand.Contains),
             "discard once for each necessary bounce" + label);
@@ -782,7 +796,45 @@ internal sealed class KairyuShinChecks
             NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
             Check(paid.All(Bot.Graveyard.Contains) && !_ai.HaveSelectedCards(),
                 "keep the Brionac cost spent after Impermanence" + label);
+            return;
         }
+        if (!leaveMonster) return;
+        _duel.SolvingChainIndex = 1;
+        foreach (var target in chosen)
+        {
+            enemy.SpellZone[target.Sequence] = null;
+            target.Location = CardLocation.Hand;
+            enemy.Hand.Add(target);
+            _ai.OnMove(target, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Hand);
+        }
+        End();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        var jelly = Bot.MonsterZone[1];
+        var wolf = enemy.MonsterZone[0];
+        foreach (var body in reverse ? new[] { brionac, jelly } : new[] { jelly, brionac })
+        {
+            body.ActionIndex[1] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(body);
+        }
+        var attack = _ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == brionac
+            && Pick(HintMsg.AttackTarget, wolf) == wolf, "attack Warwolf after bouncing only Swords" + label);
+        Bot.BattlingMonster = brionac;
+        enemy.BattlingMonster = wolf;
+        _ai.OnAttack();
+        enemy.LifePoints -= brionac.Attack - wolf.Attack;
+        SendOpponentToGrave(wolf);
+        Bot.BattlingMonster = enemy.BattlingMonster = null;
+        brionac.Attacked = true;
+        battle.AttackableCards.Remove(brionac);
+        _duel.Phase = DuelPhase.BattleStep;
+        jelly.ActionIndex[1] = 0;
+        jelly.CanDirectAttack = true;
+        Check(enemy.LifePoints > 0 && enemy.LifePoints <= jelly.Attack
+            && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
+            "finish with Jellyfish while preserving unneeded discards" + label);
     }
 
     private void PreserveBackupSearch()
@@ -4243,6 +4295,18 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().BrionacFinish(3700, true, negate: true);
         new KairyuShinChecks().BrionacFinish(3700, false, swords: true, shortHand: true);
         new KairyuShinChecks().BrionacFinish(8000, true, blocker: 89631139);
+        foreach (bool reversed in new[] { false, true })
+        {
+            new KairyuShinChecks().BrionacFinish(1700, true, swords: true, reverse: reversed, leaveMonster: true);
+            new KairyuShinChecks().BrionacFinish(1700, true, swords: true, reverse: reversed, leaveMonster: true, twoLocks: true);
+            new KairyuShinChecks().BrionacFinish(1701, true, swords: true, reverse: reversed);
+        }
+        new KairyuShinChecks().BrionacFinish(1700, true, swords: true, shortHand: true, leaveMonster: true);
+        new KairyuShinChecks().BrionacFinish(1701, false, swords: true, shortHand: true);
+        new KairyuShinChecks().BrionacFinish(1701, false, swords: true, twoLocks: true);
+        new KairyuShinChecks().BrionacFinish(1700, true, swords: true, negate: true, leaveMonster: true);
+        new KairyuShinChecks().BrionacFinish(1700, true, swords: true, barrier: 30606547);
+        new KairyuShinChecks().BrionacFinish(1700, true, swords: true, barrier: 53239672);
         new KairyuShinChecks().PenguinWhale(2750, false);
         new KairyuShinChecks().PenguinWhale(2750, true);
         new KairyuShinChecks().PenguinWhale(2751, false);
