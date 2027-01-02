@@ -111,6 +111,7 @@ namespace WindBot.Game.AI.Decks
 
             AddExecutor(ExecutorType.SpSummon, CardId.NightmareShark, SummonNightmareShark);
             AddExecutor(ExecutorType.Activate, CardId.NightmareShark, UseNightmareShark);
+            AddExecutor(ExecutorType.SpSummon, CardId.StealthKragen, KragenBeforeArk);
             // The 101s and Brionac are primarily reveals. Spend spare bodies only for removal.
             AddExecutor(ExecutorType.SpSummon, CardId.Ark, SummonNumber);
             AddExecutor(ExecutorType.Activate, CardId.Ark, () => Ready() && (AI.SelectingEffectYn || Enemy.GetMonsterCount() > 0));
@@ -1884,24 +1885,41 @@ namespace WindBot.Game.AI.Decks
             return choice != null ? new[] { choice } : null;
         }
 
-        private bool SummonNumber()
+        private List<ClientCard> NumberMaterials(bool dark)
         {
-            if (!ExtraAllowed())
-                return false;
-            bool dark = Card.IsCode(CardId.DarkArk);
             if (!Enemy.GetFaceupMonsters().Any(c => c.IsSpecialSummoned && (dark || c.IsAttack())
                 && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()))
-                return false;
+                return null;
             // After Ocean leaves, surplus copies of Kairyu-Shin can return to Level 5.
             // Always retain a live copy for the lock and for the next search.
             var faceup = Bot.GetFaceupMonsters();
             var keeper = faceup.FirstOrDefault(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled());
             var spare = faceup.Where(c => c != keeper && (Spare(c) || c.IsCode(CardId.Kairyu))).ToList();
-            var materials = Util.GetXyzMaterials(spare, dark ? 5 : 4, dark ? 3 : 2).FirstOrDefault();
+            return Util.GetXyzMaterials(spare, dark ? 5 : 4, dark ? 3 : 2).FirstOrDefault();
+        }
+
+        private bool SummonNumber()
+        {
+            if (!ExtraAllowed())
+                return false;
+            var materials = NumberMaterials(Card.IsCode(CardId.DarkArk));
             if (materials == null)
                 return false;
             AI.SelectMaterials(materials);
             return true;
+        }
+
+        private bool KragenBeforeArk()
+        {
+            var ark = Duel.MainPhase.SpecialSummonableCards.FirstOrDefault(c => c.IsCode(CardId.Ark));
+            if (ark == null || ark.Data == null || !KragenFinish())
+                return false;
+            var materials = NumberMaterials(false);
+            if (materials == null)
+                return false;
+            // Keep ARK's absorption when it already clears the way for lethal.
+            int remaining = Bot.GetFaceupMonsters().Where(c => !materials.Contains(c) && WaterAttacker(c)).Sum(c => c.Attack);
+            return ark.Data.Attack + OceanAttackBonus() + remaining < Enemy.LifePoints && SummonKragen();
         }
 
         private bool KragenFinish()

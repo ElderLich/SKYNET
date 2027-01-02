@@ -1406,11 +1406,12 @@ internal sealed class KairyuShinChecks
     }
 
     private void RankFourOffer(int expected, bool reverse, string label, ClientCard first = null, ClientCard second = null,
-        bool battle = false)
+        bool battle = false, bool offerKragen = true)
     {
         var menu = Menu();
         menu.CanBattlePhase = battle;
         var offers = Bot.ExtraDeck.Where(c => c.IsCode(Ark, Kragen, Spawn)).ToList();
+        if (!offerKragen) offers.RemoveAll(c => c.Id == Kragen);
         if (reverse) offers.Reverse();
         foreach (var card in offers)
         {
@@ -1450,6 +1451,26 @@ internal sealed class KairyuShinChecks
         RankFourOffer(special ? Ark : Kragen, reverse,
             (special ? "keep ARK for a Special Summoned Blue-Eyes" : "summon Stealth Kragen against a Normal Summoned Warwolf")
             + ", reversed " + reverse, first, second);
+    }
+
+    private void KragenOrArk(int life, int expected, bool reverse = false, bool offerKragen = true, bool swords = false)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        // Ancient Rules summons Blue-Eyes in Attack Position. Jellyfish sends Ocean for the second copy.
+        Opponent(89631139, 0).IsSpecialSummoned = true;
+        if (swords) enemy.SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1);
+        var first = Place(Jelly, CardLocation.MonsterZone);
+        var second = Place(Jelly, CardLocation.MonsterZone, 1);
+        second.IsSpecialSummoned = true;
+        Place(Ocean, CardLocation.Grave);
+        string label = (expected == Kragen ? "prefer lethal Kragen over ARK" : "keep ARK")
+            + " against Special Summoned Blue-Eyes at " + life + " LP, reversed " + reverse
+            + ", Kragen offered " + offerKragen + ", Swords " + swords;
+        RankFourOffer(expected, reverse, label, first, second, battle: true, offerKragen: offerKragen);
     }
 
     private void KragenLock(bool ocean)
@@ -3155,6 +3176,14 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().KragenDestroy(1501, reverse);
         }
         new KairyuShinChecks().KragenOpening(false, false, drain: true);
+        // ARK can absorb Blue-Eyes and hit for 2100. Kragen can burn for 1500 and hit for 1900.
+        new KairyuShinChecks().KragenOrArk(3400, Kragen);
+        new KairyuShinChecks().KragenOrArk(3400, Kragen, reverse: true);
+        new KairyuShinChecks().KragenOrArk(2100, Ark);
+        new KairyuShinChecks().KragenOrArk(2101, Kragen);
+        new KairyuShinChecks().KragenOrArk(3401, Ark, reverse: true);
+        new KairyuShinChecks().KragenOrArk(3400, Ark, offerKragen: false);
+        new KairyuShinChecks().KragenOrArk(3400, Ark, swords: true);
         new KairyuShinChecks().KragenLock(true);
         new KairyuShinChecks().KragenLock(false);
         // Normal combat deals 2850. Kragen deals 2100 + half of 2200.
