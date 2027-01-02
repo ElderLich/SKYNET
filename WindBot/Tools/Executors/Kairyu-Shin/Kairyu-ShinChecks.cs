@@ -4785,7 +4785,7 @@ internal sealed class KairyuShinChecks
             LancerChoice(gram, payment, transfer, label, board == GrampulseBoard.Wrath);
             return;
         }
-        if (fortress != null && victim == null)
+        if (fortress != null)
         {
             menu = Menu();
             menu.CanBattlePhase = true;
@@ -4793,7 +4793,8 @@ internal sealed class KairyuShinChecks
             menu.SpecialSummonableCards.Add(fortress);
             action = _ai.OnSelectIdleCmd(menu);
             int power = Bot.SpellZone[5] == null ? 2500 : 2700;
-            if ((life > gram.Attack || gram.OverlayCount == 0) && life <= power)
+            bool transfer = victim == null ? (life > gram.Attack || gram.OverlayCount == 0) && life <= power : throughBlocker;
+            if (transfer)
             {
                 Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 2,
                     "select Fortress after clearing the attack restriction without a discard" + label);
@@ -4811,10 +4812,15 @@ internal sealed class KairyuShinChecks
                 _duel.Phase = DuelPhase.BattleStart;
                 _ai.OnNewPhase();
                 var attack = new BattlePhase { CanMainPhaseTwo = true };
-                fortress.CanDirectAttack = true;
+                fortress.CanDirectAttack = victim == null;
                 attack.AttackableCards.Add(fortress);
-                Check(fortress.OverlayCount == count && _ai.OnSelectBattleCmd(attack).Action == BattlePhaseAction.BattleAction.Attack
-                    && _ai.OnSelectBattleDirectAttack(), "finish with Fortress after the transfer" + label);
+                Check(fortress.OverlayCount == count && _ai.OnSelectBattleCmd(attack).Action == BattlePhaseAction.BattleAction.Attack,
+                    "attack with Fortress after the transfer" + label);
+                if (victim == null)
+                    Check(_ai.OnSelectBattleDirectAttack(), "attack directly with Fortress" + label);
+                else
+                    Check(Pick(HintMsg.AttackTarget, victim) == victim && !spirit && power - victim.Attack >= life,
+                        "finish through the remaining monster with Fortress" + label);
                 return;
             }
             Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
@@ -4830,8 +4836,13 @@ internal sealed class KairyuShinChecks
             && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
             "attack with one material and the observed Grampulse ATK" + label);
         if (victim != null)
-            Check(Pick(HintMsg.AttackTarget, victim) == victim && gram.Attack - victim.Attack >= life,
-                "finish through the remaining monster after destroying the lock" + label);
+        {
+            Check(Pick(HintMsg.AttackTarget, victim) == victim, "attack the remaining monster with Grampulse" + label);
+            if (board == GrampulseBoard.Typhoon && life > 2500 - victim.Attack)
+                Check(gram.Attack > victim.Attack, "keep a winning battle after losing Ocean" + label);
+            else
+                Check(gram.Attack - victim.Attack >= life, "finish through the remaining monster after destroying the lock" + label);
+        }
     }
 
     private enum GrampulseRetry { TurnFour, Dragon, Flipped, Set, Gravity, Roar, TwoLocks, Messenger }
@@ -7562,9 +7573,23 @@ internal sealed class KairyuShinChecks
         foreach (var board in new[] { DusterBoard.Set, DusterBoard.Disabled, DusterBoard.Roar, DusterBoard.Monster })
             new KairyuShinChecks().DusterFinish(3700, 72302403, false, board);
         new KairyuShinChecks().GrampulseOpening(1700, true, blocker: 32274490);
-        new KairyuShinChecks().GrampulseOpening(1701, false, blocker: 32274490);
+        new KairyuShinChecks().GrampulseOpening(1701, false, GrampulseBoard.NoFortress, blocker: 32274490);
         new KairyuShinChecks().GrampulseOpening(1000, true, reverse: true, blocker: 21844576);
-        new KairyuShinChecks().GrampulseOpening(1001, false, blocker: 21844576);
+        new KairyuShinChecks().GrampulseOpening(1001, false, GrampulseBoard.NoFortress, blocker: 21844576);
+        if (Extra.Contains(Fortress))
+        {
+            new KairyuShinChecks().GrampulseOpening(2400, true, blocker: 32274490, throughBlocker: true);
+            new KairyuShinChecks().GrampulseOpening(1701, true, reverse: true, blocker: 32274490, throughBlocker: true);
+            new KairyuShinChecks().GrampulseOpening(2401, false, blocker: 32274490);
+            new KairyuShinChecks().GrampulseOpening(1001, true, blocker: 21844576, throughBlocker: true);
+            new KairyuShinChecks().GrampulseOpening(700, true, blocker: 69247929, throughBlocker: true);
+            new KairyuShinChecks().GrampulseOpening(701, false, blocker: 69247929);
+            new KairyuShinChecks().GrampulseOpening(2400, false, blocker: 32274490, spirit: true);
+            new KairyuShinChecks().GrampulseOpening(2200, true, GrampulseBoard.Typhoon, blocker: 32274490, throughBlocker: true);
+            new KairyuShinChecks().GrampulseOpening(2201, true, GrampulseBoard.Typhoon, blocker: 32274490);
+            foreach (var board in new[] { GrampulseBoard.Imperm, GrampulseBoard.UnknownRank, GrampulseBoard.MissingTransfer })
+                new KairyuShinChecks().GrampulseOpening(2400, true, board, blocker: 32274490);
+        }
         new KairyuShinChecks().GrampulseOpening(1700, false, blocker: 32274490, spirit: true);
         new KairyuShinChecks().GrampulseOpening(1700, true, GrampulseBoard.Imperm, blocker: 32274490);
         new KairyuShinChecks().GrampulseOpening(1500, true, GrampulseBoard.Typhoon, blocker: 32274490);

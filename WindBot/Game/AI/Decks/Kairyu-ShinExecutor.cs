@@ -2482,8 +2482,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool LancerAfterRemoval(int burn = 0, ClientCard blocker = null)
         {
-            // Grampulse and Kragen can both transfer into Lancer after clearing
-            // the field. Check the actual Lancer offer again after resolution.
+            // Check the actual Lancer offer again after removal resolves.
             var lancer = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.Lancer));
             if (lancer == null || lancer.Data == null || !ExtraAllowed(lancer) || LancerDiscard() == null
                 || (blocker == null ? lancer.Data.Attack + FieldAttackBonus(CardAttribute.Water) + burn < Enemy.LifePoints
@@ -2524,30 +2523,34 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Enemy.GetMonsterCount() == 0)
                 return power >= Enemy.LifePoints || (considerLancer && LancerAfterRemoval()) || FortressAfterRemoval();
-            // Keep the last material for Grampulse's attack, or transfer it
-            // to Lancer for a follow-up after the sole blocker leaves.
+            // Keep Grampulse's last material when it wins the battle. Otherwise
+            // compare Fortress's single attack and Lancer's paid follow-up.
             if (Card.Location == CardLocation.Extra ? Bot.GetMonsterCount() != 2 : Bot.GetMonsterCount() != 1 || Card.OverlayCount < 2)
                 return false;
             var target = LoneNormalAttacker(allowSpirit: true);
-            return target != null && ((!SpiritStopsDirect() && power - target.Attack >= Enemy.LifePoints)
-                || (considerLancer && LancerAfterRemoval(blocker: target)));
+            if (target == null)
+                return false;
+            if (!SpiritStopsDirect() && (power - target.Attack >= Enemy.LifePoints || FortressAfterRemoval(blocker: target)))
+                return true;
+            return considerLancer && LancerAfterRemoval(blocker: target);
         }
 
-        private bool FortressFinish(ClientCard fortress, int burn = 0)
+        private bool FortressFinish(ClientCard fortress, int burn = 0, ClientCard blocker = null)
         {
             // Fortress transfers a Rank 3 or 4 without Lancer's Spell/Trap discard.
+            int needed = Enemy.LifePoints + (blocker == null ? 0 : blocker.Attack) - burn;
             return fortress != null && fortress.Controller == 0 && fortress.Location == CardLocation.Extra
                 && fortress.Data != null && ExtraAllowed(fortress) && LancerDiscard() == null
                 && Enemy.LifePoints > 0
-                && fortress.Data.Attack + FieldAttackBonus(CardAttribute.Water) + burn >= Enemy.LifePoints
+                && fortress.Data.Attack + FieldAttackBonus(CardAttribute.Water) >= needed
                 && !Enemy.HasInSpellZone(new[] { (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords,
                     CardId.VengefulBogSpirit, CardId.Stumbling }, true, true);
         }
 
-        private bool FortressAfterRemoval(int burn = 0)
+        private bool FortressAfterRemoval(int burn = 0, ClientCard blocker = null)
         {
             var fortress = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.Fortress));
-            if (!FortressFinish(fortress, burn))
+            if (!FortressFinish(fortress, burn, blocker))
                 return false;
             // Kragen must clear the sole monster before a direct transfer can win.
             if (Card.IsCode(CardId.StealthKragen))
@@ -2569,15 +2572,18 @@ namespace WindBot.Game.AI.Decks
 
         private bool SummonFortress()
         {
-            // Recheck the actual damage, surviving material and Ocean bonus
-            // after Grampulse or Kragen resolves. Never transfer past a blocker.
-            if (Enemy.GetMonsterCount() != 0 || !FortressFinish(Card) || !BattleDamageAvailable(Duel.MainPhase)
-                || Bot.GetMonsterCount() != 1 || DirectPower() >= Enemy.LifePoints)
+            // Recheck the surviving monster, actual damage and Ocean bonus.
+            // A stopped Kragen must not transfer past the surviving monster.
+            var target = LoneNormalAttacker();
+            if (target == null && (Enemy.GetMonsterCount() != 0 || DirectPower() >= Enemy.LifePoints))
+                return false;
+            if (Bot.GetMonsterCount() != 1 || !FortressFinish(Card, blocker: target) || !BattleDamageAvailable(Duel.MainPhase))
                 return false;
             var material = Bot.GetFaceupMonsters().FirstOrDefault(c => c.HasType(CardType.Xyz)
                 && !c.IsMonsterNotBeXyzMaterial() && ((c.IsCode(CardId.Grampulse) && c.Rank == 3)
                     || (c.IsCode(CardId.StealthKragen) && c.Rank == 4)));
-            if (material == null || Util.GetBotAvailZonesFromExtraDeck(material, CardType.Xyz) == 0)
+            if (material == null || Util.GetBotAvailZonesFromExtraDeck(material, CardType.Xyz) == 0
+                || (target != null && (!material.IsCode(CardId.Grampulse) || !CanTransferForBattle(material, target))))
                 return false;
             AI.SelectMaterials(material, HintMsg.XyzMaterial);
             return true;
@@ -2637,24 +2643,28 @@ namespace WindBot.Game.AI.Decks
             return choice != null && cards.Contains(choice) ? new[] { choice } : null;
         }
 
+        private bool CanTransferForBattle(ClientCard material, ClientCard target)
+        {
+            // Keep a winning attacker or a pending removal.
+            return target != null && target.Data != null && Bot.GetMonsterCount() == 1
+                && WaterAttacker(material) && !material.IsDisabled() && !Duel.MainPhase.ActivableCards.Contains(material)
+                && (SpiritStopsDirect() || material.Attack - target.Attack < Enemy.LifePoints)
+                && (material.IsCode(CardId.StealthKragen) ? target.HasAttribute(CardAttribute.Water)
+                    : material.IsCode(CardId.Grampulse) && material.OverlayCount == 1);
+        }
+
         private bool LancerFinish(ClientCard material)
         {
             int power = Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
             if (Enemy.GetMonsterCount() == 0)
                 return DirectPower() < Enemy.LifePoints && power >= Enemy.LifePoints;
-            // Keep a winning attacker or a pending removal. Re-evaluate the
-            // surviving monster after Grampulse or Kragen has resolved.
             var target = LoneNormalAttacker(allowSpirit: true);
-            bool kragen = material.IsCode(CardId.StealthKragen);
-            if (target == null || target.Data == null || Bot.GetMonsterCount() != 1
-                || (kragen ? !target.HasAttribute(CardAttribute.Water) : material.OverlayCount != 1)
-                || !WaterAttacker(material) || material.IsDisabled() || Duel.MainPhase.ActivableCards.Contains(material)
-                || (!SpiritStopsDirect() && material.Attack - target.Attack >= Enemy.LifePoints))
+            if (!CanTransferForBattle(material, target))
                 return false;
             // Only Kragen changes the victim's attribute. Restore its original
             // bonus before applying Lancer's 500 ATK loss.
             int attack = target.Attack;
-            if (kragen)
+            if (material.IsCode(CardId.StealthKragen))
                 attack += FieldAttackBonus((CardAttribute)target.Data.Attribute) - FieldAttackBonus(CardAttribute.Water);
             return LancerBattleFinish(Card, target, attack);
         }
