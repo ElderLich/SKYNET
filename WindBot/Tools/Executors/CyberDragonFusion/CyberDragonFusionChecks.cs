@@ -3517,6 +3517,94 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum TitanCyberload
+    {
+        Native, Reversed, Night, MissingFusion, MissingEternity, BanishedCore, DisabledTitan,
+        DisabledColossus, Late, WrongCost, Unpaid, WrongPhase, Negated
+    }
+
+    private static void CyberloadBeforeTitan(TitanCyberload test)
+    {
+        const int thunderDragon = 31786629;
+        Start(3, Id.Switchyard, Id.Cyberload, Id.Nachster, Id.Herz, Id.Core,
+            Id.HarpiesFeatherDuster, Id.CalledByTheGrave, Id.Luminous);
+        duel.Player = 1;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 6900;
+        bool reverse = test == TitanCyberload.Reversed;
+        if (test == TitanCyberload.WrongPhase) duel.Phase = DuelPhase.Main2;
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        LeaveHand(Id.Core, test == TitanCyberload.BanishedCore ? CardLocation.Removed : CardLocation.Grave);
+        if (test != TitanCyberload.MissingFusion)
+            MoveFusionCard(bot.ExtraDeck.First(c => c.Id == Id.Rampage), CardLocation.Grave);
+        LeaveHand(Id.CalledByTheGrave, CardLocation.Grave);
+        LeaveHand(Id.Luminous, CardLocation.Grave);
+        ClientCard cyberload = LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1);
+        cyberload.Position = (int)CardPosition.FaceDownDefence;
+        if (test == TitanCyberload.Night) MoveFusionCard(Make(Id.Night, CardLocation.Deck), CardLocation.SpellZone, 2);
+        ClientCard nachster = LeaveHand(Id.Nachster, CardLocation.MonsterZone, 1);
+        ClientCard herz = LeaveHand(Id.Herz, CardLocation.MonsterZone, 3);
+        if (reverse) herz.Position = (int)CardPosition.FaceUpDefence;
+        ClientCard infinity = bot.ExtraDeck.Single(c => c.Id == Id.Infinity);
+        MoveFusionCard(infinity, CardLocation.MonsterZone, 2);
+        infinity.RawOverlays.AddRange(new[] { Id.Nova, Id.ThunderDragonlord });
+        UpdateStats(infinity, 2500);
+        ClientCard eternity = bot.ExtraDeck.Single(c => c.Id == Id.Eternity);
+        if (test == TitanCyberload.MissingEternity) MoveFusionCard(eternity, CardLocation.Removed);
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonTitan, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
+        if (test == TitanCyberload.DisabledTitan) Disable(enemy.MonsterZone[1]);
+        if (test == TitanCyberload.DisabledColossus) Disable(enemy.MonsterZone[2]);
+
+        // The hand effect has already paid its own card when Cyberload is offered.
+        if (test == TitanCyberload.Unpaid) duel.AddCard(CardLocation.Grave, thunderDragon, 1, -1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.Hand, test == TitanCyberload.WrongCost ? 20318029 : thunderDragon,
+            1, 0, (int)CardPosition.FaceUpAttack);
+        ClientCard paid = enemy.Hand.Single();
+        UpdateStats(paid);
+        BeginLink(paid, reverse ? -1 : 0);
+        duel.RemoveCard(CardLocation.Hand, paid, 1, paid.Sequence);
+        CardLocation cost = test == TitanCyberload.Unpaid ? CardLocation.Removed : CardLocation.Grave;
+        duel.AddCard(cost, paid, 1, -1, paid.Position, paid.RawId);
+        ai.OnMove(paid, 1, (int)CardLocation.Hand, 1, (int)cost);
+        if (test == TitanCyberload.Late) BeginLink(enemy.MonsterZone[1], Id.ThunderDragonTitan * 16);
+        bool respond = test == TitanCyberload.Native || reverse || test == TitanCyberload.Negated;
+        Check(ai.OnSelectChain(new[] { cyberload }, new[] { 0 }, new bool[1], 0) == (respond ? 0 : -1)
+            && !ai.HaveSelectedCards(), "Take the link before Titan only for the paid Thunder Dragon for " + test);
+        if (!respond) return;
+
+        cyberload.Position = (int)CardPosition.FaceUpAttack;
+        BeginLink(cyberload);
+        duel.SolvingChainIndex = 2;
+        var positions = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+        if (test == TitanCyberload.Negated) duel.NegatedChainIndexList.Add(2);
+        else
+        {
+            ClientCard rampage = bot.ExtraDeck.Single(c => c.Id == Id.Rampage);
+            var choices = reverse ? new[] { eternity, rampage } : new[] { rampage, eternity };
+            Check(ai.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false).Single() == eternity,
+                "Choose the offered Eternity before Titan for " + test);
+            var bodies = new[] { nachster, infinity, herz }.ToList();
+            if (reverse) bodies.Reverse();
+            foreach (ClientCard body in new[] { nachster, herz, infinity })
+            {
+                Check(ai.OnSelectCard(bodies.ToArray(), 1, 1, HintMsg.FusionMaterial, false).Single() == body,
+                    "Use the offered " + body.Name + " for Eternity for " + test);
+                bodies.Remove(body);
+            }
+            if (reverse) Array.Reverse(positions);
+            Check(ai.OnSelectPosition(Id.Eternity, positions) == CardPosition.FaceUpDefence && !ai.HaveSelectedCards(),
+                "Place Eternity in defense before Titan for " + test);
+        }
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        Check(ai.Executor.OnSelectPosition(Id.Eternity, positions) == 0 && !ai.HaveSelectedPosition(),
+            "End the Eternity position choice before Thunder Dragon resolves for " + test);
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private enum BattleLoad
     {
         Native, Reversed, OneThreat, EqualPower, LiveHerz, DisabledNight, NoRampage, Chained, LostHerz, LostNight, Negated,
@@ -4087,6 +4175,8 @@ internal static class CyberDragonFusionChecks
             CalledBeforeInfinity(test);
         foreach (FusionReply test in Enum.GetValues(typeof(FusionReply)))
             InfinityForFusion(test);
+        foreach (TitanCyberload test in Enum.GetValues(typeof(TitanCyberload)))
+            CyberloadBeforeTitan(test);
         foreach (BattleLoad test in Enum.GetValues(typeof(BattleLoad)))
             CyberloadAtBattleStart(test);
         foreach (MatrixReply test in Enum.GetValues(typeof(MatrixReply)))

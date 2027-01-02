@@ -353,6 +353,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Regulus, RegulusEffect);
             AddExecutor(ExecutorType.Activate, CardId.Bond, PowerBondEffect);
             AddExecutor(ExecutorType.Activate, CardId.Rampage, RampageEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Cyberload, FuseBeforeTitan);
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, DefendWithRampage);
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, () => Monster(CardId.Core) && Monster(CardId.Rampage)
                 && Bot.GetFaceupMonsters().Count(c => c.Id == CardId.Rampage) == 1 && Util.IsTurn1OrMain2());
@@ -1729,6 +1730,49 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool PaidThunderDragon()
+        {
+            const int thunderDragon = 31786629;
+            ChainInfo link = Duel.CurrentChainInfo.FirstOrDefault();
+            if (link == null || link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.Hand
+                || Duel.NegatedChainIndexList.Contains(1)) return false;
+            ClientCard paid = link.RelatedCard;
+            return paid != null && paid.Controller == 1 && paid.Location == CardLocation.Grave
+                && Enemy.Graveyard.Contains(paid) && paid.Id == thunderDragon;
+        }
+
+        private bool ProtectedEternity()
+        {
+            return !Bot.HasInSpellZone(CardId.Night) && Bot.GetMonsterCount() == 3
+                && Monster(CardId.Nachster) && Monster(CardId.Herz) && Monster(CardId.Infinity)
+                && !Bot.Banished.Any(c => c.IsFaceup() && c.IsMonster())
+                && Bot.GetGraveyardMonsters().Any(c => c.Id == CardId.Rampage
+                    && c.HasType(CardType.Fusion) && c.HasRace(CardRace.Machine))
+                && Bot.HasInExtra(CardId.Eternity) && !DefaultCheckWhetherCardIdIsNegated(CardId.Eternity)
+                && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == _CardId.ThunderDragonColossus && !DefaultCheckWhetherCardIsNegated(c))
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.ThunderDragonTitan && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
+        // Chain directly to the paid hand effect before Titan can destroy a material.
+        private bool FuseBeforeTitan()
+        {
+            return Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && Duel.SolvingChainIndex == 0
+                && Respond() && Duel.CurrentChainInfo.Count == 1 && PaidThunderDragon()
+                && Duel.CurrentChainInfo[0].RelatedCard == Duel.GetCurrentChainCard()
+                && Card.Controller == 0 && Card.Location == CardLocation.SpellZone && Card.IsFacedown()
+                && ActivateDescription == 0 && !DefaultSpellWillBeNegated() && !DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                && ProtectedEternity();
+        }
+
+        private bool TitanCyberload(ChainInfo link)
+        {
+            return Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && Duel.SolvingChainIndex == 2
+                && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Cyberload)
+                && link.ActivateLocation == CardLocation.SpellZone && link.ActivateDescription == 0
+                && !Duel.IsCurrentSolvingChainNegated() && PaidThunderDragon();
+        }
+
         private bool DefendWithRampage()
         {
             const int battleStart = 0x8;
@@ -2169,7 +2213,8 @@ namespace WindBot.Game.AI.Decks
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
             if (cardId == CardId.Eternity && fusionTarget == cardId && fusionLink == Duel.GetCurrentSolvingChainInfo()
-                && BattleCyberload(fusionLink) && positions.Contains(CardPosition.FaceUpDefence))
+                && (BattleCyberload(fusionLink) || TitanCyberload(fusionLink))
+                && positions.Contains(CardPosition.FaceUpDefence))
                 return CardPosition.FaceUpDefence;
             if (cardId == CardId.Rampage && fusionTarget == cardId && fusionLink == Duel.GetCurrentSolvingChainInfo()
                 && BattleCyberload(fusionLink))
@@ -2463,6 +2508,30 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Cyberload)
             {
+                if (Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && Duel.SolvingChainIndex == 2)
+                {
+                    ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                    if (TitanCyberload(link))
+                    {
+                        if (hint == HintMsg.SpSummon && min == 1 && max == 1 && ProtectedEternity())
+                        {
+                            var eternity = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
+                                && c.Id == CardId.Eternity);
+                            if (eternity != null)
+                            {
+                                fusionLink = link;
+                                fusionTarget = eternity.Id;
+                                return new List<ClientCard> { eternity };
+                            }
+                        }
+                        if (hint == HintMsg.FusionMaterial && fusionLink == link && fusionTarget == CardId.Eternity)
+                        {
+                            var bodies = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
+                                && c.IsFaceup() && c.IsCode(CardId.Nachster, CardId.Herz, CardId.Infinity)).ToList();
+                            return Prefer(bodies, min, max, CardId.Nachster, CardId.Herz, CardId.Infinity);
+                        }
+                    }
+                }
                 if (Duel.Player == 1 && Duel.Phase == DuelPhase.BattleStart)
                 {
                     ChainInfo link = Duel.GetCurrentSolvingChainInfo();
