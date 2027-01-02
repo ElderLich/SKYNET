@@ -4178,6 +4178,193 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum ThunderReply
+    {
+        Native, Realm, Reversed, First, Rocket, LowerAttack, HigherAttack, NoCalled, NoInfinity, DisabledInfinity, Field, Unpaid,
+        NegatedColumn, Missing, Interrupted, Negated, Reset
+    }
+
+    private static ClientCard PayThunderDragon()
+    {
+        // The hand link is masked. The cost reveals this particular instance in the graveyard.
+        duel.AddCard(CardLocation.Hand, 0, 1, 0, 0);
+        ClientCard active = duel.Fields[1].Hand.Last();
+        BeginLink(active, -1);
+        duel.RemoveCard(CardLocation.Hand, active, 1, active.Sequence);
+        duel.AddCard(CardLocation.Grave, active, 1, -1, (int)CardPosition.FaceUpAttack, 31786629);
+        UpdateStats(active);
+        ai.OnMove(active, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+        return active;
+    }
+
+    private static void CalledForThunderDragon(ThunderReply test)
+    {
+        // MDM2 and MDM8 keep Dawn, Regulus and a three-material Infinity.
+        bool realm = test == ThunderReply.Realm;
+        bool reverse = test == ThunderReply.Reversed;
+        Start(2, Id.Luminous, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.Cyberload, Id.CalledByTheGrave,
+            Id.Regulus, Id.Chimera);
+        duel.Player = 1;
+        bot.LifePoints = 5900;
+        ClientField enemy = duel.Fields[1];
+        ClientCard called = LeaveHand(Id.CalledByTheGrave, CardLocation.SpellZone, 0);
+        called.Position = (int)CardPosition.FaceDownDefence;
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone, realm ? 1 : 3).Position = (int)CardPosition.FaceDownDefence;
+        ClientCard regulus = LeaveHand(Id.Regulus, CardLocation.MonsterZone, realm ? 1 : 0);
+        ClientCard chimera = LeaveHand(Id.Chimera, CardLocation.SpellZone, realm ? 2 : 1);
+        chimera.SetEquipTarget(regulus);
+        ClientCard infinity = Body(Id.Infinity, 2);
+        infinity.RawOverlays.AddRange(new[] { realm ? Id.Dragon : Id.Wurm, Id.Nova, Id.Knight });
+        UpdateStats(infinity, 2700);
+        if (test == ThunderReply.LowerAttack || test == ThunderReply.HigherAttack)
+        {
+            if (test == ThunderReply.LowerAttack) infinity.RawOverlays.Remove(Id.Knight);
+            else infinity.RawOverlays.Add(Id.Herz);
+            UpdateStats(infinity, 2100 + 200 * infinity.OverlayCount);
+        }
+        if (test == ThunderReply.DisabledInfinity) Disable(infinity);
+        Body(Id.Dawn, 3).Position = (int)CardPosition.FaceUpDefence;
+        var offers = new[] { called, regulus, infinity }.ToList();
+        if (realm)
+        {
+            ClientCard load = LeaveHand(Id.Cyberload, CardLocation.SpellZone, 3);
+            load.Position = (int)CardPosition.FaceDownDefence;
+            offers.Add(load);
+        }
+        else Body(Id.Eternity, 1);
+        if (test == ThunderReply.Rocket)
+        {
+            ClientCard rocket = Body(Id.Rocket, 4);
+            rocket.RawOverlays.Add(Id.Gustav);
+            offers.Add(rocket);
+        }
+        if (test == ThunderReply.NegatedColumn)
+        {
+            ClientCard trap = Make(Id.InfiniteImpermanence, CardLocation.SpellZone);
+            trap.Controller = 1;
+            trap.Sequence = 4;
+            BeginLink(trap);
+            duel.SolvingChainIndex = 1;
+            ai.OnHintZone(1, 0x100 << trap.Sequence);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        if (test == ThunderReply.NoCalled) offers.Remove(called);
+        if (test == ThunderReply.NoInfinity) offers.Remove(infinity);
+        if (reverse) offers.Reverse();
+        Func<ClientCard> reply = () =>
+        {
+            int[] descs = offers.Select(c => c.Id == Id.Regulus || c.Id == Id.Rocket ? c.Id * 16 + 1 : 0).ToArray();
+            int choice = ai.OnSelectChain(offers, descs, new bool[offers.Count], 0);
+            return choice < 0 ? null : offers[choice];
+        };
+
+        ClientCard earlier = PayThunderDragon();
+        if (test == ThunderReply.First)
+        {
+            Check(reply() == infinity && !ai.HaveSelectedCards(), "Keep Infinity's original response to a lone paid Dragon");
+            return;
+        }
+        ClientCard ash = bot.Hand.Single(c => c.Id == Id.AshBlossomJoyousSpring);
+        offers.Add(ash);
+        Check(reply() == ash && !ai.HaveSelectedCards(), "Keep Ash first on the initial Thunder Dragon for " + test);
+        offers.Remove(ash);
+        BeginLink(ash);
+        MoveFusionCard(ash, CardLocation.Grave);
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(1);
+        FinishChain();
+
+        if (test == ThunderReply.Unpaid || test == ThunderReply.Field)
+        {
+            // An unrelated activation with two copies already in grave is not a paid Dragon.
+            duel.AddCard(CardLocation.Grave, 31786629, 1, -1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.Graveyard.Last());
+            if (test == ThunderReply.Unpaid)
+            {
+                duel.AddCard(CardLocation.Hand, 0, 1, 0, 0);
+                BeginLink(enemy.Hand.Single(), -1);
+            }
+            else
+            {
+                duel.AddCard(CardLocation.MonsterZone, Id.BatterymanSolar, 1, 2, (int)CardPosition.FaceUpAttack);
+                UpdateStats(enemy.MonsterZone[2]);
+                BeginLink(enemy.MonsterZone[2], Id.BatterymanSolar * 16);
+            }
+            Check(reply() == infinity && !ai.HaveSelectedCards(), "Do not infer a hand payment from grave names for " + test);
+            return;
+        }
+        ClientCard paid = PayThunderDragon();
+        bool useCalled = test != ThunderReply.Rocket && test != ThunderReply.NoCalled && test != ThunderReply.NoInfinity
+            && test != ThunderReply.LowerAttack && test != ThunderReply.HigherAttack
+            && test != ThunderReply.DisabledInfinity && test != ThunderReply.NegatedColumn;
+        ClientCard expected = useCalled ? called
+            : test == ThunderReply.NoInfinity || test == ThunderReply.DisabledInfinity ? regulus : infinity;
+        Check(reply() == expected && !ai.HaveSelectedCards(), "Answer the second paid Thunder Dragon with " + expected.Name + " for " + test);
+        if (!useCalled) return;
+
+        if (test == ThunderReply.Reset)
+        {
+            FinishChain();
+            duel.Turn++;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            Check(ai.Executor.OnSelectCard(new[] { earlier, paid }, 1, 1, HintMsg.Remove, false) == null
+                && !ai.HaveSelectedCards(), "Retire the pending Thunder Dragon at chain and turn end");
+            return;
+        }
+
+        called.Position = (int)CardPosition.FaceUpAttack;
+        if (!reverse) BeginLink(called);
+        if (test == ThunderReply.Missing)
+        {
+            Check(ai.OnSelectCard(new[] { earlier }, 1, 1, HintMsg.Remove, true).Count == 0,
+                "Cancel a stale optional offer without the second paid Dragon");
+            FinishChain();
+            return;
+        }
+        var targets = reverse ? new[] { earlier, paid } : new[] { paid, earlier };
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single() == paid && !ai.HaveSelectedCards(),
+            "Select the second paid Dragon by instance for " + test);
+        if (reverse) BeginLink(called);
+        duel.CurrentChainInfo.Last().Targets.Add(paid);
+        if (test == ThunderReply.Interrupted)
+        {
+            ClientCard bystial = Make(0, CardLocation.Hand);
+            bystial.Controller = 1;
+            BeginLink(bystial, -1);
+            duel.CurrentChainInfo.Last().Targets.Add(paid);
+            duel.SolvingChainIndex = 3;
+        }
+        else duel.SolvingChainIndex = 2;
+        if (test == ThunderReply.Negated) duel.NegatedChainIndexList.Add(2);
+        else
+        {
+            duel.RemoveCard(CardLocation.Grave, paid, 1, paid.Sequence);
+            duel.AddCard(CardLocation.Removed, paid, 1, -1, paid.Position, paid.RawId);
+            ai.OnMove(paid, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+        }
+        if (test == ThunderReply.Interrupted)
+        {
+            ClientCard bystial = duel.GetCurrentSolvingChainCard();
+            duel.AddCard(CardLocation.MonsterZone, bystial, 1, 3, (int)CardPosition.FaceUpAttack, 6637331);
+            ai.OnMove(bystial, 1, (int)CardLocation.Hand, 1, (int)CardLocation.MonsterZone);
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+        }
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        if (test != ThunderReply.Negated && test != ThunderReply.Interrupted) duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(enemy.Graveyard.Contains(earlier) && infinity.OverlayCount == 3 && !ai.HaveSelectedCards()
+            && ai.Executor.OnSelectCard(targets, 1, 1, HintMsg.Remove, false) == null,
+            "Keep the earlier copy and Infinity's materials after " + test);
+    }
+
     private enum RealmCost
     {
         Native, Reversed, DragonStarter, ExistingTarget, HandDragon, NoDragon, NoNova, Necrovalley, Banished
@@ -5284,6 +5471,7 @@ internal static class CyberDragonFusionChecks
         foreach (RealmLittle test in Enum.GetValues(typeof(RealmLittle))) LittleAfterInfinity(test);
         foreach (RevMill test in Enum.GetValues(typeof(RevMill))) RevAfterStoppedMill(test);
         foreach (HoldRev test in Enum.GetValues(typeof(HoldRev))) KeepRevForChimera(test);
+        foreach (ThunderReply test in Enum.GetValues(typeof(ThunderReply))) CalledForThunderDragon(test);
         foreach (RealmCost test in Enum.GetValues(typeof(RealmCost))) RealmWurmCost(test);
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo

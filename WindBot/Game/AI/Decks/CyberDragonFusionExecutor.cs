@@ -1218,9 +1218,10 @@ namespace WindBot.Game.AI.Decks
                     || Duel.CurrentChainInfo.Count == index + 2 && Duel.CurrentChainInfo[index + 1].ActivatePlayer == 0
                     && Duel.CurrentChainInfo[index + 1].IsActivateCode(CardId.CalledByTheGrave)))
             {
-                if (source.IsActivateCode(CardId.TheBystialLubellion, CardId.ThunderDragonmatrix))
+                if (source.ActivateLocation == CardLocation.Hand)
                 {
-                    if ((index == 1 ? PaidMatrix(source) : PaidLubellion(source)) && cards.Contains(source.RelatedCard))
+                    bool paid = index == 1 ? PaidMatrix(source) : PaidLubellion(source) || PaidThunderDragon();
+                    if (paid && cards.Contains(source.RelatedCard))
                         return new List<ClientCard> { source.RelatedCard };
                     if (cancelable) return new List<ClientCard>();
                 }
@@ -2504,7 +2505,8 @@ namespace WindBot.Game.AI.Decks
             base.OnSelectChain(cards);
             calledOffer = pendingCalled = null;
             if (Duel.CurrentChainInfo.Count == 1
-                && Duel.CurrentChainInfo[0].IsActivateCode(CardId.PotOfAvarice, CardId.TheBystialLubellion)
+                && (Duel.CurrentChainInfo[0].IsActivateCode(CardId.PotOfAvarice, CardId.TheBystialLubellion)
+                    || PaidThunderDragon())
                 && cards.Any(c => c.Controller == 0 && c.Id == CardId.Infinity && c.Location == CardLocation.MonsterZone
                     && c.IsFaceup() && c.OverlayCount > 0 && !DefaultCheckWhetherCardIsNegated(c)))
                 calledOffer = Duel.CurrentChainInfo[0];
@@ -2572,6 +2574,17 @@ namespace WindBot.Game.AI.Decks
             if (source.IsActivateCode(CardId.TheBystialLubellion))
             {
                 if (!PaidLubellion(source)) return false;
+            }
+            // Detaching now would leave Infinity below Colossus in battle.
+            // Use the public payment alongside an earlier copy. Preserve
+            // the existing response when Rocket can cover the next threat.
+            else if (PaidThunderDragon())
+            {
+                if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Monster(CardId.Rocket)
+                    || !Monster(CardId.Dawn) || !Monster(CardId.Regulus)
+                    || !Enemy.Graveyard.Any(c => c != source.RelatedCard && c.Id == source.RelatedCard.Id)
+                    || !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Infinity && c.IsAttack()
+                        && c.Attack > 2600 && c.Attack - 200 < 2600)) return false;
             }
             // Pot needs all five targets at resolution. Remove one of them.
             else if (source.ActivateLocation != CardLocation.SpellZone
