@@ -2793,13 +2793,26 @@ namespace WindBot.Game.AI.Decks
         private IList<ClientCard> BrionacFinish(IList<ClientCard> pair)
         {
             if (!BattleDamageAvailable(Duel.MainPhase, true) || Enemy.LifePoints <= 0 || _directAttack
-                || Enemy.HasInSpellZone(new[] { (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB,
-                    CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
+                || Enemy.HasInSpellZone(new[] { (int)Floodgate.LevelLimitAreaB, CardId.Stumbling }, true, true))
                 return null;
             var blockers = Enemy.GetFaceupMonsters();
             if (blockers.Count != Enemy.GetMonsterCount() || blockers.Any(c => !c.HasType(CardType.Normal)))
                 return null;
             var locks = AttackLocks().ToList();
+            // Returning Gravity Bind or Bog Spirit lifts its attack restriction.
+            // It cannot undo a position change from Stumbling or Level Limit.
+            bool gravity = Enemy.HasInSpellZone((int)Floodgate.GravityBind, true, true);
+            bool bog = Enemy.HasInSpellZone(CardId.VengefulBogSpirit, true, true);
+            if (gravity || bog)
+            {
+                // Use this line only when every attack needs the lock removed.
+                // Keep mixed boards with an unaffected attacker or a live Umi lock.
+                if ((Active(CardId.Kairyu) && HasUmi()) || Bot.GetFaceupMonsters().Where(WaterAttacker)
+                    .Any(c => (gravity && c.Level < 4) || (bog && !_summonedThisTurn.Contains(c))))
+                    return null;
+                locks.AddRange(Enemy.GetSpells().Where(c => c.IsFaceup() && !c.IsDisabled()
+                    && c.IsCode((int)Floodgate.GravityBind, CardId.VengefulBogSpirit)));
+            }
             bool oneAttack = Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true);
             if (locks.Count == 0 && (oneAttack && blockers.Count == 0
                 ? DirectPower() >= Enemy.LifePoints : OrdinaryLethal(blockers)))
