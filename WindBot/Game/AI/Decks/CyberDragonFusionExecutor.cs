@@ -67,6 +67,7 @@ namespace WindBot.Game.AI.Decks
             public const int PotOfAvarice = 67169062; // Pot of Avarice
             public const int TheBystialLubellion = 32731036; // The Bystial Lubellion
             public const int IPMasquerena = 65741786; // I:P Masquerena
+            public const int UnionCarrier = 83152482; // Union Carrier
             public const int ThunderDragonTitan = 41685633; // Thunder Dragon Titan
             public const int ThunderDragonlord = 5206415; // Thunder Dragonlord
         }
@@ -1276,24 +1277,34 @@ namespace WindBot.Game.AI.Decks
                 if (CanDealBattleDamage(attacker, target, Enemy.LifePoints))
                     return new List<ClientCard> { target };
             }
-            ClientCard colossus = ColossusBeforeDragonlord(attacker, preferred, legalTargets);
-            if (colossus != null) return new List<ClientCard> { colossus };
+            ClientCard alternative = TargetBeforeDragonlord(attacker, preferred, legalTargets);
+            if (alternative != null) return new List<ClientCard> { alternative };
             return base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable);
         }
 
-        private ClientCard ColossusBeforeDragonlord(ClientCard attacker, ClientCard preferred, IList<ClientCard> legalTargets)
+        private ClientCard TargetBeforeDragonlord(ClientCard attacker, ClientCard preferred, IList<ClientCard> legalTargets)
         {
-            // Destroying Dragonlord first supplies another Thunder for Colossus.
-            // Leave it for Infinity only when the current attackers can clear Colossus.
             var battle = Duel.BattlePhase;
-            if (Duel.Player != 0 || noDamage || !usedLuminousFusion || !usedNachsterRevival
-                || rampageAttacker == null || !Monster(CardId.Nachster) || !Bot.HasInSpellZone(CardId.Night, true, true)
-                || battle == null || !battle.CanMainPhaseTwo || !battle.AttackableCards.Contains(attacker)
-                || !Bot.HasInExtra(CardId.Nova) || !Bot.HasInExtra(CardId.Infinity)
-                || DefaultCheckWhetherCardIdIsNegated(CardId.Infinity)
-                || Enemy.MonsterZone.Any(BlocksNovaRevival) || Enemy.SpellZone.Any(BlocksNovaRevival)
+            if (Duel.Player != 0 || noDamage || !usedLuminousFusion || rampageAttacker == null
+                || !Bot.HasInSpellZone(CardId.Night, true, true) || battle == null || !battle.AttackableCards.Contains(attacker)
                 || preferred == null || preferred.Controller != 1 || !preferred.IsFaceup() || !preferred.IsAttack()
                 || !preferred.IsCode(CardId.ThunderDragonlord) || !legalTargets.Contains(preferred)) return null;
+
+            // With just one swing, remove the live equip effect for more damage
+            // instead of giving Colossus another Thunder in the graveyard.
+            if (attacker == rampageAttacker && rampageAttacks == 0 && Bot.GetMonsterCount() == 1
+                && preferred.IsDisabled() && Enemy.Graveyard.Any(c => c.HasRace(CardRace.Thunder))
+                && Enemy.HasInMonstersZone(_CardId.ThunderDragonColossus, notDisabled: true, faceUp: true))
+                return legalTargets.FirstOrDefault(c => c.Controller == 1 && c.IsFaceup() && c.IsAttack()
+                    && c.Id == CardId.UnionCarrier && !DefaultCheckWhetherCardIsNegated(c)
+                    && c.Attack < preferred.Attack && CanDealBattleDamage(attacker, c, 1));
+
+            // Destroying Dragonlord first supplies another Thunder for Colossus.
+            // Leave it for Infinity only when the current attackers can clear Colossus.
+            if (!usedNachsterRevival || !Monster(CardId.Nachster) || !battle.CanMainPhaseTwo
+                || !Bot.HasInExtra(CardId.Nova) || !Bot.HasInExtra(CardId.Infinity)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Infinity)
+                || Enemy.MonsterZone.Any(BlocksNovaRevival) || Enemy.SpellZone.Any(BlocksNovaRevival)) return null;
 
             var luminous = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Luminous && IsLevelFive(c));
             if (luminous == null || !luminous.IsAttack() || attacker != luminous && attacker != rampageAttacker

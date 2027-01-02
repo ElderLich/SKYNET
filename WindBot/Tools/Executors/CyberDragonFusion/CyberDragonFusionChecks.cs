@@ -1671,7 +1671,7 @@ internal static class CyberDragonFusionChecks
 
     private enum LockedCore
     {
-        Protected, Reversed, Unlocked, NoRampage, Necrovalley, Heavens, Veiler, Ash, Bystial
+        Protected, Reversed, Unlocked, NoRampage, Necrovalley, Heavens, Veiler, Ash, AshControls, Bystial
     }
 
     private static void MoveFusionCard(ClientCard card, CardLocation destination, int slot = -1)
@@ -1686,7 +1686,9 @@ internal static class CyberDragonFusionChecks
     private static void RampageBeforeCore(LockedCore test)
     {
         // Duster has cleared Dragon Buster, but Dragonlord protected Colossus before Luminous arrived.
-        Start(2, Id.Luminous, Id.Core, Id.HarpiesFeatherDuster, Id.CalledByTheGrave, Id.Cyberload, Id.Night);
+        bool ash = test == LockedCore.Ash || test == LockedCore.AshControls;
+        int support = ash ? Id.Switchyard : Id.CalledByTheGrave;
+        Start(2, Id.Luminous, Id.Core, Id.HarpiesFeatherDuster, support, Id.Cyberload, Id.Night);
         LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
         duel.AddCard(CardLocation.Grave, 76218313, 1, -1, (int)CardPosition.FaceUpAttack);
         duel.AddCard(CardLocation.MonsterZone, 5206415, 1, 1, (int)CardPosition.FaceUpAttack);
@@ -1718,11 +1720,11 @@ internal static class CyberDragonFusionChecks
         int fusion = Id.Luminous * 16 + 1;
         var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
         menu.SummonableCards.Add(core);
-        if (!reverse && test != LockedCore.Necrovalley) OfferHandEffect(menu, Id.CalledByTheGrave);
+        if (!reverse && test != LockedCore.Necrovalley) OfferHandEffect(menu, support);
         menu.ActivableIndexes.Add(menu.ActivableCards.Count);
         menu.ActivableCards.Add(luminous);
         menu.ActivableDescs.Add(fusion);
-        if (reverse) OfferHandEffect(menu, Id.CalledByTheGrave);
+        if (reverse) OfferHandEffect(menu, support);
         OfferHandEffect(menu, Id.Night);
         MainPhaseAction move = ai.OnSelectIdleCmd(menu);
         if (unlocked || test == LockedCore.NoRampage || test == LockedCore.Necrovalley || test == LockedCore.Heavens)
@@ -1761,7 +1763,7 @@ internal static class CyberDragonFusionChecks
             "Use the offered Rampage and hand Core with fixed Luminous");
         MoveFusionCard(core, CardLocation.Grave);
         MoveFusionCard(luminous, CardLocation.Grave);
-        MoveFusionCard(rampage, CardLocation.MonsterZone, 1);
+        MoveFusionCard(rampage, CardLocation.MonsterZone, ash ? 2 : 1);
         ai.OnChainSolved(1);
         FinishChain();
         BeginLink(LeaveHand(Id.Night, CardLocation.SpellZone, 2));
@@ -1777,12 +1779,13 @@ internal static class CyberDragonFusionChecks
         ClientCard nachster = Make(Id.Nachster, CardLocation.Deck);
         var machines = new[] { Make(Id.Dragon, CardLocation.Deck), nachster, Make(66664204, CardLocation.Deck), herz };
         if (reverse) Array.Reverse(machines);
-        if (test == LockedCore.Ash)
+        if (ash)
         {
             NegateWithAsh(rampage, 0);
             Check(bot.Graveyard.Contains(core) && bot.Graveyard.Contains(luminous) && !ai.HaveSelectedCards()
                 && ai.Executor.OnSelectCard(machines, 1, 2, HintMsg.ToGrave, false) == null,
                 "Ash stops the mill without leaking its choices or returning spent materials");
+            CarrierAfterAsh(rampage, test == LockedCore.AshControls);
             return;
         }
         BeginLink(rampage);
@@ -1837,6 +1840,55 @@ internal static class CyberDragonFusionChecks
         Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && !ai.HaveSelectedCards(),
             "Keep Rampage and the revived Luminous for combat before Nova");
         BreakColossus(luminous, rampage, nachster, reverse);
+    }
+
+    private static void CarrierAfterAsh(ClientCard rampage, bool controls)
+    {
+        ClientField enemy = duel.Fields[1];
+        ClientCard lord = enemy.MonsterZone[1];
+        ClientCard colossus = enemy.MonsterZone[2];
+        ClientCard carrier = enemy.MonsterZone[6];
+        LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        UpdateStats(rampage, 2600);
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card, card.Data.Attack - 500);
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        var attackers = new[] { rampage };
+        var targets = new[] { lord, colossus, carrier };
+        if (controls)
+        {
+            Array.Reverse(targets);
+            AttackOffer(attackers, targets, lord, "Keep Dragonlord priority with no Thunder to replace Colossus");
+        }
+        foreach (int id in new[] { 31786629, 31786629, 44586426, 95238394 })
+        {
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.Graveyard.Last());
+        }
+        AttackOffer(attackers, targets, carrier, "Remove Union Carrier with the sole Rampage attack after Ash"
+            + (controls ? " with reversed offers" : ""));
+        if (!controls) return;
+
+        // Alternate legal target prompts before confirming a declaration.
+        AttackOffer(attackers, new[] { colossus, lord }, lord, "Respect the offer without Union Carrier");
+        Disable(carrier);
+        AttackOffer(attackers, targets, lord, "Do not prioritize a disabled Union Carrier");
+        SetStatus(carrier, 0);
+        SetStatus(lord, 0);
+        AttackOffer(attackers, targets, lord, "Keep the original attack on an active Dragonlord");
+        Disable(lord);
+        Disable(colossus);
+        AttackOffer(attackers, targets, lord, "Keep the original attack with Colossus disabled");
+        SetStatus(colossus, 0);
+        UpdateStats(colossus, 0);
+        enemy.LifePoints = 2200;
+        AttackOffer(attackers, targets, colossus, "Take lethal through a weakened Colossus before removing Carrier");
+        UpdateStats(colossus, 2100);
+        enemy.LifePoints = 8000;
+        duel.Turn += 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        AttackOffer(attackers, targets, lord, "Retire the stopped Rampage mill before the next turn");
     }
 
     private static void AttackOffer(ClientCard[] attackers, ClientCard[] targets, ClientCard expected, string message)
