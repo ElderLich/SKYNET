@@ -2158,6 +2158,44 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void ColdTractSearch()
+    {
+        foreach (string state in new[] { "stock", "reversed", "held Crimson", "two in Deck", "no link", "negated" })
+        {
+            var f = new Fixture();
+            UnknownHand(f);
+            if (state == "no link") f.Add(C.FiendsmithsRequiem, CardLocation.Removed);
+            var tract = f.Hand(C.Tract);
+            var lurrie = f.Hand(C.Lurrie);
+            f.Hand(state == "two in Deck" ? C.InfiniteImpermanence : C.FiendsmithEngraver);
+            f.Hand(state == "held Crimson" ? C.LacrimaTheCrimsonTears : C.EffectVeiler);
+            f.Hand(C.CalledByTheGrave);
+            StartColdTract(f, tract);
+            if (state == "negated")
+            {
+                f.End(true);
+                Check(!f.AI.HaveSelectedCards(), "A negated Tract leaves no fallback search or discard");
+                continue;
+            }
+
+            var search = new[] { C.LacrimaTheCrimsonTears, C.FiendsmithEngraver }
+                .SelectMany(id => Enumerable.Range(0, f.Bot.GetCardCountInDeck(id)).Select(i => Card(id, CardLocation.Deck, 0))).ToList();
+            if (state == "reversed") search.Reverse();
+            bool preserve = state == "stock" || state == "reversed";
+            int target = preserve ? C.LacrimaTheCrimsonTears : C.FiendsmithEngraver;
+            var add = f.AI.OnSelectCard(search, 1, 1, HintMsg.AddToHand, false).Single();
+            Check(add == search.First(c => c.Id == target), "Leave the last Deck Engraver for Crimson in " + state);
+            if (!preserve) continue;
+            var held = f.Hand(add.Id);
+            f.AI.OnMove(held, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            var hand = f.Bot.Hand.ToList();
+            if (state == "reversed") hand.Reverse();
+            Check(f.AI.OnSelectCard(hand, 1, 1, HintMsg.Discard, false).Single() == lurrie &&
+                f.Bot.GetCardCountInDeck(C.FiendsmithEngraver) == 1,
+                "Discard Lurrie with Engraver still available to send in " + state);
+        }
+    }
+
     private static void ShadowDuster()
     {
         foreach (string state in new[] { "four sets", "reversed", "two sets without preferred returns",
@@ -7084,7 +7122,7 @@ internal static class GemKnightChecks
             ProtectSequence, ProtectSequenceGuards, ShadowWithoutLight,
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
-            MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract, ColdTractDiscard,
+            MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract, ColdTractDiscard, ColdTractSearch,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
             ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, Main2ImpermColumns,

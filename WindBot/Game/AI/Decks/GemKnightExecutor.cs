@@ -3361,12 +3361,9 @@ namespace WindBot.Game.AI.Decks
                 var target = DispersionBattleTarget(cards);
                 if (target != null) return new[] { target };
             }
-            // Tract shuffles the hand before the discard. Whether Lurrie
-            // was drawn or searched, keep it for the Normal Summon when
-            // both Engravers are in hand and Crimson has none left to send.
-            if (source == CardId.Tract && hint == HintMsg.Discard && min == 1 && max == 1 &&
-                !_normalUsed && !_gemOnly && !_requiemSummoned && !_uses.Contains(Engraver * 16 + 2) &&
-                Bot.DeckTrackingActive && !Bot.HasInDeck(Engraver) && !Grave(Engraver) &&
+            if (source == CardId.Tract && (hint == HintMsg.AddToHand || hint == HintMsg.Discard) &&
+                min == 1 && max == 1 && !_normalUsed && !_gemOnly && !_requiemSummoned &&
+                !_uses.Contains(Engraver * 16 + 2) && Bot.DeckTrackingActive && !Grave(Engraver) &&
                 Bot.HasInExtra(Requiem) && Live(Crimson) && Bot.MonsterZone.Take(5).Any(c => c == null) &&
                 !Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true) &&
                 !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
@@ -3376,10 +3373,27 @@ namespace WindBot.Game.AI.Decks
                     tract.ActivateLocation == CardLocation.SpellZone && tract.ActivateDescription == Util.GetStringId(CardId.Tract, 0) &&
                     !Duel.IsCurrentSolvingChainNegated())
                 {
-                    var offered = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
-                        Bot.Hand.Contains(c)).Distinct().ToList();
-                    if (offered.Any(c => c.Id == CardId.Lurrie) && offered.Count(c => c.Id == Engraver) == 2)
-                        return new[] { offered.First(c => c.Id == Engraver) };
+                    // Without a committed search, keep the last Deck Engraver
+                    // for Crimson. Discarding Lurrie preserves the Normal Summon.
+                    if (hint == HintMsg.AddToHand && Hand(CardId.Lurrie) && Hand(Engraver) && !Hand(Crimson) &&
+                        Bot.GetCardCountInDeck(Engraver) == 1 && !_uses.Contains(Crimson * 16) &&
+                        !DefaultCheckWhetherCardIdIsNegated(Crimson) &&
+                        !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck))
+                    {
+                        var add = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck &&
+                            c.Id == Crimson);
+                        if (add != null) return new[] { add };
+                    }
+                    // Tract shuffles the hand before the discard. Whether Lurrie
+                    // was drawn or searched, keep it for the Normal Summon when
+                    // both Engravers are in hand and Crimson has none left to send.
+                    if (hint == HintMsg.Discard && !Bot.HasInDeck(Engraver))
+                    {
+                        var offered = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                            Bot.Hand.Contains(c)).Distinct().ToList();
+                        if (offered.Any(c => c.Id == CardId.Lurrie) && offered.Count(c => c.Id == Engraver) == 2)
+                            return new[] { offered.First(c => c.Id == Engraver) };
+                    }
                 }
             }
 
