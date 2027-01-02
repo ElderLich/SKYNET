@@ -141,7 +141,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, SummonBeforeMirror);
             AddExecutor(ExecutorType.Activate, CardId.Fusion, FusionBeforeMirror);
             AddExecutor(ExecutorType.Activate, Engraver, EngraverBeforeMirror);
-            AddExecutor(ExecutorType.Summon, CardId.EffectVeiler, SmithAfterImperm);
+            foreach (int id in SmithNormals)
+                AddExecutor(ExecutorType.Summon, id, SmithAfterImperm);
             AddExecutor(ExecutorType.SpSummon, Moon, SmithAfterImperm);
             AddExecutor(ExecutorType.SpSummon, Requiem, SmithAfterImperm);
             AddExecutor(ExecutorType.GoToBattlePhase, () => { Decide(); return _stop; });
@@ -2885,8 +2886,13 @@ namespace WindBot.Game.AI.Decks
                     c.Overlays.Contains(Lacrima)) && ReadTable().Space > 0;
         }
 
-        // A disabled Shadow ties Caesar. Convert it and Veiler into two
-        // smaller attackers only when Moon alone still leaves a gap.
+        private static readonly int[] SmithNormals =
+        {
+            CardId.EffectVeiler, CardId.Lazuli, CardId.Lurrie, CardId.AshBlossomJoyousSpring
+        };
+
+        // A disabled Shadow ties Caesar. Convert it and the Normal Summon
+        // into two smaller attackers only when Moon still leaves a gap.
         private bool SmithAfterImperm()
         {
             if (!_mirrorRedrawNegated || _mirrorSpellNegated || _gemOnly || _requiemSummoned || !MirrorMainPhase() ||
@@ -2902,7 +2908,7 @@ namespace WindBot.Game.AI.Decks
                 !t.Open(Engraver, 2) || !t.Deck.Contains(Crimson) || !t.Deck.Contains(Engraver) ||
                 DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck) ||
                 new[] { Requiem, Crimson, Engraver }.Any(DefaultCheckWhetherCardIdIsNegated)) return false;
-            bool normal = Card.Id == CardId.EffectVeiler;
+            bool normal = Type == ExecutorType.Summon;
             if (normal)
             {
                 if (_normalUsed || t.Space == 0 || !Bot.Hand.Contains(Card) ||
@@ -2917,7 +2923,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Id == Requiem)
             {
                 var moon = t.Original.FirstOrDefault(c => c.Id == Moon && c.CanAttack && c.Attack < highest);
-                if (moon == null || !Grave(CardId.Shadow) || !Grave(CardId.EffectVeiler) ||
+                if (moon == null || !Grave(CardId.Shadow) || !SmithNormals.Any(Grave) ||
                     (moon.Race & (int)CardRace.Fiend) == 0 || (moon.Attribute & (int)CardAttribute.Light) == 0)
                     return false;
                 damage -= moon.Attack;
@@ -2926,12 +2932,19 @@ namespace WindBot.Game.AI.Decks
             else
             {
                 if (!t.Extra.Contains(Moon) || !t.Original.Any(c => c.Id == CardId.Shadow && c.Disabled &&
-                    c.Attack == highest && c.Has(CardType.Effect)) || !normal &&
-                    !t.Original.Any(c => c.Id == CardId.EffectVeiler && c.Has(CardType.Effect) && c.Attack == 0))
-                    return false;
-                materials = normal ? new[] { CardId.Shadow } : new[] { CardId.EffectVeiler, CardId.Shadow };
+                    c.Attack == highest && c.Has(CardType.Effect))) return false;
+                if (normal) materials = new[] { CardId.Shadow };
+                else
+                {
+                    var partner = t.Original.FirstOrDefault(c => c.Slot < 5 && SmithNormals.Contains(c.Id) &&
+                        c.Has(CardType.Effect) && c.Attack < highest);
+                    if (partner == null) return false;
+                    // MirrorDamage included this attack before the Link Summon.
+                    if (partner.CanAttack) damage -= partner.Attack;
+                    materials = new[] { partner.Id, CardId.Shadow };
+                }
             }
-            // Veiler vacates its own slot. Requiem tributes itself before
+            // The partner vacates its slot. Requiem tributes itself before
             // Crimson arrives, leaving room for Engraver as well.
             if (t.Zone(true, false, materials) < 0 ||
                 t.Space + t.Original.Count(c => c.Slot < 5 && materials.Contains(c.Id)) < 2) return false;
@@ -2950,7 +2963,7 @@ namespace WindBot.Game.AI.Decks
                     Duel.MainPhase.ActivableDescs[i] == ActivateDescription).Any()) return false;
             if (_mirrorRedrawNegated && _normalUsed && !_gemOnly && _uses.Contains(Requiem * 16) &&
                 _uses.Contains(Crimson * 16) && !_uses.Contains(Engraver * 16 + 2) &&
-                Grave(Moon) && Grave(Requiem) && Grave(CardId.Shadow) && Grave(CardId.EffectVeiler) &&
+                Grave(Moon) && Grave(Requiem) && Grave(CardId.Shadow) && SmithNormals.Any(Grave) &&
                 !Field(Engraver) && !DefaultCheckWhetherCardIsNegated(Card) && Card.Data != null &&
                 Field(CardId.LittleKnight) && Field(CardId.Rose) && !GraveRecoveryBlocked() && ReadTable().Space > 0 &&
                 Bot.GetFaceupMonsters().Any(c => c.Id == Crimson && c.IsAttack() && !c.Attacked && DirectAllowed(c)))
