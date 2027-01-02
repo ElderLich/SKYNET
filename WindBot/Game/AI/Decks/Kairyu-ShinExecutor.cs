@@ -2192,13 +2192,34 @@ namespace WindBot.Game.AI.Decks
             return choice != null && cards.Contains(choice) ? new[] { choice } : null;
         }
 
+        private bool LancerFinish(ClientCard material)
+        {
+            int power = Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            if (Enemy.GetMonsterCount() == 0)
+                return DirectPower() < Enemy.LifePoints && power >= Enemy.LifePoints;
+            // Keep Kragen while its destruction is still offered or its own
+            // attack already wins. Check the surviving monster after removal.
+            var target = LoneNormalAttacker();
+            if (target == null || target.Data == null || !target.HasAttribute(CardAttribute.Water)
+                || !material.IsCode(CardId.StealthKragen) || Bot.GetMonsterCount() != 1
+                || !WaterAttacker(material) || material.IsDisabled() || Duel.MainPhase.ActivableCards.Contains(material)
+                || material.Attack - target.Attack >= Enemy.LifePoints || !Ready()
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, (int)Floodgate.Lose1Turn }, true, true))
+                return false;
+            // Overlaying Kragen removes the WATER conversion. Restore the
+            // original attribute bonus before applying Lancer's 500 ATK loss.
+            int restored = target.Attack - FieldAttackBonus(CardAttribute.Water)
+                + FieldAttackBonus((CardAttribute)target.Data.Attribute);
+            return power - Math.Max(0, restored - 500) >= Enemy.LifePoints;
+        }
+
         private bool SummonLancer()
         {
             // Recheck the field after removal. Losing Ocean can leave Grampulse
             // short of a direct finish even when it cleared the attack lock.
             if (Card.Location != CardLocation.Extra || Card.Controller != 0 || Card.Data == null || !ExtraAllowed()
-                || !BattleDamageAvailable(Duel.MainPhase) || Enemy.GetMonsterCount() != 0 || Enemy.LifePoints <= 0
-                || Card.Data.Attack + FieldAttackBonus(CardAttribute.Water) < Enemy.LifePoints
+                || !BattleDamageAvailable(Duel.MainPhase) || Enemy.LifePoints <= 0
                 || Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
                 return false;
             var faceup = Bot.GetFaceupMonsters();
@@ -2206,8 +2227,7 @@ namespace WindBot.Game.AI.Decks
                 || (c.IsCode(CardId.Grampulse) && c.Rank == 3)) && c.HasType(CardType.Xyz)
                 && c.Rank > 0 && c.Rank <= 4 && !c.IsMonsterNotBeXyzMaterial());
             if (material == null || Util.GetBotAvailZonesFromExtraDeck(material, CardType.Xyz) == 0
-                || DirectPower() >= Enemy.LifePoints
-                || Util.GetXyzMaterials(faceup, 4, 3).Any())
+                || !LancerFinish(material) || Util.GetXyzMaterials(faceup, 4, 3).Any())
                 return false;
             var discard = LancerDiscard();
             if (discard == null)

@@ -3167,7 +3167,8 @@ internal sealed class KairyuShinChecks
 
     private enum LancerBoard
     {
-        Clear, Kraken, Imperm, Swords, Steelcage, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost, NoLancer, Typhoon, TrapOnly
+        Clear, Kraken, Imperm, Swords, Steelcage, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost, NoLancer,
+        Typhoon, TrapOnly, Barrier
     }
 
     private void KragenLockTransfer(int life, bool trade, bool summon, LancerBoard board = LancerBoard.Clear, bool reverse = false)
@@ -3207,7 +3208,8 @@ internal sealed class KairyuShinChecks
         LancerChoice(source, payment, summon, label);
     }
 
-    private void LancerFinish(int life, bool summon, LancerBoard board = LancerBoard.Clear)
+    private void LancerFinish(int life, bool summon, LancerBoard board = LancerBoard.Clear, int remaining = 0,
+        bool reverse = false)
     {
         _duel.Turn = 2;
         var enemy = _duel.Fields[1];
@@ -3224,11 +3226,14 @@ internal sealed class KairyuShinChecks
         Place(Ash, CardLocation.Hand, 2);
         var payment = board == LancerBoard.NoCost ? null : Place(24224830, CardLocation.Hand, 3);
         string label = " at " + life + " starting LP, " + board;
-        RankFourOffer(Kragen, false, "start with Kragen against Warwolf" + label, first, second, battle: true);
-        var source = KragenAgainstWarwolf(first, second, warwolf, board, label);
-        if (board == LancerBoard.Ally) Move(Bot.Hand[0], CardLocation.MonsterZone, 1);
+        // Double Summon lets the opponent put two normal monsters in attack.
+        if (remaining != 0) label += " with " + Opponent(remaining, 1).Name + ", reversed " + reverse;
         if (board == LancerBoard.Swords || board == LancerBoard.BogSpirit)
             enemy.SpellZone[0] = Card(board == LancerBoard.Swords ? 72302403 : 95220856, CardLocation.SpellZone, 1);
+        if (board == LancerBoard.Barrier) enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
+        RankFourOffer(Kragen, reverse, "start with Kragen against Warwolf" + label, first, second, battle: true);
+        var source = KragenAgainstWarwolf(first, second, warwolf, board, label, reverse);
+        if (board == LancerBoard.Ally) Move(Bot.Hand[0], CardLocation.MonsterZone, 1);
         if (board == LancerBoard.Roar)
         {
             Chain(Card(36361633, CardLocation.SpellZone, 1));
@@ -3248,7 +3253,7 @@ internal sealed class KairyuShinChecks
     }
 
     private ClientCard KragenAgainstWarwolf(ClientCard first, ClientCard second, ClientCard warwolf, LancerBoard board,
-        string label)
+        string label, bool reverse = false)
     {
         var enemy = _duel.Fields[1];
         var ocean = Bot.SpellZone[5];
@@ -3259,7 +3264,10 @@ internal sealed class KairyuShinChecks
         source.RawOverlays.Add(second.RawId);
         typeof(ClientCard).GetProperty("Level").SetValue(source, 0);
         if (board != LancerBoard.UnknownRank) typeof(ClientCard).GetProperty("Rank").SetValue(source, 4);
-        typeof(ClientCard).GetProperty("Attribute").SetValue(warwolf, (int)CardAttribute.Water);
+        var victims = enemy.GetFaceupMonsters().ToArray();
+        if (reverse) Array.Reverse(victims);
+        foreach (var victim in victims)
+            typeof(ClientCard).GetProperty("Attribute").SetValue(victim, (int)CardAttribute.Water);
         if (ocean != null)
         {
             typeof(ClientCard).GetProperty("Attack").SetValue(source, 2100);
@@ -3272,7 +3280,8 @@ internal sealed class KairyuShinChecks
         {
             NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
             typeof(ClientCard).GetProperty("Disabled").SetValue(source, 1);
-            typeof(ClientCard).GetProperty("Attribute").SetValue(warwolf, warwolf.Data.Attribute);
+            foreach (var victim in victims)
+                typeof(ClientCard).GetProperty("Attribute").SetValue(victim, victim.Data.Attribute);
             typeof(ClientCard).GetProperty("Attack").SetValue(warwolf, warwolf.Data.Attack);
         }
         else
@@ -3288,7 +3297,7 @@ internal sealed class KairyuShinChecks
                 _ai.OnChainSolved(2);
             }
             _duel.SolvingChainIndex = 1;
-            Check(Pick(HintMsg.Destroy, warwolf) == warwolf, "destroy Warwolf on resolution" + label);
+            Check(Pick(HintMsg.Destroy, victims) == warwolf, "destroy Warwolf on resolution" + label);
             enemy.LifePoints -= warwolf.Attack / 2;
             SendOpponentToGrave(warwolf);
             End();
@@ -3361,19 +3370,29 @@ internal sealed class KairyuShinChecks
         lancer.RawOverlays.AddRange(source.RawOverlays);
         source.RawOverlays.Clear();
         lancer.RawOverlays.Add(source.RawId);
+        var blocker = enemy.GetFaceupMonsters().SingleOrDefault();
+        if (blocker != null)
+        {
+            typeof(ClientCard).GetProperty("Attribute").SetValue(blocker, blocker.Data.Attribute);
+            typeof(ClientCard).GetProperty("Attack").SetValue(blocker, Math.Max(0, blocker.Attack - 500));
+        }
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
         var battle = new BattlePhase { CanMainPhaseTwo = true };
         foreach (var attacker in Bot.GetFaceupMonsters().Where(c => c.IsAttack()))
         {
-            attacker.CanDirectAttack = true;
+            attacker.CanDirectAttack = blocker == null;
             attacker.ActionIndex[1] = battle.AttackableCards.Count;
             battle.AttackableCards.Add(attacker);
         }
         var attack = _ai.OnSelectBattleCmd(battle);
-        Check(lancer.OverlayCount == overlays && lancer.Attack >= enemy.LifePoints
-            && attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == lancer,
-            "attack directly with Lancer after the transfer" + label);
+        Check(lancer.OverlayCount == overlays && attack.Action == BattlePhaseAction.BattleAction.Attack
+            && battle.AttackableCards[attack.Index] == lancer, "attack with Lancer after the transfer" + label);
+        if (blocker == null)
+            Check(lancer.Attack >= enemy.LifePoints && _ai.OnSelectBattleDirectAttack(), "finish directly with Lancer" + label);
+        else
+            Check(Pick(HintMsg.AttackTarget, blocker) == blocker && lancer.Attack - blocker.Attack >= enemy.LifePoints,
+                "finish through the remaining monster without needing a second attack" + label);
     }
 
     private enum SharkResult { NextTurn, Flip, Leave, Negated }
@@ -5195,6 +5214,15 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenLockTransfer(3800, true, true, LancerBoard.Roar);
         foreach (var board in new[] { LancerBoard.NoCost, LancerBoard.NoLancer, LancerBoard.Swords, LancerBoard.BogSpirit })
             new KairyuShinChecks().KragenLockTransfer(3201, false, false, board);
+        // Warwolf burns for 1000. Kragen can hit Skull Servant for 1600, Lancer for 2500.
+        new KairyuShinChecks().LancerFinish(3500, true, remaining: 32274490);
+        new KairyuShinChecks().LancerFinish(2601, true, remaining: 32274490, reverse: true);
+        new KairyuShinChecks().LancerFinish(2600, false, remaining: 32274490);
+        new KairyuShinChecks().LancerFinish(3501, false, remaining: 32274490);
+        new KairyuShinChecks().LancerFinish(3000, true, remaining: 21844576);
+        new KairyuShinChecks().LancerFinish(3001, false, remaining: 21844576);
+        foreach (var board in new[] { LancerBoard.Imperm, LancerBoard.Barrier, LancerBoard.Swords, LancerBoard.NoCost })
+            new KairyuShinChecks().LancerFinish(3500, false, board, remaining: 32274490);
         new KairyuShinChecks().LancerFinish(2900, false);
         new KairyuShinChecks().LancerFinish(2901, true);
         new KairyuShinChecks().LancerFinish(3500, true);
