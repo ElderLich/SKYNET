@@ -2173,6 +2173,144 @@ internal sealed class KairyuShinChecks
         }
     }
 
+    private bool KrakenChain(ClientCard kraken, int timing = 0)
+    {
+        return _ai.OnSelectChain(new[] { kraken }, new[] { Kraken * 16 }, new[] { false }, timing) == 0;
+    }
+
+    private enum KrakenRoute { Clear, Spirit, Door, NoWhale, NoOcean, LastOcean, Reset, NegateJelly, NegateWhale, Target }
+
+    private void KeepGiga(int life, bool hold, KrakenRoute route = KrakenRoute.Clear)
+    {
+        var menu = SharkMenu(life);
+        Bot.LifePoints = life;
+        var enemy = _duel.Fields[1];
+        var wolf = Opponent(69247929, 0);
+        if (route == KrakenRoute.Spirit || route == KrakenRoute.Door)
+            enemy.SpellZone[0] = Card(route == KrakenRoute.Spirit ? 53239672 : 30606547, CardLocation.SpellZone, 1);
+        var jelly = Place(Jelly, CardLocation.MonsterZone);
+        _duel.LastSummonPlayer = 0;
+        _duel.SummoningCards.Add(jelly);
+        _ai.OnSummoning();
+        _duel.SummoningCards.Clear();
+        var kraken = Place(Kraken, CardLocation.Hand);
+        Place(Ash, CardLocation.Hand, 1);
+        Place(Ash, CardLocation.Hand, 2);
+        var sonar = Place(Sonar, CardLocation.SpellZone);
+        Chain(sonar);
+        _duel.SolvingChainIndex = 1;
+        var mega = Place(route == KrakenRoute.NoWhale ? Dragon : Whale, CardLocation.Hand, 3);
+        var giga = Place(Giga, CardLocation.MonsterZone, 1);
+        giga.IsSpecialSummoned = true;
+        SpecialSummoned(giga);
+        End();
+        Move(sonar, CardLocation.Grave);
+        foreach (var card in new[] { jelly, giga, mega, kraken })
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(card, card.Data.Level - 1);
+            if (card.Location == CardLocation.MonsterZone)
+                typeof(ClientCard).GetProperty("Attack").SetValue(card, card.Data.Attack + 200);
+        }
+        if (route == KrakenRoute.NoOcean)
+            while (Bot.HasInDeck(Ocean)) Place(Ocean, CardLocation.Grave);
+        if (route == KrakenRoute.LastOcean) Place(Ocean, CardLocation.Grave);
+        string label = " after Sonar at " + life + " LP, " + route;
+        // The core offers only Kraken on this post-resolution chain prompt.
+        Check(KrakenChain(kraken, 8421504) == !hold && !_ai.HaveSelectedCards(),
+            (hold ? "keep Giga for Mega's direct attacks" : "allow Doom Kraken's removal") + label);
+        if (!hold)
+        {
+            Chain(kraken, Kraken * 16);
+            Check(Pick(HintMsg.ReturnToHand, jelly, giga) == giga && Pick(HintMsg.Destroy, wolf) == wolf,
+                "return the offered Giga to destroy Warwolf" + label);
+            return;
+        }
+        if (route == KrakenRoute.Target)
+        {
+            ThreatenBackrow(94192409, giga, 0);
+            Check(KrakenChain(kraken), "respond when Giga becomes a target" + label);
+            return;
+        }
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, kraken, 1, Kraken * 16);
+        Offer(menu, jelly, 2, Jelly * 16);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2, "deploy Mega with Jellyfish" + label);
+        Chain(jelly, Jelly * 16);
+        var payment = Enumerable.Range(0, Bot.GetCardCountInDeck(Ocean)).Select(i => Card(Ocean)).ToList();
+        payment.Insert(0, Bot.SpellZone[5]);
+        Check(Pick(HintMsg.ToGrave, payment.ToArray()).Location == CardLocation.Deck,
+            "pay a spare Deck Ocean" + label);
+        Place(Ocean, CardLocation.Grave);
+        Check(!KrakenChain(kraken), "keep the original attackers while Jellyfish is pending" + label);
+        if (route == KrakenRoute.NegateJelly)
+        {
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+            Check(KrakenChain(kraken) && Bot.Graveyard.Any(c => c.Id == Ocean),
+                "release Kraken after Jellyfish is stopped with the cost spent" + label);
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, kraken, mega) == mega, "summon Mega instead of Kraken" + label);
+        Move(mega, CardLocation.MonsterZone, 2);
+        mega.IsSpecialSummoned = true;
+        typeof(ClientCard).GetProperty("Attack").SetValue(mega, 2750);
+        SpecialSummoned(mega);
+        End();
+        Check(!KrakenChain(kraken), "keep all three attackers before the grant" + label);
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, mega, 1, Whale * 16);
+        Offer(menu, kraken, 2, Kraken * 16);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1, "grant direct attacks" + label);
+        Chain(mega, Whale * 16);
+        Check(!KrakenChain(kraken), "hold through the pending grant" + label);
+        if (route == KrakenRoute.NegateWhale)
+        {
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+            typeof(ClientCard).GetProperty("Disabled").SetValue(mega, 1);
+            Check(KrakenChain(kraken) && !_ai.HaveSelectedCards(), "release Kraken after Mega is negated" + label);
+            return;
+        }
+        End();
+        Check(!KrakenChain(kraken), "keep Giga after the direct grant resolves" + label);
+        if (route == KrakenRoute.Reset)
+        {
+            Move(mega, CardLocation.Grave);
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            menu = Menu();
+            menu.CanBattlePhase = true;
+            Check(KrakenChain(kraken), "clear the grant when Whale is gone on the next turn" + label);
+            return;
+        }
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        foreach (var body in new[] { jelly, giga, mega })
+        {
+            body.ActionIndex[1] = battle.AttackableCards.Count;
+            body.CanDirectAttack = true;
+            battle.AttackableCards.Add(body);
+        }
+        foreach (var body in new[] { mega, giga, jelly })
+        {
+            if (!giga.Attacked) Check(!KrakenChain(kraken), "preserve Giga through battle" + label);
+            var attack = _ai.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == body
+                && _ai.OnSelectBattleDirectAttack(), "attack directly with " + body.Name + label);
+            enemy.LifePoints -= body.Attack;
+            body.Attacked = true;
+            battle.AttackableCards.Remove(body);
+            _duel.Phase = DuelPhase.BattleStep;
+        }
+        Check(enemy.LifePoints <= 0 && enemy.MonsterZone[0] == wolf && Bot.Hand.Contains(kraken),
+            "take all 7000 without spending Kraken" + label);
+    }
+
     private enum KrakenWindow { Main, Swords, Gravity, Door, Opponent, NoDragon, Hidden, Bounce }
 
     private void KrakenLockFinish(int life, bool returnDragon, KrakenWindow window = KrakenWindow.Main, bool reverse = false)
@@ -6206,6 +6344,15 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenWithSeaII(1001, false, stop: 72302403);
         new KairyuShinChecks().KragenWithSeaII(2900, false, offer: false);
         // Normal combat deals 2850. Kragen deals 2100 + half of 2200.
+        new KairyuShinChecks().KeepGiga(7000, true);
+        new KairyuShinChecks().KeepGiga(5951, true, KrakenRoute.LastOcean);
+        new KairyuShinChecks().KeepGiga(7000, true, KrakenRoute.Reset);
+        new KairyuShinChecks().KeepGiga(5950, false);
+        new KairyuShinChecks().KeepGiga(7001, false);
+        foreach (var route in new[] { KrakenRoute.Spirit, KrakenRoute.Door, KrakenRoute.NoWhale, KrakenRoute.NoOcean })
+            new KairyuShinChecks().KeepGiga(7000, false, route);
+        foreach (var route in new[] { KrakenRoute.NegateJelly, KrakenRoute.NegateWhale, KrakenRoute.Target })
+            new KairyuShinChecks().KeepGiga(7000, true, route);
         new KairyuShinChecks().KragenLockFinish(2900, true);
         new KairyuShinChecks().KragenLockFinish(2900, true, reverse: true, interrupted: true);
         new KairyuShinChecks().KragenLockFinish(2850, false);

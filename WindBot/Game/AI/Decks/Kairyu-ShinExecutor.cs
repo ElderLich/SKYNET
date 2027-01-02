@@ -204,7 +204,7 @@ namespace WindBot.Game.AI.Decks
         private enum Use
         {
             None = 0, Normal = 1, Sonar = 2, Tachyon = 4, Penguin = 8, Jellyfish = 16,
-            Kairyu = 32, WaterExtra = 64, XyzExtra = 128, Negate = 256, Kraken = 512
+            Kairyu = 32, WaterExtra = 64, XyzExtra = 128, Negate = 256, Kraken = 512, Whale = 1024
         }
 
         // A root offer has no references into the protocol state. The effect and
@@ -1277,6 +1277,8 @@ namespace WindBot.Game.AI.Decks
             if (link.IsActivateCode(CardId.StealthAttack)
                 && link.ActivateDescription == Util.GetStringId(CardId.StealthAttack, 1))
                 _stealthUsed = true;
+            if (link.IsActivateCode(CardId.Whale) && link.ActivateDescription == Util.GetStringId(CardId.Whale, 0))
+                _used |= Use.Whale;
             if (SharkAttackEffect(link))
             {
                 // Shark limits attacks to the chosen field instance even if the
@@ -1897,13 +1899,62 @@ namespace WindBot.Game.AI.Decks
             return Bot.LifePoints > 0 && damage >= Bot.LifePoints;
         }
 
+        private bool PreserveWhaleAttack()
+        {
+            // Kraken can be offered immediately after Sonar, before Jellyfish
+            // gets an idle menu. Trading Giga here can cost a winning attack.
+            if (Duel.Player != 0 || Duel.Phase < DuelPhase.Main1 || Duel.Phase > DuelPhase.Battle
+                || Card.Location != CardLocation.Hand || Card.Data == null || !Bot.HasInSpellZone(CardId.Ocean, true, true)
+                || Enemy.GetMonsterCount() != 1 || !Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Normal))
+                || SpiritStopsDirect() || _battlePrevented || _noDamageThrough != 0 || _sharkAttackRestricted
+                || Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor, (int)Floodgate.GravityBind,
+                    (int)Floodgate.LevelLimitAreaB, CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
+                return false;
+            var team = Bot.GetFaceupMonsters();
+            var giga = team.FirstOrDefault(c => c.IsCode(CardId.Gagagigo));
+            if (giga == null || team.Any(DefaultOnBecomeTarget) || ThreatenedBackrow())
+                return false;
+            if (_directAttack)
+                return team.Where(WaterAttacker).Sum(c => c.Attack) >= Enemy.LifePoints;
+            if ((_used & Use.Whale) != 0 || !BattleDamageAvailable(Duel.MainPhase, chainLength: Duel.CurrentChain.Count)
+                || !WaterAttacker(giga) || Duel.CurrentChain.Count > 1 || Respond()
+                || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, (int)Floodgate.SummonLimit,
+                    (int)Floodgate.RivalryofWarlords, (int)Floodgate.Lose1Turn }, true, true))
+                return false;
+            var jelly = team.FirstOrDefault(c => c.IsCode(CardId.Jellyfish) && WaterAttacker(c));
+            var whale = team.Concat(Bot.Hand).FirstOrDefault(c => c.IsCode(CardId.Whale));
+            if (jelly == null || whale == null || whale.Data == null || DefaultCheckWhetherCardIsNegated(whale))
+                return false;
+            int bonus = FieldAttackBonus(CardAttribute.Water);
+            int power = whale.Attack;
+            if (whale.Location == CardLocation.Hand)
+            {
+                if (team.Count != 2 || DefaultCheckWhetherCardIsNegated(jelly))
+                    return false;
+                // Once the offered Jellyfish cost has been paid, the last
+                // Deck Ocean need not still be available.
+                Move pending = PendingMove(CardId.Jellyfish);
+                if (pending == null || pending.Target != CardId.Whale || pending.PayFrom != CardLocation.Deck)
+                {
+                    if ((_used & Use.Jellyfish) != 0 || !Bot.HasInDeck(CardId.Ocean)
+                        || DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Deck))
+                        return false;
+                }
+                power = whale.Data.Attack + bonus;
+            }
+            else if (team.Count != 3 || !WaterAttacker(whale))
+                return false;
+            return power + jelly.Attack + Card.Data.Attack + bonus < Enemy.LifePoints
+                && power + jelly.Attack + giga.Attack >= Enemy.LifePoints;
+        }
+
         private bool UseKraken()
         {
             if (!Ready())
                 return false;
             if (Card.Location == CardLocation.MonsterZone)
                 return Duel.Player == 1 && Enemy.BattlingMonster != null;
-            return HasUmi() && Enemy.GetMonsterCount() > 0 && Bot.GetFaceupMonsters().Any(c =>
+            return HasUmi() && Enemy.GetMonsterCount() > 0 && !PreserveWhaleAttack() && Bot.GetFaceupMonsters().Any(c =>
                 c.HasAttribute(CardAttribute.Water) && !c.IsCode(CardId.Kraken) && (DefaultOnBecomeTarget(c)
                     || c == _temporaryMonster || c.IsCode(CardId.Penguin, CardId.Atlantis, CardId.Gagagigo) || c.IsDisabled()));
         }
