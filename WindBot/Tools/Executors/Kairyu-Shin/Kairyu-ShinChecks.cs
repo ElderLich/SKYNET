@@ -4611,12 +4611,12 @@ internal sealed class KairyuShinChecks
 
     private enum GrampulseBoard
     {
-        Swords, Messenger, Steelcage, Clear, TwoLocks, Monster, Roar, SharkOath, Imperm, Typhoon, NoLancer, SummonLimit,
+        Swords, Messenger, Steelcage, Clear, TwoLocks, Wrath, Roar, SharkOath, Imperm, Typhoon, NoLancer, SummonLimit,
         NoFortress, MissingTransfer, UnknownRank
     }
 
     private void GrampulseOpening(int life, bool summon, GrampulseBoard board = GrampulseBoard.Swords, bool reverse = false,
-        bool called = false, int blocker = 0, bool spirit = false)
+        bool called = false, int blocker = 0, bool spirit = false, bool throughBlocker = false)
     {
         var menu = SharkMenu(life);
         Bot.LifePoints = life;
@@ -4639,7 +4639,6 @@ internal sealed class KairyuShinChecks
             Chain(Card(36361633, CardLocation.SpellZone, 1));
             End();
         }
-        if (board == GrampulseBoard.Monster) Opponent(69247929, 0);
         var victim = blocker != 0 ? Opponent(blocker, 0) : null;
         if (spirit) enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
         if (board == GrampulseBoard.TwoLocks) enemy.SpellZone[0] = Card(44656491, CardLocation.SpellZone, 1);
@@ -4710,7 +4709,8 @@ internal sealed class KairyuShinChecks
                 Chain(enemy.SpellZone[0]);
                 End();
             }
-            else menu.SpecialSummonableCards.Add(Bot.ExtraDeck.Single(c => c.Id == Lancer));
+            else if (board != GrampulseBoard.MissingTransfer)
+                menu.SpecialSummonableCards.Add(Bot.ExtraDeck.Single(c => c.Id == Lancer));
         }
         Offer(menu, gram, 0, Grampulse * 16);
         if (board == GrampulseBoard.SummonLimit || board == GrampulseBoard.MissingTransfer
@@ -4781,7 +4781,8 @@ internal sealed class KairyuShinChecks
         if (called)
         {
             int power = Bot.SpellZone[5] == null ? 2500 : 2700;
-            LancerChoice(gram, payment, life > gram.Attack && life <= power, label);
+            bool transfer = victim == null ? life > gram.Attack && life <= power : throughBlocker;
+            LancerChoice(gram, payment, transfer, label, board == GrampulseBoard.Wrath);
             return;
         }
         if (fortress != null && victim == null)
@@ -5675,8 +5676,9 @@ internal sealed class KairyuShinChecks
             .Reverse().ToArray();
         foreach (var card in materials) card.OwnTargets.Add(lancer);
         var cost = Pick(HintMsg.RemoveXyz, materials);
-        Check(materials.Contains(cost) && cost.Id == Jelly && !_ai.HaveSelectedCards(),
-            "detach a transferred Jellyfish and retain Kragen" + label);
+        bool grampulse = materials.Any(c => c.Id == Grampulse);
+        Check(materials.Contains(cost) && (grampulse ? cost.IsCode(43797906, Grampulse) : cost.Id == Jelly)
+            && !_ai.HaveSelectedCards(), "detach one of the surviving materials after battle" + label);
         lancer.RawOverlays.Remove(cost.RawId);
         Move(cost, CardLocation.Grave);
         if (wrath)
@@ -5687,7 +5689,7 @@ internal sealed class KairyuShinChecks
             return;
         }
         End();
-        Check(lancer.OverlayCount == 2 && lancer.Attack >= enemy.LifePoints && enemy.GetMonsterCount() == 0,
+        Check(lancer.OverlayCount == materials.Length - 1 && lancer.Attack >= enemy.LifePoints && enemy.GetMonsterCount() == 0,
             "the follow-up has enough direct damage after the detach" + label);
     }
 
@@ -7577,8 +7579,8 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Imperm);
         new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Typhoon, reverse: true);
         new KairyuShinChecks().GrampulseOpening(3700, false, GrampulseBoard.Clear);
-        foreach (var board in new[] { GrampulseBoard.TwoLocks, GrampulseBoard.Monster, GrampulseBoard.Roar,
-            GrampulseBoard.SharkOath })
+        new KairyuShinChecks().GrampulseOpening(2000, false, blocker: 69247929);
+        foreach (var board in new[] { GrampulseBoard.TwoLocks, GrampulseBoard.Roar, GrampulseBoard.SharkOath })
             new KairyuShinChecks().GrampulseOpening(2000, false, board);
         foreach (var state in new[] { GrampulseRetry.TurnFour, GrampulseRetry.Gravity, GrampulseRetry.Roar,
             GrampulseRetry.TwoLocks })
@@ -7605,12 +7607,27 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().GrampulseOpening(2500, true, GrampulseBoard.Typhoon, called: true);
         new KairyuShinChecks().GrampulseOpening(2501, true, GrampulseBoard.Typhoon, called: true);
         new KairyuShinChecks().GrampulseOpening(2700, true, GrampulseBoard.SummonLimit, called: true);
-        foreach (var board in new[] { GrampulseBoard.TwoLocks, GrampulseBoard.NoLancer, GrampulseBoard.Roar,
-            GrampulseBoard.Monster })
+        foreach (var board in new[] { GrampulseBoard.TwoLocks, GrampulseBoard.NoLancer, GrampulseBoard.Roar })
             new KairyuShinChecks().GrampulseOpening(2700, false, board, called: true);
+        // After Grampulse clears Swords, Lancer can hit Warwolf for 1200 and attack again for 2700.
+        new KairyuShinChecks().GrampulseOpening(3900, true, called: true, blocker: 69247929, throughBlocker: true);
+        new KairyuShinChecks().GrampulseOpening(2700, true, reverse: true, called: true, blocker: 69247929, throughBlocker: true);
+        new KairyuShinChecks().GrampulseOpening(3901, false, called: true, blocker: 69247929);
+        new KairyuShinChecks().GrampulseOpening(1700, true, called: true, blocker: 32274490);
+        new KairyuShinChecks().GrampulseOpening(2700, true, called: true, blocker: 69247929, spirit: true, throughBlocker: true);
+        new KairyuShinChecks().GrampulseOpening(2701, false, called: true, blocker: 69247929, spirit: true);
+        new KairyuShinChecks().GrampulseOpening(3500, true, GrampulseBoard.Typhoon, called: true, blocker: 69247929,
+            throughBlocker: true);
+        new KairyuShinChecks().GrampulseOpening(3501, true, GrampulseBoard.Typhoon, called: true, blocker: 69247929);
+        new KairyuShinChecks().GrampulseOpening(3900, true, GrampulseBoard.Wrath, called: true, blocker: 69247929,
+            throughBlocker: true);
+        foreach (var board in new[] { GrampulseBoard.Imperm, GrampulseBoard.UnknownRank, GrampulseBoard.MissingTransfer })
+            new KairyuShinChecks().GrampulseOpening(3900, true, board, called: true, blocker: 69247929);
         new KairyuShinChecks().GrampulseUpgrade(2500, true);
         new KairyuShinChecks().GrampulseUpgrade(2501, false);
-        foreach (int stop in new[] { 72302403, 36361633, 69247929 })
+        new KairyuShinChecks().GrampulseUpgrade(2000, true, 69247929);
+        new KairyuShinChecks().GrampulseUpgrade(3501, false, 69247929);
+        foreach (int stop in new[] { 72302403, 36361633 })
             new KairyuShinChecks().GrampulseUpgrade(2000, false, stop);
         // Avian takes 1800 from ordinary combat, 2400 from Kragen or Anemone, 2600 from Spider Shark.
         new KairyuShinChecks().SpiderFinish(2600, Spider);
