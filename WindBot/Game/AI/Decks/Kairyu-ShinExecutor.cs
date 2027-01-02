@@ -2125,6 +2125,15 @@ namespace WindBot.Game.AI.Decks
                 .OrderBy(p => p.Count(c => !Spare(c))).ThenBy(p => p.Sum(c => c.Attack));
         }
 
+        private bool SharkAttacker(ClientCard card)
+        {
+            // Giving a WATER a direct attack does not lift an attack lock.
+            // Stumbling has already changed the positions of existing bodies.
+            return WaterAttacker(card) && (!_summonedThisTurn.Contains(card)
+                || !Enemy.HasInSpellZone(CardId.VengefulBogSpirit, true, true))
+                && (card.Level < 4 || !Enemy.HasInSpellZone((int)Floodgate.GravityBind, true, true));
+        }
+
         private bool SummonNightmareShark()
         {
             if (Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed() || !NeedDirectAttack())
@@ -2155,7 +2164,7 @@ namespace WindBot.Game.AI.Decks
             return ActivateDescription == Util.GetStringId(CardId.NightmareShark, 1)
                 && Card.Location == CardLocation.MonsterZone && Card.IsFaceup() && Card.OverlayCount > 0
                 && !SpiritStopsDirect() && NeedDirectAttack()
-                && Bot.GetFaceupMonsters().Any(c => WaterAttacker(c) && c.Attack >= Enemy.LifePoints);
+                && Bot.GetFaceupMonsters().Any(c => SharkAttacker(c) && c.Attack >= Enemy.LifePoints);
         }
 
         private bool SharkAttackEffect(ChainInfo link)
@@ -2175,7 +2184,7 @@ namespace WindBot.Game.AI.Decks
                 choice = own.Where(c => c.Location == CardLocation.Overlay && c.OwnTargets.Contains(link.RelatedCard))
                     .OrderByDescending(c => SonarTargets.Contains(c.Id)).FirstOrDefault();
             if (hint == HintMsg.Faceup)
-                choice = own.Where(WaterAttacker).OrderByDescending(c => c.Attack)
+                choice = own.Where(SharkAttacker).OrderByDescending(c => c.Attack)
                     .ThenByDescending(c => c == link.RelatedCard).FirstOrDefault();
             return choice != null ? new[] { choice } : null;
         }

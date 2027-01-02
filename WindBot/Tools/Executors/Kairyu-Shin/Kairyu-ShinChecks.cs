@@ -2952,6 +2952,133 @@ internal sealed class KairyuShinChecks
         return menu;
     }
 
+    private void RestrictedShark(int stop, int life, int winner, bool hasGiga = false, bool freshGiga = false,
+        bool disabled = false, bool onField = false)
+    {
+        var menu = SharkMenu(life);
+        var enemy = _duel.Fields[1];
+        if (hasGiga)
+        {
+            _duel.Turn = 4;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            Opponent(89631139, 0).IsSpecialSummoned = true;
+        }
+        else
+            Opponent(69247929, 0);
+        Place(Ocean, CardLocation.Grave);
+        var lockCard = Card(stop, CardLocation.SpellZone, 1);
+        enemy.SpellZone[0] = lockCard;
+        if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(lockCard, 1);
+        bool stumble = stop == 34646691 && !disabled;
+        var giga = hasGiga ? Place(Giga, CardLocation.MonsterZone, 2) : null;
+        if (hasGiga)
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(giga, 4);
+            typeof(ClientCard).GetProperty("Attack").SetValue(giga, 2650);
+            if (freshGiga)
+            {
+                SpecialSummoned(giga);
+                if (stumble) giga.Position = (int)CardPosition.FaceUpDefence;
+            }
+        }
+        if (winner == Giga && stop == 95220856)
+        {
+            // A stronger, newly summoned WATER must not take the only attack.
+            var whale = Place(Whale, CardLocation.MonsterZone, 3);
+            typeof(ClientCard).GetProperty("Attack").SetValue(whale, 2750);
+            SpecialSummoned(whale);
+        }
+        var shark = Bot.ExtraDeck.Single(c => c.Id == Shark);
+        var jelly = Place(Jelly, CardLocation.MonsterZone);
+        var warrior = Place(43797906, CardLocation.MonsterZone, 1);
+        var bodies = new[] { jelly, warrior };
+        _duel.LastSummonPlayer = 0;
+        _duel.SummoningCards.Add(jelly);
+        _ai.OnSummoning();
+        _duel.SummoningCards.Clear();
+        SpecialSummoned(warrior);
+        foreach (var body in bodies)
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(body, 3);
+            typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + 200);
+            if (stumble) body.Position = (int)CardPosition.FaceUpDefence;
+        }
+        string label = " under " + lockCard.Name + " at " + life + " LP, disabled " + disabled
+            + (hasGiga ? freshGiga ? ", fresh Giga" : ", surviving Giga" : "") + (onField ? ", Shark on field" : "");
+        if (!onField)
+        {
+            shark.ActionIndex[1] = 2;
+            menu.SpecialSummonableCards.Add(shark);
+            var choice = _ai.OnSelectIdleCmd(menu);
+            Check(choice.Action == MainPhaseAction.MainAction.SpSummon && choice.Index == 2,
+                "prepare Shark even if it must wait a turn" + label);
+            var pair = _ai.OnSelectCard(bodies, 2, 2, HintMsg.XyzMaterial, false);
+            Check(pair.Count == 2 && bodies.All(pair.Contains), "use both Level 3 monsters" + label);
+            _ai.CleanSelectMaterials();
+        }
+        foreach (var body in bodies)
+        {
+            Move(body, CardLocation.Overlay);
+            shark.RawOverlays.Add(body.RawId);
+            body.OwnTargets.Add(shark);
+        }
+        FieldExtra(Shark);
+        SpecialSummoned(shark);
+        typeof(ClientCard).GetProperty("Level").SetValue(shark, 0);
+        typeof(ClientCard).GetProperty("Attack").SetValue(shark, 2200);
+        if (stumble) shark.Position = (int)CardPosition.FaceUpDefence;
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, shark, 1, Shark * 16 + 1);
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (winner == 0)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate && shark.OverlayCount == 2
+                && !_ai.HaveSelectedCards(), "save both materials when the grant cannot win" + label);
+            if (hasGiga) return;
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            if (stumble)
+            {
+                menu = Menu();
+                menu.CanBattlePhase = true;
+                menu.ReposableCards.Add(shark);
+                Offer(menu, shark, 1, Shark * 16 + 1);
+                Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Repos,
+                    "turn the surviving Shark to Attack Position" + label);
+                shark.Position = (int)CardPosition.FaceUpAttack;
+                _ai.OnPosChange(shark, (int)CardPosition.FaceUpDefence, shark.Position);
+            }
+            menu = Menu();
+            menu.CanBattlePhase = true;
+            Offer(menu, shark, 1, Shark * 16 + 1);
+            action = _ai.OnSelectIdleCmd(menu);
+            winner = Shark;
+            label += " on the following turn";
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1, "allow the grant" + label);
+        Chain(shark, Shark * 16 + 1);
+        Check(Pick(HintMsg.RemoveXyz, warrior, jelly) == jelly, "pay with Jellyfish" + label);
+        shark.RawOverlays.Remove(jelly.RawId);
+        Move(jelly, CardLocation.Grave);
+        var target = winner == Shark ? shark : giga;
+        Check(Pick(HintMsg.Faceup, Bot.GetFaceupMonsters().AsEnumerable().Reverse().ToArray()) == target && !_ai.HaveSelectedCards(),
+            "choose the attack-ready " + target.Name + label);
+        _duel.CurrentChainInfo[0].Targets.Add(target);
+        End();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        target.CanDirectAttack = true;
+        target.ActionIndex[1] = 0;
+        battle.AttackableCards.Add(target);
+        Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && _ai.OnSelectBattleDirectAttack() && target.Attack >= enemy.LifePoints,
+            "take the single permitted direct attack" + label);
+    }
+
     private enum SharkBarrier { None, Active, Disabled, AtSummon, OnGrant }
 
     private void SharkOpening(int life, bool summon, bool reverse = false, bool swords = false,
@@ -5650,6 +5777,16 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PenguinWhale(2751, false);
         new KairyuShinChecks().PenguinWhale(2751, true);
         new KairyuShinChecks().PenguinWhale(2750, true, interrupted: true);
+        foreach (int stop in new[] { 95220856, 34646691 })
+        {
+            new KairyuShinChecks().RestrictedShark(stop, 2200, 0);
+            new KairyuShinChecks().RestrictedShark(stop, 2200, Shark, disabled: true);
+            new KairyuShinChecks().RestrictedShark(stop, 2650, Giga, hasGiga: true);
+            new KairyuShinChecks().RestrictedShark(stop, 2650, 0, hasGiga: true, freshGiga: true, onField: true);
+            new KairyuShinChecks().RestrictedShark(stop, 2651, 0, hasGiga: true, onField: true);
+        }
+        new KairyuShinChecks().RestrictedShark(85742772, 2200, Shark, hasGiga: true);
+        new KairyuShinChecks().RestrictedShark(85742772, 2201, 0, hasGiga: true, onField: true);
         new KairyuShinChecks().SharkOpening(2200, true);
         new KairyuShinChecks().SharkOpening(2200, true, reverse: true);
         new KairyuShinChecks().SharkOpening(2201, false);
