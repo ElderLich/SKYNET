@@ -2311,8 +2311,11 @@ namespace WindBot.Game.AI.Decks
             if ((currentPosition & (int)CardPosition.FaceDown) != 0)
             {
                 _spentHamon.Remove(card);
-                // Setting the monster ends Prayers' direct attack restriction.
+                // Setting the monster ends Prayers' direct attack restriction,
+                // Nunu's summon restriction and the leave-field redirects.
                 _cannotAttack.Remove(card);
+                _immobile.Remove(card);
+                _banishOnLeave.Remove(card);
             }
         }
 

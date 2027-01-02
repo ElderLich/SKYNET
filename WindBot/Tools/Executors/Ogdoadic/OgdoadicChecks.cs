@@ -2306,6 +2306,91 @@ internal class OgdoadicChecks
         Assert(f.Accept(other), "a new duel makes the reveal available again");
     }
 
+    // Apply Aron's tribute to a fresh copy of the observed field. Inspect
+    // the predicted destination without moving the real offered instance.
+    private void CheckRedirect(ClientCard card, bool banish, string label)
+    {
+        var model = typeof(OgdoadicExecutor);
+        var position = model.GetMethod("Capture", Flags).Invoke(ai.Executor, new object[] { null });
+        model.GetMethod("Leave", Flags).Invoke(null, new object[] { position, card.Sequence, true, false, false });
+        var grave = (List<int>)position.GetType().GetField("Grave", Flags).GetValue(position);
+        var removed = (List<int>)position.GetType().GetField("Banished", Flags).GetValue(position);
+        Assert(grave.Contains(card.Id) == !banish && removed.Contains(card.Id) == banish
+            && Bot.MonsterZone[card.Sequence] == card, "project the tribute destination of " + card.Id + label);
+    }
+
+    private static void RedirectAfterSet(int id, string branch)
+    {
+        var f = new OgdoadicChecks();
+        var revived = f.Add(id, L.Grave);
+        var partner = f.Add(id == Nunu ? Nauya : Murakumo, L.MonsterZone);
+        bool keurse = branch == "Keurse";
+        var source = keurse ? f.Add(Keurse, L.MonsterZone) : revived;
+        f.Chain(source, keurse || id == Nunu ? 1 : 0);
+        if (keurse) f.duel.CurrentChainInfo[0].Targets.Add(revived);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(revived, L.MonsterZone, 2);
+        f.Solve(1);
+        string label = ", " + branch;
+        f.CheckRedirect(revived, true, " before the position change" + label);
+        bool lockNunu = id == Nunu && !keurse;
+        Assert(f.CanProject(Masquerena, L.Extra) == !lockNunu,
+            "only Nunu's own revival imposes the Reptile limit" + label);
+        bool echidna = branch == "Echidna";
+        if (echidna)
+        {
+            f.Add(14558127, L.MonsterZone, 1);
+            var link = f.Bot.ExtraDeck.First(c => c.Id == 8602351);
+            f.Move(link, L.MonsterZone, 5);
+            f.Chain(link, 1);
+            f.Solve(1);
+        }
+        var changed = branch == "ally" ? partner : revived;
+        bool set = branch != "defense" && branch != "unchanged";
+        if (branch != "unchanged")
+        {
+            int before = changed.Position;
+            changed.Position = (int)(set ? CardPosition.FaceDownDefence : CardPosition.FaceUpDefence);
+            f.ai.OnPosChange(changed, before, changed.Position);
+        }
+        bool reset = set && changed == revived;
+        f.CheckRedirect(revived, !reset, " after the position change" + label);
+        if (id == NightSword && branch == "Daruma")
+        {
+            int before = partner.Position;
+            partner.Position = (int)CardPosition.FaceDownDefence;
+            f.ai.OnPosChange(partner, before, partner.Position);
+            f.duel.Turn = 3;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+            var aron = f.Add(Aron, L.Grave);
+            var menu = f.Menu();
+            Offer(menu, aron, 6, Aron * 16);
+            var action = f.ai.OnSelectIdleCmd(menu);
+            Assert(action.Action == A.Activate && action.Index == 6, "revive Aron using the two set monsters");
+            var cost = f.ai.OnSelectCard(new[] { revived, partner }, 2, 2, HintMsg.Release, false);
+            Assert(cost.Contains(revived) && cost.Contains(partner), "release set Night Sword and Murakumo for Aron");
+            f.CheckRedirect(revived, false, " while still set on the following turn");
+            return;
+        }
+        if (set)
+        {
+            int before = changed.Position;
+            changed.Position = (int)CardPosition.FaceUpAttack;
+            f.ai.OnPosChange(changed, before, changed.Position);
+        }
+        f.CheckRedirect(revived, !reset, " after reassessing the visible field" + label);
+        Assert(f.CanProject(King, L.Extra) && f.CanProject(Masquerena, L.Extra) == (!echidna && (!lockNunu || reset)),
+            "separate Nunu's restriction from the resolved Echidna search" + label);
+        if (echidna)
+        {
+            f.duel.Turn = 3;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+            Assert(f.CanProject(Masquerena, L.Extra), "only Echidna's turn restriction remained after Nunu was set");
+        }
+    }
+
     private static void NunuRestriction()
     {
         var f = new OgdoadicChecks();
@@ -4360,6 +4445,14 @@ internal class OgdoadicChecks
             PayAfterNunu(Zohah, true, true);
             NegatedReveal();
             TwoRemnants();
+            RedirectAfterSet(NightSword, "Daruma");
+            RedirectAfterSet(NightSword, "defense");
+            RedirectAfterSet(Nunu, "set");
+            RedirectAfterSet(Nunu, "unchanged");
+            RedirectAfterSet(Nunu, "ally");
+            RedirectAfterSet(Nunu, "defense");
+            RedirectAfterSet(Nunu, "Echidna");
+            RedirectAfterSet(Nunu, "Keurse");
             NunuRestriction();
             OccupiedZones();
             RitualAndKeurse();
