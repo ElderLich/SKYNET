@@ -5273,6 +5273,83 @@ internal static class CyberDragonFusionChecks
         }
     }
 
+    private enum CoreSearchReply
+    {
+        Native, Reversed, Missing, Disabled, NegatedCore, NoRealm, OtherLink, TwoLocks, Arrest, Expired
+    }
+
+    private static void LittleForCore(CoreSearchReply test)
+    {
+        // YT01 311 and MDM9E 316. Regained chains to the mandatory normal summon search.
+        const int regainedId = 34090915, colossusId = 15291624;
+        bool reverse = test == CoreSearchReply.Reversed;
+        Start(5, test == CoreSearchReply.NoRealm
+            ? new[] { Id.Core, Id.CalledByTheGrave, Id.Realm, Id.Realm, Id.Realm }
+            : new[] { Id.Core, Id.CalledByTheGrave });
+        ClientField enemy = duel.Fields[1];
+        if (test == CoreSearchReply.Arrest || test == CoreSearchReply.Expired)
+        {
+            duel.AddCard(CardLocation.SpellZone, 4227096, 1, 0, (int)CardPosition.FaceUpAttack);
+            ClientCard arrest = enemy.SpellZone[0];
+            UpdateStats(arrest);
+            BeginLink(arrest);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            duel.RemoveCard(CardLocation.SpellZone, arrest, 1, arrest.Sequence);
+            duel.AddCard(CardLocation.Grave, arrest, 1, -1, arrest.Position, arrest.RawId);
+            if (test == CoreSearchReply.Expired)
+            {
+                duel.Turn++;
+                duel.Player = 1;
+                ai.OnNewTurn();
+                duel.Turn++;
+                duel.Player = 0;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+        }
+        ClientCard core = LeaveHand(Id.Core, CardLocation.MonsterZone, 1);
+        ClientCard little = bot.ExtraDeck.Single(c => c.Id == Id.Little);
+        MoveFusionCard(little, CardLocation.MonsterZone, 6);
+        ClientCard called = LeaveHand(Id.CalledByTheGrave, CardLocation.SpellZone, 2);
+        called.Position = (int)CardPosition.FaceDownDefence;
+        duel.AddCard(CardLocation.MonsterZone, colossusId, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonTitan, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 70369116, 1, 3, (int)CardPosition.FaceUpAttack);
+        if (test == CoreSearchReply.TwoLocks)
+            duel.AddCard(CardLocation.MonsterZone, 71564252, 1, 4, (int)CardPosition.FaceUpAttack);
+        foreach (ClientCard card in enemy.GetFaceupMonsters()) UpdateStats(card);
+        ClientCard colossus = enemy.MonsterZone[1], titan = enemy.MonsterZone[2];
+        if (test == CoreSearchReply.Disabled) Disable(colossus);
+        duel.AddCard(CardLocation.Grave, Id.BystialMagnamhut, 1, -1, (int)CardPosition.FaceUpAttack);
+        ClientCard target = enemy.Graveyard.Last();
+        UpdateStats(target);
+        duel.AddCard(CardLocation.SpellZone, regainedId, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard regained = enemy.SpellZone[2];
+        UpdateStats(regained);
+        BeginLink(core, Id.Core * 16);
+        if (test == CoreSearchReply.NegatedCore) duel.NegatedChainIndexList.Add(1);
+        BeginLink(regained, regainedId * 16 + (test == CoreSearchReply.OtherLink ? 0 : 1));
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        int desc = Id.Little * 16 + 1;
+        var offers = reverse ? new[] { called, little } : new[] { little, called };
+        int reply = ai.OnSelectChain(offers, offers.Select(c => c == little ? desc : 0).ToArray(), new bool[2], 0);
+        Check(reply == Array.IndexOf(offers, little), "Use S:P in response to Regained for " + test);
+        if (!reverse) BeginLink(little, desc);
+        var first = reverse ? new[] { little, core } : new[] { core, little };
+        var second = new[] { core }.Concat(enemy.GetFaceupMonsters()).ToList();
+        if (reverse) second.Reverse();
+        if (test == CoreSearchReply.Missing) second.Remove(colossus);
+        ClientCard self = ai.OnSelectCard(first, 1, 1, HintMsg.Remove, false).Single();
+        ClientCard other = ai.OnSelectCard(second, 1, 1, HintMsg.Remove, false).Single();
+        bool unlock = test == CoreSearchReply.Native || reverse || test == CoreSearchReply.Expired;
+        Check(self == little && other == (unlock ? colossus : titan) && !ai.HaveSelectedCards(),
+            (unlock ? "Free Core's search by banishing Colossus for " : "Keep Titan as the S:P target for ") + test);
+        if (reverse) BeginLink(little, desc);
+        FinishChain();
+    }
+
     private enum SolarReply
     {
         Native, Reversed, Negated, RealmAsh, RealmD, Three, Two, Hidden, EmptyHand, OneCard, NoFollow,
@@ -6522,6 +6599,7 @@ internal static class CyberDragonFusionChecks
             if (test != SetReply.HiddenSpare && test != SetReply.FieldWurm && test != SetReply.DisabledWurm)
                 SetDisruption(test, true);
         }
+        foreach (CoreSearchReply test in Enum.GetValues(typeof(CoreSearchReply))) LittleForCore(test);
         foreach (SolarReply test in Enum.GetValues(typeof(SolarReply))) LittleForTitan(test);
         foreach (RealmCost test in Enum.GetValues(typeof(RealmCost))) RealmWurmCost(test);
         NovaHerzPosition();

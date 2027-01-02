@@ -68,6 +68,7 @@ namespace WindBot.Game.AI.Decks
             public const int TheBystialLubellion = 32731036; // The Bystial Lubellion
             public const int IPMasquerena = 65741786; // I:P Masquerena
             public const int UnionCarrier = 83152482; // Union Carrier
+            public const int BrandedRegained = 34090915; // Branded Regained
             public const int BystialMagnamhut = 33854624; // Bystial Magnamhut
             public const int BatterymanSolar = 44586426; // Batteryman Solar
             public const int ThunderDragonFusion = 95238394; // Thunder Dragon Fusion
@@ -110,6 +111,7 @@ namespace WindBot.Game.AI.Decks
         private int rampageAttacks;
         private ChainInfo dawnCostLink, fusionLink;
         private ChainInfo calledOffer, pendingCalled;
+        private int arrestTurns;
         private int fusionTarget, fusionMaterialCount;
         private ClientCard firstDawnCost;
         private MainPhase prepared;
@@ -1028,6 +1030,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            arrestTurns = Duel.Turn == 1 ? 0 : Math.Max(0, arrestTurns - 1);
             RetireMenu();
             expected = null;
             calledOffer = pendingCalled = null;
@@ -1088,6 +1091,11 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            // The shared search check includes Colossus itself. Track the
+            // separate restriction until the end of the opponent's next turn.
+            if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(_CardId.MistakenArrest)
+                && !Duel.IsCurrentSolvingChainNegated())
+                arrestTurns = Math.Max(arrestTurns, Duel.Player == 1 ? 3 : 2);
             if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.ThunderDragonlord)
                 && !Duel.IsCurrentSolvingChainNegated())
                 foreach (ClientCard target in link.Targets.Where(c => c.IsCode(CardId.ThunderDragonTitan, _CardId.ThunderDragonColossus)))
@@ -2853,6 +2861,36 @@ namespace WindBot.Game.AI.Decks
             return (fusion || mill && Enemy.Hand.Count > 1) && HasTitanMaterials();
         }
 
+        // Regained responding to a normal summon gives S:P a window
+        // to lift Colossus before Core resolves its mandatory search.
+        private ClientCard CoreSearchBlocker()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.SolvingChainIndex != 0
+                || ActivateDescription != Util.GetStringId(CardId.Little, 1)
+                || Duel.CurrentChainInfo.Count != 2 || Duel.NegatedChainIndexList.Contains(1)) return null;
+            ChainInfo core = Duel.CurrentChainInfo[0], regained = Duel.CurrentChainInfo[1];
+            if (core.ActivatePlayer != 0 || !core.IsActivateCode(CardId.Core)
+                || core.ActivateLocation != CardLocation.MonsterZone || core.ActivateDescription != Util.GetStringId(CardId.Core, 0)
+                || core.RelatedCard == null || !Bot.GetFaceupMonsters().Contains(core.RelatedCard)
+                || DefaultCheckWhetherCardIsNegated(core.RelatedCard)
+                || regained.ActivatePlayer != 1 || !regained.IsActivateCode(CardId.BrandedRegained)
+                || regained.ActivateLocation != CardLocation.SpellZone || regained.RelatedCard != Duel.GetCurrentChainCard()
+                || regained.ActivateDescription != Util.GetStringId(CardId.BrandedRegained, 1)
+                || !Bot.HasInDeck(CardId.Realm) || arrestTurns > 0 || !DefaultCheckWhetherBotCanDraw()
+                || resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Bot.HasInMonstersZone(_CardId.ThunderKingRaiOh, notDisabled: true, faceUp: true)
+                || Enemy.HasInMonstersZone(_CardId.ThunderKingRaiOh, notDisabled: true, faceUp: true)
+                || Enemy.HasInSpellZone(_CardId.DoomZDestruction, true, true)) return null;
+            int[] locks = { _CardId.Mistake, _CardId.DeckLockdown, _CardId.ImperialIronWall };
+            if (Bot.HasInSpellZone(locks, true, true) || Enemy.HasInSpellZone(locks, true, true)) return null;
+            var blockers = Enemy.GetFaceupMonsters().Where(c => c.Id == _CardId.ThunderDragonColossus
+                && !DefaultCheckWhetherCardIsNegated(c)).ToList();
+            if (blockers.Count != 1) return null;
+            ClientCard target = blockers[0];
+            return protectedFusions.Contains(target) || target.IsShouldNotBeTarget()
+                || target.IsShouldNotBeMonsterTarget() ? null : target;
+        }
+
         private bool LittleEffect()
         {
             if (!Ready()) return false;
@@ -2874,7 +2912,9 @@ namespace WindBot.Game.AI.Decks
             }
             if (!Respond() || !Enemy.GetFaceupMonsters().Any() || SaveLittleForTitan()) return false;
             AI.SelectCard(CardId.Little);
-            AI.SelectNextCard(Enemy.GetFaceupMonsters().OrderByDescending(c => c.Attack).First());
+            ClientCard blocker = CoreSearchBlocker();
+            AI.SelectNextCard(Enemy.GetFaceupMonsters().OrderByDescending(c => c == blocker)
+                .ThenByDescending(c => c.Attack).ToList());
             return true;
         }
 
