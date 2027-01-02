@@ -1805,6 +1805,10 @@ namespace WindBot.Game.AI.Decks
                 || Planned(!Field(CardId.Champion) && !Field(CardId.Ratpier)));
             AddExecutor(ExecutorType.Activate, CardId.Ratpier, RatpierEffect);
             AddExecutor(ExecutorType.Activate, CardId.Barrage, UseBarrage);
+            AddExecutor(ExecutorType.Activate, CardId.Fraktall, FraktallForFerrijit);
+            AddExecutor(ExecutorType.Activate, CardId.Ferrijit, () => Card.Location == CardLocation.MonsterZone
+                && ActivateDescription == Util.GetStringId(CardId.Ferrijit, 0) && Hand(CardId.Ratpier) && BroadbullWithFerrijit());
+            AddExecutor(ExecutorType.SpSummon, CardId.Drident, DridentWithFerrijit);
             AddExecutor(ExecutorType.SpSummon, CardId.Drident, Promote);
             AddExecutor(ExecutorType.Activate, CardId.Drident, ZooEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, () => !HoldDrident() && UseBody(CardId.Drident));
@@ -1813,7 +1817,10 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Tigermortar, () => (Field(CardId.Broadbull)
                 || RatpierForTiger() && Field(CardId.Drident) && Grave(CardId.Broadbull))
                 && Live(CardId.Ratpier) && UseBody(CardId.Ratpier));
+            AddExecutor(ExecutorType.SpSummon, CardId.Tigermortar, () => TigerAfterSifr() && UseBody(CardId.Ratpier));
             AddExecutor(ExecutorType.Activate, CardId.Tigermortar, ZooEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Zexal, () => TigerAfterSifr()
+                && UseBodies(CardId.Drident, CardId.Tigermortar));
             AddExecutor(ExecutorType.Activate, CardId.Fraktall, () => Card.Location == CardLocation.Hand && Field(CardId.Broadbull) && TriBrigadeEffect());
             AddExecutor(ExecutorType.SpSummon, CardId.Zexal, RecoverRatpier);
             AddExecutor(ExecutorType.SpSummon, CardId.Ferrijit, () => UseBodies(CardId.Broadbull, CardId.Tigermortar)
@@ -1834,6 +1841,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Tally, TallyBeforeBooty);
             AddExecutor(ExecutorType.Activate, CardId.Tally, TallyEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, BroadbullAfterTally);
+            AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, () => spent.Contains(CardId.SpringKitt)
+                && Field(CardId.Ferrijit) && PaidForFerrijit() && UseBodies(CardId.Fraktall, CardId.SpringKitt));
             AddExecutor(ExecutorType.SpSummon, CardId.GungHo, GungHoSummon);
             AddExecutor(ExecutorType.Activate, CardId.Golgonda, ProtectGolgonda);
             AddExecutor(ExecutorType.Activate, CardId.GungHo, GungHoEffect);
@@ -2530,12 +2539,90 @@ namespace WindBot.Game.AI.Decks
                 && CanSetUpSecondKitt();
         }
 
-        private bool CaptainUnderMagia()
+        private bool CaptainUnderMagia(int host = CardId.Merrymaker)
         {
             ClientCard champion = Body(CardId.Champion);
-            return champion != null && champion.OverlayCount == 1 && champion.Overlays.Contains(CardId.Merrymaker)
+            return champion != null && champion.OverlayCount == 1 && champion.Overlays.Contains(host)
                 && spent.Contains(CardId.Captain) && Grave(CardId.Captain)
                 && Enemy.HintDescriptions.Contains(Util.GetStringId(CardId.Magia, 3));
+        }
+
+        // With the normal summon already spent and Gung-Ho under Champion,
+        // Watch can supply both Kitts. The sent copy revives Fraktall and
+        // the other joins it for Broadbull without using Ferrijit's effect.
+        private bool CaptainAfterRatpier()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && normalUsed && fieldUsed && bootyFieldUsed
+                && !bearLock && !hammerLock && !spent.Contains(CardId.Tally) && !disconnected.IsCancellationRequested
+                && Field(CardId.Golgonda) && CaptainUnderMagia(CardId.GungHo) && Bot.DeckTrackingActive;
+        }
+
+        private bool CanSetUpFerrijit()
+        {
+            return CaptainAfterRatpier() && Grave(CardId.Ratpier) && !GraveLocked() && CanBanishOnEmptyField()
+                && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) && SpentDragonResponses() && ExposedSifr()
+                && Bot.GetCardCountInDeck(CardId.Ratpier) >= 2 && DefaultCheckWhetherBotCanSearch()
+                && Bot.HasInExtra(CardId.Ferrijit) && Bot.HasInExtra(CardId.Broadbull) && Bot.HasInExtra(CardId.Drident)
+                && Bot.HasInExtra(CardId.Tigermortar) && Bot.HasInExtra(CardId.Zexal)
+                && (Util.GetBotAvailZonesFromExtraDeck(CardType.Link) & Zones.ExtraMonsterZones) != 0
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Overlay)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)
+                && !new[] { CardId.SpringKitt, CardId.Fraktall, CardId.Ferrijit, CardId.Broadbull,
+                    CardId.Ratpier, CardId.Drident, CardId.Tigermortar }.Any(DefaultCheckWhetherCardIdIsNegated);
+        }
+
+        private bool CanWatchForFerrijit()
+        {
+            return !springUsed && !spent.Contains(CardId.Watch) && !spent.Contains(CardId.SpringKitt)
+                && Grave(CardId.Fraktall) && !Grave(CardId.SpringKitt) && CanSetUpFerrijit() && TriFuel() == 2
+                && Bot.GetCardCountInDeck(CardId.SpringKitt) >= (Hand(CardId.SpringKitt) ? 1 : 2)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Watch)
+                && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2;
+        }
+
+        private bool FraktallForFerrijit()
+        {
+            return Card.Location == CardLocation.MonsterZone && ActivateDescription == Util.GetStringId(CardId.Fraktall, 1)
+                && Ready() && springUsed && spent.Contains(CardId.Watch) && Grave(CardId.SpringKitt) && TriFuel() == 2
+                && Hand(CardId.SpringKitt) && CanSetUpFerrijit() && Duel.MainPhase != null
+                && Duel.MainPhase.ActivableCards.Any(c => c.Location == CardLocation.Hand && c.IsCode(CardId.SpringKitt));
+        }
+
+        private bool PaidForFerrijit()
+        {
+            return springUsed && spent.Contains(CardId.Watch) && CaptainAfterRatpier()
+                && Bot.Banished.Any(c => c.IsCode(CardId.Ratpier)) && Bot.Banished.Any(c => c.IsCode(CardId.SpringKitt));
+        }
+
+        private bool BroadbullWithFerrijit()
+        {
+            ClientCard bull = Body(CardId.Broadbull);
+            ClientCard ferrijit = Body(CardId.Ferrijit);
+            return bull != null && bull.OverlayCount == 1 && bull.Overlays.Contains(CardId.Fraktall)
+                && ferrijit != null && !DefaultCheckWhetherCardIsNegated(ferrijit) && Grave(CardId.SpringKitt)
+                && spent.Contains(CardId.SpringKitt) && PaidForFerrijit() && SpentDragonResponses() && ExposedSifr()
+                && Bot.HasInExtra(CardId.Drident) && Bot.HasInExtra(CardId.Tigermortar) && Bot.HasInExtra(CardId.Zexal);
+        }
+
+        // Keep Ratpier separate for Tigermortar. Recheck Sifr and the
+        // remaining material instead of assuming Drident paid Broadbull.
+        private bool DridentWithFerrijit()
+        {
+            return Field(CardId.Ratpier) && BroadbullWithFerrijit() && Duel.MainPhase != null
+                && Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Tigermortar))
+                && UseBody(CardId.Broadbull);
+        }
+
+        private bool TigerAfterSifr()
+        {
+            ClientCard drident = Body(CardId.Drident);
+            return drident != null && drident.OverlayCount == 1 && (drident.Overlays.Contains(CardId.Fraktall)
+                || drident.Overlays.Contains(CardId.Broadbull)) && Field(CardId.Ferrijit) && PaidForFerrijit()
+                && Enemy.HasInGraveyard(CardId.Sifr) && !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Sifr))
+                && Bot.HasInExtra(CardId.Zexal);
         }
 
         private bool WatchAfterCaptain()
@@ -2543,8 +2630,9 @@ namespace WindBot.Game.AI.Decks
             return Duel.MainPhase != null && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
                 && !AI.SelectingEffectYn && !AI.HaveSelectedCards() && Card.Controller == 0
                 && Card.Location == CardLocation.Hand && ActivateDescription == 0
-                && Duel.MainPhase.ActivableCards.Contains(Card) && CaptainUnderMagia() && CanSetUpWatch()
-                && !DefaultSpellWillBeNegated(Card) && CanWatchForRockey();
+                && Duel.MainPhase.ActivableCards.Contains(Card) && !DefaultSpellWillBeNegated(Card)
+                && (CaptainUnderMagia() && CanSetUpWatch() && CanWatchForRockey()
+                    || CanWatchForFerrijit() && Ready() && !DefaultCheckWhetherSpellActivateWillBeNegated(Card));
         }
 
         private bool WatchRecoveredKitt()
@@ -2830,10 +2918,14 @@ namespace WindBot.Game.AI.Decks
         private bool SpringKittEffect()
         {
             if (!Ready()) return false;
+            if (Card.Location == CardLocation.Grave && !springUsed && spent.Contains(CardId.Watch)
+                && Hand(CardId.SpringKitt) && Grave(CardId.Fraktall) && TriFuel() == 3 && CanSetUpFerrijit()) return true;
             if (Card.Location == CardLocation.Grave)
                 return Field(CardId.GungHo) || !Field(CardId.Merrymaker) && !Field(CardId.Champion)
                     || !springUsed && HasBrothersUnderBull() && Hand(CardId.Ratpier) && Grave(CardId.Fraktall) && !GraveLocked();
             if (Card.Location != CardLocation.Hand || Field(CardId.SpringKitt)) return false;
+            if (ActivateDescription == Util.GetStringId(CardId.SpringKitt, 0) && Field(CardId.Fraktall)
+                && Field(CardId.Ferrijit) && PaidForFerrijit() && Bot.HasInExtra(CardId.Broadbull)) return true;
             // Champion may have removed Spirit Dragon since Tally resolved.
             ClientCard partner = Body(CardId.Rockey) ?? (spent.Contains(CardId.Brothers) ? Body(CardId.Brothers) : null);
             if ((spent.Contains(CardId.Tally) || WatchRecoveredKitt()) && partner != null && LevelFourMaterial(partner)
@@ -3169,7 +3261,8 @@ namespace WindBot.Game.AI.Decks
                         return new List<ClientCard> { exposedSifr };
                     if (hint == HintMsg.Destroy) return DestroyTarget(cards, min, max);
                     if (source == CardId.Broadbull && hint == HintMsg.AddToHand && min == 1 && max == 1
-                        && ResolvingMonster(source, 1) && HasBrothersUnderBull() && CanSearchRatpier())
+                        && ResolvingMonster(source, 1) && (HasBrothersUnderBull() && CanSearchRatpier()
+                            || BroadbullWithFerrijit() && Bot.GetCardCountInDeck(CardId.Ratpier) >= 2))
                         return Prefer(cards.Where(c => c.Location == CardLocation.Deck).ToList(), min, max, CardId.Ratpier, CardId.Fraktall);
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Fraktall, CardId.Ratpier);
                     return Prefer(cards, min, max, CardId.Ratpier);
@@ -3191,10 +3284,12 @@ namespace WindBot.Game.AI.Decks
                     return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Golgonda);
                 case CardId.Watch:
                     ChainInfo watchLink = Duel.GetCurrentSolvingChainInfo();
-                    if (hint == HintMsg.ToGrave && min == 1 && max == 1 && watchLink != null
-                        && watchLink.ActivatePlayer == 0 && watchLink.IsActivateCode(source)
+                    if (min == 1 && max == 1 && watchLink != null && watchLink.ActivatePlayer == 0 && watchLink.IsActivateCode(source)
                         && watchLink.ActivateLocation == CardLocation.SpellZone && watchLink.ActivateDescription == 0
-                        && !Duel.IsCurrentSolvingChainNegated() && Hand(CardId.Rockey) && CaptainUnderMagia() && CanSetUpWatch())
+                        && !Duel.IsCurrentSolvingChainNegated()
+                        && (hint == HintMsg.ToGrave && Hand(CardId.Rockey) && CaptainUnderMagia() && CanSetUpWatch()
+                            || (hint == HintMsg.AddToHand && !Hand(CardId.SpringKitt)
+                                || hint == HintMsg.ToGrave && Hand(CardId.SpringKitt)) && CanWatchForFerrijit()))
                     {
                         ClientCard send = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
                             && c.IsCode(CardId.SpringKitt));
@@ -3241,7 +3336,8 @@ namespace WindBot.Game.AI.Decks
                         if (partner != null) return new List<ClientCard> { partner };
                     }
                     if (hint == HintMsg.AddToHand && min == 1 && max == 1 && ResolvingMonster(source, 1)
-                        && Bot.Hand.Count == 0 && CaptainUnderMagia() && Bot.HasInDeck(CardId.Rockey) && CanSetUpWatch())
+                        && Bot.Hand.Count == 0 && (CaptainUnderMagia() && Bot.HasInDeck(CardId.Rockey) && CanSetUpWatch()
+                            || CanWatchForFerrijit()))
                     {
                         ClientCard watch = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
                             && c.IsCode(CardId.Watch));
@@ -3346,6 +3442,13 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Kitt:
                 case CardId.Hammer:
                     if (hint == HintMsg.Remove) return TriCost(source, cards, min, max, cancelable);
+                    if (source == CardId.Fraktall && hint == HintMsg.SpSummon && min == 1 && max == 1
+                        && ResolvingMonster(source, 1) && PaidForFerrijit() && Hand(CardId.SpringKitt))
+                    {
+                        ClientCard ferrijit = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
+                            && c.IsCode(CardId.Ferrijit));
+                        if (ferrijit != null) return new List<ClientCard> { ferrijit };
+                    }
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Shuraig, CardId.Bearbrumm, CardId.Ferrijit);
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Fraktall, CardId.SpringKitt, CardId.Kerass, CardId.Kitt);
                     if (source == CardId.Kitt && hint == HintMsg.ToGrave && Grave(CardId.Fraktall)
@@ -3354,6 +3457,13 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, CardId.Kitt, CardId.Nervall, CardId.SpringKitt, CardId.Kerass);
                 case CardId.Ferrijit:
                 case CardId.Bearbrumm:
+                    if (source == CardId.Ferrijit && hint == HintMsg.SpSummon && min == 1 && max == 1
+                        && ResolvingMonster(source, 0) && BroadbullWithFerrijit())
+                    {
+                        ClientCard rat = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                            && c.IsCode(CardId.Ratpier));
+                        if (rat != null) return new List<ClientCard> { rat };
+                    }
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Hammer);
                     if (source == CardId.Bearbrumm && hint == HintMsg.ToDeck && cards.Any(c => c.Id != CardId.Hammer))
                         return Prefer(cards, min, max, CardId.Brothers, CardId.Golgonda, CardId.Kerass, CardId.Booty,

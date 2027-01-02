@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -3261,7 +3262,7 @@ internal static class SpringansChecks
         {
             BeginLink(field, Id.Golgonda * 16);
             duel.SolvingChainIndex = 1;
-            SummonMerryFromField(merry);
+            SummonFromField(merry);
             // Magia negated Rockey's attachment. Tally can still revive
             // Rockey, whose separate recovery is unused.
             if (scenario != "missing hint") ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
@@ -4111,7 +4112,7 @@ internal static class SpringansChecks
             "Use Kitt and the revived " + body.Name + " for Gung-Ho after Magia");
     }
 
-    private static void SummonMerryFromField(ClientCard host)
+    private static void SummonFromField(ClientCard host)
     {
         bot.ExtraDeck.Remove(host);
         duel.AddCard(CardLocation.MonsterZone, host, 0, 3, (int)CardPosition.FaceUpDefence, host.Id);
@@ -4211,7 +4212,7 @@ internal static class SpringansChecks
         ClientCard merry = BullPick(reverse, HintMsg.SpSummon,
             bot.ExtraDeck.Where(c => c.IsCode(Id.Merrymaker, Id.GungHo)).ToArray());
         Check(merry.Id == Id.Merrymaker, "Use Merry after Magia stops Rockey");
-        SummonMerryFromField(merry);
+        SummonFromField(merry);
         Check(ai.OnSelectEffectYn(merry, Id.Merrymaker * 16), "Use Merry to send a monster");
         BeginLink(merry, Id.Merrymaker * 16);
         duel.SolvingChainIndex = 1;
@@ -4296,6 +4297,267 @@ internal static class SpringansChecks
         RankRecoveredPair(scenario, rockey, kitt);
     }
 
+    private static void WatchAfterRatpier(string scenario)
+    {
+        bool reverse = scenario == "reversed";
+        LoseFirstGolgonda(scenario, Id.Ratpier, Id.Captain, scenario != "protected");
+        ClientCard first = bot.Graveyard.Single(c => c.Id == Id.Golgonda);
+        ClientCard rat = LeaveHand(Id.Ratpier, CardLocation.Grave);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        ClientCard field = RestoreWithBooty(first, scenario);
+        BeginLink(field, Id.Golgonda * 16);
+        ClientCard captain = LeaveHand(Id.Captain, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        ClientCard host = BullPick(reverse, HintMsg.SpSummon,
+            bot.ExtraDeck.Where(c => c.IsCode(Id.Merrymaker, Id.GungHo)).ToArray());
+        Check(host.Id == Id.GungHo, "Keep Gung-Ho when Ratpier spent the normal summon");
+        SummonFromField(host);
+        BeginLink(captain, Id.Captain * 16);
+        duel.CurrentChainInfo.Last().Targets.Add(host);
+        if (scenario != "missing hint") ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
+        BeginLink(duel.Fields[1].MonsterZone[4], Id.Magia * 16 + 1);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(2);
+        FinishChain();
+        ClientCard champion = bot.ExtraDeck.Single(c => c.Id == Id.Champion);
+        BullSummon(champion, 3, host);
+
+        var remaining = deck.Cards.ToList();
+        foreach (int id in new[] { Id.Golgonda, Id.Booty, Id.Fraktall, Id.Ratpier, Id.Captain, Id.InfiniteImpermanence })
+            remaining.Remove(remaining.First(c => c.Id == id));
+        if (field != first) remaining.Remove(remaining.First(c => c.Id == Id.Golgonda));
+        if (scenario == "one Kitt") remaining.Remove(remaining.First(c => c.Id == Id.SpringKitt));
+        if (scenario == "one Ratpier") remaining.Remove(remaining.First(c => c.Id == Id.Ratpier));
+        bot.SetInitialDeck(remaining);
+        if (scenario == "no Tiger") ExtraGrave(Id.Tigermortar);
+        if (scenario == "no Ferrijit") ExtraGrave(Id.Ferrijit);
+        if (scenario == "Maxx C") ResolveSetup(new ClientCard(23434538, CardLocation.Grave, 0, 1) { Controller = 1 }, 0);
+        MainPhase menu = Menu();
+        OfferEffect(menu, champion, Id.Champion * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Search with Champion after Captain failed");
+        BeginLink(champion, Id.Champion * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        var choices = new[] { Id.Watch, Id.Watch, Id.Watch, Id.Tally, Id.Tally, Id.Booty, Id.Booty, Id.Brothers,
+            Id.Rockey, Id.Rockey, Id.SpringKitt, Id.SpringKitt, Id.Regulus }.Select(DeckCard).ToList();
+        if (scenario == "one Kitt") choices.Remove(choices.First(c => c.Id == Id.SpringKitt));
+        ClientCard watch = BullPick(reverse, HintMsg.AddToHand, choices.ToArray());
+        bool extend = reverse || scenario == "stock" || scenario == "Ash" || scenario == "Crow" || scenario == "missing Ratpier";
+        Check(watch.Id == (extend ? Id.Watch : Id.Tally) && !ai.HaveSelectedCards(),
+            "Choose Watch with Gung-Ho under Champion and two Ratpiers left, " + scenario);
+        if (!extend) return;
+        remaining.Remove(remaining.First(c => c.Id == Id.Watch));
+        bot.SetInitialDeck(remaining);
+        duel.AddCard(CardLocation.Hand, watch, 0, 0, watch.Position, watch.Id);
+        ai.OnMove(watch, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+
+        menu = FraktallOpeningMenu(reverse);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Activate Watch after the normal summon");
+        LeaveHand(Id.Watch, CardLocation.SpellZone);
+        if (scenario == "Ash")
+        {
+            NegateWithAsh(watch, 0);
+            Check(bot.Hand.Count == 0 && !ai.HaveSelectedCards(), "No reserved Kitt after Ash stops Watch");
+            return;
+        }
+        BeginLink(watch);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectYesNo(Id.Watch * 16), "Use both parts of Watch with Golgonda");
+        var bodies = new[] { Id.Brothers, Id.Rockey, Id.Rockey, Id.SpringKitt, Id.SpringKitt }.Select(DeckCard).ToList();
+        if (reverse) bodies.Reverse();
+        ClientCard kitt = ai.OnSelectCard(bodies, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(bodies.Remove(kitt) && kitt.Id == Id.SpringKitt, "Take one Kitt for the field");
+        remaining.Remove(remaining.First(c => c.Id == Id.SpringKitt));
+        bot.SetInitialDeck(remaining);
+        duel.AddCard(CardLocation.Hand, kitt, 0, 0, kitt.Position, kitt.Id);
+        ai.OnMove(kitt, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ClientCard sent = ai.OnSelectCard(bodies, 1, 1, HintMsg.ToGrave, false).Single();
+        Check(bodies.Contains(sent) && sent.Id == Id.SpringKitt, "Send the other Kitt for Fraktall");
+        remaining.Remove(remaining.First(c => c.Id == Id.SpringKitt));
+        bot.SetInitialDeck(remaining);
+        duel.AddCard(CardLocation.Grave, sent, 0, bot.Graveyard.Count, sent.Position, sent.Id);
+        ai.OnMove(sent, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, watch, 0, 0);
+        duel.AddCard(CardLocation.Grave, watch, 0, bot.Graveyard.Count, watch.Position, watch.Id);
+        Check(ai.OnSelectEffectYn(sent, Id.SpringKitt * 16 + 1), "Use Kitt from the grave before the hand copy");
+        BeginLink(sent, Id.SpringKitt * 16 + 1);
+        ClientCard fraktall = bot.Graveyard.Single(c => c.Id == Id.Fraktall);
+        if (scenario == "Crow") BanishWithCrow(fraktall);
+        duel.SolvingChainIndex = 1;
+        if (scenario == "Crow")
+        {
+            Check(BullPick(reverse, HintMsg.SpSummon, captain) == captain && !ai.HaveSelectedCards(),
+                "Use the remaining Captain if Crow banishes Fraktall");
+            return;
+        }
+        Check(BullPick(reverse, HintMsg.SpSummon, captain, fraktall) == fraktall, "Revive Fraktall over Captain");
+        bot.Graveyard.Remove(fraktall);
+        duel.AddCard(CardLocation.MonsterZone, fraktall, 0, 1, (int)CardPosition.FaceUpDefence, fraktall.Id);
+        ai.OnMove(fraktall, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        FerrijitBeforeKitt(scenario, fraktall, sent, rat, kitt, remaining);
+    }
+
+    private static void FerrijitBeforeKitt(string scenario, ClientCard fraktall, ClientCard sent,
+        ClientCard rat, ClientCard kitt, List<NamedCard> remaining)
+    {
+        bool reverse = scenario == "reversed";
+        MainPhase menu = Menu();
+        if (!reverse) OfferHandEffect(menu, Id.SpringKitt, Id.SpringKitt * 16);
+        OfferEffect(menu, fraktall, Id.Fraktall * 16 + 1);
+        if (reverse) OfferHandEffect(menu, Id.SpringKitt, Id.SpringKitt * 16);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == fraktall,
+            "Use the revived Fraktall before the hand Kitt");
+        BeginLink(fraktall, Id.Fraktall * 16 + 1);
+        Check(BullPick(reverse, HintMsg.Remove, sent, rat) == sent && BullPick(reverse, HintMsg.Remove, rat) == rat,
+            "Banish the spent Kitt and the first Ratpier");
+        foreach (ClientCard cost in new[] { sent, rat })
+        {
+            bot.Graveyard.Remove(cost);
+            duel.AddCard(CardLocation.Removed, cost, 0, bot.Banished.Count, cost.Position, cost.Id);
+            ai.OnMove(cost, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+        }
+        duel.SolvingChainIndex = 1;
+        ClientCard link = BullPick(reverse, HintMsg.SpSummon,
+            bot.ExtraDeck.Where(c => c.IsCode(Id.Ferrijit, Id.Bearbrumm)).ToArray());
+        Check(link.Id == Id.Ferrijit, "Summon Ferrijit over either Bearbrumm");
+        bot.ExtraDeck.Remove(link);
+        duel.AddCard(CardLocation.MonsterZone, link, 0, 5, (int)CardPosition.FaceUpAttack, link.Id);
+        ai.OnMove(link, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = BullMenu(reverse, Id.Elf, Id.Bearbrumm, Id.Bearbrumm);
+        if (reverse) OfferEffect(menu, link, Id.Ferrijit * 16);
+        OfferHandEffect(menu, Id.SpringKitt, Id.SpringKitt * 16);
+        if (!reverse) OfferEffect(menu, link, Id.Ferrijit * 16);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == kitt,
+            "Save Ferrijit's hand summon for Ratpier");
+        BeginLink(kitt, Id.SpringKitt * 16);
+        duel.SolvingChainIndex = 1;
+        LeaveHand(Id.SpringKitt, CardLocation.MonsterZone, 4);
+        ai.OnChainSolved(1);
+        FinishChain();
+
+        menu = BullMenu(reverse, Id.Twins, Id.Merrymaker, Id.Merrymaker, Id.Elf, Id.Shuraig, Id.Shuraig,
+            Id.Bearbrumm, Id.Bearbrumm, Id.Broadbull);
+        move = ai.OnSelectIdleCmd(menu);
+        ClientCard bull = bot.ExtraDeck.Single(c => c.Id == Id.Broadbull);
+        Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index] == bull,
+            "Rank the two Level 4s before using Ferrijit");
+        var pair = ai.OnSelectCard(reverse ? new[] { kitt, fraktall } : new[] { fraktall, kitt },
+            2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(fraktall) && pair.Contains(kitt), "Use Fraktall and Kitt for Broadbull");
+        BullSummon(bull, 1, fraktall, kitt);
+        menu = BullMenu(reverse, Id.Elf, Id.Tigermortar, Id.Drident);
+        OfferEffect(menu, bull, Id.Broadbull * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Search before changing Broadbull's rank");
+        BeginLink(bull, Id.Broadbull * 16 + 1);
+        Check(BullPick(reverse, HintMsg.RemoveXyz, fraktall, kitt) == kitt, "Leave Fraktall under Broadbull");
+        BullDetach(bull, kitt);
+        duel.SolvingChainIndex = 1;
+        var pool = new[] { Id.Fraktall, Id.Fraktall, Id.Ratpier, Id.Ratpier }.Select(DeckCard).ToList();
+        if (scenario == "missing Ratpier") pool.RemoveAll(c => c.Id == Id.Ratpier);
+        ClientCard found = BullPick(reverse, HintMsg.AddToHand, pool.ToArray());
+        Check(found.Id == (scenario == "missing Ratpier" ? Id.Fraktall : Id.Ratpier) && !ai.HaveSelectedCards(),
+            "Choose Ratpier only from Broadbull's search offers, " + scenario);
+        if (scenario == "missing Ratpier") return;
+        remaining.Remove(remaining.First(c => c.Id == Id.Ratpier));
+        bot.SetInitialDeck(remaining);
+        duel.AddCard(CardLocation.Hand, found, 0, 0, found.Position, found.Id);
+        ai.OnMove(found, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+        TigerAfterFerrijit(reverse, bull, fraktall, link, found, remaining);
+    }
+
+    private static void TigerAfterFerrijit(bool reverse, ClientCard bull, ClientCard fraktall, ClientCard link,
+        ClientCard rat, List<NamedCard> remaining)
+    {
+        ClientCard champion = bot.MonsterZone[3];
+        ClientCard sifr = duel.Fields[1].MonsterZone[1];
+        ClientCard tyrant = duel.Fields[1].MonsterZone[2];
+        ClientCard ultimate = duel.Fields[1].MonsterZone[3];
+        ClientCard magia = duel.Fields[1].MonsterZone[4];
+        ClientCard field = bot.SpellZone[5];
+        Check(ai.OnSelectEffectYn(champion, Id.Champion * 16 + 2), "Trigger Champion after Broadbull's detach");
+        BeginLink(champion, Id.Champion * 16 + 2);
+        var targets = new[] { bull, champion, link, field, sifr, tyrant, ultimate, magia }
+            .Concat(duel.Fields[1].GetSpells()).ToArray();
+        Check(BullPick(reverse, HintMsg.Target, targets) == magia, "Return Magia before using Ferrijit");
+        duel.CurrentChainInfo.Last().Targets.Add(magia);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectOption(new[] { Id.Champion * 16 + 3, Id.Champion * 16 + 4 }) == 1, "Return Magia to Extra");
+        duel.RemoveCard(CardLocation.MonsterZone, magia, 1, 4);
+        duel.AddCard(CardLocation.Extra, magia, 1, 0, (int)CardPosition.FaceDownDefence, magia.Id);
+        ai.OnMove(magia, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Extra);
+        ai.OnChainSolved(1);
+        FinishChain();
+        MainPhase menu = BullMenu(reverse, Id.Elf, Id.Tigermortar, Id.Drident);
+        OfferEffect(menu, link, Id.Ferrijit * 16);
+        Check(bot.GetCardCountInDeck(Id.Ratpier) == 1 && ai.OnSelectIdleCmd(menu).Action == Action.Activate,
+            "Use Ferrijit with the searched Ratpier and one remaining in deck");
+        BeginLink(link, Id.Ferrijit * 16);
+        duel.SolvingChainIndex = 1;
+        Check(BullPick(reverse, HintMsg.SpSummon, rat) == rat, "Special Summon Ratpier from the hand");
+        LeaveHand(Id.Ratpier, CardLocation.MonsterZone, 4);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = BullMenu(reverse, Id.Twins, Id.Elf, Id.Shuraig, Id.Shuraig, Id.Tigermortar, Id.Drident);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        ClientCard drident = bot.ExtraDeck.Single(c => c.Id == Id.Drident);
+        Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index] == drident
+            && BullPick(reverse, HintMsg.XyzMaterial, bull, rat) == bull, "Use Broadbull over Ratpier for Drident");
+        BullSummon(drident, 1, bull);
+        Check(ChainOffer(drident, 1), "Use Drident before the other Ratpier becomes material");
+        BeginLink(drident, Id.Drident * 16 + 1);
+        BullDetach(drident, BullPick(reverse, HintMsg.RemoveXyz, fraktall, bull));
+        Check(BullPick(reverse, HintMsg.Destroy, drident, champion, rat, link, field, sifr, tyrant, ultimate) == sifr,
+            "Use Drident against the exposed Sifr");
+        duel.CurrentChainInfo.Last().Targets.Add(sifr);
+        duel.SolvingChainIndex = 1;
+        duel.Fields[1].MonsterZone[1] = null;
+        duel.AddCard(CardLocation.Grave, sifr, 1, 0, sifr.Position, sifr.Id);
+        ai.OnMove(sifr, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = BullMenu(reverse, Id.Twins, Id.Elf, Id.Shuraig, Id.Shuraig, Id.Tigermortar);
+        move = ai.OnSelectIdleCmd(menu);
+        ClientCard tiger = bot.ExtraDeck.Single(c => c.Id == Id.Tigermortar);
+        Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index] == tiger
+            && BullPick(reverse, HintMsg.XyzMaterial, drident, rat) == rat, "Keep Drident and rank Ratpier into Tiger");
+        BullSummon(tiger, 4, rat);
+        menu = BullMenu(reverse, Id.Zexal, Id.Twins, Id.Elf, Id.Shuraig, Id.Shuraig);
+        OfferEffect(menu, tiger, Id.Ratpier * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use inherited Ratpier before Zexal");
+        BeginLink(tiger, Id.Ratpier * 16 + 1);
+        Check(BullPick(reverse, HintMsg.RemoveXyz, rat) == rat, "Pay the inherited effect with Ratpier");
+        BullDetach(tiger, rat);
+        duel.SolvingChainIndex = 1;
+        ClientCard last = BullPick(reverse, HintMsg.SpSummon, DeckCard(Id.Ratpier));
+        remaining.Remove(remaining.First(c => c.Id == last.Id));
+        bot.SetInitialDeck(remaining);
+        duel.AddCard(CardLocation.MonsterZone, last, 0, 0, (int)CardPosition.FaceUpDefence, last.Id);
+        ai.OnMove(last, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = BullMenu(reverse, Id.Zexal, Id.Twins, Id.Elf, Id.Shuraig, Id.Shuraig);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(!bot.HasInDeck(Id.Ratpier) && move.Action == Action.SpSummon
+            && menu.SpecialSummonableCards[move.Index].Id == Id.Zexal, "Rank after the last Ratpier arrives");
+        ClientCard first = BullPick(reverse, HintMsg.XyzMaterial, drident, tiger);
+        ClientCard other = first == drident ? tiger : drident;
+        Check((first == drident || first == tiger) && BullPick(reverse, HintMsg.XyzMaterial, other) == other,
+            "Use Drident and Tiger for Zexal after Ferrijit");
+    }
+
     private static void WatchAfterCaptain(string scenario, bool graveTally = false)
     {
         bool reverse = scenario == "reversed";
@@ -4326,7 +4588,7 @@ internal static class SpringansChecks
         Check(host.Id == (keep ? Id.GungHo : Id.Merrymaker) && !ai.HaveSelectedCards(),
             "Reserve Gung-Ho only for a live Watch pair, " + scenario);
         if (keep) return;
-        SummonMerryFromField(host);
+        SummonFromField(host);
         Check(!ai.OnSelectEffectYn(host, Id.Merrymaker * 16), "Keep Merry out of Magia's monster response");
         menu = BullMenu(reverse, Id.Champion);
         OfferEffect(menu, captain, Id.Captain * 16);
@@ -6168,6 +6430,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "stock", "reversed", "Ash", "Crow", "missing Rockey", "missing Brothers",
             "missing hint", "missing Kitt", "protected", "live Ultimate", "spent", "no set", "one Kitt" })
             TallyBeforeBooty(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "Ash", "Crow", "missing Ratpier", "protected",
+            "live Ultimate", "one Kitt", "one Ratpier", "missing hint", "Maxx C", "no Tiger", "no Ferrijit" })
+            WatchAfterRatpier(scenario);
         TallyRecovery();
         InterruptionTiming();
         ReserveInteractions();
