@@ -1405,9 +1405,11 @@ internal sealed class KairyuShinChecks
         Check(materials.Count == 3 && !materials.Contains(keeper), "retain a Dragon when choosing materials");
     }
 
-    private void RankFourOffer(int expected, bool reverse, string label, ClientCard first = null, ClientCard second = null)
+    private void RankFourOffer(int expected, bool reverse, string label, ClientCard first = null, ClientCard second = null,
+        bool battle = false)
     {
         var menu = Menu();
+        menu.CanBattlePhase = battle;
         var offers = Bot.ExtraDeck.Where(c => c.IsCode(Ark, Kragen, Spawn)).ToList();
         if (reverse) offers.Reverse();
         foreach (var card in offers)
@@ -1418,14 +1420,15 @@ internal sealed class KairyuShinChecks
         var action = _ai.OnSelectIdleCmd(menu);
         if (expected == 0)
         {
-            Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && !_ai.HaveSelectedCards(), label);
+            Check(action.Action == (battle ? MainPhaseAction.MainAction.ToBattlePhase : MainPhaseAction.MainAction.ToEndPhase)
+                && !_ai.HaveSelectedCards(), label);
             return;
         }
         Check(action.Action == MainPhaseAction.MainAction.SpSummon && offers[action.Index].Id == expected, label);
         var materials = Bot.GetFaceupMonsters().Where(c => c.Level == 4).ToList();
         if (reverse) materials.Reverse();
         var pair = _ai.OnSelectCard(materials, 2, 2, HintMsg.XyzMaterial, false);
-        Check(pair.Count == 2 && pair.Contains(first) && pair.Contains(second), "use the two spare WATER bodies, " + label);
+        Check(pair.Count == 2 && pair.Contains(first) && pair.Contains(second), "use the intended WATER pair, " + label);
         _ai.CleanSelectMaterials(); // GameBehavior clears the material queue at summon start.
         Check(!_ai.HaveSelectedCards(), "no extra queued selection, " + label);
     }
@@ -1469,6 +1472,53 @@ internal sealed class KairyuShinChecks
         RankFourOffer(0, false, "do not turn every monster WATER through a live lock even with two spare bodies");
         Move(dragon, CardLocation.Grave);
         RankFourOffer(Kragen, true, "preserve a live Jellyfish under Sea Stealth II after losing the lock", spare, kraken);
+    }
+
+    private void KragenLockFinish(int life, bool trade, bool reverse = false, int blocker = 69247929, bool interrupted = false)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        Place(Sonar, CardLocation.Grave);
+        var dragon = Place(Dragon, CardLocation.MonsterZone);
+        var giga = Place(Giga, CardLocation.MonsterZone, 1);
+        giga.IsSpecialSummoned = true;
+        var victim = Opponent(blocker, 0);
+        // Gagagigo already has Ocean's boost. Warwolf gains it only after Kragen enters play.
+        foreach (var body in new[] { dragon, giga, victim }.Where(c => c.HasAttribute(CardAttribute.Water)))
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(body, body.Data.Level - 1);
+            typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + 200);
+        }
+        string label = " against " + victim.Name + " at " + life + " LP, reversed " + reverse;
+        if (interrupted)
+        {
+            var menu = Menu();
+            menu.CanBattlePhase = true;
+            menu.SpecialSummonableCards.Add(Bot.ExtraDeck.First(c => c.Id == Spawn));
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "decline a Spawn without a Kragen offer" + label);
+            enemy.MonsterZone[1] = new ClientCard(0, CardLocation.MonsterZone, 1, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+            RankFourOffer(0, reverse, "keep the lock while a set monster would still block Kragen" + label, battle: true);
+            enemy.MonsterZone[1] = null;
+            enemy.SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1);
+            RankFourOffer(0, reverse, "keep the lock under Swords of Revealing Light" + label, battle: true);
+            enemy.SpellZone[0] = null;
+            Chain(Card(36361633, CardLocation.SpellZone, 1));
+            End();
+            RankFourOffer(0, reverse, "keep the lock after Threatening Roar resolves" + label, battle: true);
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            label += " after Roar expires";
+        }
+        RankFourOffer(trade ? Kragen : 0, reverse,
+            (trade ? "trade Kairyu-Shin and Giga for a lethal Kragen" : "preserve the Kairyu-Shin lock") + label,
+            dragon, giga, battle: true);
     }
 
     private void KragenAfterReef()
@@ -3107,6 +3157,17 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenOpening(false, false, drain: true);
         new KairyuShinChecks().KragenLock(true);
         new KairyuShinChecks().KragenLock(false);
+        // Normal combat deals 2850. Kragen deals 2100 + half of 2200.
+        new KairyuShinChecks().KragenLockFinish(2900, true);
+        new KairyuShinChecks().KragenLockFinish(2900, true, reverse: true, interrupted: true);
+        new KairyuShinChecks().KragenLockFinish(2850, false);
+        new KairyuShinChecks().KragenLockFinish(2851, true);
+        new KairyuShinChecks().KragenLockFinish(3200, true, reverse: true);
+        new KairyuShinChecks().KragenLockFinish(3201, false);
+        new KairyuShinChecks().KragenLockFinish(4000, false);
+        new KairyuShinChecks().KragenLockFinish(2900, false, blocker: 55410871); // Chaos MAX
+        new KairyuShinChecks().KragenLockFinish(3125, true, blocker: 49003308); // Gagagigo
+        new KairyuShinChecks().KragenLockFinish(3126, false, blocker: 49003308);
         new KairyuShinChecks().KragenAfterReef();
         new KairyuShinChecks().KragenInterrupted(false);
         new KairyuShinChecks().KragenInterrupted(true);

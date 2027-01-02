@@ -1830,12 +1830,17 @@ namespace WindBot.Game.AI.Decks
                 && card.HasAttribute(CardAttribute.Water) && card.IsAttack() && !card.Attacked && card.Attack > 0;
         }
 
+        private int OceanAttackBonus()
+        {
+            return 200 * Bot.GetSpells().Concat(Enemy.GetSpells())
+                .Count(c => c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.Ocean));
+        }
+
         private bool SummonNightmareShark()
         {
             if (Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed() || !NeedDirectAttack())
                 return false;
-            int power = Card.Data.Attack + 200 * Bot.GetSpells().Concat(Enemy.GetSpells())
-                .Count(c => c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.Ocean));
+            int power = Card.Data.Attack + OceanAttackBonus();
             var faceup = Bot.GetFaceupMonsters();
             var spare = faceup.Where(c => !c.IsCode(CardId.Kairyu) && (Spare(c) || c.IsCode(CardId.Jellyfish))).ToList();
             // A live Jellyfish is the last choice, and only for a decisive hit.
@@ -1899,17 +1904,35 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool KragenFinish()
+        {
+            if (Card.Data == null || Enemy.GetMonsterCount() != 1 || !NeedDirectAttack())
+                return false;
+            var victim = Enemy.GetFaceupMonsters().FirstOrDefault();
+            if (victim == null || !victim.HasType(CardType.Normal))
+                return false;
+            // Kragen turns the blocker WATER before checking its ATK. A WATER
+            // monster already includes Ocean's bonus in its observed ATK.
+            int bonus = OceanAttackBonus();
+            int attack = victim.Attack + (victim.HasAttribute(CardAttribute.Water) ? 0 : bonus);
+            return Card.Data.Attack + bonus + attack / 2 >= Enemy.LifePoints;
+        }
+
         private bool SummonKragen()
         {
-            // Turning every face-up monster into WATER neutralizes the Dragon's lock.
             if (Card.Location != CardLocation.Extra || !ExtraAllowed() || !Ready()
-                || (Active(CardId.Kairyu) && HasUmi()) || DefaultCheckWhetherNumber41IsActive()
+                || DefaultCheckWhetherNumber41IsActive()
                 || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
                 || !Enemy.GetFaceupMonsters().Any(c => !CanSurviveDestruction(c)))
                 return false;
+            // Kragen neutralizes the lock even if the Dragon stays on the field.
+            bool locked = Active(CardId.Kairyu) && HasUmi();
+            if (locked && !KragenFinish())
+                return false;
             // Use current Levels. Ocean reduces Jellyfish and Warrior to Level 3.
             var spare = Bot.GetFaceupMonsters().Where(c => c.HasAttribute(CardAttribute.Water)
-                && !c.IsCode(CardId.Kairyu) && Spare(c)).OrderBy(c => c.Attack).ToList();
+                && (c.IsCode(CardId.Kairyu) ? locked : Spare(c)))
+                .OrderBy(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled()).ThenBy(c => c.Attack).ToList();
             var pair = Util.GetXyzMaterials(spare, 4, 2).FirstOrDefault();
             if (pair == null)
                 return false;
