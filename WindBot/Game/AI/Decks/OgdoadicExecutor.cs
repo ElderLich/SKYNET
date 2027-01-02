@@ -60,6 +60,10 @@ namespace WindBot.Game.AI.Decks
             public const int Raviel = 96345184; // Infinity of the Sacred Beasts - Raviel, Lord of Phantasms
             public const int Hamon = 50251045; // Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder
             public const int Crow = 24508238; // D.D. Crow
+            public const int Magnamhut = 33854624; // Bystial Magnamhut
+            public const int Druiswurm = 6637331; // Bystial Druiswurm
+            public const int Saronir = 60242223; // Bystial Saronir
+            public const int Baldrake = 72656408; // Bystial Baldrake
             public const int Released = 38776201; // Sacred Beasts Released
         }
 
@@ -2590,8 +2594,11 @@ namespace WindBot.Game.AI.Decks
             if (threat.ActivatePlayer != 1 || threat.Targets.Count != 1 || threat.Targets[0].Controller != 0)
                 return null;
             bool called = threat.IsActivateCode(CalledByTheGrave) && threat.ActivateLocation == CardLocation.SpellZone;
+            // These hand effects must banish their target to summon the Bystial.
+            bool bystial = threat.ActivateLocation == CardLocation.Hand
+                && threat.IsActivateCode(Magnamhut, Druiswurm, Saronir, Baldrake);
             ClientCard target = threat.Targets[0];
-            if (target.IsCode(Aron) && (called || threat.IsActivateCode(Crow)))
+            if (target.IsCode(Aron) && (called || bystial || threat.IsActivateCode(Crow)))
                 return target;
             if (!called || i == 0 || Duel.NegatedChainIndexList.Contains(i))
                 return null;

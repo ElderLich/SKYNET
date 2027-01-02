@@ -3030,6 +3030,108 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    private void DragonLink(int id, ClientCard target, L source = L.Hand)
+    {
+        // The announced activation supplies the ID and location, with no description.
+        Chain(Card(id, source, 1), -id * 16);
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        duel.ChainTargets.Add(target);
+        duel.LastChainTargets.Clear();
+        duel.LastChainTargets.Add(target);
+    }
+
+    private static void BystialOverPrayers(int id, bool reverse, string branch)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var trap = f.Add(Purification, L.Grave);
+        foreach (int snake in new[] { Nauya, Nunu, Zohah, Keurse }) f.Add(snake, L.Grave);
+        var aron = f.Add(Aron, L.Grave);
+        var tokens = Enumerable.Range(0, 4).Select(i => f.Add(Token, L.MonsterZone)).ToArray();
+        if (id == 6637331) f.Add(33854624, L.MonsterZone, 1);
+        f.Add(NightSword, L.Hand);
+        var prayer = f.Add(Prayers, L.Hand);
+        f.Move(prayer, L.SpellZone);
+        f.Chain(prayer);
+        f.DragonLink(id, branch == "foreign" ? f.Add(Aron, L.Grave, 1) : aron);
+        int reply = f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false });
+        if (branch == "foreign" || id == 0)
+        {
+            Assert(reply == -1 && !f.ai.HaveSelectedCards(), "skip a foreign target or unidentified hand link, " + branch);
+            return;
+        }
+        Assert(reply == 0, "save Aron from " + branch + " over Prayers");
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        var targets = f.Bot.Graveyard.Where(c => c.IsMonster()).ToList();
+        if (reverse) targets.Reverse();
+        Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == aron,
+            "target the threatened Aron among five reptiles, " + branch);
+        f.duel.CurrentChainInfo.Last().Targets.Add(aron);
+        if (branch == "Crow")
+        {
+            f.BanishThreat(aron, true);
+            f.duel.SolvingChainIndex = 4;
+            f.Move(aron, L.Removed);
+            f.Solve(4);
+            f.duel.SolvingChainIndex = 3;
+            Assert(f.ai.Executor.OnSelectCard(tokens, 1, 1, HintMsg.Release, false) == null
+                && f.Bot.GetMonsterCount() == 4, "Crow removing Aron prevents a token release");
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = 3;
+            f.Move(aron, L.MonsterZone, 4);
+            var paid = f.ai.OnSelectCard(tokens, 1, 1, HintMsg.Release, false).Single();
+            Assert(tokens.Contains(paid), "pay one offered token after Aron returns, " + branch);
+            f.duel.RemoveCard(L.MonsterZone, paid, 0, paid.Sequence);
+        }
+        f.Solve(3);
+        f.Solve(2);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Futsu, Habakiri, Aramasa) == Habakiri && !f.ai.HaveSelectedCards(),
+            "retain the original Prayers search, " + branch);
+        f.Add(Habakiri, L.Hand);
+        f.Solve(1);
+    }
+
+    private static void BaldrakeAfterRitual(bool reverse, bool spare, bool grave)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var trap = f.Add(Purification, L.Grave);
+        var aron = f.Add(Aron, L.Grave);
+        var zohah = spare ? f.Add(Zohah, L.MonsterZone) : null;
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        if (grave) f.DragonLink(6637331, boss, L.Grave);
+        else f.DragonLink(72656408, aron);
+        var offers = reverse ? new[] { trap, boss } : new[] { boss, trap };
+        int reply = f.ai.OnSelectChain(offers, offers.Select(c => c.Id * 16 + 1).ToArray(), new[] { false, false });
+        if (!spare || grave)
+        {
+            Assert(reply >= 0 && offers[reply] == boss, "retain Murakumo against "
+                + (grave ? "Druiswurm's field removal" : "Baldrake with no spare release"));
+            return;
+        }
+        Assert(reply >= 0 && offers[reply] == trap, "save Aron from Baldrake before Murakumo, reversed " + reverse);
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        Assert(f.Pick(HintMsg.SpSummon, aron) == Aron, "Baldrake's target is the sole revival");
+        f.duel.CurrentChainInfo.Last().Targets.Add(aron);
+        f.duel.SolvingChainIndex = 2;
+        f.Move(aron, L.MonsterZone, 2);
+        Assert(f.Pick(HintMsg.Release, reverse ? new[] { zohah, boss } : new[] { boss, zohah }) == Zohah,
+            "release Zohah and preserve Murakumo against Baldrake");
+        f.Move(zohah, L.Grave);
+        f.Solve(2);
+        f.Solve(1);
+    }
+
     private static void BaoOrder(int[] order, bool reverse, bool direct = false, bool cheaper = false, bool full = false)
     {
         var f = new OgdoadicChecks();
@@ -3505,6 +3607,16 @@ internal class OgdoadicChecks
             ZohahForAron("sole", false);
             ZohahForAron("Nauya", true);
             ZohahForAron("Ash", true);
+            BystialOverPrayers(6637331, false, "Druiswurm");
+            BystialOverPrayers(33854624, true, "Magnamhut");
+            BystialOverPrayers(60242223, true, "Saronir");
+            BystialOverPrayers(6637331, true, "Crow");
+            BystialOverPrayers(60242223, false, "foreign");
+            BystialOverPrayers(0, false, "unknown");
+            BaldrakeAfterRitual(false, true, false);
+            BaldrakeAfterRitual(true, true, false);
+            BaldrakeAfterRitual(false, false, false);
+            BaldrakeAfterRitual(true, true, true);
             BaoOrder(new[] { Aramasa, Nauya, Lily }, true);
             BaoOrder(new[] { Lily, Nauya, Aramasa }, false);
             BaoOrder(new[] { Nauya, Lily, Aramasa }, true);
