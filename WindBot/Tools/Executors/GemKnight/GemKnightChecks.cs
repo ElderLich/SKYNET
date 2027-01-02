@@ -1872,6 +1872,17 @@ internal static class GemKnightChecks
         ShadowFollowUp(C.AshBlossomJoyousSpring, C.Hollow, "tribute");
     }
 
+    private static void ShadowSpareAfterAsh()
+    {
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.Hollow, "stock", "reversed", "no marker", "other link",
+            "no public Mirror", "no Lacrima", "no Nepyrim", "no Shadow", "stale menu", "Imperm", "Crow",
+            "reset", "5500", "5501", "7450", "7451");
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.Fusion, "stock", "reversed", "no marker", "no copy",
+            "no public Mirror", "no Nepyrim", "reset", "7050", "7051");
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.FiendsmithEngraver, "stock", "reversed", "no marker",
+            "no public Mirror", "no Nepyrim", "reset", "7050", "7051");
+    }
+
     private static void QuartzAfterIllusion()
     {
         foreach (string state in new[] { "stock", "reversed", "Main2", "no Veiler", "no Quartz", "no Fusion target",
@@ -2056,7 +2067,11 @@ internal static class GemKnightChecks
                 C.Seraphinite, C.AshBlossomJoyousSpring, C.Masquerena, C.FiendsmithsSequence })
                 f.Add(id, CardLocation.Grave);
             var fusion = f.Add(C.Fusion, CardLocation.Grave);
-            if (state == "no Nepyrim") f.Pay(f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim), CardLocation.Removed);
+            if (state == "no Nepyrim")
+            {
+                f.Pay(f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim), CardLocation.Removed);
+                if (afterAsh) f.Add(C.EffectVeiler, CardLocation.Grave);
+            }
             if (plain || fairy)
             {
                 f.Add(C.Phantom, CardLocation.Removed);
@@ -2083,9 +2098,10 @@ internal static class GemKnightChecks
             f.Link(shadow, state == "unknown draw" ? -1 : C.Shadow * 16 + 1, !afterAsh);
             if (afterAsh)
             {
-                bool normalRoute = route != C.InfiniteImpermanence;
+                bool normalRoute = route != C.InfiniteImpermanence && route != C.Hollow &&
+                    route != C.Fusion && route != C.FiendsmithEngraver;
                 ShadowStoppedDraw(f, shadow, fusion, state, normalRoute);
-                if (state == "stock" || state == "7050" || state == "no Engraver" || state == "6100")
+                if (state == "stock" || state == "7050" || state == "7450" || state == "no Engraver" || state == "6100")
                     ShadowFollowBattle(f, normalRoute ? f.Bot.MonsterZone[2] : null, caesar, lacrima, noEngraver ? null : engraver);
                 continue;
             }
@@ -2303,16 +2319,17 @@ internal static class GemKnightChecks
         var cost = f.Bot.Hand.Single(c => c != veiler);
         if (state == "no fuel") f.Pay(f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsSequence), CardLocation.Removed);
         if (state == "no set copy") f.Pay(f.Bot.SpellZone[1], CardLocation.Grave);
+        if (state == "no copy") f.Pay(fusion, CardLocation.Removed);
         // Above Garnet's ceiling, isolate the Normal Summon from the separate revival route.
         if (state == "7401") f.Pay(f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim), CardLocation.Removed);
         var menu = f.Duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
         int desc = C.Shadow * 16;
         if (state == "reversed") Fixture.Offer(menu, fusion, C.Fusion * 16 + 1);
         if (state != "no Shadow") Fixture.Offer(menu, shadow, state == "unknown effect" ? -1 : desc);
-        if (state != "reversed") Fixture.Offer(menu, fusion, C.Fusion * 16 + 1);
+        if (state != "reversed" && state != "no copy") Fixture.Offer(menu, fusion, C.Fusion * 16 + 1);
         menu.SummonableCards.Add(veiler);
-        if (cost.Id == C.InfiniteImpermanence) menu.SpellSetableCards.Add(cost);
-        if (cost.Id == C.Dispersion) Fixture.Offer(menu, cost, C.Dispersion * 16);
+        if (cost.IsCode(C.InfiniteImpermanence, C.Fusion, C.Dispersion)) menu.SpellSetableCards.Add(cost);
+        if (cost.IsCode(C.Dispersion, C.Fusion, C.FiendsmithEngraver)) Fixture.Offer(menu, cost, cost.Id * 16);
         if (cost.IsMonster() && state != "no normal")
         {
             menu.SummonableCards.Insert(state == "reversed" ? 0 : 1, cost);
@@ -2327,11 +2344,17 @@ internal static class GemKnightChecks
             return;
         }
         var choice = f.AI.OnSelectIdleCmd(menu);
+        if (state == "tribute")
+        {
+            Check(choice.Action != MainPhaseAction.MainAction.Summon && !f.AI.HaveSelectedCards(),
+                "Do not tribute the board to Normal Summon Hollowcore");
+            return;
+        }
         if (normalRoute)
         {
             bool summon = state != "other link" && state != "no marker" && state != "unknown draw" &&
                 state != "no public Mirror" && state != "no normal" && state != "no Lacrima" && state != "reset" &&
-                state != "tribute" && f.Enemy.LifePoints > 5500 && f.Enemy.LifePoints <= 5500 + cost.Attack;
+                f.Enemy.LifePoints > 5500 && f.Enemy.LifePoints <= 5500 + cost.Attack;
             Check((summon ? choice.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[choice.Index] == cost :
                 choice.Action == MainPhaseAction.MainAction.ToBattlePhase) && !f.AI.HaveSelectedCards(),
                 "Evaluate the offered " + cost.Name + " Normal Summon after Ash in " + state);
@@ -2364,13 +2387,17 @@ internal static class GemKnightChecks
                 "Keep Veiler and enter battle after summoning " + cost.Name + " in " + state);
             return;
         }
+        bool hollow = cost.Id == C.Hollow;
         bool use = state == "stock" || state == "reversed" || state == "no Engraver" || state == "no set copy" ||
-            state == "Crow" || state == "Imperm" || state == "5501" || state == "7050";
+            state == "Crow" || state == "Imperm" || state == "5501" || state == "7050" || state == "7450" ||
+            hollow && state == "no Nepyrim";
         bool accepted = choice.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[choice.Index] == shadow;
-        Check(accepted == use && !f.AI.HaveSelectedCards(), "Evaluate A Bao without a Normal Summon after Ash in " + state);
+        Check(accepted == use && !f.AI.HaveSelectedCards(),
+            "Evaluate A Bao with Veiler and " + cost.Name + " after Ash in " + state);
         if (!use) return;
-        ShadowReviveResolution(f, shadow, state == "no set copy" ? veiler : cost,
-            f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim), null, state, true);
+        var discard = state == "no set copy" || cost.Id == C.FiendsmithEngraver ? veiler : cost;
+        var target = hollow ? cost : f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim);
+        ShadowReviveResolution(f, shadow, discard, target, null, state, true);
     }
 
     private static void ShadowSummonSearch(Fixture f, ClientCard monster, ClientCard shadow, string state)
@@ -2579,8 +2606,18 @@ internal static class GemKnightChecks
         var battle = f.Duel.MainPhase = Activate(fusion, C.Fusion * 16 + 1);
         var spell = f.Bot.Hand.FirstOrDefault(c => c.Id == C.Dispersion);
         if (spell != null) Fixture.Offer(battle, spell, C.Dispersion * 16);
-        if (normal == null && f.Bot.HasInHand(C.EffectVeiler))
-            battle.SummonableCards.Add(f.Bot.Hand.Single(c => c.Id == C.EffectVeiler));
+        if (normal == null)
+        {
+            if (f.Bot.HasInHand(C.EffectVeiler))
+                battle.SummonableCards.Add(f.Bot.Hand.Single(c => c.Id == C.EffectVeiler));
+            if (f.Bot.HasInHand(C.FiendsmithEngraver))
+            {
+                var engraver = f.Bot.Hand.Single(c => c.Id == C.FiendsmithEngraver);
+                battle.SummonableCards.Add(engraver);
+                Fixture.Offer(battle, engraver, C.FiendsmithEngraver * 16);
+            }
+            if (discard.Id == C.Fusion) Fixture.Offer(battle, discard, C.Fusion * 16 + 1);
+        }
         battle.CanBattlePhase = battle.CanEndPhase = true;
         int damage = (dry ? 5850 : 6250) + (normal == null ? 0 : normal.Attack);
         Check(f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase &&
@@ -4931,7 +4968,7 @@ internal static class GemKnightChecks
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowAfterAsh, ShadowNormalAfterAsh,
-            QuartzAfterIllusion, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
+            QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
         })
         {

@@ -2541,8 +2541,14 @@ namespace WindBot.Game.AI.Decks
             if (CurrentTiming != -1 || !menu.ActivableCards.Where((c, i) => c == Card &&
                 menu.ActivableDescs[i] == ActivateDescription).Any() ||
                 Bot.GetFaceupMonsters().Any(c => c.IsCode(RevivalAttackers)) ||
-                Bot.Hand.Any(c => !c.IsCode(CardId.EffectVeiler, CardId.InfiniteImpermanence,
-                    CardId.AshBlossomJoyousSpring, CardId.Lazuli))) return null;
+                !Bot.Hand.All(c => c.IsCode(CardId.EffectVeiler, CardId.InfiniteImpermanence,
+                    CardId.AshBlossomJoyousSpring, CardId.Lazuli) || _mirrorRedrawNegated &&
+                    (c.IsCode(CardId.Hollow, Engraver) || c.Id == CardId.Fusion && Grave(CardId.Fusion)))) return null;
+
+            // Revive the discarded Hollowcore or pay a duplicate Fusion.
+            // Keep Engraver for a later search if the attack is interrupted.
+            var cost = Prefer(Bot.Hand, 1, 1, CardId.Hollow, CardId.Fusion);
+            if (cost != null) return cost[0];
 
             // Keep Veiler as a separate interruption if Impermanence is set.
             if (Hand(CardId.InfiniteImpermanence) &&
