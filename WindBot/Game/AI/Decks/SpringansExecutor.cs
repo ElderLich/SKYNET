@@ -2507,6 +2507,22 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
+            // Zexal gains 500 per Rank. Count only its own Rank and
+            // Champion, without assuming the next Xyz Summon succeeds.
+            if (cardId == CardId.Zexal && FinishRatpierRoute() && Duel.CurrentChain.Count == 0
+                && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && !AI.HaveSelectedPosition()
+                && positions.Contains(CardPosition.FaceUpAttack) && !DefaultCheckWhetherCardIdIsNegated(cardId)
+                && !DefaultCheckWhetherNumber41IsActive() && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true))
+            {
+                ClientCard champion = Body(CardId.Champion);
+                var enemies = Enemy.GetFaceupMonsters();
+                if (champion != null && champion.Rank > 0 && enemies.Count == Enemy.GetMonsterCount()
+                    && enemies.Any(c => c.IsAttack() && !TyrantCanResetMajesty(c))
+                    && enemies.All(c => c.Data != null && !c.IsMonsterDangerous() && !c.IsMonsterInvincible()
+                        && GetBattleTargetPower(c) < (champion.Rank + 1) * 500))
+                    return CardPosition.FaceUpAttack;
+            }
             // On the opponent's turn Captain can block in defense and still
             // use its Quick Effect. Keep our own attack follow-up unchanged.
             if (Duel.Player == 1 && cardId == CardId.Captain && !AI.HaveSelectedPosition()

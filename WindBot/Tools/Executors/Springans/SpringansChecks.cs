@@ -2372,6 +2372,36 @@ internal static class SpringansChecks
         FinishChain();
     }
 
+    private static void ZexalAfterShuraig(string scenario)
+    {
+        Start(2);
+        ResolveSetup(Make(Id.Tally, CardLocation.SpellZone), 0);
+        Body(Id.Ratpier, 0);
+        Body(Id.Champion, 3);
+        Body(Id.Fraktall, 4);
+        if (scenario != "missing Shuraig") Body(Id.Shuraig, 5);
+        Opponent(Id.BlueEyes, 0, true);
+        ClientCard tyrant = Opponent(Id.Tyrant, 2, scenario == "defense");
+        if (scenario == "equal") typeof(ClientCard).GetProperty("Attack").SetValue(tyrant, 4500, null);
+        if (scenario == "stronger") typeof(ClientCard).GetProperty("Attack").SetValue(tyrant, 4600, null);
+        if (scenario == "hidden") duel.AddCard(CardLocation.MonsterZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        if (scenario == "reset")
+        {
+            Opponent(Id.Sifr, 1, true);
+            duel.AddCard(CardLocation.Grave, Id.Majesty, 1, 0, (int)CardPosition.FaceUpAttack);
+        }
+        MainPhase menu = Menu();
+        if (scenario == "no battle") menu.CanBattlePhase = false;
+        if (scenario == "queued") ai.SelectPosition(CardPosition.FaceUpDefence);
+        var positions = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+        if (scenario == "forced") positions = new[] { CardPosition.FaceUpDefence };
+        if (scenario == "reversed") Array.Reverse(positions);
+        bool attack = scenario == "clear" || scenario == "reversed";
+        CardPosition chosen = ai.OnSelectPosition(Id.Zexal, positions);
+        Check(chosen == (attack ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence) && !ai.HaveSelectedPosition(),
+            "Choose Zexal's position from current ranks and visible defenders, " + scenario);
+    }
+
     private static MainPhase BullMenu(bool reverse, params int[] ids)
     {
         MainPhase menu = Menu();
@@ -2639,6 +2669,10 @@ internal static class SpringansChecks
         Check((first == drident || first == tiger) && BullPick(reverse, HintMsg.XyzMaterial, second) == second,
             "Use the two separately offered Xyz materials");
         BullDetach(drident, brothers);
+        var positions = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+        if (reverse) Array.Reverse(positions);
+        Check(ai.OnSelectPosition(Id.Zexal, positions) == CardPosition.FaceUpAttack,
+            "Zexal already beats Tyrant before Merrymaker is summoned");
         BullSummon(zexal, 1, drident, tiger);
         menu = BullMenu(reverse, Id.Twins, Id.Merrymaker, Id.Bearbrumm, Id.Bearbrumm, Id.Ferrijit);
         move = ai.OnSelectIdleCmd(menu);
@@ -5008,6 +5042,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "self", "trap only", "negated", "other", "next turn", "flipped",
             "another Sifr", "unoffered" })
             SifrProtection(scenario);
+        foreach (string scenario in new[] { "clear", "reversed", "equal", "stronger", "hidden", "reset", "defense",
+            "forced", "queued", "no battle", "missing Shuraig" })
+            ZexalAfterShuraig(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "exact", "short", "equal", "next", "attack",
             "hidden", "blocked", "danger", "second", "unoffered", "missing damage" })
             LastDefenseBlocker(scenario);
