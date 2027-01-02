@@ -4046,6 +4046,117 @@ internal sealed class KairyuShinChecks
 
     private enum SharkSetup { Bog, Stumbling, MissingRepos, LostGrant, Spirit, TooHigh, Ordinary }
 
+    private void PenguinAfterReef(int life, bool summon, int stop = 0, bool reverse = false, bool omitted = false)
+    {
+        _duel.Turn = 8;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        if (stop != 0) enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
+        var ocean = Place(Ocean, CardLocation.SpellZone, 5);
+        var stealth = Place(Stealth, CardLocation.SpellZone);
+        var dragon = Place(Dragon, CardLocation.MonsterZone, 1);
+        var older = Place(Penguin, CardLocation.MonsterZone, 2);
+        foreach (int id in new[] { Ocean, Jelly, 43797906, Ash }) Place(id, CardLocation.Grave);
+        var gram = Bot.ExtraDeck.Single(c => c.Id == Grampulse);
+        Bot.ExtraDeck.Remove(gram);
+        Move(gram, CardLocation.Grave);
+        foreach (int id in new[] { Penguin, Penguin, Ash, Ash })
+        {
+            var card = Place(id, CardLocation.Hand, Bot.Hand.Count);
+            if (id == Penguin) typeof(ClientCard).GetProperty("Level").SetValue(card, 1);
+        }
+        Chain(dragon);
+        End();
+        var sea = Place(SeaII, CardLocation.SpellZone, 2);
+        var reef = Place(Reef, CardLocation.SpellZone, 1);
+        Chain(reef);
+        Move(sea, CardLocation.Grave);
+        _duel.SolvingChainIndex = 1;
+        var jelly = Place(Jelly, CardLocation.MonsterZone, 3);
+        var mega = Place(Whale, CardLocation.MonsterZone);
+        foreach (var card in new[] { jelly, mega })
+        {
+            card.IsSpecialSummoned = true;
+            card.Position = (int)CardPosition.FaceUpDefence;
+            _duel.SummoningCards.Add(card);
+        }
+        _ai.OnSpSummoned();
+        _duel.SummoningCards.Clear();
+        End();
+        Move(reef, CardLocation.Grave);
+        foreach (var card in Bot.GetFaceupMonsters())
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(card, card.Data.Level - 1);
+            typeof(ClientCard).GetProperty("Attack").SetValue(card, card.Data.Attack + 200);
+        }
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        var hand = Bot.Hand.ToList();
+        if (reverse) hand.Reverse();
+        foreach (var card in hand)
+        {
+            if (omitted && card.IsCode(Penguin)) continue;
+            card.ActionIndex[0] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(card);
+            menu.MonsterSetableCards.Add(card);
+        }
+        menu.SpecialSummonableCards.Add(Bot.ExtraDeck.Single(c => c.Id == Anemone));
+        menu.ReposableCards.Add(dragon);
+        menu.ReposableCards.Add(older);
+        Offer(menu, older, 0, Penguin * 16 + 1);
+        Offer(menu, stealth, 1, Stealth * 16 + 1);
+        Offer(menu, mega, 2, Whale * 16);
+        Offer(menu, jelly, 3, Jelly * 16);
+        string label = " after Reef at " + life + " LP, restriction " + stop + ", reversed " + reverse + ", omitted " + omitted;
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (!summon)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Summon && !_ai.HaveSelectedCards(),
+                "keep the Normal Summon when an extra 300 cannot change the result" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].IsCode(Penguin)
+            && !_ai.HaveSelectedCards(), "Normal Summon another First Penguin for the last 300" + label);
+        var fresh = menu.SummonableCards[action.Index];
+        Move(fresh, CardLocation.MonsterZone, 4);
+        typeof(ClientCard).GetProperty("Attack").SetValue(fresh, 300);
+        _duel.LastSummonPlayer = 0;
+        _duel.SummoningCards.Add(fresh);
+        _ai.OnSummoning();
+        _duel.SummoningCards.Clear();
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, reverse ? older : fresh, 0, Penguin * 16 + 1);
+        Offer(menu, reverse ? fresh : older, 1, Penguin * 16 + 1);
+        Offer(menu, mega, 2, Whale * 16);
+        Offer(menu, stealth, 3, Stealth * 16 + 1);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+            "keep both Penguins face-up for battle without a search" + label);
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        foreach (var attacker in new[] { fresh, older, dragon })
+        {
+            attacker.CanDirectAttack = true;
+            battle.AttackableCards.Add(attacker);
+        }
+        while (battle.AttackableCards.Count != 0)
+        {
+            foreach (var card in battle.AttackableCards) card.ActionIndex[1] = battle.AttackableCards.IndexOf(card);
+            var attack = _ai.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && _ai.OnSelectBattleDirectAttack(),
+                "take the available direct attack" + label);
+            var attacker = battle.AttackableCards[attack.Index];
+            enemy.LifePoints -= attacker.Attack;
+            attacker.Attacked = true;
+            battle.AttackableCards.RemoveAt(attack.Index);
+        }
+        Check(enemy.LifePoints <= 0 && life - enemy.LifePoints == 2800 && Bot.SpellZone[5] == ocean,
+            "finish with Dragon and both Penguins under Ocean" + label);
+    }
+
     private void SharkBeforePenguin(int response, bool offer = true, SharkSetup setup = SharkSetup.Bog)
     {
         const int wrath = 49010598;
@@ -7163,6 +7274,14 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().JellyPairShark(2650, false, test);
         new KairyuShinChecks().JellyPairShark(2650, true, JellyPair.NoOffer);
         new KairyuShinChecks().JellyPairShark(2650, true, JellyPair.Imperm);
+        new KairyuShinChecks().PenguinAfterReef(2700, true);
+        new KairyuShinChecks().PenguinAfterReef(2500, false);
+        new KairyuShinChecks().PenguinAfterReef(2501, true, reverse: true);
+        new KairyuShinChecks().PenguinAfterReef(2800, true);
+        new KairyuShinChecks().PenguinAfterReef(2801, false);
+        new KairyuShinChecks().PenguinAfterReef(2700, false, omitted: true);
+        foreach (int stop in new[] { 30606547, 95220856, 34646691, 85742772, 72302403 })
+            new KairyuShinChecks().PenguinAfterReef(2700, false, stop);
         new KairyuShinChecks().SharkBeforePenguin(49010598);
         new KairyuShinChecks().SharkBeforePenguin(Imperm);
         new KairyuShinChecks().SharkBeforePenguin(0);

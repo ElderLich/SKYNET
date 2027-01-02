@@ -115,7 +115,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Penguin, () => TryPlan(() =>
                 !Active(CardId.Kairyu) && (Hand(CardId.Kairyu) || Searchable(CardId.Kairyu))));
             AddExecutor(ExecutorType.Activate, CardId.Sonar, () => TryPlan(() => Ready() && DefaultCheckWhetherBotCanSearch()));
-            AddExecutor(ExecutorType.Activate, CardId.Penguin, () => TryPlan(SearchWithPenguin));
+            AddExecutor(ExecutorType.Activate, CardId.Penguin, () => !PenguinDirectFinish() && TryPlan(SearchWithPenguin));
             AddExecutor(ExecutorType.Activate, CardId.Kairyu, UseDragon);
             AddExecutor(ExecutorType.Activate, CardId.Tachyon, () => TryPlan(SearchWithTachyon));
 
@@ -136,7 +136,8 @@ namespace WindBot.Game.AI.Decks
                 && Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Penguin))
                 && UseNightmareShark());
             // First Penguin can search after a Normal Summon. Only its own Special Summon makes it a Tuner.
-            AddExecutor(ExecutorType.Summon, CardId.Penguin, () => TryPlan(() => Bot.GetMonsterCount() == 0));
+            AddExecutor(ExecutorType.Summon, CardId.Penguin, () => PenguinDirectFinish()
+                || TryPlan(() => Bot.GetMonsterCount() == 0));
 
             AddExecutor(ExecutorType.Repos, CardId.Gagagigo, StealthFinishPosition);
             AddExecutor(ExecutorType.Repos, CardId.Kairyu, StealthFinishPosition);
@@ -1414,6 +1415,29 @@ namespace WindBot.Game.AI.Decks
         {
             return Hand(CardId.Ocean) || (!NecrovalleyActive() && (Grave(CardId.Ocean)
                 || (Grave(CardId.SeaStealthII) && Bot.GetSpellCountWithoutField() < 5)));
+        }
+
+        private bool PenguinDirectFinish()
+        {
+            // A second Normal Summoned Penguin can close the gap beside Dragon.
+            // Keep both in attack rather than flipping one for another search.
+            var menu = Duel.MainPhase;
+            if (Card.Controller != 0 || !Card.IsCode(CardId.Penguin) || menu == null || !BattleDamageAvailable(menu)
+                || Enemy.GetMonsterCount() != 0 || Enemy.LifePoints <= 0 || !Field(CardId.Ocean)
+                || Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor, CardId.VengefulBogSpirit, CardId.Stumbling,
+                    (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB, (int)Floodgate.Lose1Turn }, true, true))
+                return false;
+            var attackers = DirectAttackers().Where(c => c != Card).ToList();
+            if (!attackers.Any(c => c.IsCode(CardId.Kairyu) && WaterAttacker(c))
+                || !attackers.Any(c => c.IsCode(CardId.Penguin) && WaterAttacker(c)))
+                return false;
+            if (Card.Location == CardLocation.Hand && Card.Data != null && menu.SummonableCards.Contains(Card))
+            {
+                int current = attackers.Sum(c => c.Attack);
+                return current < Enemy.LifePoints
+                    && current + Card.Data.Attack + FieldAttackBonus(CardAttribute.Water) >= Enemy.LifePoints;
+            }
+            return WaterAttacker(Card) && DirectPower() >= Enemy.LifePoints;
         }
 
         private bool SearchWithPenguin()
@@ -3697,6 +3721,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool Reposition()
         {
+            if (PenguinDirectFinish())
+                return false;
             // Keep Dragon in attack when Kraken can clear a stronger blocker
             // after the Battle Start revival.
             if (Card.IsCode(CardId.Kairyu) && Card.IsAttack() && HoldKrakenForGiga())
