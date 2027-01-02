@@ -2590,7 +2590,7 @@ namespace WindBot.Game.AI.Decks
             // Without Hollowcore, use a Nepyrim already in the graveyard.
             // The spare card is only a cost.
             var target = discard.Id == CardId.Hollow ? discard : null;
-            if (target == null && (withoutNormal || normal.Id == CardId.Garnet))
+            if (target == null)
                 target = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Nepyrim && c.IsCanRevive() &&
                     c.HasAttribute(CardAttribute.Light | CardAttribute.Dark));
             int highest;
