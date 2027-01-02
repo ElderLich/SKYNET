@@ -490,6 +490,71 @@ internal class OgdoadicChecks
     }
 
     // Bao destroys on resolution. Duster still clears our set cards.
+    // Duster threatens the only set card after Habakiri's reveal was used.
+    private static void PrayersAgainstDuster(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        var haba = f.Add(Habakiri, L.Hand);
+        if (branch != "unused reveal")
+        {
+            f.Chain(haba);
+            f.Solve(1);
+        }
+        if (branch == "no Habakiri") f.Move(haba, L.Grave);
+        if (!reverse) f.Add(14558127, L.Hand);
+        var nunu = f.Add(Nunu, L.Hand);
+        var saji = f.Add(Saji, L.Grave);
+        var kusa = f.Add(Kusanagi, L.Grave);
+        var bao = f.Bot.ExtraDeck.First(c => c.Id == Bao);
+        f.Move(bao, L.MonsterZone, 1);
+        var aron = f.Add(Aron, L.Grave);
+        f.Move(aron, L.MonsterZone, 2);
+        var prayer = f.Bot.SpellZone[2] = f.Add(Prayers, L.SpellZone);
+        prayer.Sequence = 2;
+        prayer.Position = (int)CardPosition.FaceDownDefence;
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        if (branch == "low LP") f.Bot.LifePoints = 800;
+        var enemy = f.duel.Fields[1];
+        var duster = enemy.SpellZone[0] = Card(18144506, L.SpellZone, 1);
+        f.Chain(duster, description: 0);
+        string label = ", " + branch + ", reversed " + reverse;
+        var replies = reverse ? new[] { prayer, bao } : new[] { bao, prayer };
+        int choice = f.ai.OnSelectChain(replies, replies.Select(c => c.Id * 16).ToArray(), new bool[2]);
+        if (branch != "save")
+        {
+            Assert(choice == -1 && !f.ai.HaveSelectedCards(), "hold Prayers and Bao against Duster" + label);
+            return;
+        }
+        Assert(choice == Array.IndexOf(replies, prayer), "use set Prayers before Duster resolves" + label);
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 1), "enable both Prayers effects before Duster" + label);
+        var costs = reverse ? new[] { haba, nunu, aron } : new[] { aron, nunu, haba };
+        Assert(f.ai.OnSelectCard(costs, 1, 1, HintMsg.Release, false).Single() == haba,
+            "tribute the revealed hand copy and keep Aron and Nunu" + label);
+        f.Move(haba, L.Grave);
+        prayer.Position = (int)CardPosition.FaceUpAttack;
+        f.Chain(prayer);
+        f.duel.SolvingChainIndex = 2;
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 2)
+            && f.DeckPick(HintMsg.AddToHand, Murakumo, Futsu, Aramasa) == Aramasa,
+            "search Aramasa before paying damage on chain link two" + label);
+        var aramasa = f.Add(Aramasa, L.Hand);
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 3), "take survivable damage to summon Aramasa" + label);
+        f.Bot.LifePoints -= 800;
+        var targets = reverse ? new[] { aramasa, saji, kusa } : new[] { kusa, saji, aramasa };
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 4) && f.Pick(HintMsg.SpSummon, targets) == Aramasa,
+            "summon the searched Aramasa over the other Mikoto" + label);
+        f.Move(aramasa, L.MonsterZone, 0);
+        f.Solve(2);
+        f.Move(prayer, L.Grave);
+        f.Solve(1);
+        Assert(!f.ai.Executor.OnSelectBattleDirectAttack(aramasa, true)
+            && f.ai.Executor.OnSelectBattleDirectAttack(aron, true),
+            "only the Prayers summon loses direct attacks" + label);
+    }
+
     private static void BaoAgainstDuster(string branch, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -538,6 +603,11 @@ internal class OgdoadicChecks
         if (preferred != null)
         {
             Assert(choice == replies.IndexOf(preferred), "keep the useful response to Duster" + label);
+            return;
+        }
+        if (set.IsCode(Prayers))
+        {
+            Assert(choice == replies.IndexOf(set), "hold Bao for the later threat and respond with Prayers" + label);
             return;
         }
         Assert(choice == -1 && !f.ai.HaveSelectedCards(), "hold Bao against Duster alone" + label);
@@ -6484,6 +6554,11 @@ internal class OgdoadicChecks
             Interruptions();
             Recovery();
             Responses();
+            PrayersAgainstDuster("save", false);
+            PrayersAgainstDuster("save", true);
+            PrayersAgainstDuster("low LP", false);
+            PrayersAgainstDuster("no Habakiri", false);
+            PrayersAgainstDuster("unused reveal", true);
             BaoAgainstDuster("prayers", false);
             BaoAgainstDuster("prayers", true);
             BaoAgainstDuster("alone", false);

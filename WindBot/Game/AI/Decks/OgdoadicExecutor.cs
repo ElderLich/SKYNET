@@ -2619,8 +2619,31 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool PrayersUnderDuster()
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Duel.SolvingChainIndex != 0
+                || Duel.CurrentChainInfo.Count == 0 || Enemy.GetMonsterCount() != 0 || Enemy.GetSpellCount() != 1
+                || Bot.GetSpellCount() != 1 || !_habakiriUsed || !Hand(Habakiri))
+                return false;
+            var wipe = Duel.CurrentChainInfo[0];
+            return wipe.ActivatePlayer == 1 && wipe.ActivateLocation == CardLocation.SpellZone
+                && wipe.IsActivateCode(_CardId.HarpiesFeatherDuster) && Enemy.GetSpells().Contains(wipe.RelatedCard)
+                && !Duel.NegatedChainIndexList.Contains(1);
+        }
+
         private bool UsePrayers()
         {
+            // Recover value from the set spell before Duster clears it.
+            // Habakiri has already used its reveal, so keep Aron in play.
+            if (Card.Location == CardLocation.SpellZone && ActivateDescription == Util.GetStringId(Prayers, 0)
+                && Duel.CurrentChainInfo.Count == 1 && PrayersUnderDuster() && Bot.LifePoints > 800
+                && CanSearch() && !UsefulRitualInGrave() && !Field(Murakumo) && !Hand(Aramasa) && !Field(Aramasa)
+                && Bot.HasInDeck(Aramasa) && Bot.HasInDeck(Murakumo) && (_used & Use.FindMonster) == 0)
+            {
+                var p = Capture(null);
+                return !p.Rules.Drain && !p.Rules.Negated.Contains(Aramasa)
+                    && p.CanSpecial(Aramasa, CardLocation.Hand);
+            }
             if (Duel.Player == 1)
                 return Enemy.GetMonsterCount() > 0 && (CanReviveRitual()
                     || Field(CardId.Murakumo) && CanSearch() && !Used(CardId.Murakumo, CardLocation.Grave));
@@ -3508,6 +3531,16 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Prayers:
                     if (hint == HintMsg.Release)
                     {
+                        if (min == 1 && max == 1 && !cancelable && Duel.CurrentChainInfo.Count <= 2 && PrayersUnderDuster())
+                        {
+                            var spent = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                                && c.IsCode(Habakiri));
+                            if (spent != null)
+                            {
+                                _prayersTribute = true;
+                                return new[] { spent };
+                            }
+                        }
                         _prayersTribute = true;
                         return Prefer(cards, min, max, Duel.Player == 1 ? CardId.Murakumo : CardId.Habakiri, CardId.Keurse,
                             CardId.Aron, CardId.NightSword, CardId.Nunu, CardId.Zohah, CardId.Kusanagi, CardId.Token, CardId.Murakumo, CardId.Futsu, CardId.Aramasa, CardId.Saji);
