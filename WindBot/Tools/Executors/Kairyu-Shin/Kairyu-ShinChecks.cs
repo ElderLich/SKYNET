@@ -1714,7 +1714,7 @@ internal sealed class KairyuShinChecks
             "finish the revival without a queued second summon" + label);
     }
 
-    private enum GigaRevival { Normal, Clear, Stealth, NoHandEffect, Belle, NoGiga, Door, BlueEyes, Avian }
+    private enum GigaRevival { Normal, Clear, Stealth, NoHandEffect, Belle, NoGiga, Door, BlueEyes, Avian, NextTurn }
 
     private enum KrakenSearch { None, Ocean, Stealth, Ash, NoActivation, Typhoon }
 
@@ -1800,8 +1800,23 @@ internal sealed class KairyuShinChecks
                     else
                         typeof(ClientCard).GetProperty("Attack").SetValue(dragon, 2200);
                     End();
+                    if (search == KrakenSearch.Typhoon)
+                    {
+                        var typhoon = enemy.SpellZone[0];
+                        enemy.SpellZone[0] = null;
+                        typhoon.Location = CardLocation.Grave;
+                        enemy.Graveyard.Add(typhoon);
+                        _ai.OnMove(typhoon, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+                        _duel.ChainTargets.Clear();
+                    }
                 }
             }
+        }
+        if (test == GigaRevival.NextTurn)
+        {
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
         }
         var menu = KrakenMenu(dragon, kraken, handEffect);
         var action = _ai.OnSelectIdleCmd(menu);
@@ -1849,7 +1864,7 @@ internal sealed class KairyuShinChecks
         Bot.Hand.Add(giga);
         SendOpponentToGrave(blocker);
         End();
-        FinishAttacks(dragon, kraken, label);
+        FinishAttacks(dragon, kraken, label, search == KrakenSearch.Typhoon ? life - 3400 : 0);
     }
 
     private void KrakenRevival()
@@ -5304,7 +5319,7 @@ internal sealed class KairyuShinChecks
         FinishAttacks(anemone, target, label);
     }
 
-    private void FinishAttacks(ClientCard first, ClientCard second, string label)
+    private void FinishAttacks(ClientCard first, ClientCard second, string label, int remaining = 0)
     {
         var enemy = _duel.Fields[1];
         _duel.Phase = DuelPhase.BattleStart;
@@ -5337,7 +5352,10 @@ internal sealed class KairyuShinChecks
             }
             battle.AttackableCards.RemoveAt(attack.Index);
         }
-        Check(enemy.LifePoints <= 0, "finish with " + first.Name + " and " + second.Name + label);
+        if (remaining > 0)
+            Check(enemy.LifePoints == remaining, "leave " + remaining + " LP after both attacks" + label);
+        else
+            Check(enemy.LifePoints <= 0, "finish with " + first.Name + " and " + second.Name + label);
     }
 
     private enum LancerBoard
@@ -7898,8 +7916,14 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().HoldKraken(3800, true, reverse: true, search: KrakenSearch.Ocean);
         new KairyuShinChecks().HoldKraken(3400, true, search: KrakenSearch.Stealth);
         new KairyuShinChecks().HoldKraken(3801, false, search: KrakenSearch.Stealth);
-        foreach (var search in new[] { KrakenSearch.NoActivation, KrakenSearch.Ash, KrakenSearch.Typhoon })
+        foreach (var search in new[] { KrakenSearch.NoActivation, KrakenSearch.Ash })
             new KairyuShinChecks().HoldKraken(3800, false, search: search);
+        new KairyuShinChecks().HoldKraken(3800, true, search: KrakenSearch.Typhoon);
+        new KairyuShinChecks().HoldKraken(3401, true, reverse: true, search: KrakenSearch.Typhoon);
+        new KairyuShinChecks().HoldKraken(3800, true, GigaRevival.BlueEyes, true, KrakenSearch.Typhoon);
+        new KairyuShinChecks().HoldKraken(3800, true, GigaRevival.Belle, search: KrakenSearch.Typhoon);
+        new KairyuShinChecks().HoldKraken(3800, false, GigaRevival.Avian, search: KrakenSearch.Typhoon);
+        new KairyuShinChecks().HoldKraken(3800, false, GigaRevival.NextTurn, search: KrakenSearch.Typhoon);
         new KairyuShinChecks().HoldKraken(3400, true, GigaRevival.Belle);
         new KairyuShinChecks().HoldKraken(1401, true, reverse: true);
         new KairyuShinChecks().HoldKraken(1400, true);

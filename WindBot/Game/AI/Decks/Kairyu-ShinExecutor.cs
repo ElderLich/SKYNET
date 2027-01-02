@@ -344,7 +344,7 @@ namespace WindBot.Game.AI.Decks
         private int _link, _summons, _specials, _reefTurns;
         private Use _used;
         private bool _validated, _compatible;
-        private bool _directAttack, _stealthUsed;
+        private bool _directAttack, _stealthUsed, _oceanInterrupted;
         private ClientCard _sharkAttacker;
         private ClientCard _removalFinisher;
         private IList<ClientCard> _removalTargets;
@@ -2077,11 +2077,17 @@ namespace WindBot.Game.AI.Decks
                 || blocker.IsShouldNotBeTarget() || blocker.IsShouldNotBeMonsterTarget())
                 return false;
             int power = kraken.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            int damage = power + dragon.Attack;
+            bool oceanDecisive = damage < Enemy.LifePoints && damage + 2 * 200 >= Enemy.LifePoints;
             if (needOcean)
-                return power + dragon.Attack < Enemy.LifePoints && power + dragon.Attack + 2 * 200 >= Enemy.LifePoints;
+                return oceanDecisive;
             // Without a winning battle the other monster has no clear lane.
-            int ordinary = Math.Max(power, dragon.Attack) > blocker.Attack ? power + dragon.Attack - blocker.Attack : 0;
-            return ordinary < Enemy.LifePoints && power + dragon.Attack >= Enemy.LifePoints;
+            int ordinary = Math.Max(power, dragon.Attack) > blocker.Attack ? damage - blocker.Attack : 0;
+            // If Ocean was removed on activation, still clear a blocker that stops
+            // both attacks. This recovers Giga and leaves only the lost bonus.
+            if (_oceanInterrupted && !Field(CardId.Ocean) && oceanDecisive && ordinary == 0)
+                return true;
+            return ordinary < Enemy.LifePoints && damage >= Enemy.LifePoints;
         }
 
         private bool KeepSharkForBattle(ClientCard monster)
@@ -3709,6 +3715,11 @@ namespace WindBot.Game.AI.Decks
             if (card == _temporaryMonster)
                 _temporaryMonster = null;
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 1 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
+                && previousControler == 0 && previousLocation == (int)CardLocation.SpellZone
+                && currentLocation == (int)CardLocation.Grave && card != null && card.IsCode(CardId.Ocean)
+                && Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Ocean) && c.RelatedCard == card))
+                _oceanInterrupted = true;
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.SeaStealthII)
                 && currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone
                 && (previousLocation == (int)CardLocation.Hand || previousLocation == (int)CardLocation.Grave))
@@ -3726,7 +3737,7 @@ namespace WindBot.Game.AI.Decks
             _peaceDraws = 0;
             if (Duel.Turn <= 1 || Duel.Turn > _noDamageThrough)
                 _noDamageThrough = 0;
-            _stealthUsed = false;
+            _stealthUsed = _oceanInterrupted = false;
             _spentNegates.Clear();
             _summonedThisTurn.Clear();
             ResetAttacks();
