@@ -2536,6 +2536,89 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum BondWurm
+    {
+        Native, Reversed, OnlyWurm, Hand, NoNova, WrongLevel, NoSelection, Negated, OtherTurn, Core
+    }
+
+    private static void LeaveWurmForNova(BondWurm test)
+    {
+        // YT02D 99–102. Druiswurm took Core. Chimera makes Dragon and Herz available in the GY.
+        Start(test == BondWurm.OtherTurn ? 3 : 1, Id.Wurm, Id.Herz, Id.Dragon, Id.Bond, Id.Chimera, Id.Core, Id.Night,
+            Id.Convex, Id.Switchyard, Id.Traveler, Id.CalledByTheGrave, Id.InfiniteImpermanence, Id.Realm, Id.Regulus,
+            Id.AshBlossomJoyousSpring, Id.AshBlossomJoyousSpring);
+        ClientCard chimera = LeaveHand(Id.Chimera, CardLocation.MonsterZone, 0);
+        BeginLink(chimera, Id.Chimera * 16);
+        ClientCard night = LeaveHand(Id.Night, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        MoveFusionCard(chimera, CardLocation.Grave);
+        MoveFusionCard(night, CardLocation.Removed);
+        ClientCard core = LeaveHand(Id.Core, test == BondWurm.Core ? CardLocation.Grave : CardLocation.Removed);
+        ClientCard herz = test == BondWurm.Hand ? bot.Hand.Single(c => c.Id == Id.Herz) : LeaveHand(Id.Herz, CardLocation.Grave);
+        ClientCard dragon = LeaveHand(Id.Dragon, CardLocation.Grave);
+        ClientCard wurm = LeaveHand(Id.Wurm, CardLocation.MonsterZone, 1);
+        if (test == BondWurm.WrongLevel) UpdateStats(wurm, null, 4);
+        LeaveHand(Id.Convex, CardLocation.Grave);
+        LeaveHand(Id.AshBlossomJoyousSpring, CardLocation.Grave);
+        LeaveHand(Id.Switchyard, CardLocation.SpellZone, 5);
+        bot.Hand.Remove(bot.Hand.Single(c => c.Id == Id.Traveler));
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Id.Gustav));
+        MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Rocket), CardLocation.MonsterZone, 2);
+        bot.MonsterZone[2].RawOverlays.AddRange(new[] { Id.Traveler, Id.Gustav });
+        MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Knight), CardLocation.MonsterZone, 4);
+        MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Genius), CardLocation.MonsterZone, 6);
+        if (test == BondWurm.NoNova) MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Nova), CardLocation.Grave);
+        duel.Fields[1].LifePoints = 6000;
+        duel.AddCard(CardLocation.MonsterZone, 6637331, 1, 2, (int)CardPosition.FaceUpAttack);
+        BeginLink(LeaveHand(Id.Bond, CardLocation.SpellZone, 2));
+        duel.SolvingChainIndex = 1;
+        bool reverse = test == BondWurm.Reversed;
+        var fusions = bot.ExtraDeck.Where(c => c.IsCode(Id.Rampage, Id.Dawn, Id.Eternity)).ToList();
+        if (!reverse) fusions.Reverse();
+        if (test != BondWurm.NoSelection)
+            Check(ai.OnSelectCard(fusions, 1, 1, HintMsg.SpSummon, false).Single() == fusions.First(c => c.Id == Id.Rampage),
+                "Select the offered Rampage from Power Bond for " + test);
+        var pair = reverse ? new[] { herz, wurm } : new[] { wurm, herz };
+        if (test == BondWurm.OnlyWurm)
+        {
+            Check(ai.OnSelectCard(new[] { wurm }, 1, 1, HintMsg.FusionMaterial, false).Single() == wurm,
+                "Use Wurm when it is the sole required offer");
+            return;
+        }
+        if (test == BondWurm.Negated) duel.NegatedChainIndexList.Add(1);
+        if (test != BondWurm.Native && !reverse && test != BondWurm.Core)
+        {
+            Check(ai.Executor.OnSelectCard(pair, 1, 1, HintMsg.FusionMaterial, false) == null && !ai.HaveSelectedCards(),
+                "Leave the material choice to the existing fallback for " + test);
+            return;
+        }
+        ClientCard first = test == BondWurm.Core ? core : dragon;
+        ClientCard second = test == BondWurm.Core ? dragon : herz;
+        var pool = new[] { wurm, dragon, herz }.ToList();
+        if (test == BondWurm.Core) pool.Add(core);
+        if (reverse) pool.Reverse();
+        Check(ai.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single() == first && pool.Remove(first),
+            "Keep Core and Dragon ahead of Herz for " + test);
+        Check(ai.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single() == second && pool.Remove(second),
+            "Use the offered grave material instead of field Wurm for " + test);
+        Check(ai.OnSelectCard(pool, 0, 1, HintMsg.FusionMaterial, true).Count == 0 && !ai.HaveSelectedCards(),
+            "End the optional materials before Wurm for " + test);
+        MoveFusionCard(first, CardLocation.Removed);
+        MoveFusionCard(second, CardLocation.Removed);
+        ClientCard rampage = fusions.First(c => c.Id == Id.Rampage);
+        MoveFusionCard(rampage, CardLocation.MonsterZone, 0);
+        ai.OnChainSolved(1);
+        FinishChain();
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        OfferExtra(menu, Id.Nova);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon
+            && ai.OnSelectCard(new[] { rampage, wurm }, 2, 2, HintMsg.XyzMaterial, true).Distinct().Count() == 2,
+            "Use both level five Machines for the subsequent Nova offer for " + test);
+        ai.CleanSelectMaterials();
+    }
+
     private static void CoreUnderWinda(bool present, bool disabled)
     {
         Start(4, Id.Core, Id.Dragon, Id.InfiniteImpermanence, Id.EffectVeiler);
@@ -5977,6 +6060,7 @@ internal static class CyberDragonFusionChecks
         BondRampageMaterials(false, 0);
         BondRampageMaterials(true, 0);
         BondRampageMaterials(false, 3);
+        foreach (BondWurm test in Enum.GetValues(typeof(BondWurm))) LeaveWurmForNova(test);
         CoreUnderWinda(false, false);
         CoreUnderWinda(true, true);
         CoreUnderWinda(true, false);

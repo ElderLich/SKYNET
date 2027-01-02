@@ -3091,10 +3091,20 @@ namespace WindBot.Game.AI.Decks
                     }
                     if (source == CardId.Bond && Monster(CardId.Wurm))
                     {
-                        // Only the two Dragons in the GY. Save Wurm for Nova
-                        // and the other Machines for the subsequent revivals.
                         if (min == 0 && cancelable) return new List<ClientCard>();
                         var pair = Prefer(cards, min, max, CardId.Core, CardId.Dragon);
+                        // If Core was removed, use the offered graveyard Herz
+                        // before spending the Level 5 Wurm needed for Nova.
+                        if (pair == null && min == 1 && max == 1 && Duel.Turn == 1 && Bot.HasInExtra(CardId.Nova)
+                            && fusionLink != null && fusionLink == Duel.GetCurrentSolvingChainInfo()
+                            && fusionTarget == CardId.Rampage && !Duel.IsCurrentSolvingChainNegated()
+                            && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
+                                && c.Id == CardId.Wurm && c.IsFaceup() && IsLevelFive(c)))
+                        {
+                            ClientCard herz = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave
+                                && c.Id == CardId.Herz);
+                            if (herz != null) return new List<ClientCard> { herz };
+                        }
                         if (pair == null && cancelable) return new List<ClientCard>();
                         return pair;
                     }
