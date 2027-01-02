@@ -1147,8 +1147,7 @@ namespace WindBot.Game.AI.Decks
             ClientCard infinity = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Infinity
                 && c.OverlayCount > 0 && !DefaultCheckWhetherCardIsNegated(c));
             if (infinity == null) return false;
-            if (Monster(CardId.Regulus) && Monster(CardId.Knight) && infinity.IsAttack()
-                && infinity.Attack > 2600 && infinity.Attack - 200 < 2600) return true;
+            if (Monster(CardId.Regulus) && Monster(CardId.Knight) && FallsBelowColossus(infinity)) return true;
 
             // Otherwise prioritize both replies only if Rampage would consume Infinity.
             return Bot.GetMonsters().Concat(Bot.Banished.Where(c => c.IsFaceup()))
@@ -1847,9 +1846,31 @@ namespace WindBot.Game.AI.Decks
                 && Bot.GetFaceupMonsters().Count(c => c != Card && c.IsAttack()) >= 2;
         }
 
+        private bool FallsBelowColossus(ClientCard card)
+        {
+            return card.Id == CardId.Infinity && card.IsAttack() && card.Attack > 2600 && card.Attack - 200 < 2600;
+        }
+
+        // Called can also switch off our own Ash. With Impermanence set
+        // for the next field effect, let the first paid Thunder Dragon
+        // replace itself instead of weakening Infinity or losing Regulus.
+        private bool KeepNegatesForField()
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Duel.SolvingChainIndex != 0
+                || calledOffer == null || Duel.CurrentChainInfo.Count != 1 || calledOffer != Duel.CurrentChainInfo[0]
+                || !PaidThunderDragon() || calledOffer.RelatedCard != Duel.GetCurrentChainCard()
+                || EnemyBoard() || Enemy.Graveyard.Any(c => c != calledOffer.RelatedCard && c.Id == calledOffer.RelatedCard.Id)
+                || !Hand(CardId.AshBlossomJoyousSpring) || GetCalledbytheGraveIdCount(CardId.AshBlossomJoyousSpring) <= 0
+                || Monster(CardId.Rocket) || !Monster(CardId.Dawn)
+                || !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Regulus && !DefaultCheckWhetherCardIsNegated(c))
+                || !Bot.GetFaceupMonsters().Any(FallsBelowColossus)) return false;
+            return Bot.GetSpells().Any(c => c.Id == CardId.InfiniteImpermanence && c.IsFacedown()
+                && !DefaultTrapWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c));
+        }
+
         private bool RegulusEffect()
         {
-            if (Card.Location != CardLocation.Hand) return Ready() && Respond();
+            if (Card.Location != CardLocation.Hand) return Ready() && Respond() && !KeepNegatesForField();
             if (Monster(CardId.Genius) || Monster(CardId.Camellia) && Monster(CardId.Dawn)) return false;
             if (Monster(CardId.Spectra) && (Hand(CardId.Disablaster) || Monster(CardId.Disablaster))) return false;
             if (Monster(CardId.Knight) && !Monster(CardId.Genius) && Grave(CardId.Chimera))
@@ -2610,8 +2631,7 @@ namespace WindBot.Game.AI.Decks
                 if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Monster(CardId.Rocket)
                     || !Monster(CardId.Dawn) || !Monster(CardId.Regulus)
                     || !Enemy.Graveyard.Any(c => c != source.RelatedCard && c.Id == source.RelatedCard.Id)
-                    || !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Infinity && c.IsAttack()
-                        && c.Attack > 2600 && c.Attack - 200 < 2600)) return false;
+                    || !Bot.GetFaceupMonsters().Any(FallsBelowColossus)) return false;
             }
             // Pot needs all five targets at resolution. Remove one of them.
             else if (source.ActivateLocation != CardLocation.SpellZone
@@ -2689,7 +2709,7 @@ namespace WindBot.Game.AI.Decks
         private bool InfinityEffect()
         {
             if (!Ready()) return false;
-            if (Duel.CurrentChain.Count != 0) return Respond() && !SaveInfinityForFusion();
+            if (Duel.CurrentChain.Count != 0) return Respond() && !SaveInfinityForFusion() && !KeepNegatesForField();
             ClientCard target = InfinityTarget();
             if (target == null && Monster(CardId.Dawn) && Monster(CardId.Regulus) && !Monster(CardId.Genius) && !LiveBattle())
                 target = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Knight && c.IsAttack());
