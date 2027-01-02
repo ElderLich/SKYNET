@@ -76,7 +76,7 @@ namespace WindBot.Game.AI.Decks
         private bool _dispersionSearch, _failedSearch;
         private ClientCard _mirrorDispersion;
         private int _mirrorPairFusion;
-        private bool _mirrorSpellNegated, _mirrorRedrawNegated;
+        private bool _mirrorSpellNegated, _mirrorRedrawNegated, _crimsonDispersionNegated;
         private ClientCard _mirrorMasterMaterial;
         private int _mirrorDeckPicks;
         private ClientCard _mirrorShadow, _mirrorDiscard, _mirrorTarget;
@@ -207,7 +207,7 @@ namespace WindBot.Game.AI.Decks
             _quartz = _copy = _sentForCopy = _tractLurrie = null;
             _mirrorDispersion = null;
             _mirrorPairFusion = 0;
-            _mirrorSpellNegated = _mirrorRedrawNegated = false;
+            _mirrorSpellNegated = _mirrorRedrawNegated = _crimsonDispersionNegated = false;
             _mirrorMasterMaterial = null;
             _mirrorDeckPicks = 0;
             _mirrorShadow = _mirrorDiscard = _mirrorTarget = null;
@@ -238,6 +238,10 @@ namespace WindBot.Game.AI.Decks
                         (link.IsActivateCode(CardId.HarpiesFeatherDuster) || _mirrorDispersion != null &&
                         link.IsActivateCode(CardId.Dispersion) && link.RelatedCard == _mirrorDispersion))
                         _mirrorSpellNegated = true;
+                    if (Duel.Phase == DuelPhase.Main1 && link.ActivateLocation == CardLocation.SpellZone &&
+                        link.IsActivateCode(CardId.Dispersion) && link.ActivateDescription == Util.GetStringId(CardId.Dispersion, 0) &&
+                        link == Duel.CurrentChainInfo[0] && CrimsonAfterIllusion())
+                        _crimsonDispersionNegated = true;
                 }
             }
             _mirrorDispersion = null;
@@ -2402,6 +2406,35 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CrimsonAfterIllusion()
+        {
+            return _normalUsed && !_serSpent && !_mirrorRedrawNegated && !_gemOnly && !_allNoDirect &&
+                _uses.Contains(CardId.Shadow * 16) && _uses.Contains(CardId.Shadow * 16 + 1) &&
+                _uses.Contains(Crimson * 16) && _uses.Contains(CardId.Nepyrim * 16) &&
+                _uses.Contains(Lacrima * 16 + 1) && Enemy.HasInGraveyard(CardId.MindMirrorForce);
+        }
+
+        // If Dispersion was stopped after the bounce, the returned Nepyrim
+        // and Crimson can still make Seraphinite from hand with regular Fusion.
+        private bool FusionAfterIllusion()
+        {
+            if (!_crimsonDispersionNegated || !CrimsonAfterIllusion() || !MirrorMainPhase() || !EngraverRecoveryWindow() ||
+                ActivateDescription != Util.GetStringId(CardId.Fusion, 1) || !Bot.Graveyard.Contains(Card) ||
+                !CanKeepSpell(Card) || Hand(CardId.Fusion) || !Grave(CardId.Lazuli) || Bot.GetMonsterCount() != 0 ||
+                !Hand(CardId.Nepyrim) || !Hand(Crimson) || !Hand(CardId.InfiniteImpermanence) ||
+                !Bot.HasInExtra(CardId.Seraphinite) || DefaultCheckWhetherCardIdIsNegated(CardId.Nepyrim) ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)) return false;
+            var menu = Duel.MainPhase;
+            if (!menu.ActivableCards.Where((c, i) => c == Card && menu.ActivableDescs[i] == ActivateDescription).Any() ||
+                !menu.ActivableCards.Where((c, i) => c.Id == Engraver && Bot.Graveyard.Contains(c) && !c.IsDisabled() &&
+                    menu.ActivableDescs[i] == Util.GetStringId(Engraver, 2)).Any()) return false;
+            var t = ReadTable();
+            if (t.Space < 3 || t.NoBanish || t.Redirect || t.RedirectSpells ||
+                !t.Open(CardId.Nepyrim, 2) || !t.Open(Engraver, 2)) return false;
+            var bodies = new[] { CardId.Seraphinite, CardId.Nepyrim, Engraver }.Select(YGOSharp.OCGWrapper.NamedCard.Get).ToList();
+            return bodies.All(c => c != null) && bodies.Sum(c => c.Attack) >= Enemy.LifePoints;
+        }
+
         private bool FusionEffect()
         {
             if (Card.Location == CardLocation.Hand && Field(CardId.Shadow) && Ready() && ShadowAfterSequence(false))
@@ -2410,6 +2443,11 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.Grave)
                 return !Field(CardId.Shadow) && !Field(Caesar) && !Field(CardId.Masquerena) && !Field(CardId.Sprind) &&
                     (Bot.Hand.Count(c => c.IsCode(CardId.Garnet, CardId.Hollow, CardId.Nepyrim, CardId.Quartz, CardId.Lazuli)) >= 2 || !Field(CardId.Phantom));
+            if (FusionAfterIllusion())
+            {
+                AI.SelectCard(Bot.Graveyard.First(c => c.Id == CardId.Lazuli));
+                return true;
+            }
             // Fusion's recovery has no once-per-turn limit. Only spend
             // Zirconia if the two attacks still win after destruction.
             if (Bot.Hand.Count == 0 && Grave(CardId.Zirconia) && Duel.CurrentChain.Count == 0 &&
@@ -2775,6 +2813,20 @@ namespace WindBot.Game.AI.Decks
                 !_uses.Contains(CardId.Shadow * 16) || Field(CardId.Shadow) ||
                 !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Nepyrim && c.IsAttack() && !c.Attacked && DirectAllowed(c)))
                 return false;
+            if (_crimsonDispersionNegated && CrimsonAfterIllusion() && EngraverRecoveryWindow() && Grave(Crimson) &&
+                Grave(CardId.Fusion) && Card.Data != null && _uses.Contains(CardId.Nepyrim * 16 + 2))
+            {
+                var t = ReadTable();
+                int attacks = t.Original.Where(c => c.CanAttack).Sum(c => c.Attack);
+                if (t.Space > 0 && t.Open(Engraver, 2) && t.Original.Count == 2 &&
+                    t.Original.Any(c => c.CanAttack && c.Id == CardId.Seraphinite) &&
+                    attacks < Enemy.LifePoints && attacks + Card.Data.Attack >= Enemy.LifePoints)
+                {
+                    AI.SelectCard(Bot.Graveyard.First(c => c.Id == Crimson));
+                    AI.SelectPosition(CardPosition.FaceUpAttack);
+                    return true;
+                }
+            }
             int highest;
             int damage = MirrorDamage(out highest);
             if (!EngraverClosesGap(Card, damage, highest)) return false;
@@ -3156,17 +3208,21 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, SearchKnight(ReadTable()), CardId.Hollow, CardId.Nepyrim, CardId.Quartz, CardId.Garnet);
             if (source == CardId.Nepyrim && hint == HintMsg.ToGrave)
             {
-                // Send the returned Nepyrim and keep Crimson for Seraphinite.
                 var link = Duel.GetCurrentSolvingChainInfo();
                 if (min == 1 && max == 1 && link != null && link.ActivatePlayer == 0 &&
                     link.IsActivateCode(CardId.Nepyrim) && link.ActivateLocation == CardLocation.Grave &&
                     link.ActivateDescription == Util.GetStringId(CardId.Nepyrim, 2) && !Duel.IsCurrentSolvingChainNegated() &&
-                    _dispersionFusion && _normalUsed && !_serSpent && !_mirrorRedrawNegated &&
-                    _uses.Contains(CardId.Shadow * 16) && _uses.Contains(CardId.Shadow * 16 + 1) &&
-                    Field(CardId.Seraphinite) && Grave(Engraver) && Hand(Crimson))
+                    _normalUsed && !_serSpent && !_mirrorRedrawNegated && Field(CardId.Seraphinite) && Grave(Engraver) &&
+                    _uses.Contains(CardId.Shadow * 16) && _uses.Contains(CardId.Shadow * 16 + 1))
                 {
-                    var fairy = cards.FirstOrDefault(c => c.Id == CardId.Nepyrim && c.Location == CardLocation.Hand && Bot.Hand.Contains(c));
-                    if (fairy != null) return new[] { fairy };
+                    // After regular Fusion, Crimson was already used as material.
+                    // Otherwise send the returned Nepyrim and keep Crimson for Seraphinite.
+                    if (_crimsonDispersionNegated && Grave(Crimson) || _dispersionFusion && Hand(Crimson))
+                    {
+                        int id = _crimsonDispersionNegated ? CardId.InfiniteImpermanence : CardId.Nepyrim;
+                        var send = cards.FirstOrDefault(c => c.Id == id && c.Location == CardLocation.Hand && Bot.Hand.Contains(c));
+                        if (send != null) return new[] { send };
+                    }
                 }
                 return Prefer(cards, min, max, CardId.Hollow, CardId.Garnet, CardId.Lazuli, CardId.Fusion, _CardId.HarpiesFeatherDuster,
                     _CardId.EffectVeiler, _CardId.AshBlossom);
