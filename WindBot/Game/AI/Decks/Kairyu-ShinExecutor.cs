@@ -1993,19 +1993,40 @@ namespace WindBot.Game.AI.Decks
                 ? locks[0] : null;
         }
 
-        private bool GrampulseFinish(int power)
+        private ClientCard LancerDiscard()
+        {
+            return Bot.Hand.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                && c.HasType(CardType.Spell | CardType.Trap));
+        }
+
+        private bool LancerAfterGrampulse()
+        {
+            // Both summons are WATER Xyz. Require the whole second step before
+            // spending the only pair, then check its actual offer before detaching.
+            var lancer = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.Lancer));
+            if (lancer == null || lancer.Data == null || !ExtraAllowed() || LancerDiscard() == null
+                || lancer.Data.Attack + FieldAttackBonus(CardAttribute.Water) < Enemy.LifePoints
+                || Enemy.HasInSpellZone(new[] { (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords }, true, true))
+                return false;
+            if (Card.Location == CardLocation.Extra)
+                return Bot.GetMonsterCount() == 2;
+            return Bot.GetMonsterCount() == 1 && Card.Rank == 3 && !Card.IsMonsterNotBeXyzMaterial()
+                && Duel.MainPhase.SpecialSummonableCards.Contains(lancer);
+        }
+
+        private bool GrampulseFinish(int power, bool considerLancer = false)
         {
             return Card.Controller == 0 && Ready() && BattleDamageAvailable(Duel.MainPhase, true)
-                && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0 && power >= Enemy.LifePoints
+                && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0
                 && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true) && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
                 && !Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true)
-                && GrampulseTarget() != null;
+                && GrampulseTarget() != null && (power >= Enemy.LifePoints || (considerLancer && LancerAfterGrampulse()));
         }
 
         private bool SummonGrampulse()
         {
             if (Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed()
-                || !GrampulseFinish(Card.Data.Attack + FieldAttackBonus(CardAttribute.Water)))
+                || !GrampulseFinish(Card.Data.Attack + FieldAttackBonus(CardAttribute.Water), true))
                 return false;
             var pair = RankThreePairs(Bot.GetFaceupMonsters()).FirstOrDefault();
             if (pair == null)
@@ -2020,7 +2041,7 @@ namespace WindBot.Game.AI.Decks
                 || Card.Location != CardLocation.MonsterZone || !Card.IsFaceup() || Card.OverlayCount < 1)
                 return false;
             if (Card.OverlayCount >= 2)
-                return WaterAttacker(Card) && GrampulseFinish(Card.Attack);
+                return WaterAttacker(Card) && GrampulseFinish(Card.Attack, true);
             // After a negated first attempt, detaching the last material stops
             // Grampulse from attacking. A different monster must finish alone.
             bool levelLock = Enemy.HasInSpellZone(new[] { (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB }, true, true);
@@ -2063,8 +2084,7 @@ namespace WindBot.Game.AI.Decks
                     && (!c.IsCode(CardId.Grampulse) || c.OverlayCount > 0 || c.IsDisabled())).Sum(c => c.Attack) >= Enemy.LifePoints
                 || Util.GetXyzMaterials(faceup, 4, 3).Any())
                 return false;
-            var discard = Bot.Hand.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
-                && c.HasType(CardType.Spell | CardType.Trap));
+            var discard = LancerDiscard();
             if (discard == null)
                 return false;
             // The alternate procedure selects the Xyz monster before asking for the discard.

@@ -2174,7 +2174,10 @@ internal sealed class KairyuShinChecks
             "overlay both offered Level 3 WATER monsters under Ocean" + label);
     }
 
-    private enum GrampulseBoard { Swords, Messenger, Clear, TwoLocks, Monster, Roar, SharkOath, Imperm, Typhoon }
+    private enum GrampulseBoard
+    {
+        Swords, Messenger, Clear, TwoLocks, Monster, Roar, SharkOath, Imperm, Typhoon, NoLancer, SummonLimit
+    }
 
     private void GrampulseOpening(int life, bool summon, GrampulseBoard board = GrampulseBoard.Swords, bool reverse = false,
         bool called = false)
@@ -2183,6 +2186,7 @@ internal sealed class KairyuShinChecks
         Bot.LifePoints = life;
         var ocean = Bot.SpellZone[5];
         var enemy = _duel.Fields[1];
+        if (board == GrampulseBoard.NoLancer) Bot.ExtraDeck.Remove(Bot.ExtraDeck.Single(c => c.Id == Lancer));
         if (board == GrampulseBoard.SharkOath)
         {
             var shark = FieldExtra(Shark);
@@ -2199,7 +2203,7 @@ internal sealed class KairyuShinChecks
         }
         if (board == GrampulseBoard.Monster) Opponent(69247929, 0);
         if (board == GrampulseBoard.TwoLocks) enemy.SpellZone[0] = Card(44656491, CardLocation.SpellZone, 1);
-        if (board == GrampulseBoard.Imperm || board == GrampulseBoard.Typhoon)
+        if (board == GrampulseBoard.Imperm || board == GrampulseBoard.Typhoon || board == GrampulseBoard.SummonLimit)
             enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence)
                 { Controller = 1 };
         var stop = Card(board == GrampulseBoard.Messenger ? 44656491 : 72302403, CardLocation.SpellZone, 1);
@@ -2229,7 +2233,8 @@ internal sealed class KairyuShinChecks
         var action = _ai.OnSelectIdleCmd(menu);
         if (!summon)
         {
-            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+            Check((action.Action == MainPhaseAction.MainAction.ToBattlePhase
+                || (called && action.Action == MainPhaseAction.MainAction.SetSpell)) && !_ai.HaveSelectedCards(),
                 "preserve both Level 3 monsters without a Grampulse finish" + label);
             return;
         }
@@ -2253,10 +2258,22 @@ internal sealed class KairyuShinChecks
         menu.CanBattlePhase = true;
         if (called)
         {
-            menu.SpecialSummonableCards.Add(Bot.ExtraDeck.Single(c => c.Id == Lancer));
             menu.SpellSetableCards.Add(payment);
+            if (board == GrampulseBoard.SummonLimit)
+            {
+                enemy.SpellZone[0] = Card(23516703, CardLocation.SpellZone, 1);
+                Chain(enemy.SpellZone[0]);
+                End();
+            }
+            else menu.SpecialSummonableCards.Add(Bot.ExtraDeck.Single(c => c.Id == Lancer));
         }
         Offer(menu, gram, 0, Grampulse * 16);
+        if (board == GrampulseBoard.SummonLimit)
+        {
+            Check(_ai.OnSelectIdleCmd(menu).Action != MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
+                "avoid detaching for a Lancer no longer offered under Summon Limit" + label);
+            return;
+        }
         Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
             "use the Grampulse destruction effect without preselecting a target" + label);
         Chain(gram, Grampulse * 16);
@@ -2304,7 +2321,8 @@ internal sealed class KairyuShinChecks
         End();
         if (called)
         {
-            LancerChoice(gram, payment, life > gram.Attack, label);
+            int power = Bot.SpellZone[5] == null ? 2500 : 2700;
+            LancerChoice(gram, payment, life > gram.Attack && life <= power, label);
             return;
         }
         _duel.Phase = DuelPhase.BattleStart;
@@ -4257,6 +4275,16 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().GrampulseOpening(1800, true, GrampulseBoard.Typhoon, called: true);
         new KairyuShinChecks().GrampulseOpening(1801, true, GrampulseBoard.Typhoon, called: true);
         new KairyuShinChecks().GrampulseOpening(2000, true, called: true);
+        new KairyuShinChecks().GrampulseOpening(2001, true, called: true);
+        new KairyuShinChecks().GrampulseOpening(2700, true, reverse: true, called: true);
+        new KairyuShinChecks().GrampulseOpening(2701, false, called: true);
+        new KairyuShinChecks().GrampulseOpening(2700, true, GrampulseBoard.Messenger, called: true);
+        new KairyuShinChecks().GrampulseOpening(2500, true, GrampulseBoard.Typhoon, called: true);
+        new KairyuShinChecks().GrampulseOpening(2501, true, GrampulseBoard.Typhoon, called: true);
+        new KairyuShinChecks().GrampulseOpening(2700, true, GrampulseBoard.SummonLimit, called: true);
+        foreach (var board in new[] { GrampulseBoard.TwoLocks, GrampulseBoard.NoLancer, GrampulseBoard.Roar,
+            GrampulseBoard.Monster })
+            new KairyuShinChecks().GrampulseOpening(2700, false, board, called: true);
         new KairyuShinChecks().GrampulseUpgrade(2500, true);
         new KairyuShinChecks().GrampulseUpgrade(2501, false);
         foreach (int stop in new[] { 72302403, 36361633, 69247929 })
