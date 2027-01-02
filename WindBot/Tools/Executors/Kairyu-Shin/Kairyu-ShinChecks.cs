@@ -3984,16 +3984,20 @@ internal sealed class KairyuShinChecks
             "finish directly with Giga and Ocean still in the Deck" + label);
     }
 
-    private void SharkBeforePenguin(int response, bool offer = true)
+    private enum SharkSetup { Bog, Stumbling, MissingRepos, LostGrant, Spirit, TooHigh, Ordinary }
+
+    private void SharkBeforePenguin(int response, bool offer = true, SharkSetup setup = SharkSetup.Bog)
     {
         const int wrath = 49010598;
-        SharkMenu(2200);
+        bool stumble = setup != SharkSetup.Bog;
+        SharkMenu(setup == SharkSetup.TooHigh ? 2201 : setup == SharkSetup.Ordinary ? 200 : 2200);
         _duel.Turn = 4;
         _ai.OnNewTurn();
         _ai.OnNewPhase();
         var enemy = _duel.Fields[1];
         Opponent(69247929, 0);
-        enemy.SpellZone[0] = Card(95220856, CardLocation.SpellZone, 1);
+        enemy.SpellZone[0] = Card(stumble ? 34646691 : 95220856, CardLocation.SpellZone, 1);
+        if (setup == SharkSetup.Spirit) enemy.SpellZone[2] = Card(53239672, CardLocation.SpellZone, 1);
         if (response != 0)
             enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence)
                 { Controller = 1 };
@@ -4014,17 +4018,46 @@ internal sealed class KairyuShinChecks
         penguin.ActionIndex[0] = 3;
         var menu = Menu();
         menu.CanBattlePhase = true;
-        menu.SummonableCards.Add(penguin);
-        if (offer) Offer(menu, shark, 4, Shark * 16 + 1);
+        foreach (var hand in Bot.Hand)
+        {
+            menu.SummonableCards.Add(hand);
+            menu.MonsterSetableCards.Add(hand);
+        }
+        if (stumble)
+        {
+            shark.Position = (int)CardPosition.FaceUpDefence;
+            if (setup != SharkSetup.MissingRepos) menu.ReposableCards.Add(shark);
+        }
+        if (offer) Offer(menu, shark, 0, Shark * 16 + 1);
         var action = _ai.OnSelectIdleCmd(menu);
-        if (!offer)
+        string label = " before Penguin, " + setup + ", offer " + offer
+            + ", reply " + (response == 0 ? "none" : NamedCard.Get(response).Name);
+        if (!offer || setup == SharkSetup.MissingRepos || setup == SharkSetup.Spirit
+            || setup == SharkSetup.TooHigh || setup == SharkSetup.Ordinary)
         {
             Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 3 && !_ai.HaveSelectedCards(),
-                "Normal Summon Penguin when no Shark grant is offered");
+                "take the Normal Summon without a winning grant" + label);
             return;
         }
-        string label = " before Penguin, reply " + (response == 0 ? "none" : NamedCard.Get(response).Name);
-        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 4 && !_ai.HaveSelectedCards(),
+        if (stumble)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Repos && action.Index == 0 && !_ai.HaveSelectedCards(),
+                "turn Shark to Attack Position" + label);
+            shark.Position = (int)CardPosition.FaceUpAttack;
+            _ai.OnPosChange(shark, (int)CardPosition.FaceUpDefence, shark.Position);
+            menu = Menu();
+            menu.CanBattlePhase = true;
+            menu.SummonableCards.Add(penguin);
+            if (setup != SharkSetup.LostGrant) Offer(menu, shark, 0, Shark * 16 + 1);
+            action = _ai.OnSelectIdleCmd(menu);
+            if (setup == SharkSetup.LostGrant)
+            {
+                Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 3 && !_ai.HaveSelectedCards(),
+                    "recheck the grant after reposition and proceed with Penguin if it disappeared" + label);
+                return;
+            }
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0 && !_ai.HaveSelectedCards(),
             "try the winning Shark grant" + label);
         Chain(shark, Shark * 16 + 1);
         Check(Pick(HintMsg.RemoveXyz, jelly, warrior) == jelly, "pay Jellyfish first" + label);
@@ -6928,6 +6961,12 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().SharkBeforePenguin(Imperm);
         new KairyuShinChecks().SharkBeforePenguin(0);
         new KairyuShinChecks().SharkBeforePenguin(0, offer: false);
+        foreach (int reply in new[] { 49010598, Imperm, 0 })
+            new KairyuShinChecks().SharkBeforePenguin(reply, setup: SharkSetup.Stumbling);
+        new KairyuShinChecks().SharkBeforePenguin(0, false, SharkSetup.Stumbling);
+        foreach (var setup in new[] { SharkSetup.MissingRepos, SharkSetup.LostGrant, SharkSetup.Spirit,
+            SharkSetup.TooHigh, SharkSetup.Ordinary })
+            new KairyuShinChecks().SharkBeforePenguin(0, setup: setup);
         new KairyuShinChecks().KrakenSpareWarrior(false);
         new KairyuShinChecks().KrakenSpareWarrior(true);
         new KairyuShinChecks().RestrictedShark(85742772, 2201, 0, hasGiga: true, onField: true);

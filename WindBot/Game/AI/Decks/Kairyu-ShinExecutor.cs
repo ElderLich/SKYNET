@@ -127,6 +127,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Atlantis, () => TryPlan(() => Field(CardId.Ocean) || !Searchable(CardId.Ocean)));
             AddExecutor(ExecutorType.Summon, CardId.Kraken, () => !HoldKrakenForGiga()
                 && TryPlan(() => !HasUmi() || Bot.GetMonsterCount() == 0));
+            AddExecutor(ExecutorType.Repos, CardId.NightmareShark, RepositionSharkBeforePenguin);
             // Try a winning grant before committing the Normal Summon. If
             // the lone Shark leaves, Penguin may Special Summon itself instead.
             AddExecutor(ExecutorType.Activate, CardId.NightmareShark, () => Duel.MainPhase != null && Duel.CurrentChain.Count == 0
@@ -2356,6 +2357,21 @@ namespace WindBot.Game.AI.Decks
                 return false;
             AI.SelectMaterials(pair);
             return true;
+        }
+
+        private bool RepositionSharkBeforePenguin()
+        {
+            // Stumbling leaves the surviving Shark in Defense. Turn it first
+            // only when the grant is already offered. Recheck the next menu.
+            var menu = Duel.MainPhase;
+            if (menu == null || Bot.GetMonsterCount() != 1 || !Card.IsFaceup() || !Card.IsDefense()
+                || Card.Attacked || !Card.HasAttribute(CardAttribute.Water) || Card.OverlayCount < 1
+                || Card.Attack < Enemy.LifePoints || !Enemy.HasInSpellZone(CardId.Stumbling, true, true)
+                || !menu.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Penguin))
+                || SpiritStopsDirect() || !NeedDirectAttack() || OrdinaryLethal(Enemy.GetFaceupMonsters(), true))
+                return false;
+            return menu.ActivableCards.Where((c, i) => c == Card && i < menu.ActivableDescs.Count
+                && menu.ActivableDescs[i] == Util.GetStringId(CardId.NightmareShark, 1)).Any();
         }
 
         private bool UseNightmareShark()
