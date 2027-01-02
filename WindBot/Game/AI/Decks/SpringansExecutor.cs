@@ -61,6 +61,7 @@ namespace WindBot.Game.AI.Decks
             public const int Magia = 12381100; // Dragon Master Magia
             public const int Tyrant = 11443677; // Blue-Eyes Tyrant Dragon
             public const int UltimateSpirit = 89604813; // Blue-Eyes Ultimate Spirit Dragon
+            public const int CosmicBlazar = 21123811; // Cosmic Blazar Dragon
             public const int Sifr = 26268488; // Stardust Sifr Divine Dragon
             public const int Majesty = 43219114; // Majesty of the White Dragons
             public const int BlueEyes = 89631139; // Blue-Eyes White Dragon
@@ -1354,6 +1355,38 @@ namespace WindBot.Game.AI.Decks
             return Hand(CardId.SpringKitt) && !Committed() ? Planned(fallback) : fallback;
         }
 
+        private bool RatpierFacesBlazar(ClientCard ratpier)
+        {
+            // Blazar can negate a summon, but cannot negate a monster Set.
+            MainPhase menu = Duel.MainPhase;
+            if (normalUsed || Bot.GetMonsterCount() != 0 || Duel.Player != 0 || menu == null
+                || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
+                || Duel.CurrentChain.Count != 0 || CurrentTiming != -1 || AI.SelectingEffectYn
+                || disconnected.IsCancellationRequested || menu.SpecialSummonableCards.Count != 0
+                || ratpier == null || ratpier.Controller != 0 || ratpier.Location != CardLocation.Hand
+                || !menu.MonsterSetableCards.Contains(ratpier) || !menu.SummonableCards.Contains(ratpier)
+                || !CanBanishOnEmptyField() || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)) return false;
+            var threats = Enemy.GetFaceupMonsters();
+            return threats.Any(c => c.IsCode(CardId.CosmicBlazar) && !DefaultCheckWhetherCardIsNegated(c))
+                && threats.Where(c => c.IsAttack()).Sum(c => c.Attack) >= Bot.LifePoints;
+        }
+
+        private bool GolgondaBeforeRatpier()
+        {
+            // Against Blazar alone, keep Ratpier as bait for the field.
+            // With a second response, try the field first and recheck Blazar.
+            if (fieldUsed || enemyUltimateSpiritUsed || Bot.Hand.Count != 2 || Card != Bot.GetFieldSpellCard()
+                || !Card.IsFaceup() || ActivateDescription != Util.GetStringId(CardId.Golgonda, 0)
+                || DefaultSpellWillBeNegated(Card) || !Bot.Hand.Any(c => SpringCost.Contains(c.Id))
+                || !RatpierFacesBlazar(Bot.Hand.FirstOrDefault(c => c.IsCode(CardId.Ratpier)))
+                || Duel.MainPhase.SummonableCards.Count != 1
+                || Duel.MainPhase.ActivableCards.Any(c => c != Card && !(c.Location == CardLocation.Hand && c.IsCode(CardId.Booty)))
+                || !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.UltimateSpirit) && !DefaultCheckWhetherCardIsNegated(c)))
+                return false;
+            pendingGolgondaCost = Card;
+            return true;
+        }
+
         private bool SetLastSpringKitt()
         {
             // With no further play and lethal damage showing, Kitt can block
@@ -1432,6 +1465,9 @@ namespace WindBot.Game.AI.Decks
             // Ratpier confers a separate ignition effect on each Beast-Warrior
             // Xyz host. A native Drident pop must not consume the first Rat.
             AddExecutor(ExecutorType.Activate, CardId.Tenki, () => Ready() && Planned(DefaultCheckWhetherBotCanSearch()));
+            AddExecutor(ExecutorType.Activate, CardId.Golgonda, GolgondaBeforeRatpier);
+            AddExecutor(ExecutorType.MonsterSet, CardId.Ratpier, () => Bot.Hand.Count == 1
+                && RatpierFacesBlazar(Card) && Duel.MainPhase.ActivableCards.Count == 0);
             AddExecutor(ExecutorType.Summon, CardId.Ratpier, () => Planned(!Field(CardId.Champion) && !Field(CardId.Ratpier)));
             AddExecutor(ExecutorType.Activate, CardId.Ratpier, () => Ready() && Bot.HasInDeck(CardId.Barrage));
             AddExecutor(ExecutorType.Activate, CardId.Barrage, UseBarrage);

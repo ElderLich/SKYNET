@@ -1600,6 +1600,131 @@ internal static class SpringansChecks
                 "Set the last Springans Kitt against visible lethal after a stopped field, " + scenario);
     }
 
+    private static MainPhase RatpierMenu(ClientCard field, bool reversed, bool allowSet)
+    {
+        MainPhase menu = Menu();
+        Normal(menu, Id.Ratpier);
+        if (allowSet) menu.MonsterSetableCards.Add(menu.SummonableCards.Single());
+        if (bot.HasInHand(Id.Booty))
+        {
+            menu.SpellSetableCards.Add(bot.Hand.Single(c => c.Id == Id.Booty));
+            if (reversed) OfferEffect(menu, field, Id.Golgonda * 16);
+            OfferHandEffect(menu, Id.Booty);
+            if (!reversed) OfferEffect(menu, field, Id.Golgonda * 16);
+        }
+        return menu;
+    }
+
+    private static void RatpierAgainstBlazar(string scenario)
+    {
+        const int cosmicBlazar = 21123811;
+        bool alone = scenario == "B05" || scenario == "disabled" || scenario == "no Blazar" || scenario == "defense"
+            || scenario == "Lancea" || scenario == "Iron Wall";
+        bool reversed = scenario == "reversed";
+        var grave = new[] { Id.InfiniteImpermanence, Id.Golgonda, Id.Tally, Id.Brothers, Id.SpringKitt,
+            Id.Regulus, Id.Captain, Id.Fraktall, alone ? Id.Barrage : Id.Watch };
+        var hand = new[] { Id.Booty, Id.Ratpier, Id.Golgonda };
+        if (reversed) Array.Reverse(hand);
+        Start(4, grave.Concat(hand).ToArray());
+        foreach (int id in grave) LeaveHand(id, CardLocation.Grave);
+        if (alone) LeaveHand(Id.Booty, CardLocation.Grave);
+        ExtraGrave(Id.Merrymaker);
+        ExtraGrave(Id.Champion);
+        ExtraGrave(Id.GungHo);
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        ClientCard rat = bot.Hand.Single(c => c.Id == Id.Ratpier);
+        bot.LifePoints = 7300;
+        ClientCard blazar = scenario == "no Blazar" ? null : Opponent(cosmicBlazar, 0);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(blazar, 1, null);
+        bool defense = scenario == "defense";
+        Opponent(Id.Sifr, 1, defense);
+        Opponent(Id.Tyrant, 2, defense);
+        ClientCard ultimate = scenario == "bait" ? null : Opponent(Id.UltimateSpirit, 3, defense);
+        Opponent(Id.BlueEyes, 4, defense);
+        if (scenario == "Lancea") ResolveSetup(new ClientCard(34267821, CardLocation.Grave, 0, 1) { Controller = 1 }, 1);
+        if (scenario == "Iron Wall") duel.AddCard(CardLocation.SpellZone, 30459350, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (scenario == "spent" || scenario == "reset") ResolveSetup(ultimate, 1);
+        if (scenario == "reset")
+        {
+            duel.Turn = 6;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        MainPhase menu = RatpierMenu(field, reversed, scenario != "no set");
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (alone)
+        {
+            Check(move.Action == (scenario == "B05" ? Action.SetMonster : Action.Summon)
+                && move.Index == 0 && !ai.HaveSelectedCards(), scenario == "B05"
+                ? "Set the last Ratpier against lethal Cosmic Blazar, B05"
+                : "Keep Ratpier as the starter without a live lethal threat, " + scenario);
+            return;
+        }
+        if (scenario == "bait" || scenario == "spent" || scenario == "no set")
+        {
+            Check(move.Action == Action.Summon && menu.SummonableCards[move.Index] == rat && !ai.HaveSelectedCards(),
+                "Keep the Ratpier summon before the payable field, " + scenario);
+            if (scenario != "bait") return;
+            // With no Ultimate Spirit, drawing Blazar leaves the field free to summon.
+            LeaveHand(Id.Ratpier, CardLocation.MonsterZone);
+            duel.LastSummonPlayer = 0;
+            duel.SummoningCards.Add(rat);
+            ai.OnSummoning();
+            BeginLink(blazar, cosmicBlazar * 16 + 1);
+            duel.RemoveCard(CardLocation.MonsterZone, blazar, 1, blazar.Sequence);
+            duel.AddCard(CardLocation.Removed, blazar, 1, 0, blazar.Position, blazar.Id);
+            duel.SolvingChainIndex = 1;
+            duel.RemoveCard(CardLocation.MonsterZone, rat, 0, rat.Sequence);
+            duel.AddCard(CardLocation.Grave, rat, 0, bot.Graveyard.Count, rat.Position, rat.Id);
+            duel.SummoningCards.Clear();
+            ai.OnChainSolved(1);
+            FinishChain();
+            menu = Menu();
+            OfferHandEffect(menu, Id.Booty);
+            OfferEffect(menu, field, Id.Golgonda * 16);
+            move = ai.OnSelectIdleCmd(menu);
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == field && !ai.HaveSelectedCards(),
+            "Use the offered Golgonda ignition with Booty in hand, " + scenario);
+        ClientCard booty = bot.Hand.Single(c => c.Id == Id.Booty);
+        if (!reversed) BeginLink(field, Id.Golgonda * 16);
+        Check(ai.OnSelectCard(new[] { booty }, 1, 1, HintMsg.Discard, false).Single() == booty && !ai.HaveSelectedCards(),
+            "Pay only the offered Booty, " + scenario);
+        LeaveHand(Id.Booty, CardLocation.Grave);
+        if (reversed) BeginLink(field, Id.Golgonda * 16);
+        if (scenario == "bait")
+        {
+            duel.SolvingChainIndex = 1;
+            ClientCard merry = bot.ExtraDeck.Single(c => c.Id == Id.Merrymaker);
+            Check(ai.OnSelectCard(new[] { merry }, 1, 1, HintMsg.SpSummon, false).Single() == merry
+                && !ai.HaveSelectedCards(), "Keep the Merrymaker summon after Blazar stopped Ratpier");
+            return;
+        }
+        bool fieldLost = scenario == "Blazar answers";
+        if (fieldLost)
+        {
+            BeginLink(blazar, cosmicBlazar * 16);
+            duel.RemoveCard(CardLocation.MonsterZone, blazar, 1, blazar.Sequence);
+            duel.AddCard(CardLocation.Removed, blazar, 1, 0, blazar.Position, blazar.Id);
+        }
+        else BeginLink(ultimate, Id.UltimateSpirit * 16 + 1);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        if (fieldLost)
+        {
+            duel.RemoveCard(CardLocation.SpellZone, field, 0, 5);
+            duel.AddCard(CardLocation.Grave, field, 0, bot.Graveyard.Count, field.Position, field.Id);
+        }
+        ai.OnChainSolved(2);
+        FinishChain();
+        menu = RatpierMenu(field, reversed, true);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == (fieldLost ? Action.Summon : Action.SetMonster) && move.Index == 0
+            && bot.Hand.Single() == rat && bot.Graveyard.Contains(booty) && !ai.HaveSelectedCards(),
+            (fieldLost ? "Summon Ratpier after Blazar left" : "Set Ratpier after Ultimate Spirit stopped the field")
+            + ", " + scenario);
+    }
+
     private static void KittSet()
     {
         Start(1, Id.Nervall, Id.Kitt, Id.Nervall, Id.Watch, Id.Hammer);
@@ -4065,6 +4190,9 @@ internal static class SpringansChecks
         KittSet();
         foreach (string scenario in new[] { "blocked", "defense", "missing", "live", "reset" })
             LastSpringKitt(scenario);
+        foreach (string scenario in new[] { "B05", "B07", "reversed", "disabled", "no Blazar", "defense",
+            "Lancea", "Iron Wall", "no set", "bait", "spent", "reset", "Blazar answers" })
+            RatpierAgainstBlazar(scenario);
         TallyGroup(true, 3);
         TallyGroup(false, 4);
         TallyGroup(true, 2);
