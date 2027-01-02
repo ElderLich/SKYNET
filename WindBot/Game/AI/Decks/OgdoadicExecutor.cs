@@ -78,6 +78,7 @@ namespace WindBot.Game.AI.Decks
             if (AI.Game != null && AI.Game.Connection != null)
                 AI.Game.Connection.Disconnected += OnDisconnected;
             AddExecutor(ExecutorType.GoToBattlePhase, MurakumoBattle);
+            AddExecutor(ExecutorType.Repos, CardId.Murakumo, FlipMurakumo);
             // Only the set trap negates. Give the direct responses to a
             // wipe their chain window before considering a grave revival.
             Offer(CardId.Purification, () => (Card.Location != CardLocation.Grave
@@ -3408,12 +3409,26 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectOption(options);
         }
 
+        private bool MurakumoBattleWindow()
+        {
+            return !_disconnected && Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1
+                && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && Duel.CurrentChain.Count == 0
+                && Duel.SolvingChainIndex == 0 && Enemy.LifePoints > 0
+                && !Enemy.GetSpells().Any(c => c.IsFaceup()) && !Bot.GetSpells().Any(c => c.IsFaceup());
+        }
+
+        private bool FlipMurakumo()
+        {
+            // Flip only. The next menu must still show lethal after any response.
+            return MurakumoBattleWindow() && Enemy.GetMonsterCount() == 0
+                && Card != null && Card.Controller == 0 && Card.Location == CardLocation.MonsterZone
+                && Duel.MainPhase.ReposableCards.Contains(Card) && Card.IsFacedown() && Card.IsDefense()
+                && !Card.Attacked && DirectAllowed(Card) && Card.Attack >= Enemy.LifePoints;
+        }
+
         private bool MurakumoBattle()
         {
-            if (_disconnected || Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1
-                || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || Duel.CurrentChain.Count != 0
-                || Duel.SolvingChainIndex != 0 || Enemy.LifePoints <= 0
-                || Enemy.GetSpells().Any(c => c.IsFaceup()) || Bot.GetSpells().Any(c => c.IsFaceup()))
+            if (!MurakumoBattleWindow())
                 return false;
 
             // Prayers and S:P only restrict direct attacks. Recheck the

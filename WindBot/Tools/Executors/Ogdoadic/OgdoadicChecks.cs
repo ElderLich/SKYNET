@@ -1999,6 +1999,74 @@ internal class OgdoadicChecks
             "reassess direct lethal after the observed position change" + label);
     }
 
+    // After Daruma, a set Murakumo can flip before Keurse spends a body.
+    private static void RiseAfterDaruma(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.Chain(Card(Habakiri, L.Hand));
+        f.Solve(1);
+        f.duel.Turn = 6;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7200;
+        f.duel.Fields[1].LifePoints = 2800;
+        f.Add(14558127, L.Hand);
+        f.Add(Habakiri, L.Hand);
+        f.Add(Zohah, L.Hand);
+        var nunu = f.Add(Nunu, L.Hand);
+        var keurse = f.Add(Keurse, L.Grave);
+        f.Add(Nauya, L.Grave);
+        var trap = f.Bot.SpellZone[1] = f.Add(Purification, L.SpellZone);
+        var prayers = f.Bot.SpellZone[2] = f.Add(Prayers, L.SpellZone);
+        trap.Position = prayers.Position = (int)CardPosition.FaceDown;
+        trap.Sequence = 1;
+        prayers.Sequence = 2;
+        var bodies = new[] { Murakumo, Aron, Futsu, NightSword, Aramasa }
+            .Select(id => f.Add(id, L.MonsterZone)).ToList();
+        var boss = bodies[0];
+        foreach (var card in bodies)
+        {
+            card.ActionIndex[2] = card.Sequence;
+            if (card.Id != Aramasa) card.Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (branch == "defense") boss.Position = (int)CardPosition.FaceUpDefence;
+        if (branch == "blocker") f.Add(18294799, L.MonsterZone, 1);
+        if (branch == "locked")
+        {
+            f.Chain(Card(Knight, L.MonsterZone));
+            f.Solve(1);
+        }
+        var menu = f.Menu();
+        menu.CanBattlePhase = branch != "unavailable";
+        if (reverse) bodies.Reverse();
+        foreach (var card in bodies)
+            if (card != boss || branch != "unoffered") menu.ReposableCards.Add(card);
+        Offer(menu, keurse, 0, Keurse * 16);
+        Offer(menu, nunu, 1, Nunu * 16);
+        Offer(menu, prayers, 2, Prayers * 16);
+        string label = ", " + branch + ", reversed " + reverse;
+        var action = f.ai.OnSelectIdleCmd(menu);
+        if (branch != "flip" && branch != "removed")
+        {
+            Assert(action.Action == A.Activate, "keep the extension when a direct flip is unavailable" + label);
+            return;
+        }
+        Assert(action.Action == A.Repos && action.Index == 0 && !f.ai.HaveSelectedCards(),
+            "flip Murakumo before extending with Keurse" + label);
+        int before = boss.Position;
+        boss.Position = (int)CardPosition.FaceUpAttack;
+        f.ai.OnPosChange(boss, before, boss.Position);
+        if (branch == "removed") f.Move(boss, L.Grave);
+        var next = f.Menu();
+        next.CanBattlePhase = true;
+        Offer(next, keurse, 0, Keurse * 16);
+        Offer(next, nunu, 1, Nunu * 16);
+        Offer(next, prayers, 2, Prayers * 16);
+        var follow = f.ai.OnSelectIdleCmd(next);
+        Assert(follow.Action == (branch == "removed" ? A.Activate : A.ToBattlePhase),
+            "recheck the actual attacker before entering battle" + label);
+    }
+
     private static void BattleOrder()
     {
         var f = new OgdoadicChecks();
@@ -4559,6 +4627,14 @@ internal class OgdoadicChecks
             PrayersAfterSet("ally");
             PrayersAfterSet("defense");
             PrayersAfterSet("locked");
+            RiseAfterDaruma("flip", false);
+            RiseAfterDaruma("flip", true);
+            RiseAfterDaruma("removed", true);
+            RiseAfterDaruma("unoffered", false);
+            RiseAfterDaruma("unavailable", true);
+            RiseAfterDaruma("locked", false);
+            RiseAfterDaruma("defense", true);
+            RiseAfterDaruma("blocker", false);
             BattleOrder();
             DamageTarget(600, true, false, false, false);
             DamageTarget(700, true, false, false, false);
