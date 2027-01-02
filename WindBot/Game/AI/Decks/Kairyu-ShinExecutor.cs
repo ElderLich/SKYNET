@@ -2016,9 +2016,17 @@ namespace WindBot.Game.AI.Decks
 
         private bool UseGrampulse()
         {
-            // Detaching the last material would prevent Grampulse from attacking.
-            return ActivateDescription == Util.GetStringId(CardId.Grampulse, 0)
-                && WaterAttacker(Card) && Card.OverlayCount >= 2 && GrampulseFinish(Card.Attack);
+            if (ActivateDescription != Util.GetStringId(CardId.Grampulse, 0)
+                || Card.Location != CardLocation.MonsterZone || !Card.IsFaceup() || Card.OverlayCount < 1)
+                return false;
+            if (Card.OverlayCount >= 2)
+                return WaterAttacker(Card) && GrampulseFinish(Card.Attack);
+            // After a negated first attempt, detaching the last material stops
+            // Grampulse from attacking. A different monster must finish alone.
+            bool levelLock = Enemy.HasInSpellZone(new[] { (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB }, true, true);
+            int power = Bot.GetFaceupMonsters().Where(c => c != Card && WaterAttacker(c) && (!levelLock || c.Level < 4))
+                .Select(c => c.Attack).DefaultIfEmpty(0).Max();
+            return GrampulseFinish(power);
         }
 
         private IList<ClientCard> SelectGrampulse(IList<ClientCard> cards, int hint)

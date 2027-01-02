@@ -2302,6 +2302,110 @@ internal sealed class KairyuShinChecks
             "attack directly with one material and the observed Grampulse ATK" + label);
     }
 
+    private enum GrampulseRetry { TurnFour, Dragon, Flipped, Set, Gravity, Roar, TwoLocks, Messenger }
+
+    private void GrampulseLastMaterial(GrampulseRetry state, bool clear, int life = 2000)
+    {
+        bool early = state == GrampulseRetry.TurnFour;
+        bool flipped = state == GrampulseRetry.Flipped || state == GrampulseRetry.Set;
+        _duel.Turn = early ? 4 : 6;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var ocean = Place(Ocean, CardLocation.SpellZone, 5);
+        Place(Ocean, CardLocation.Grave);
+        Place(Jelly, CardLocation.Grave);
+        var gram = Bot.ExtraDeck.Single(c => c.Id == Grampulse);
+        Bot.ExtraDeck.Remove(gram);
+        Move(gram, CardLocation.MonsterZone, 2);
+        gram.IsSpecialSummoned = true;
+        typeof(ClientCard).GetProperty("Level").SetValue(gram, 0);
+        typeof(ClientCard).GetProperty("Rank").SetValue(gram, 3);
+        typeof(ClientCard).GetProperty("Attack").SetValue(gram, 2000);
+        typeof(ClientCard).GetProperty("Defense").SetValue(gram, 3000);
+        var warrior = new ClientCard(43797906, CardLocation.Overlay, -1) { Controller = 0 };
+        warrior.OwnTargets.Add(gram);
+        gram.RawOverlays.Add(warrior.RawId);
+        var stop = Card(state == GrampulseRetry.Messenger ? 44656491 : 72302403, CardLocation.SpellZone, 1);
+        stop.Sequence = 2;
+        enemy.SpellZone[2] = stop;
+        if (state == GrampulseRetry.Gravity || state == GrampulseRetry.TwoLocks)
+            enemy.SpellZone[0] = Card(state == GrampulseRetry.Gravity ? 85742772 : 44656491, CardLocation.SpellZone, 1);
+        if (state == GrampulseRetry.Roar)
+        {
+            Chain(Card(36361633, CardLocation.SpellZone, 1));
+            End();
+        }
+        var penguin = Place(Penguin, CardLocation.MonsterZone, 1);
+        if (!flipped) penguin.Position = (int)CardPosition.FaceDownDefence;
+        else typeof(ClientCard).GetProperty("Attack").SetValue(penguin, 300);
+        Place(Ash, CardLocation.Grave);
+        Place(Ash, CardLocation.Hand);
+        Place(Ash, CardLocation.Hand, 1);
+        var dragon = Place(Dragon, early ? CardLocation.Hand : CardLocation.MonsterZone, early ? 2 : 3);
+        typeof(ClientCard).GetProperty("Level").SetValue(dragon, 4);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        if (!early)
+        {
+            typeof(ClientCard).GetProperty("Attack").SetValue(dragon, 2200);
+            Place(Penguin, CardLocation.Hand, 2);
+            var trap = Place(Stealth, CardLocation.Hand, 3);
+            if (state == GrampulseRetry.Set)
+            {
+                Move(trap, CardLocation.SpellZone);
+                trap.Position = (int)CardPosition.FaceDownDefence;
+            }
+            else
+            {
+                menu.SpellSetableCards.Add(trap);
+                menu.SpecialSummonableCards.Add(Bot.ExtraDeck.Single(c => c.Id == Lancer));
+            }
+            if (!flipped) menu.ReposableCards.Add(penguin);
+        }
+        gram.ActionIndex[2] = menu.ReposableCards.Count;
+        menu.ReposableCards.Add(gram);
+        Offer(menu, gram, 0, Grampulse * 16);
+        if (flipped) Offer(menu, penguin, 1, Penguin * 16 + 1);
+        string label = " at " + life + " LP, " + state;
+        var action = _ai.OnSelectIdleCmd(menu);
+        bool activate = action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0;
+        if (!clear)
+        {
+            Check(!activate && gram.OverlayCount == 1, "keep Grampulse's last material without a winning ally" + label);
+            return;
+        }
+        Check(activate, "clear the attack restriction for Dragon after Impermanence" + label);
+        Chain(gram, Grampulse * 16);
+        Check(Pick(HintMsg.RemoveXyz, warrior) == warrior, "detach the final Warrior from Grampulse" + label);
+        gram.RawOverlays.Clear();
+        Move(warrior, CardLocation.Grave);
+        var targets = new[] { ocean, Bot.SpellZone[0], stop }.Where(c => c != null).ToArray();
+        Check(Pick(HintMsg.Destroy, targets) == stop && !_ai.HaveSelectedCards(), "target only the opposing lock" + label);
+        _duel.CurrentChainInfo[0].Targets.Add(stop);
+        _duel.SolvingChainIndex = 1;
+        enemy.SpellZone[stop.Sequence] = null;
+        stop.Location = CardLocation.Grave;
+        enemy.Graveyard.Add(stop);
+        _ai.OnMove(stop, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+        End();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        if (flipped)
+        {
+            penguin.CanDirectAttack = true;
+            battle.AttackableCards.Add(penguin);
+        }
+        dragon.ActionIndex[1] = battle.AttackableCards.Count;
+        dragon.CanDirectAttack = true;
+        battle.AttackableCards.Add(dragon);
+        var attack = _ai.OnSelectBattleCmd(battle);
+        Check(gram.OverlayCount == 0 && attack.Action == BattlePhaseAction.BattleAction.Attack
+            && battle.AttackableCards[attack.Index] == dragon, "finish with Dragon while Grampulse cannot attack" + label);
+    }
+
     private enum LancerBoard { Clear, Kraken, Imperm, Swords, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost }
 
     private void LancerFinish(int life, bool summon, LancerBoard board = LancerBoard.Clear)
@@ -4094,6 +4198,14 @@ internal sealed class KairyuShinChecks
         foreach (var board in new[] { GrampulseBoard.TwoLocks, GrampulseBoard.Monster, GrampulseBoard.Roar,
             GrampulseBoard.SharkOath })
             new KairyuShinChecks().GrampulseOpening(2000, false, board);
+        foreach (var state in new[] { GrampulseRetry.TurnFour, GrampulseRetry.Gravity, GrampulseRetry.Roar,
+            GrampulseRetry.TwoLocks })
+            new KairyuShinChecks().GrampulseLastMaterial(state, false);
+        foreach (var state in new[] { GrampulseRetry.Dragon, GrampulseRetry.Flipped, GrampulseRetry.Set,
+            GrampulseRetry.Messenger })
+            new KairyuShinChecks().GrampulseLastMaterial(state, true);
+        new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Dragon, true, 2200);
+        new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Dragon, false, 2201);
         new KairyuShinChecks().LancerFinish(2900, false);
         new KairyuShinChecks().LancerFinish(2901, true);
         new KairyuShinChecks().LancerFinish(3500, true);
