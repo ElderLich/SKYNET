@@ -5337,7 +5337,7 @@ internal class OgdoadicChecks
         menu.SpellSetableCards.Add(ritual);
         string label = ", " + branch + ", Futsu in " + futsu.Location + ", reversed " + reverse;
         var action = f.ai.OnSelectIdleCmd(menu);
-        if (branch != "recover" && branch != "Crow" && branch != "Ash" && branch != "hand" && branch != "reset")
+        if (branch != "recover" && branch != "Crow" && branch != "Impulse" && branch != "hand" && branch != "reset")
         {
             Assert(action.Action == A.Activate && action.Index == 0 && !f.ai.HaveSelectedCards(),
                 "keep Ritual first when the King line is unnecessary or unavailable" + label);
@@ -5382,14 +5382,16 @@ internal class OgdoadicChecks
             && modes[f.ai.OnSelectOption(modes)] == Ritual * 16 + 2, "use the hand Ritual after losing King" + label);
         f.Move(ritual, L.SpellZone, 2);
         f.Chain(ritual);
-        if (branch == "Ash")
+        if (branch == "Impulse")
         {
-            f.Chain(Card(14558127, L.Hand, 1));
+            var impulse = enemy.SpellZone[1] = Card(40366667, L.SpellZone, 1);
+            impulse.Sequence = 1;
+            f.Chain(impulse);
             f.Solve(2);
             f.Solve(1, true);
             f.Move(ritual, L.Grave);
             Assert(f.Bot.HasInDeck(Kusanagi) && boss.Location == L.Hand && !f.ai.HaveSelectedCards(),
-                "Ash stops the first Ritual before either material is taken" + label);
+                "Dominus Impulse stops the hand Ritual before either material is taken" + label);
             return;
         }
         f.duel.SolvingChainIndex = 1;
@@ -5972,7 +5974,110 @@ internal class OgdoadicChecks
             "recheck the direct attackers offered in Battle" + label);
     }
 
-    private static void SaveAramasaWithNunu(string branch, bool reverse)
+    // After Baldrake banishes Murakumo, the recovered Ritual and Aron
+    // have returned Futsu. Extending through Nunu can return a blocker.
+    private static void BattleAfterBaldrake(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        f.Bot.LifePoints = 7000;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = branch == "short" ? 5701 : 5700;
+        f.Add(0, L.Hand, 1);
+        for (int i = 1; i <= 2; i++)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        if (branch != "empty grave")
+            foreach (int id in new[] { 18144506, 14558127, 33854624, 15381421, 72656408 })
+                f.Add(id, L.Grave, 1);
+        if (branch == "blocker") f.Add(33854624, L.MonsterZone, 1);
+        f.Add(24224830, L.Grave);
+        f.Add(NightSword, L.Grave);
+        f.Add(23434538, L.Grave);
+        f.Move(f.Bot.ExtraDeck.First(c => c.Id == King), L.Grave);
+        var zohah = f.Add(Zohah, L.Grave);
+        var nunu = f.Add(Nunu, L.Grave);
+        foreach (int id in new[] { Habakiri, Prayers, Kusanagi, Aramasa, Ritual, Saji })
+            f.Add(id, L.Grave);
+        foreach (int id in new[] { Purification, Nunu, Murakumo })
+            if (id != Murakumo || branch != "missing boss") f.Move(f.Add(id, L.Grave), L.Removed);
+        var aramasa = f.Add(Aramasa, L.Grave);
+        f.Chain(Card(branch == "restricted" ? Prayers : Purification, branch == "restricted" ? L.SpellZone : L.Grave));
+        f.duel.SolvingChainIndex = 1;
+        f.Move(aramasa, L.MonsterZone, 1);
+        f.Solve(1);
+        foreach (var source in new[] { Card(Nunu, L.Hand), aramasa, Card(Habakiri, L.Hand), Card(Saji, L.Grave),
+            Card(Habakiri, L.Grave), Card(Kusanagi, L.Grave) })
+        {
+            f.Chain(source);
+            f.Solve(1);
+        }
+        if (branch != "restricted")
+        {
+            f.Chain(Card(Prayers, L.SpellZone));
+            f.Solve(1);
+        }
+        if (branch == "locked")
+        {
+            f.Chain(Card(Knight, L.MonsterZone));
+            f.Solve(1);
+        }
+        var aron = f.Add(Aron, L.Grave);
+        f.Chain(aron);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(aron, L.MonsterZone, 2);
+        f.Solve(1);
+        var futsu = f.Add(Futsu, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+        f.Chain(futsu, 1);
+        f.duel.SolvingChainIndex = 1;
+        bool negated = branch == "negated";
+        if (!negated) f.Move(futsu, L.MonsterZone, 3);
+        f.Solve(1, negated);
+        if (branch == "reset")
+        {
+            f.duel.Turn = 7;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+        }
+        var menu = f.Menu();
+        menu.CanBattlePhase = branch != "closed";
+        var extras = new[] { Knight, Knight, 8602351, Masquerena, Unicorn, Unicorn, Lizardose, Lizardose };
+        if (reverse) Array.Reverse(extras);
+        foreach (int id in extras)
+        {
+            if (negated && id == Unicorn) continue;
+            var extra = f.Bot.ExtraDeck.First(c => c.Id == id && !menu.SpecialSummonableCards.Contains(c));
+            extra.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(extra);
+        }
+        if (!negated)
+        {
+            menu.SpellSetableCards.Add(f.Add(Prayers, L.Hand));
+            if (!reverse) Offer(menu, zohah, 0, Zohah * 16 + 1);
+        }
+        Offer(menu, nunu, 1, Nunu * 16 + 1);
+        if (reverse && !negated) Offer(menu, zohah, 0, Zohah * 16 + 1);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        string label = ", " + branch + ", reversed " + reverse;
+        if (branch != "direct")
+        {
+            Assert(action.Action == A.Activate && action.Index == 1 && !f.ai.HaveSelectedCards(),
+                "retain Nunu without the observed direct finish" + label);
+            return;
+        }
+        Assert(action.Action == A.ToBattlePhase && !f.ai.HaveSelectedCards(),
+            "attack with Aramasa, Aron and returned Futsu before reviving Nunu" + label);
+    }
+
+    private static void SaveAramasaWithNunu(string branch, bool reverse, bool both = false)
     {
         var f = new OgdoadicChecks();
         f.duel.Turn = 5;
@@ -5983,7 +6088,7 @@ internal class OgdoadicChecks
         enemy.LifePoints = 5700;
         var magnamhut = enemy.MonsterZone[2] = Card(33854624, L.MonsterZone, 1);
         magnamhut.Sequence = 2;
-        for (int i = 1; i <= 3; i++)
+        for (int i = 1; i <= (both ? 2 : 3); i++)
         {
             var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
             set.Sequence = i;
@@ -6030,8 +6135,19 @@ internal class OgdoadicChecks
             f.Chain(Card(id, hand ? L.Hand : L.MonsterZone));
             f.Solve(1, true);
         }
-        f.DragonLink(72656408, branch == "other" ? zohah : aramasa);
-        string label = ", " + branch + ", reversed " + reverse;
+        string label = (both ? ", chain link three" : "") + ", " + branch + ", reversed " + reverse;
+        if (both)
+        {
+            f.Add(0, L.Hand, 1);
+            f.DragonLink(6637331, branch == "other" ? zohah : aramasa);
+            Assert(f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false }, 0) == -1
+                && !f.ai.HaveSelectedCards(), "hold Purification on Druiswurm alone" + label);
+            f.DragonLink(72656408, branch == "wrong Nunu" ? zohah : first);
+            if (branch == "missing target") f.Move(first, L.Removed);
+            if (branch == "negated first") f.duel.NegatedChainIndexList.Add(1);
+            if (branch == "negated second") f.duel.NegatedChainIndexList.Add(2);
+        }
+        else f.DragonLink(72656408, branch == "other" ? zohah : aramasa);
         int reply = f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false }, 0);
         if (branch != "save" && branch != "Crow" && branch != "Belle")
         {
@@ -6039,8 +6155,12 @@ internal class OgdoadicChecks
             return;
         }
         Assert(reply == 0 && !f.ai.HaveSelectedCards(), "rescue Aramasa over hand Baldrake with normal Nunu" + label);
+        int link = both ? 3 : 2;
         f.Chain(trap, 1);
         f.Move(trap, L.Removed);
+        if (both)
+            Assert(f.ai.Executor.OnSelectCard(new[] { first, zohah, king, sword }, 1, 1, HintMsg.SpSummon, false) == null,
+                "do not replace an absent Aramasa target with Baldrake's Nunu" + label);
         var targets = new[] { aramasa, first, zohah, king, sword };
         if (reverse) Array.Reverse(targets);
         Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == aramasa
@@ -6054,30 +6174,44 @@ internal class OgdoadicChecks
             if (crow)
             {
                 f.duel.CurrentChainInfo.Last().Targets.Add(aramasa);
-                f.duel.SolvingChainIndex = 3;
+                f.duel.SolvingChainIndex = link + 1;
                 f.Move(aramasa, L.Removed);
             }
-            f.Solve(3);
-            f.Solve(2, !crow);
-            f.duel.SolvingChainIndex = 1;
-            if (!crow) f.Move(aramasa, L.Removed);
-            f.Solve(1);
-            Assert(f.Bot.GetMonsters().Single() == normal && !f.ai.HaveSelectedCards(),
+            f.Solve(link + 1);
+            f.Solve(link, !crow);
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = link;
+            f.Move(aramasa, L.MonsterZone, 1);
+            Assert(f.ai.OnSelectCard(new[] { normal }, 1, 1, HintMsg.Release, false).Single() == normal
+                && !f.ai.HaveSelectedCards(), "release the normal Nunu only after Aramasa arrives" + label);
+            f.Move(normal, L.Grave);
+            f.Solve(link);
+        }
+        if (both)
+        {
+            f.duel.SolvingChainIndex = 2;
+            f.Move(first, L.Removed);
+            var dragon = f.duel.CurrentChainInfo[1].RelatedCard;
+            f.duel.RemoveCard(L.Hand, dragon, 1, dragon.Sequence);
+            f.duel.AddCard(L.MonsterZone, dragon, 1, 1, dragon.Position, dragon.Id);
+            f.Solve(2);
+        }
+        f.duel.SolvingChainIndex = 1;
+        if (branch == "Belle") f.Move(aramasa, L.Removed);
+        f.Solve(1);
+        if (branch == "Crow" || branch == "Belle")
+        {
+            Assert(f.Bot.GetMonsters().Single() == normal && f.Bot.Banished.Contains(trap) && !f.ai.HaveSelectedCards(),
                 "no Nunu release after interrupted Aramasa revival" + label);
             return;
         }
-        f.duel.SolvingChainIndex = 2;
-        f.Move(aramasa, L.MonsterZone, 1);
-        Assert(f.Pick(HintMsg.Release, normal) == Nunu && !f.ai.HaveSelectedCards(),
-            "release the normal Nunu only after Aramasa arrives" + label);
-        f.Move(normal, L.Grave);
-        f.Solve(2);
-        f.Solve(1);
         f.duel.ChainTargets.Clear();
         f.duel.LastChainTargets.Clear();
-        Assert(f.Bot.Graveyard.Contains(first) && f.Bot.Graveyard.Contains(normal)
+        Assert((both ? f.Bot.Banished.Contains(first) : f.Bot.Graveyard.Contains(first)) && f.Bot.Graveyard.Contains(normal)
             && f.Bot.GetMonsters().Single() == aramasa && f.Accept(aramasa),
-            "both Nunu copies are in grave when Aramasa triggers" + label);
+            "distinguish the targeted Nunu from the released copy when Aramasa triggers" + label);
         f.Chain(aramasa);
         f.duel.SolvingChainIndex = 1;
         var monsters = new[] { Kusanagi, Saji, Futsu, Murakumo, Habakiri, Habakiri, Habakiri };
@@ -7156,7 +7290,7 @@ internal class OgdoadicChecks
             RitualFacingBaldrake(false, false);
             RitualFacingBaldrake(false, true);
             foreach (string branch in new[] { "disabled", "empty", "no Druiswurm", "missing", "unavailable",
-                "spent", "spent Druiswurm", "hand", "reset", "Crow", "Ash" })
+                "spent", "spent Druiswurm", "hand", "reset", "Crow", "Impulse" })
                 RitualFacingBaldrake(true, false, branch);
             HandFutsuAfterWipe("open", false);
             HandFutsuAfterWipe("open", true);
@@ -7186,6 +7320,16 @@ internal class OgdoadicChecks
             foreach (string branch in new[] { "other", "self", "extra body", "Droll", "Maxx", "Drain", "no Saji",
                 "no Habakiri", "spent search", "spent Habakiri", "spent Saji", "Crow", "Belle" })
                 SaveAramasaWithNunu(branch, false);
+            SaveAramasaWithNunu("save", false, true);
+            SaveAramasaWithNunu("save", true, true);
+            foreach (string branch in new[] { "other", "wrong Nunu", "self", "Droll", "no Saji", "spent search",
+                "missing target", "negated first", "negated second", "Crow", "Belle" })
+                SaveAramasaWithNunu(branch, false, true);
+            BattleAfterBaldrake("direct", false);
+            BattleAfterBaldrake("direct", true);
+            foreach (string branch in new[] { "short", "empty grave", "blocker", "missing boss", "restricted",
+                "locked", "closed", "negated", "reset" })
+                BattleAfterBaldrake(branch, false);
             KingAgainstFieldBaldrake("recover", false);
             KingAgainstFieldBaldrake("recover", true);
             foreach (string branch in new[] { "three names", "no Nauya", "no Lily", "extra body", "Droll", "Maxx",

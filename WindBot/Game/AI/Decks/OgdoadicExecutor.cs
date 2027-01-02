@@ -2779,9 +2779,23 @@ namespace WindBot.Game.AI.Decks
             bool bystial = threat.ActivateLocation == CardLocation.Hand
                 && threat.IsActivateCode(Magnamhut, Druiswurm, Saronir, Baldrake);
             ClientCard target = threat.Targets[0];
-            if (i == 0 && bystial && threat.IsActivateCode(Baldrake) && target.IsCode(Aramasa)
-                && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && !UsefulRitualInGrave())
-                return target;
+            if (bystial && threat.IsActivateCode(Baldrake) && Duel.Player == 0
+                && Duel.Phase == DuelPhase.Main1 && !UsefulRitualInGrave())
+            {
+                if (i == 0 && target.IsCode(Aramasa))
+                    return target;
+                // Baldrake targeted the other Nunu. Aramasa is still
+                // threatened by Druiswurm underneath that hand effect.
+                if (i == 1 && target.IsCode(Nunu) && Bot.Graveyard.Contains(target)
+                    && !Duel.NegatedChainIndexList.Contains(1))
+                {
+                    var first = links[0];
+                    if (first.ActivatePlayer == 1 && first.ActivateLocation == CardLocation.Hand
+                        && first.IsActivateCode(Druiswurm) && first.Targets.Count == 1
+                        && first.Targets[0].Controller == 0 && first.Targets[0].IsCode(Aramasa))
+                        return first.Targets[0];
+                }
+            }
             if (target.IsCode(Aron) && (called || bystial || threat.IsActivateCode(Crow)))
                 return target;
             if ((!called && !bystial) || i == 0 || Duel.NegatedChainIndexList.Contains(i))
@@ -3829,18 +3843,25 @@ namespace WindBot.Game.AI.Decks
                 && Enemy.GetFaceupMonsters().Any(c => c.IsCode(Typhon) && c.IsAttack() && c.OverlayCount == 0 && c.Attack > 0))
                 boss = Bot.GetFaceupMonsters().Where(c => c.IsCode(Aron, Habakiri) && c.IsAttack() && !c.Attacked)
                     .OrderByDescending(c => c.Attack).FirstOrDefault();
-            if (boss == null)
-                return false;
             if (Enemy.GetMonsterCount() == 0)
             {
                 // Take the available damage before a Keurse extension
                 // can give the opponent a monster back.
-                if (!DirectAllowed(boss)) return false;
-                if (boss.Attack >= Enemy.LifePoints) return true;
-                return Enemy.Graveyard.Any(c => c.IsMonster() && c.IsCanRevive())
-                    && Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c))
-                        .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints;
+                if (boss != null && !DirectAllowed(boss)) return false;
+                if (boss != null && boss.Attack >= Enemy.LifePoints) return true;
+                if (!Enemy.Graveyard.Any(c => c.IsMonster() && c.IsCanRevive())) return false;
+                var direct = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c)).ToList();
+                // Baldrake can banish Murakumo without stopping the wipe.
+                // Recheck the surviving attackers after Futsu returns.
+                const Use recovery = Use.AronRevive | Use.FutsuReturn;
+                if (boss == null && ((_used & recovery) != recovery
+                    || !Bot.Banished.Any(c => c.IsFaceup() && c.IsCode(Murakumo))
+                    || !direct.Any(c => c.IsCode(Aron)) || !direct.Any(c => c.IsCode(Futsu))))
+                    return false;
+                return direct.Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints;
             }
+            if (boss == null)
+                return false;
             foreach (var target in Enemy.GetFaceupMonsters())
             {
                 if (!target.IsAttack() || target.Id <= 0 || target.Attack < 0 || boss.Attack - target.Attack < Enemy.LifePoints)
