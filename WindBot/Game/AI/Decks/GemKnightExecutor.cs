@@ -147,6 +147,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, Requiem, SmithAfterImperm);
             AddExecutor(ExecutorType.GoToBattlePhase, () => { Decide(); return _stop; });
             AddExecutor(ExecutorType.SpellSet, () => _stop && Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence));
+            AddExecutor(ExecutorType.SpSummon, Moon, MoonBeforePhantom);
             AddExecutor(ExecutorType.Activate, TryPlan);
             AddExecutor(ExecutorType.Summon, TryPlan);
             AddExecutor(ExecutorType.SpSummon, TryPlan);
@@ -2338,6 +2339,45 @@ namespace WindBot.Game.AI.Decks
                     (c == _copy || Knight(c.CurrentCode)));
             if (nepyrim == null || partner == null || !CanRecoverPhantom(partner.Id)) return false;
             AI.SelectMaterials(new[] { partner, nepyrim });
+            return true;
+        }
+
+        // Without a spare Gem or backrow removal, put Nepyrim beside
+        // Quartz before making Lady. Phantom would otherwise recycle the
+        // only Hollowcore that can protect the board next turn.
+        private bool MoonBeforePhantom()
+        {
+            var menu = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1 || menu == null ||
+                Duel.CurrentChain.Count != 0 || _stop || _lifetime.IsCancellationRequested || !Bot.DeckTrackingActive ||
+                Card.Location != CardLocation.Extra || !menu.SpecialSummonableCards.Contains(Card) ||
+                !Bot.ExtraDeck.Contains(Card) || Hand(CardId.HarpiesFeatherDuster) ||
+                Bot.Hand.Any(c => GemMonster(c.Id) || c.Id == CardId.Crystal) ||
+                !Field(CardId.Seraphinite) || !CanRecyclePhantom(1)) return false;
+
+            var field = Bot.GetFaceupMonsters();
+            var phantom = field.FirstOrDefault(c => c.Id == CardId.Phantom && c.Sequence >= 5 && !c.IsDisabled());
+            if (phantom == null || !menu.ActivableCards.Select((c, i) => c == phantom && i < menu.ActivableDescs.Count &&
+                menu.ActivableDescs[i] == Util.GetStringId(CardId.Phantom, 1)).Any(offered => offered)) return false;
+            var t = ReadTable();
+            if (!t.CanLink || t.Redirect || t.DeckLock || t.Tax || t.Space < 1 || !t.Shield ||
+                !t.Open(CardId.Phantom, 1) || !t.Extra.Contains(CardId.Rose) ||
+                !t.Open(Requiem) || t.RequiemSummoned || !t.Open(Crimson) || !t.Open(Engraver, 2) ||
+                !t.Deck.Contains(Crimson) || !t.Deck.Contains(Engraver) ||
+                !t.Extra.Contains(Sequence) || !t.Extra.Contains(Lacrima) ||
+                t.Grave.Count(id => id == CardId.Dispersion) < 2 || !t.Grave.Contains(CardId.Quartz) ||
+                t.Grave.Concat(t.Removed).Count(id => Knight(id) && GemMonster(id)) != 2 ||
+                new[] { CardId.Phantom, CardId.Hollow, Requiem, Crimson, Engraver }
+                    .Any(DefaultCheckWhetherCardIdIsNegated)) return false;
+
+            // Vacate both arrows so Lady can leave a linked zone for Sequence.
+            int linked = phantom.GetLinkedZones() & Zones.MainMonsterZones & ~t.Sealed;
+            var pair = field.Where(c => c.Sequence >= 0 && (linked & (1 << c.Sequence)) != 0 &&
+                c.CurrentCode == c.Id && c.HasType(CardType.Effect)).ToList();
+            var armadillo = pair.FirstOrDefault(c => c.Id == CardId.Armadillo);
+            var nepyrim = pair.FirstOrDefault(c => c.Id == CardId.Nepyrim && c.HasRace(CardRace.Fairy));
+            if (armadillo == null || nepyrim == null || field.Count(c => c.Id == CardId.Nepyrim) < 2) return false;
+            AI.SelectMaterials(new[] { armadillo, nepyrim });
             return true;
         }
 

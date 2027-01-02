@@ -206,6 +206,91 @@ internal static class GemKnightChecks
         return menu;
     }
 
+    private static void ArmadilloBeforePhantom()
+    {
+        foreach (string state in new[] { "stock", "reverse", "negated", "Duster", "Garnet", "no Moon",
+            "disabled", "unknown", "low LP", "no Requiem", "one Dispersion", "lock" })
+        {
+            var f = new Fixture();
+            UnknownHand(f);
+            f.Hand(state == "Duster" ? C.HarpiesFeatherDuster : state == "Garnet" ? C.Garnet : C.InfiniteImpermanence);
+            f.Hand(C.InfiniteImpermanence);
+            f.Hand(C.AshBlossomJoyousSpring);
+            f.Hand(C.CalledByTheGrave);
+            f.Add(C.Fusion, CardLocation.Grave);
+            f.Add(C.Armadillo, CardLocation.Grave);
+            var quartz = f.Add(C.Quartz, CardLocation.Grave);
+            f.Add(C.Dispersion, CardLocation.Grave);
+            var hollow = f.Add(C.Hollow, CardLocation.Grave);
+            if (state != "one Dispersion") f.Add(C.Dispersion, CardLocation.Grave);
+            var phantom = SmithBody(f, C.Phantom, 6);
+            SmithBody(f, C.Seraphinite, 1);
+            var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 2);
+            var spare = f.Add(C.Nepyrim, CardLocation.MonsterZone, 3);
+            var arm = f.Add(C.Armadillo, CardLocation.MonsterZone, 4);
+            f.AI.OnSummoning();
+            f.AI.OnSummoning();
+            int desc = C.Phantom * 16 + 1;
+            var menu = Activate(phantom, state == "unknown" ? -1 : desc);
+            var moon = f.Extra(C.MoonOfTheClosedHeaven);
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(phantom, 1, null);
+            if (state == "low LP") f.Bot.LifePoints = 1000;
+            if (state == "no Requiem") f.Add(C.FiendsmithsRequiem, CardLocation.Removed);
+            if (state == "lock") f.Enemy.SpellZone[0] = Card(1149109, CardLocation.SpellZone, 1);
+            if (state == "no Moon" || state == "Duster" || state == "Garnet")
+            {
+                Check(f.Select(menu, state == "no Moon" ? new int[0] : new[] { moon.Id }) == phantom,
+                    "Keep Lady before Moon with " + state);
+                continue;
+            }
+            if (state != "stock" && state != "reverse" && state != "negated")
+            {
+                f.Duel.MainPhase = menu;
+                menu.SpecialSummonableCards.Add(moon);
+                var executor = f.AI.Executor;
+                executor.SetCard(ExecutorType.SpSummon, moon, -1, 0);
+                var early = executor.Executors.First(e => e.Type == ExecutorType.SpSummon && e.CardId == moon.Id);
+                Check(!early.Func() && !f.AI.HaveSelectedCards(), "Decline early Moon with " + state);
+                continue;
+            }
+            var links = new[] { moon.Id, C.Masquerena, C.LittleKnight };
+            if (state == "reverse") Array.Reverse(links);
+            Check(f.Select(menu, links) == moon, "Link before recycling the only Hollowcore with " + state);
+            var pool = f.Bot.GetFaceupMonsters().ToList();
+            if (state == "reverse") pool.Reverse();
+            var first = f.AI.OnSelectCard(pool, 1, 1, HintMsg.LinkMaterial, false).Single();
+            pool.Remove(first);
+            var second = f.AI.OnSelectCard(pool, 1, 1, HintMsg.LinkMaterial, false).Single();
+            Check(first == arm && second == nep || first == nep && second == arm,
+                "Use the linked Nepyrim and Armadillo while keeping the other Nepyrim");
+            f.AI.CleanSelectMaterials();
+            f.Pay(first, CardLocation.Grave);
+            f.Pay(second, CardLocation.Grave);
+            SmithBody(f, moon.Id, 2);
+            Check(f.Select(Activate(phantom, desc), C.FiendsmithsRequiem) == phantom,
+                "Resolve Phantom before committing Moon to Requiem");
+            f.Bot.LifePoints -= 1000;
+            f.Link(phantom, desc, true);
+            if (state == "negated")
+            {
+                f.End(true);
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                Check(f.Bot.LifePoints == 7000 && f.Bot.Graveyard.Contains(nep) &&
+                    f.Bot.Graveyard.Contains(hollow) && !f.AI.HaveSelectedCards(), "Keep the paid cost after negation and reset");
+                continue;
+            }
+            var lady = f.Extra(C.Rose);
+            Check(f.AI.OnSelectCard(new[] { f.Extra(C.Zirconia), lady }, 1, 1, HintMsg.SpSummon, false).Single() == lady,
+                "Choose Lady with a spare Fairy");
+            var pair = f.AI.OnSelectCard(new[] { hollow, quartz, nep }, 2, 2, HintMsg.FusionMaterial, false);
+            Check(pair.Contains(nep) && pair.Contains(quartz) && f.Bot.MonsterZone[3] == spare,
+                "Recycle Nepyrim and Quartz while preserving Hollowcore");
+            f.End(false);
+        }
+    }
+
     private static void PhantomCost()
     {
         foreach (int life in new[] { 1000, 1001 })
@@ -8422,7 +8507,7 @@ internal static class GemKnightChecks
             LowLifeLady, LowLifeZirconia, LowLifeSeraphinite, DrollAfterDrawEffect, DrawEffectReset,
             ReturnedNepyrimLady, ReturnedNepyrimZirconia, ShuffledNepyrimLady, ShuffledNepyrimZirconia, ZirconiaAfterRevival,
             GarnetWithFieldNepyrim, GarnetAfterCompulsory,
-            PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
+            ArmadilloBeforePhantom, PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, DrawnCrimsonTract, PairedCrimsonTract, PairedCrimsonEngraver,
             HeldLurrieCrimson, DrawnHeldTract, PairedCrimsonLurrie, TractNormal, TractKeepAsh, TractKeepCalled,
