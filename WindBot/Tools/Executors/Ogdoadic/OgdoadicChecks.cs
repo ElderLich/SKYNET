@@ -1735,6 +1735,89 @@ internal class OgdoadicChecks
             "Saji and Aramasa survive for the Reptile rank four after Echidna leaves");
     }
 
+    // After S:P and Numeron returned, Draglubion was still on the
+    // field. A battle target is distinct from an effect target.
+    private static void BattleBeforeRitual(bool reverse, bool limited)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7200;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 1700;
+        for (int i = 1; i <= 2; ++i)
+        {
+            enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            enemy.SpellZone[i].Sequence = i;
+            enemy.SpellZone[i].Position = (int)CardPosition.FaceDown;
+        }
+        var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        f.Move(sp, L.MonsterZone, 1);
+        var boss = f.Add(Murakumo, L.Hand);
+        f.Move(boss, L.MonsterZone, 2);
+        var numeron = f.Add(57314798, L.MonsterZone, 1);
+        var dragon = f.Add(28400508, L.MonsterZone, 1);
+        f.Add(Aron, L.Hand);
+        var ritual = f.Add(Ritual, L.Hand);
+        var nauya = f.Add(Nauya, L.Hand);
+        var nunu = f.Add(Nunu, L.Hand);
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        var activations = reverse ? new[] { nunu, ritual, nauya } : new[] { nauya, ritual, nunu };
+        foreach (var card in activations)
+            Offer(menu, card, card == ritual ? 16 : card == nunu ? 17 : 15, card.Id * 16);
+        string label = ", reversed " + reverse + ", limited " + limited;
+        Assert(f.ai.OnSelectIdleCmd(menu).Action == A.ToBattlePhase && !f.ai.HaveSelectedCards(),
+            "battle before Ritual against the returned Numeron Dragon" + label);
+        f.duel.Phase = DuelPhase.BattleStep;
+        f.ai.OnNewPhase();
+        boss.ActionIndex[1] = 4;
+        sp.ActionIndex[1] = 7;
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(reverse ? boss : sp);
+        battle.AttackableCards.Add(reverse ? sp : boss);
+        var action = f.ai.OnSelectBattleCmd(battle);
+        Assert(action.Action == BattlePhaseAction.BattleAction.Attack && action.Index == 4,
+            "declare with Murakumo over S:P at 1700 LP" + label);
+        var defenders = limited ? new[] { dragon } : reverse ? new[] { numeron, dragon } : new[] { dragon, numeron };
+        var chosen = f.ai.OnSelectCard(defenders, 1, 1, HintMsg.AttackTarget, true);
+        Assert(chosen.Single() == (limited ? dragon : numeron),
+            "take Numeron when offered and recheck legal defenders" + label);
+    }
+
+    private static void BattleBeforeSetting(int life, bool battle, string branch)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.duel.Fields[1].LifePoints = life;
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        if (branch == "spent") boss.Attacked = true;
+        if (branch == "defending") boss.Position = (int)CardPosition.FaceUpDefence;
+        if (branch != "empty")
+        {
+            var enemy = f.Add(branch == "unknown" ? 0 : branch == "dangerous" ? 78371393 : 18294799, L.MonsterZone, 1);
+            if (branch == "defense") enemy.Position = (int)CardPosition.FaceUpDefence;
+            if (branch == "unknown") enemy.Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (branch == "locked")
+        {
+            f.Chain(f.Add(Knight, L.MonsterZone));
+            f.Solve(1);
+            Assert(!f.ai.Executor.OnSelectBattleDirectAttack(boss, true), "S:P still forbids direct damage");
+        }
+        var menu = f.Menu();
+        menu.CanBattlePhase = branch != "unavailable";
+        var trap = f.Add(Purification, L.Hand);
+        trap.ActionIndex[4] = 7;
+        menu.SpellSetableCards.Add(trap);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert((battle ? action.Action == A.ToBattlePhase : action.Action == A.SetSpell && action.Index == 7)
+            && !f.ai.HaveSelectedCards(), "battle over setting only for safe monster damage at " + life + " LP, " + branch);
+    }
+
     private static void BattleOrder()
     {
         var f = new OgdoadicChecks();
@@ -4099,6 +4182,19 @@ internal class OgdoadicChecks
             NunuRestriction();
             OccupiedZones();
             RitualAndKeurse();
+            BattleBeforeRitual(false, false);
+            BattleBeforeRitual(true, false);
+            BattleBeforeRitual(true, true);
+            BattleBeforeSetting(1200, true, "open");
+            BattleBeforeSetting(1201, false, "open");
+            BattleBeforeSetting(1200, true, "locked");
+            BattleBeforeSetting(1200, false, "defense");
+            BattleBeforeSetting(1200, false, "unknown");
+            BattleBeforeSetting(1200, false, "dangerous");
+            BattleBeforeSetting(1200, false, "spent");
+            BattleBeforeSetting(1200, false, "defending");
+            BattleBeforeSetting(3201, false, "empty");
+            BattleBeforeSetting(1200, false, "unavailable");
             BattleOrder();
             DamageTarget(600, true, false, false, false);
             DamageTarget(700, true, false, false, false);

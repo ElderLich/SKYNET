@@ -77,6 +77,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (AI.Game != null && AI.Game.Connection != null)
                 AI.Game.Connection.Disconnected += OnDisconnected;
+            AddExecutor(ExecutorType.GoToBattlePhase, MurakumoBattle);
             // Only the set trap negates. Give the direct responses to a
             // wipe their chain window before considering a grave revival.
             Offer(CardId.Purification, () => (Card.Location != CardLocation.Grave
@@ -3382,6 +3383,33 @@ namespace WindBot.Game.AI.Decks
             int bao = Util.GetStringId(CardId.Bao, revive ? 3 : 2);
             if (options.Contains(bao)) return options.IndexOf(bao);
             return base.OnSelectOption(options);
+        }
+
+        private bool MurakumoBattle()
+        {
+            if (_disconnected || Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1
+                || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase || Duel.CurrentChain.Count != 0
+                || Duel.SolvingChainIndex != 0 || Enemy.LifePoints <= 0
+                || Enemy.GetSpells().Any(c => c.IsFaceup()) || Bot.GetSpells().Any(c => c.IsFaceup()))
+                return false;
+
+            // Prayers and S:P only restrict direct attacks. Recheck the
+            // actual attack and target offers after entering battle.
+            var boss = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(Murakumo) && c.IsAttack() && !c.Attacked);
+            if (boss == null)
+                return false;
+            foreach (var target in Enemy.GetFaceupMonsters())
+            {
+                if (!target.IsAttack() || target.Id <= 0 || target.Attack < 0 || boss.Attack - target.Attack < Enemy.LifePoints)
+                    continue;
+                int attack = boss.RealPower, defense = target.RealPower;
+                bool lethal = WinsBattle(boss, target, Enemy.LifePoints);
+                boss.RealPower = attack;
+                target.RealPower = defense;
+                if (lethal)
+                    return true;
+            }
+            return false;
         }
 
         private bool DirectAllowed(ClientCard c)
