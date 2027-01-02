@@ -5245,6 +5245,139 @@ internal class OgdoadicChecks
     // Night Sword. Purification can revive it before releasing King.
     // After the first King falls in battle, Baldrake banishes Aron.
     // Its field effect then threatens the second King before ignition.
+    // Baldrake's hand effect targets the Aramasa milled by the first
+    // Nunu. Only the second, normally summoned Nunu is available to release.
+    private static void SaveAramasaWithNunu(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7800;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 5700;
+        var magnamhut = enemy.MonsterZone[2] = Card(33854624, L.MonsterZone, 1);
+        magnamhut.Sequence = 2;
+        for (int i = 1; i <= 3; i++)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        f.Add(Aron, L.Hand);
+        f.Add(24224830, L.Grave);
+        var trap = f.Add(Purification, L.Grave);
+        var sword = f.Add(NightSword, L.Grave);
+        f.Add(23434538, L.Grave);
+        var king = f.Bot.ExtraDeck.First(c => c.Id == King);
+        f.Move(king, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(king, 1);
+        var zohah = f.Add(Zohah, L.Grave);
+        var first = f.Add(Nunu, L.Hand);
+        f.Chain(first);
+        f.Move(first, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        var aramasa = f.Add(Aramasa, L.Grave);
+        f.Solve(1);
+        var normal = f.Add(Nunu, L.Hand);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        f.Move(normal, L.MonsterZone, 2);
+        if (branch == "self")
+        {
+            f.Move(normal, L.Grave);
+            f.Chain(normal, 1);
+            f.duel.SolvingChainIndex = 1;
+            f.Move(normal, L.MonsterZone, 2);
+            f.Solve(1);
+        }
+        if (branch == "extra body") f.Add(Token, L.MonsterZone);
+        if (branch == "Droll") f.Resolve(94145021);
+        if (branch == "Maxx") f.Resolve(23434538);
+        if (branch == "Drain") enemy.SpellZone[0] = Card(82732705, L.SpellZone, 1);
+        if (branch == "no Saji") f.Add(Saji, L.Grave);
+        if (branch == "no Habakiri")
+            foreach (int id in MainDeck.Where(i => i == Habakiri)) f.Add(id, L.Grave);
+        if (branch == "spent search" || branch == "spent Habakiri" || branch == "spent Saji")
+        {
+            bool hand = branch == "spent Habakiri";
+            int id = hand ? Habakiri : branch == "spent Saji" ? Saji : Aramasa;
+            f.Chain(Card(id, hand ? L.Hand : L.MonsterZone));
+            f.Solve(1, true);
+        }
+        f.DragonLink(72656408, branch == "other" ? zohah : aramasa);
+        string label = ", " + branch + ", reversed " + reverse;
+        int reply = f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false }, 0);
+        if (branch != "save" && branch != "Crow" && branch != "Belle")
+        {
+            Assert(reply == -1 && !f.ai.HaveSelectedCards(), "hold Purification without the Aramasa search line" + label);
+            return;
+        }
+        Assert(reply == 0 && !f.ai.HaveSelectedCards(), "rescue Aramasa over hand Baldrake with normal Nunu" + label);
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        var targets = new[] { aramasa, first, zohah, king, sword };
+        if (reverse) Array.Reverse(targets);
+        Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == aramasa
+            && f.Bot.Banished.Contains(trap) && f.Bot.GetMonsters().Single() == normal,
+            "pay the trap and target Aramasa while retaining normal Nunu" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(aramasa);
+        if (branch == "Crow" || branch == "Belle")
+        {
+            bool crow = branch == "Crow";
+            f.Chain(Card(crow ? 24508238 : 73642296, L.Hand, 1));
+            if (crow)
+            {
+                f.duel.CurrentChainInfo.Last().Targets.Add(aramasa);
+                f.duel.SolvingChainIndex = 3;
+                f.Move(aramasa, L.Removed);
+            }
+            f.Solve(3);
+            f.Solve(2, !crow);
+            f.duel.SolvingChainIndex = 1;
+            if (!crow) f.Move(aramasa, L.Removed);
+            f.Solve(1);
+            Assert(f.Bot.GetMonsters().Single() == normal && !f.ai.HaveSelectedCards(),
+                "no Nunu release after interrupted Aramasa revival" + label);
+            return;
+        }
+        f.duel.SolvingChainIndex = 2;
+        f.Move(aramasa, L.MonsterZone, 1);
+        Assert(f.Pick(HintMsg.Release, normal) == Nunu && !f.ai.HaveSelectedCards(),
+            "release the normal Nunu only after Aramasa arrives" + label);
+        f.Move(normal, L.Grave);
+        f.Solve(2);
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        Assert(f.Bot.Graveyard.Contains(first) && f.Bot.Graveyard.Contains(normal)
+            && f.Bot.GetMonsters().Single() == aramasa && f.Accept(aramasa),
+            "both Nunu copies are in grave when Aramasa triggers" + label);
+        f.Chain(aramasa);
+        f.duel.SolvingChainIndex = 1;
+        var monsters = new[] { Kusanagi, Saji, Futsu, Murakumo, Habakiri, Habakiri, Habakiri };
+        if (reverse) Array.Reverse(monsters);
+        Assert(f.DeckPick(HintMsg.AddToHand, monsters) == Habakiri && !f.ai.HaveSelectedCards(),
+            "the saved Aramasa finds Habakiri" + label);
+        var haba = f.Add(Habakiri, L.Hand);
+        f.Solve(1);
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, zohah, 0, Zohah * 16 + 1);
+        Offer(menu, haba, 1, Habakiri * 16);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 1, "use Habakiri before Zohah" + label);
+        f.Chain(haba);
+        f.duel.SolvingChainIndex = 1;
+        var summons = reverse ? new[] { Saji, Aramasa, Kusanagi } : new[] { Kusanagi, Aramasa, Saji };
+        Assert(f.DeckPick(HintMsg.SpSummon, summons) == Saji, "Habakiri brings out Saji" + label);
+        var saji = f.Add(Saji, L.MonsterZone);
+        var payments = reverse ? new[] { saji, aramasa } : new[] { aramasa, saji };
+        Assert(f.Pick(HintMsg.Release, payments) == Saji, "release Saji and keep Aramasa" + label);
+        f.Move(saji, L.Grave);
+        f.Solve(1);
+    }
+
     private static void KingAgainstFieldBaldrake(string branch, bool reverse)
     {
         const int baldrake = 72656408;
@@ -6282,6 +6415,11 @@ internal class OgdoadicChecks
             FutsuAgainstBaldrake("spent");
             FutsuAgainstBaldrake("unconfirmed");
             FutsuAgainstBaldrake("Droll");
+            SaveAramasaWithNunu("save", false);
+            SaveAramasaWithNunu("save", true);
+            foreach (string branch in new[] { "other", "self", "extra body", "Droll", "Maxx", "Drain", "no Saji",
+                "no Habakiri", "spent search", "spent Habakiri", "spent Saji", "Crow", "Belle" })
+                SaveAramasaWithNunu(branch, false);
             KingAgainstFieldBaldrake("recover", false);
             KingAgainstFieldBaldrake("recover", true);
             foreach (string branch in new[] { "three names", "no Nauya", "no Lily", "extra body", "Droll", "Maxx",

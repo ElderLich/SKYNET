@@ -2697,6 +2697,9 @@ namespace WindBot.Game.AI.Decks
             bool bystial = threat.ActivateLocation == CardLocation.Hand
                 && threat.IsActivateCode(Magnamhut, Druiswurm, Saronir, Baldrake);
             ClientCard target = threat.Targets[0];
+            if (i == 0 && bystial && threat.IsActivateCode(Baldrake) && target.IsCode(Aramasa)
+                && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && !UsefulRitualInGrave())
+                return target;
             if (target.IsCode(Aron) && (called || bystial || threat.IsActivateCode(Crow)))
                 return target;
             if ((!called && !bystial) || i == 0 || Duel.NegatedChainIndexList.Contains(i))
@@ -2864,6 +2867,18 @@ namespace WindBot.Game.AI.Decks
                 Position p = Capture(null);
                 if ((_used & Use.Trap) != 0 || !p.CanSpecial(rescue.Id, CardLocation.Grave))
                     return false;
+                // Trade the lone normal Nunu for the targeted Aramasa only
+                // while Habakiri can still bring out a searching Saji.
+                if (rescue.IsCode(Aramasa))
+                    return ActivateDescription == Util.GetStringId(Purification, 1) && Bot.DeckTrackingActive
+                        && _normalUsed && p.Field.Count == 1 && p.Field[0].FaceUp && p.Field[0].Code == Nunu
+                        && !p.Field[0].Lock && !p.Field[0].BanishOnLeave && p.Backrow > 0
+                        && !p.Rules.Maxx && !p.Rules.Drain && !p.Rules.Winda
+                        && !p.Spent(Use.FindMonster | Use.Reveal | Use.FindRitual)
+                        && !p.Rules.Negated.Contains(Aramasa) && !p.Rules.Negated.Contains(Habakiri)
+                        && !p.Rules.Negated.Contains(Saji) && !p.Hand.Contains(Habakiri)
+                        && SearchTarget(p, Aramasa) == Habakiri && p.Deck.Contains(Saji)
+                        && p.CanSpecial(Saji, CardLocation.Deck) && SearchTarget(p, Saji) != 0;
                 // Nauya's hand mill resolves independently of its delayed summon search.
                 if (rescue.IsCode(Nauya))
                     return (_used & Use.GetSpell) == 0 && !p.Rules.Drain && !LimitSummons()
@@ -3515,6 +3530,8 @@ namespace WindBot.Game.AI.Decks
                         {
                             if (Duel.IsCurrentSolvingChainNegated() || rescue.Location != CardLocation.MonsterZone)
                                 return null;
+                            if (rescue.IsCode(Aramasa))
+                                return Prefer(cards, min, max, Nunu);
                             if (rescue.IsCode(Nauya))
                             {
                                 ClientCard king = cards.FirstOrDefault(SpentKing);
