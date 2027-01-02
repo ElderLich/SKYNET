@@ -435,6 +435,62 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.SpSummon, mega) == mega && !_ai.HaveSelectedCards(), "deploy Mega from hand" + label);
     }
 
+    private void SonarBattle(int life, int effect, int expected, bool reverse = false, bool negated = false, bool main2 = false)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        if (main2) _duel.Phase = DuelPhase.Main2;
+        _ai.OnNewPhase();
+        Opponent(69247929, 0);
+        if (effect == 72302403)
+        {
+            var swords = Card(effect, CardLocation.SpellZone, 1);
+            if (negated) typeof(ClientCard).GetProperty("Disabled").SetValue(swords, 1);
+            enemy.SpellZone[0] = swords;
+        }
+        var ocean = Place(Ocean, CardLocation.Hand);
+        var sonar = Place(Sonar, CardLocation.Hand, 1);
+        for (int i = 2; i < 5; ++i) Place(Ash, CardLocation.Hand, i);
+        Place(24224830, CardLocation.Hand, 5);
+        var menu = Menu();
+        menu.CanBattlePhase = !main2;
+        Offer(menu, sonar, 5);
+        Offer(menu, ocean, 3);
+        var action = _ai.OnSelectIdleCmd(menu);
+        string label = " at " + life + " LP, " + _duel.Phase + ", reversed " + reverse;
+        if (effect != 0) label += " under " + NamedCard.Get(effect).Name + ", negated " + negated;
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3, "activate Ocean before Sonar" + label);
+        Move(ocean, CardLocation.SpellZone, 5);
+        Chain(ocean);
+        if (effect != 0 && effect != 72302403)
+        {
+            // Re-evaluate the finish when the opponent stops attacks in response to Ocean.
+            Chain(Card(effect, CardLocation.SpellZone, 1));
+            _duel.SolvingChainIndex = 2;
+            if (negated) _duel.NegatedChainIndexList.Add(2);
+            _ai.OnChainSolved(2);
+        }
+        End();
+        menu = Menu();
+        menu.CanBattlePhase = !main2;
+        Offer(menu, sonar, 2);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2, "commit Sonar" + label);
+        Move(sonar, CardLocation.SpellZone);
+        Chain(sonar);
+        _duel.SolvingChainIndex = 1;
+        var offers = new[] { Jelly, Dragon, Whale, Kraken, Giga }.SelectMany(id =>
+            Enumerable.Range(0, Bot.GetCardCountInDeck(id)).Select(i => Card(id))).ToArray();
+        if (reverse) Array.Reverse(offers);
+        Check(Pick(HintMsg.AddToHand, offers).Id == expected,
+            (expected == Dragon ? "search Kairyu-Shin without a Mega finish" : "search Mega for direct lethal") + label);
+        Place(expected, CardLocation.Hand);
+        Check(_ai.OnSelectYesNo(Sonar * 16) && Pick(HintMsg.SpSummon, Card(Giga)).Id == Giga && !_ai.HaveSelectedCards(),
+            "accept Giga from the Deck after Sonar" + label);
+    }
+
     private void PenguinMaterials(bool liveLock)
     {
         // The hand summon procedure grants Tuner status independently of Penguin's search.
@@ -3383,6 +3439,16 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PenguinSonar(7000, reverse: true);
         new KairyuShinChecks().PenguinSonar(7001);
         new KairyuShinChecks().PenguinSonar(7000, drawnGiga: true);
+        new KairyuShinChecks().SonarBattle(1100, 72302403, Dragon);
+        new KairyuShinChecks().SonarBattle(1101, 72302403, Dragon, reverse: true);
+        new KairyuShinChecks().SonarBattle(1100, 12607053, Dragon);
+        new KairyuShinChecks().SonarBattle(1100, 36361633, Dragon, reverse: true);
+        new KairyuShinChecks().SonarBattle(1100, 88789641, Dragon);
+        new KairyuShinChecks().SonarBattle(1100, 36361633, Whale, negated: true);
+        new KairyuShinChecks().SonarBattle(1100, 72302403, Whale, negated: true);
+        new KairyuShinChecks().SonarBattle(1100, 0, Dragon, main2: true);
+        new KairyuShinChecks().SonarBattle(2750, 0, Whale, reverse: true);
+        new KairyuShinChecks().SonarBattle(2751, 0, Dragon);
         new KairyuShinChecks().PenguinSynchro(false);
         new KairyuShinChecks().PenguinSynchro(true);
         new KairyuShinChecks().PenguinSynchro(false, destroyed: true);

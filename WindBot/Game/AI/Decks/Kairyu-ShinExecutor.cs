@@ -387,7 +387,7 @@ namespace WindBot.Game.AI.Decks
                 MonsterNegate = enemies.Any(c => !c.IsDisabled() && !_spentNegates.Contains(c.Id) && Disruption(c) >= 3),
                 SpellNegate = enemies.Any(c => !c.IsDisabled() && !_spentNegates.Contains(c.Id)
                     && (Disruption(c) == 2 || Disruption(c) == 4)),
-                First = Duel.Turn == 1, Battle = menu.CanBattlePhase && Duel.Phase == DuelPhase.Main1 && _noDamageThrough == 0,
+                First = Duel.Turn == 1, Battle = BattleDamageAvailable(menu),
                 Life = Bot.LifePoints, EnemyLife = Enemy.LifePoints,
                 EnemyCount = Enemy.GetMonsterCount(),
                 EnemyPower = enemies.Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)),
@@ -400,9 +400,7 @@ namespace WindBot.Game.AI.Decks
                 Brionac = Bot.HasInExtra(CardId.Brionac), Ark = Bot.HasInExtra(CardId.Ark),
                 WhiteAura = Bot.HasInExtra(CardId.WhiteAuraWhale)
                     && ValidReveal(CardId.WhiteAuraWhale, CardType.Synchro, NamedCard.Get(CardId.Whale).Level + 1)
-                    && NamedCard.Get(CardId.WhiteAuraWhale).Race == NamedCard.Get(CardId.Whale).Race
-                    && !_battlePrevented && !DefaultCheckWhetherNumber41IsActive()
-                    && !Enemy.HasInSpellZone(new[] { (int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace }, true, true),
+                    && NamedCard.Get(CardId.WhiteAuraWhale).Race == NamedCard.Get(CardId.Whale).Race,
                 DarkArk = Bot.HasInExtra(CardId.DarkArk), OpposingUmi = Enemy.GetSpells().Any(IsUmi),
                 OwnAttack = Bot.HasInSpellZone(CardId.StealthAttack), OwnReef = Bot.HasInSpellZone(CardId.Reef),
                 BanishSpell = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Deck),
@@ -1830,12 +1828,19 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool BattleDamageAvailable(MainPhase menu)
+        {
+            // Mega's direct attacks still require permission to attack and deal damage,
+            // whether the planner finds Mega through Penguin, Sonar or the opening hand.
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && menu.CanBattlePhase
+                && Duel.CurrentChain.Count == 0 && _noDamageThrough == 0 && !_battlePrevented && !DefaultCheckWhetherNumber41IsActive()
+                && !Enemy.HasInSpellZone(new[] { (int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace }, true, true);
+        }
+
         private bool CanPlanBattle()
         {
-            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
-                && Duel.CurrentChain.Count == 0 && _noDamageThrough == 0 && !_battlePrevented && !_directAttack && _sharkAttacker == null
-                && Enemy.GetMonsterCount() > 0 && Enemy.LifePoints > 0 && !DefaultCheckWhetherNumber41IsActive()
-                && !Enemy.HasInSpellZone(new[] { (int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace }, true, true);
+            return BattleDamageAvailable(Duel.MainPhase) && !_directAttack && _sharkAttacker == null
+                && Enemy.GetMonsterCount() > 0 && Enemy.LifePoints > 0;
         }
 
         private bool OrdinaryLethal(IList<ClientCard> defenders)
