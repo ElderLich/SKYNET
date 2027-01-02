@@ -3370,17 +3370,33 @@ namespace WindBot.Game.AI.Decks
                 && Bot.Graveyard.Count(c => c.HasRace(CardRace.Beast | CardRace.BeastWarrior | CardRace.WindBeast)) >= 2;
         }
 
-        // Keep Ratpier and the emptied Broadbull. Springans Kitt can
-        // revive Fraktall for Shuraig without spending either as material.
-        private bool OpenBearbrummArrow()
+        private bool CanReviveForShuraig()
         {
-            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || !EnemyBoard() || !Bot.DeckTrackingActive
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || !Bot.DeckTrackingActive
                 || fraktallLinkUsed || bearLock || hammerLock || disconnected.IsCancellationRequested
                 || GraveLocked() || !CanBanishOnEmptyField() || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
                 || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
                 || Live(CardId.Ratpier) || !Bot.HasInExtra(CardId.Shuraig) || DefaultCheckWhetherCardIdIsNegated(CardId.Shuraig)
                 || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
                 || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+            return true;
+        }
+
+        // Ogre can remove Drident without stopping Ratpier's inherited
+        // summon. Spend the four stranded Zoodiacs and keep both Kitts.
+        private bool EmptyBullAfterDrident()
+        {
+            ClientCard bull = Body(CardId.Broadbull);
+            return bull != null && bull.OverlayCount == 0 && !EnemyBoard() && Grave(CardId.Drident)
+                && Bot.Graveyard.Count(c => c.IsCode(CardId.Ratpier)) == 3 && CanReviveForShuraig()
+                && Util.GetBotAvailZonesFromExtraDeck(CardType.Link) != 0;
+        }
+
+        // Keep Ratpier and the emptied Broadbull. Springans Kitt can
+        // revive Fraktall for Shuraig without spending either as material.
+        private bool OpenBearbrummArrow()
+        {
+            if (!EnemyBoard() || !CanReviveForShuraig()) return false;
             ClientCard bear = Body(CardId.Bearbrumm);
             ClientCard bull = Body(CardId.Broadbull);
             ClientCard rat = Body(CardId.Ratpier);
@@ -3406,13 +3422,15 @@ namespace WindBot.Game.AI.Decks
                 && Grave(CardId.SpringKitt) && TriFuel() >= 4;
         }
 
-        private bool ReviveUnderBearbrumm()
+        private bool SendKittForShuraig()
         {
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             return link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Kitt)
                 && link.ActivateLocation == CardLocation.Grave && link.ActivateDescription == Util.GetStringId(CardId.Kitt, 1)
                 && !Duel.IsCurrentSolvingChainNegated() && spent.Contains(CardId.Fraktall) && !springUsed
-                && Bot.GetMonsterCount() == 3 && Grave(CardId.Fraktall) && TriFuel() >= 4 && OpenBearbrummArrow()
+                && Grave(CardId.Fraktall) && TriFuel() >= 4
+                && (Bot.GetMonsterCount() == 3 && OpenBearbrummArrow()
+                    || Bot.GetMonsterCount() == 1 && EmptyBullAfterDrident())
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Fraktall) && !DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt)
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck);
         }
@@ -3746,7 +3764,9 @@ namespace WindBot.Game.AI.Decks
             // SelectSubGroup can ask repeatedly for just one card. Once a
             // Link-2 group is finishable, continue only for the Link-4 line.
             bool big = Bot.HasInExtra(CardId.Shuraig) && (source == CardId.Hammer ? Bot.Graveyard.Count(IsTri) >= 4
-                : TriFuel() >= 4 && (Field(CardId.Ferrijit) || Field(CardId.Champion) || EnemyBoard()));
+                : TriFuel() >= 4 && (Field(CardId.Ferrijit) || Field(CardId.Champion) || EnemyBoard()
+                    || source == CardId.Fraktall && springUsed && Bot.GetMonsterCount() == 2
+                    && Field(CardId.Fraktall) && EmptyBullAfterDrident()));
             if (min == 0 && cancelable && !big) return new List<ClientCard>();
             int count = Math.Max(min, Math.Min(big ? 4 : 2, Math.Min(max, cards.Count)));
             if (big)
@@ -4001,7 +4021,7 @@ namespace WindBot.Game.AI.Decks
                     }
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Shuraig, CardId.Bearbrumm, CardId.Ferrijit);
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Fraktall, CardId.SpringKitt, CardId.Kerass, CardId.Kitt);
-                    if (source == CardId.Kitt && hint == HintMsg.ToGrave && min == 1 && max == 1 && ReviveUnderBearbrumm())
+                    if (source == CardId.Kitt && hint == HintMsg.ToGrave && min == 1 && max == 1 && SendKittForShuraig())
                     {
                         ClientCard revivalKitt = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
                             && c.IsCode(CardId.SpringKitt));
