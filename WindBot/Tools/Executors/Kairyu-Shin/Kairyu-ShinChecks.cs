@@ -3689,6 +3689,123 @@ internal sealed class KairyuShinChecks
             "return Warrior to remove Warwolf while keeping the targeted Shark, reversed " + reverse);
     }
 
+    private enum JellyPair { Clear, BlueEyes, NoShark, NoNormal, FreshGiga, Drain, NoOffer, Imperm }
+
+    private void JellyPairShark(int life, bool summon, JellyPair test = JellyPair.Clear, bool door = true, bool reverse = false)
+    {
+        SharkMenu(life);
+        _duel.Turn = 4;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        var enemy = _duel.Fields[1];
+        Opponent(test == JellyPair.BlueEyes ? 89631139 : 69247929, 0).IsSpecialSummoned = test == JellyPair.BlueEyes;
+        enemy.SpellZone[0] = Card(95220856, CardLocation.SpellZone, 1);
+        if (door) enemy.SpellZone[1] = Card(30606547, CardLocation.SpellZone, 1);
+        if (test == JellyPair.Drain) enemy.SpellZone[2] = Card(SkillDrain, CardLocation.SpellZone, 1);
+        var jelly = Place(Jelly, CardLocation.MonsterZone);
+        var giga = Place(Giga, CardLocation.MonsterZone, 1);
+        giga.IsSpecialSummoned = true;
+        if (test == JellyPair.FreshGiga) SpecialSummoned(giga);
+        Place(Ocean, CardLocation.Grave);
+        for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+        var fresh = Place(Jelly, CardLocation.Hand, 3);
+        foreach (var card in new[] { jelly, giga, fresh })
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(card, card.Data.Level - 1);
+            if (card != fresh) typeof(ClientCard).GetProperty("Attack").SetValue(card, card.Data.Attack + 200);
+        }
+        var shark = Bot.ExtraDeck.Single(c => c.Id == Shark);
+        if (test == JellyPair.NoShark) Bot.ExtraDeck.Remove(shark);
+        fresh.ActionIndex[0] = 4;
+        if (test != JellyPair.NoNormal) menu.SummonableCards.Add(fresh);
+        Offer(menu, jelly, 5, Jelly * 16);
+        string label = " with duplicate Jellyfish under Bog at " + life + " LP, " + test + ", Door " + door
+            + ", reversed " + reverse;
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (!summon)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "keep the second Jellyfish and last Deck Ocean" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 4 && !_ai.HaveSelectedCards(),
+            "Normal Summon the second Jellyfish without spending the last Deck Ocean" + label);
+        Move(fresh, CardLocation.MonsterZone, 2);
+        typeof(ClientCard).GetProperty("Attack").SetValue(fresh, 1600);
+        _duel.LastSummonPlayer = 0;
+        _duel.SummoningCards.Add(fresh);
+        _ai.OnSummoning();
+        _duel.SummoningCards.Clear();
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        if (test == JellyPair.NoOffer)
+        {
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "skip the missing Xyz offer" + label);
+            return;
+        }
+        shark.ActionIndex[1] = 3;
+        menu.SpecialSummonableCards.Add(shark);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 3, "take Nightmare Shark" + label);
+        var pair = reverse ? new[] { fresh, jelly } : new[] { jelly, fresh };
+        var chosen = _ai.OnSelectCard(pair, 2, 2, HintMsg.XyzMaterial, false);
+        Check(chosen.Count == 2 && pair.All(chosen.Contains), "overlay both distinct Jellyfish" + label);
+        _ai.CleanSelectMaterials();
+        foreach (var body in pair)
+        {
+            Move(body, CardLocation.Overlay);
+            shark.RawOverlays.Add(body.RawId);
+            body.OwnTargets.Add(shark);
+        }
+        FieldExtra(Shark);
+        SpecialSummoned(shark);
+        typeof(ClientCard).GetProperty("Level").SetValue(shark, 0);
+        typeof(ClientCard).GetProperty("Attack").SetValue(shark, 2200);
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, shark, 1, Shark * 16 + 1);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1, "grant a direct attack" + label);
+        Chain(shark, Shark * 16 + 1);
+        var cost = Pick(HintMsg.RemoveXyz, pair);
+        Check(pair.Contains(cost), "detach one offered Jellyfish" + label);
+        shark.RawOverlays.Remove(cost.RawId);
+        Move(cost, CardLocation.Grave);
+        Check(Pick(HintMsg.Faceup, reverse ? new[] { giga, shark } : new[] { shark, giga }) == giga
+            && !_ai.HaveSelectedCards(), "target the older Giga" + label);
+        _duel.CurrentChainInfo[0].Targets.Add(giga);
+        if (test == JellyPair.Imperm)
+        {
+            ThreatenBackrow(Imperm, shark, 2);
+            _duel.SolvingChainIndex = 2;
+            typeof(ClientCard).GetProperty("Disabled").SetValue(shark, 1);
+            _duel.NegatedChainIndexList.Add(1);
+            _ai.OnChainSolved(2);
+            End();
+            _duel.Phase = DuelPhase.BattleStart;
+            _ai.OnNewPhase();
+            var combat = new BattlePhase { CanMainPhaseTwo = true };
+            combat.AttackableCards.Add(giga);
+            var wolf = enemy.MonsterZone[0];
+            Check(_ai.OnSelectBattleCmd(combat).Action == BattlePhaseAction.BattleAction.Attack
+                && Pick(HintMsg.AttackTarget, wolf) == wolf && Bot.Graveyard.Contains(cost) && shark.OverlayCount == 1,
+                "attack Warwolf with one material spent after Impermanence" + label);
+            return;
+        }
+        End();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        giga.CanDirectAttack = true;
+        battle.AttackableCards.Add(giga);
+        Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && _ai.OnSelectBattleDirectAttack() && giga.Attack >= life && Bot.GetCardCountInDeck(Ocean) == 1,
+            "finish directly with Giga and Ocean still in the Deck" + label);
+    }
+
     private enum SharkBarrier { None, Active, Disabled, AtSummon, OnGrant }
 
     private void SharkOpening(int life, bool summon, bool reverse = false, bool swords = false,
@@ -6447,6 +6564,17 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().RestrictedShark(stop, 2651, 0, hasGiga: true, onField: true);
         }
         new KairyuShinChecks().RestrictedShark(85742772, 2200, Shark, hasGiga: true);
+        new KairyuShinChecks().JellyPairShark(2650, true);
+        new KairyuShinChecks().JellyPairShark(2650, true, JellyPair.BlueEyes, reverse: true);
+        new KairyuShinChecks().JellyPairShark(2651, false);
+        new KairyuShinChecks().JellyPairShark(650, false);
+        new KairyuShinChecks().JellyPairShark(651, true);
+        new KairyuShinChecks().JellyPairShark(2250, false, door: false);
+        new KairyuShinChecks().JellyPairShark(2251, true, door: false, reverse: true);
+        foreach (var test in new[] { JellyPair.NoShark, JellyPair.NoNormal, JellyPair.FreshGiga, JellyPair.Drain })
+            new KairyuShinChecks().JellyPairShark(2650, false, test);
+        new KairyuShinChecks().JellyPairShark(2650, true, JellyPair.NoOffer);
+        new KairyuShinChecks().JellyPairShark(2650, true, JellyPair.Imperm);
         new KairyuShinChecks().KrakenSpareWarrior(false);
         new KairyuShinChecks().KrakenSpareWarrior(true);
         new KairyuShinChecks().RestrictedShark(85742772, 2201, 0, hasGiga: true, onField: true);

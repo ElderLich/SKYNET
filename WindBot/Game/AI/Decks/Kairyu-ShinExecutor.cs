@@ -1118,6 +1118,16 @@ namespace WindBot.Game.AI.Decks
                         return null;
                     entered = true;
                     Decision result = Search(root, clock, request.Token);
+                    if (result.First == null)
+                    {
+                        Move summon = JellyfishForShark(root);
+                        if (summon != null)
+                        {
+                            result.First = summon;
+                            result.Predicted = Resolve(root, summon);
+                            result.Score = Evaluate(result.Predicted);
+                        }
+                    }
                     if (request.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
                         return null;
                     return result;
@@ -2256,6 +2266,30 @@ namespace WindBot.Game.AI.Decks
             return WaterAttacker(card) && (!_summonedThisTurn.Contains(card)
                 || !Enemy.HasInSpellZone(CardId.VengefulBogSpirit, true, true))
                 && (card.Level < 4 || !Enemy.HasInSpellZone((int)Floodgate.GravityBind, true, true));
+        }
+
+        private Move JellyfishForShark(Position p)
+        {
+            // The Main Deck planner would keep a duplicate Jellyfish in hand.
+            // Normal Summon it without spending another Ocean when an older
+            // attacker can finish. Recheck the actual Xyz offer afterward.
+            Conditions r = p.Rules;
+            if (!r.Battle || _directAttack || r.Drain || !p.Ocean || !p.Available(Use.Normal) || !p.CanSpecial
+                || r.EnemyCount != 1 || r.EnemyLife <= 0 || p.Bodies.Count != 2 || !p.Live(CardId.Jellyfish)
+                || !p.Hand.Contains(CardId.Jellyfish) || p.Level(CardId.Jellyfish) != 3
+                || !Enemy.HasInSpellZone(CardId.VengefulBogSpirit, true, true)
+                || Enemy.HasInSpellZone(new[] { (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords,
+                    (int)Floodgate.Lose1Turn }, true, true))
+                return null;
+            var shark = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.NightmareShark));
+            var team = Bot.GetFaceupMonsters();
+            var blockers = Enemy.GetFaceupMonsters();
+            if (shark == null || !ExtraAllowed(shark) || DefaultCheckWhetherCardIsNegated(shark)
+                || blockers.Count != 1 || !blockers[0].HasType(CardType.Normal) || OrdinaryLethal(blockers)
+                || !team.Any(c => c.IsCode(CardId.Jellyfish) && c.Level == 3 && !c.IsMonsterNotBeXyzMaterial())
+                || !team.Any(c => !c.IsCode(CardId.Jellyfish) && SharkAttacker(c) && c.Attack >= r.EnemyLife))
+                return null;
+            return r.Offers.FirstOrDefault(m => m.Matches(ExecutorType.Summon, CardId.Jellyfish, CardLocation.Hand));
         }
 
         private bool SummonNightmareShark()
