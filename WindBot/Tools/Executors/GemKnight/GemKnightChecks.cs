@@ -1878,6 +1878,13 @@ internal static class GemKnightChecks
             "6100", "6101", "7450", "7451", "7600", "8050", "8051");
     }
 
+    private static void ShadowEngraverRedraw()
+    {
+        ShadowFollowUp(C.Lazuli, C.FiendsmithEngraver, "stock", "duplicate Fusion", "reversed", "no public Mirror",
+            "no Lacrima", "no Nepyrim", "no Sequence", "no Shadow", "unknown effect", "reset", "Crow", "Imperm",
+            "Ash", "no Engraver offer", "wrong offset", "negated Engraver", "7050", "7051", "8850", "8851");
+    }
+
     private static void ShadowAfterAsh()
     {
         ShadowFollowUp(C.AshBlossomJoyousSpring, C.InfiniteImpermanence, "stock", "reversed", "no set copy", "no public Mirror",
@@ -2159,7 +2166,7 @@ internal static class GemKnightChecks
                 f.Hand(crimsonChain ? C.LacrimaTheCrimsonTears : reviveFairy ? C.Dispersion :
                     returnedNepyrim ? C.Nepyrim : state == "reserved spell" ? C.Dispersion :
                     state == "cheaper normal" ? C.Lazuli : route);
-            else f.Hand(heldLazuli ? C.Lazuli : fairy || armadillo ? C.InfiniteImpermanence :
+            else f.Hand(state == "duplicate Fusion" ? C.Fusion : heldLazuli ? C.Lazuli : fairy || armadillo ? C.InfiniteImpermanence :
                 state == "Armadillo" ? C.EffectVeiler : C.Garnet);
             f.Duel.Turn = 3;
             f.Duel.Phase = DuelPhase.Standby;
@@ -2217,6 +2224,13 @@ internal static class GemKnightChecks
                 var drawn = f.Hand(id);
                 typeof(ClientCard).GetProperty("Attack").SetValue(drawn, 0, null);
                 f.AI.OnMove(drawn, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            }
+            if (heldLazuli && route == C.FiendsmithEngraver)
+            {
+                ShadowEngraverTurn(f, shadow, fusion, state);
+                if (state == "stock" || state == "8850")
+                    ShadowFollowBattle(f, f.Bot.MonsterZone[2], caesar, lacrima, engraver);
+                continue;
             }
             if (revive)
             {
@@ -3094,7 +3108,8 @@ internal static class GemKnightChecks
             f.Link(Card(C.AshBlossomJoyousSpring, CardLocation.Hand, 1), C.AshBlossomJoyousSpring * 16, true);
             f.AI.OnChainSolved(2);
             f.End(true, 1);
-            Check(f.Bot.Hand.Single().IsCode(C.Hollow, C.Lazuli), "A negated search leaves the retained discard");
+            Check(f.Bot.Hand.Single().IsCode(C.Hollow, C.Lazuli) || f.Bot.Hand.Single().Id == C.AshBlossomJoyousSpring &&
+                f.Bot.HasInGraveyard(C.FiendsmithEngraver), "A negated search leaves the retained card");
             return;
         }
         f.Duel.SolvingChainIndex = 1;
@@ -3239,6 +3254,101 @@ internal static class GemKnightChecks
         ShadowReviveResolution(f, shadow, discard, target, normal, state, chain);
     }
 
+    private static void ShadowEngraverTurn(Fixture f, ClientCard shadow, ClientCard fusion, string state)
+    {
+        // Both actual seven-card offers kept Ash and Engraver. The client then shuffled those two.
+        var offers = f.Bot.Hand.ToArray();
+        var returned = f.AI.OnSelectCard(offers, 5, 5, HintMsg.ToDeck, false);
+        Check(returned.SequenceEqual(new[] { 1, 0, 2, 3, 4 }.Select(i => offers[i])) && !f.AI.HaveSelectedCards(),
+            "Keep the original redraw with Ash and Engraver in " + state);
+        foreach (var card in returned.ToArray()) f.Pay(card, CardLocation.Deck);
+        f.End(false);
+        if (state == "reset")
+        {
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+        }
+        f.Duel.Phase = DuelPhase.Main1;
+        f.AI.OnNewPhase();
+        if (state == "no Sequence") f.Pay(f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsSequence), CardLocation.Removed);
+        if (state == "no Nepyrim") f.Add(C.LacrimaTheCrimsonTears, CardLocation.Grave);
+        var engraver = f.Bot.Hand.Single(c => c.Id == C.FiendsmithEngraver);
+        var ash = f.Bot.Hand.Single(c => c.Id == C.AshBlossomJoyousSpring);
+        bool reverse = state == "reversed" || state == "duplicate Fusion";
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (var card in reverse ? new[] { engraver, ash } : new[] { ash, engraver })
+        {
+            Fixture.RefreshStats(card);
+            card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(card);
+        }
+        int desc = state == "unknown effect" ? -1 : C.Shadow * 16;
+        if (!reverse && state != "no Shadow") Fixture.Offer(menu, shadow, desc);
+        if (reverse) Fixture.Offer(menu, engraver, engraver.Id * 16);
+        Fixture.Offer(menu, fusion, C.Fusion * 16 + 1);
+        if (reverse) Fixture.Offer(menu, shadow, desc);
+        else Fixture.Offer(menu, engraver, engraver.Id * 16);
+        bool use = state != "no Sequence" && state != "no Nepyrim" && state != "no public Mirror" &&
+            state != "no Lacrima" && state != "no Shadow" && state != "unknown effect" && state != "reset" &&
+            f.Enemy.LifePoints > 7050 && f.Enemy.LifePoints <= 8850;
+        var choice = f.AI.OnSelectIdleCmd(menu);
+        Check((use ? choice.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[choice.Index] == shadow :
+            choice.Action == MainPhaseAction.MainAction.ToBattlePhase) && !f.AI.HaveSelectedCards(),
+            "Evaluate A Bao with Ash and Engraver after the redraw in " + state);
+        if (!use) return;
+        ShadowReviveResolution(f, shadow, engraver, f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim), null, state, true);
+    }
+
+    private static void ShadowEngraverFinish(Fixture f, ClientCard engraver, ClientCard fusion, string state)
+    {
+        bool reverse = state == "reversed";
+        int desc = engraver.Id * 16 + 2;
+        var ash = f.Bot.Hand.Single(c => c.Id == C.AshBlossomJoyousSpring);
+        var spell = f.Bot.Hand.SingleOrDefault(c => c.Id == C.Dispersion);
+        Check((spell == null) == (state == "Ash"), "Retain Ash through the Nepyrim search in " + state);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        ash.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 0;
+        menu.SummonableCards.Add(ash);
+        if (!reverse) Fixture.Offer(menu, fusion, C.Fusion * 16 + 1);
+        if (state != "no Engraver offer") Fixture.Offer(menu, engraver, state == "wrong offset" ? -1 : desc);
+        if (spell != null) Fixture.Offer(menu, spell, C.Dispersion * 16);
+        if (reverse) Fixture.Offer(menu, fusion, C.Fusion * 16 + 1);
+        bool live = state != "wrong offset" && state != "no Engraver offer";
+        Check((f.Select(menu) == engraver) == live, "Evaluate the offered grave Engraver after A Bao in " + state);
+        if (!live) return;
+        var sequence = f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsSequence);
+        if (!reverse) f.Link(engraver, desc, false);
+        Check(f.AI.OnSelectCard(new[] { sequence }, 1, 1, HintMsg.ToDeck, false).Single() == sequence &&
+            !f.AI.HaveSelectedCards(), "Return the offered Sequence as the cost for Engraver");
+        f.Pay(sequence, CardLocation.Extra);
+        f.Bot.ExtraDeck.Add(sequence);
+        if (reverse) f.Link(engraver, desc, false);
+        if (state == "negated Engraver")
+        {
+            var counter = f.Enemy.SpellZone[1];
+            counter.SetId(78114463);
+            counter.Position = (int)CardPosition.FaceUpAttack;
+            f.Enemy.LifePoints -= 1500;
+            f.Link(counter, counter.Id * 16, true);
+            f.AI.OnChainSolved(2);
+            f.End(true, 1);
+            Check(f.Bot.Graveyard.Contains(engraver) && f.Bot.ExtraDeck.Contains(sequence) && !f.AI.HaveSelectedCards(),
+                "Negating Engraver leaves Sequence paid");
+            return;
+        }
+        f.Duel.SolvingChainIndex = 1;
+        f.Pay(engraver, CardLocation.MonsterZone);
+        f.Bot.MonsterZone[engraver.Sequence = 2] = engraver;
+        engraver.Position = (int)f.AI.OnSelectPosition(engraver.Id, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+        f.End(false);
+        var battle = f.Duel.MainPhase = Activate(fusion, C.Fusion * 16 + 1);
+        battle.SummonableCards.Add(ash);
+        if (spell != null) Fixture.Offer(battle, spell, C.Dispersion * 16);
+        battle.CanBattlePhase = battle.CanEndPhase = true;
+        Check(engraver.IsAttack() && f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase &&
+            f.Bot.Hand.Contains(ash) && !f.AI.HaveSelectedCards(), "Keep Ash and enter battle with Engraver in " + state);
+    }
+
     private static void ShadowReviveResolution(Fixture f, ClientCard shadow, ClientCard discard, ClientCard target,
         ClientCard normal, string state, bool chain)
     {
@@ -3309,7 +3419,12 @@ internal static class GemKnightChecks
         f.Bot.MonsterZone[revived.Sequence = 4] = revived;
         f.End(false);
         if (dry && (normal == null || normal.Id != C.Nepyrim || state == "no search"))
-            ShadowSummonSearch(f, revived, null, state == "Ash" ? "resolved" : state);
+            ShadowSummonSearch(f, revived, null, state == "Ash" && discard.Id != C.FiendsmithEngraver ? "resolved" : state);
+        if (discard.Id == C.FiendsmithEngraver)
+        {
+            ShadowEngraverFinish(f, discard, fusion, state);
+            return;
+        }
         if (dry && normal != null && normal.Id == C.Nepyrim)
             Check(normal != revived && f.Bot.MonsterZone[2] == normal && f.Bot.MonsterZone[4] == revived,
                 "Keep both Nepyrims in distinct monster zones");
@@ -3464,7 +3579,7 @@ internal static class GemKnightChecks
         int burn = C.FiendsmithsLacrima * 16 + 1;
         Check(f.AI.OnSelectEffectYn(lacrima, burn), "Use Lacrima after Caesar loses both materials");
         f.Link(lacrima, burn, false);
-        var sequence = f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsSequence);
+        var sequence = f.Bot.Graveyard.SingleOrDefault(c => c.Id == C.FiendsmithsSequence);
         var fuels = f.Bot.Graveyard.Where(c => c.Id == C.FiendsmithEngraver || c == sequence).Reverse().ToArray();
         var fuel = f.AI.OnSelectCard(fuels, 1, 1, HintMsg.ToDeck, false).Single();
         Check(fuels.Contains(fuel), "Recycle an offered LIGHT Fiend as Lacrima's cost");
@@ -5684,7 +5799,7 @@ internal static class GemKnightChecks
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
-            ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion,
+            ShadowEngraverRedraw, ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion,
             QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion, DispersionAfterIllusion,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy

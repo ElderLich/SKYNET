@@ -138,6 +138,7 @@ namespace WindBot.Game.AI.Decks
             });
             AddExecutor(ExecutorType.Activate, CardId.Dispersion, DispersionBeforeMirror);
             AddExecutor(ExecutorType.Summon, SummonBeforeMirror);
+            AddExecutor(ExecutorType.Activate, Engraver, EngraverBeforeMirror);
             AddExecutor(ExecutorType.GoToBattlePhase, () => { Decide(); return _stop; });
             AddExecutor(ExecutorType.SpellSet, () => _stop && Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence));
             AddExecutor(ExecutorType.Activate, TryPlan);
@@ -2554,8 +2555,10 @@ namespace WindBot.Game.AI.Decks
                 menu.ActivableDescs[i] == ActivateDescription).Any() ||
                 Bot.GetFaceupMonsters().Any(c => c.IsCode(RevivalAttackers)) ||
                 !Bot.Hand.All(c => c.IsCode(CardId.EffectVeiler, CardId.InfiniteImpermanence,
-                    CardId.AshBlossomJoyousSpring, CardId.Lazuli) || _mirrorRedrawNegated &&
-                    (c.IsCode(CardId.Hollow, Engraver) || c.Id == CardId.Fusion && Grave(CardId.Fusion)))) return null;
+                    CardId.AshBlossomJoyousSpring, CardId.Lazuli, Engraver) || _mirrorRedrawNegated &&
+                    (c.Id == CardId.Hollow || c.Id == CardId.Fusion && Grave(CardId.Fusion)))) return null;
+            if (!_mirrorRedrawNegated && Hand(Engraver))
+                return Bot.Hand.Count == 2 ? Bot.Hand.First(c => c.Id == Engraver) : null;
 
             // Revive the discarded Hollowcore or pay a duplicate Fusion.
             // Keep Engraver for a later search if the attack is interrupted.
@@ -2639,7 +2642,7 @@ namespace WindBot.Game.AI.Decks
                 return null;
 
             // Without Hollowcore, use a Nepyrim already in the graveyard.
-            // The spare card is only a cost.
+            // Engraver can then spend Sequence to return as a second attacker.
             var target = discard.Id == CardId.Hollow ? discard : null;
             if (target == null) target = GraveNepyrim();
             int highest;
@@ -2649,6 +2652,9 @@ namespace WindBot.Game.AI.Decks
             if (withoutNormal)
             {
                 if (CoveringNormal(damage, highest) != null) return null;
+                if (discard.Id == Engraver)
+                    return !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand) &&
+                        EngraverClosesGap(discard, damage + target.Data.Attack, highest) ? target : null;
             }
             else if (_normalUsed)
             {
@@ -2701,6 +2707,35 @@ namespace WindBot.Game.AI.Decks
             return damage > 0 && damage < Enemy.LifePoints && CoveringNormal(damage, highest) == null &&
                 seraphinite != null && seraphinite.Data != null && seraphinite.Data.Attack < highest &&
                 damage - 1200 + seraphinite.Data.Attack >= Enemy.LifePoints;
+        }
+
+        // Sequence pays for Engraver. Keep Caesar's other material for
+        // Lacrima if Mirror stops the highest attacker.
+        private bool EngraverClosesGap(ClientCard engraver, int damage, int highest)
+        {
+            return !_normalUsed && !_mirrorRedrawNegated && !_gemOnly && _uses.Contains(CardId.Shadow * 16 + 1) &&
+                !_uses.Contains(Engraver * 16 + 2) && !DefaultCheckWhetherCardIdIsNegated(Engraver) &&
+                !Field(Engraver) && Grave(Sequence) && engraver.Data != null && engraver.Data.Attack < highest &&
+                damage > 0 && damage < Enemy.LifePoints && damage + engraver.Data.Attack >= Enemy.LifePoints &&
+                Bot.GetFaceupMonsters().Any(c => c.Id == Caesar && c.Overlays.Contains(Engraver) &&
+                    c.Overlays.Contains(Lacrima)) && ReadTable().Space > 0;
+        }
+
+        private bool EngraverBeforeMirror()
+        {
+            if (!MirrorMainPhase() || CurrentTiming != -1 || ActivateDescription != Util.GetStringId(Engraver, 2) ||
+                Card.Location != CardLocation.Grave || !Bot.Graveyard.Contains(Card) || Card.IsDisabled() ||
+                !Duel.MainPhase.ActivableCards.Where((c, i) => c == Card &&
+                    Duel.MainPhase.ActivableDescs[i] == ActivateDescription).Any() ||
+                !_uses.Contains(CardId.Shadow * 16) || Field(CardId.Shadow) ||
+                !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Nepyrim && c.IsAttack() && !c.Attacked && DirectAllowed(c)))
+                return false;
+            int highest;
+            int damage = MirrorDamage(out highest);
+            if (!EngraverClosesGap(Card, damage, highest)) return false;
+            AI.SelectCard(Bot.Graveyard.First(c => c.Id == Sequence));
+            AI.SelectPosition(CardPosition.FaceUpAttack);
+            return true;
         }
 
         private bool EngraverAfterRedraw()
