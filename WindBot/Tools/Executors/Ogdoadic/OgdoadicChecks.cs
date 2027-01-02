@@ -2037,6 +2037,97 @@ internal class OgdoadicChecks
             "Nauya and Zohah can overlay without using the Daybreak grave effect");
     }
 
+    // Bao revived Zohah beside the spent Nauya. A second Nauya cannot
+    // mill, and the exchange would give the opponent a draw.
+    private static void ZohahAfterBao(string branch, bool generic)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Fields[1].LifePoints = 8000;
+        for (int i = 0; i < 5; i++) f.Add(0, L.Hand, 1);
+        var called = f.Add(24224830, L.Hand);
+        var maxx = f.Add(23434538, L.Hand);
+        var drawn = f.Add(Nunu, L.Hand);
+        f.Add(14558127, L.Grave);
+        var nunu = f.Add(Nunu, L.Grave);
+        var zohah = f.Add(Zohah, L.Grave);
+        var nauya = f.Add(Nauya, L.Grave);
+        var keurse = f.Add(Keurse, L.Grave);
+        var day = f.Add(Daybreak, L.Grave);
+        foreach (int id in new[] { King, Spider, Lizardose, Unicorn })
+            f.Move(f.Bot.ExtraDeck.First(c => c.Id == id), L.Grave);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        foreach (var source in new[] { Card(Nunu, L.Hand), nunu, Card(Nauya, L.Hand), keurse })
+        {
+            if (branch == "live Nunu" && source.Location == L.Hand && source.IsCode(Nunu)) continue;
+            if (branch == "live mill" && source.IsCode(Nauya)) continue;
+            f.Chain(source, source == nunu ? 1 : 0);
+            f.Solve(1);
+        }
+        f.Chain(Card(Keurse, L.MonsterZone), 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(nauya, L.MonsterZone, 1);
+        nauya.Position = (int)CardPosition.FaceUpDefence;
+        f.Solve(1);
+        if (branch != "live search")
+        {
+            f.Chain(nauya, 1);
+            f.Solve(1);
+        }
+        f.Move(nunu, L.Removed);
+        var bao = f.Bot.ExtraDeck.First(c => c.Id == Bao);
+        f.Move(bao, L.MonsterZone, 5);
+        var ash = f.Add(14558127, L.Hand);
+        f.Chain(bao);
+        f.Move(ash, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(bao, L.Removed);
+        f.Move(zohah, L.MonsterZone, 2);
+        f.Solve(1);
+
+        if (branch == "reset")
+        {
+            f.duel.Turn = 3;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+        }
+        if (branch == "Aron") f.Add(Aron, L.MonsterZone);
+        if (branch == "duplicate") f.Add(23434538, L.Hand);
+        if (branch == "trap") f.Add(Purification, L.Hand);
+        if (branch == "Maxx") f.Resolve(23434538);
+        if (branch == "Droll") f.Resolve(94145021);
+        if (branch == "no King")
+            foreach (var king in f.Bot.ExtraDeck.Where(c => c.IsCode(King)).ToArray()) f.Move(king, L.Grave);
+        if (branch == "no Saji") f.Add(Saji, L.Grave);
+        if (branch == "no Habakiri")
+            foreach (int id in MainDeck.Where(i => i == Habakiri)) f.Add(id, L.Grave);
+
+        string label = ", " + branch + ", generic " + generic;
+        bool exchange = f.ai.OnSelectEffectYn(zohah, generic ? -1 : Zohah * 16);
+        if (branch == "keep" || branch == "Droll")
+        {
+            Assert(!exchange && !f.ai.HaveSelectedCards() && f.Bot.Hand.Contains(maxx)
+                && f.Bot.Hand.Contains(called) && f.Bot.Hand.Contains(drawn) && f.Bot.Graveyard.Contains(day),
+                "decline Zohah after both Remnants are spent and keep Maxx C" + label);
+            return;
+        }
+        Assert(exchange && !f.ai.HaveSelectedCards(), "keep the useful Zohah exchange" + label);
+        if (branch != "trap" && branch != "duplicate") return;
+        f.Chain(zohah);
+        f.duel.SolvingChainIndex = 1;
+        f.Add(0, L.Hand, 1);
+        Assert(f.DeckPick(HintMsg.AddToHand, Nauya, Nauya, Nunu, Aron) == Nauya,
+            "take Nauya only after the opposing draw" + label);
+        f.Add(Nauya, L.Hand);
+        var hand = f.Bot.Hand.ToArray();
+        if (generic) Array.Reverse(hand);
+        var sent = f.ai.OnSelectCard(hand, 1, 1, HintMsg.ToGrave, false).Single();
+        Assert(sent.IsCode(branch == "trap" ? Purification : 23434538) && !f.ai.HaveSelectedCards(),
+            "spend the trap or a duplicate instead of the sole Maxx C" + label);
+        f.Move(sent, L.Grave);
+        f.Solve(1);
+    }
+
     // Continue the Nibiru branch after Echidna reduces Nibiru to 0 ATK.
     private static void EchidnaRecovery(int life, bool negated = false, bool reset = false,
         bool restricted = false, bool direct = false)
@@ -7403,6 +7494,11 @@ internal class OgdoadicChecks
             EchidnaRecovery(800, direct: true);
             EchidnaRecovery(8000, direct: true);
             SaveZohah(true, false, false);
+            ZohahAfterBao("keep", false);
+            ZohahAfterBao("keep", true);
+            foreach (string branch in new[] { "live mill", "live search", "live Nunu", "Aron", "no King",
+                "no Saji", "no Habakiri", "Maxx", "Droll", "reset", "trap", "duplicate" })
+                ZohahAfterBao(branch, true);
             SaveZohah(false, false, false);
             SaveZohah(false, true, false);
             SaveZohah(true, true, true);

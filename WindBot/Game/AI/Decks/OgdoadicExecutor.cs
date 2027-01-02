@@ -2609,10 +2609,29 @@ namespace WindBot.Game.AI.Decks
                 ? Util.GetStringId(Zohah, 0) : ActivateDescription;
         }
 
+        private bool KeepZohahForKing()
+        {
+            // Bao has restored the pair. A second Nauya cannot extend this
+            // turn, and the exchange would give the opponent a fresh draw.
+            const Use spent = Use.Normal | Use.DarkMill | Use.Self | Use.LightMill | Use.GetSpell;
+            if (Card.Location != CardLocation.MonsterZone || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1
+                || (_used & spent) != spent || !Bot.DeckTrackingActive || Bot.GetMonsterCount() != 2
+                || !Bot.Banished.Any(c => c.IsFaceup() && c.IsCode(Bao))
+                || Bot.Hand.Any(c => DiscardCost(c) < 3))
+                return false;
+            var p = Capture(null);
+            return p.Has(Nauya) && p.Has(Zohah) && !p.Spent(Use.Reveal | Use.FindRitual)
+                && !p.Rules.Maxx && !p.Rules.Winda && !p.Rules.Drain && !p.Rules.Negated.Contains(King)
+                && !p.Rules.Negated.Contains(Habakiri) && !p.Rules.Negated.Contains(Saji)
+                && !p.Hand.Contains(Habakiri) && p.Deck.Contains(Habakiri) && p.Deck.Contains(Saji)
+                && p.CanSpecial(Saji, CardLocation.Deck) && ExtraChoices(p).Any(m => m.Source == King);
+        }
+
         private bool UseZohah()
         {
             if (ZohahDescription() == Util.GetStringId(CardId.Zohah, 0) || Card.Location == CardLocation.MonsterZone)
-                return CanSearch() && (Field(CardId.Aron) || !Hand(CardId.Nauya) && !Grave(CardId.Nauya));
+                return CanSearch() && (Field(CardId.Aron) || !Hand(CardId.Nauya) && !Grave(CardId.Nauya)
+                    && !KeepZohahForKing());
             if (Hand(Nauya) && !Used(Nauya, CardLocation.Hand) || Used(Nauya, CardLocation.Hand)
                 && (Grave(Keurse) || Field(Keurse)) && (Grave(Nauya) || Field(Nauya))) return false;
             return Card.Location == CardLocation.Grave && !_normalUsed && !LimitSummons()
