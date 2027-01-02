@@ -6824,6 +6824,227 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    // The first Nunu sent Aramasa. Preserve the other copy's Normal
+    // Summon until we know which graveyard card Baldrake targets.
+    private static void ReserveNunu(string branch, bool reverse)
+    {
+        const int Echidna = 8602351;
+        string label = ", " + branch + ", reversed " + reverse;
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7800;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 5700;
+        var magnamhut = enemy.MonsterZone[2] = Card(33854624, L.MonsterZone, 1);
+        magnamhut.Sequence = 2;
+        for (int i = branch == "Veiler" ? 2 : 1; i <= 2; i++)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        f.Add(24224830, L.Grave);
+        var trap = f.Add(Purification, L.Grave);
+        var sword = f.Add(NightSword, L.Grave);
+        f.Add(23434538, L.Grave);
+        var fallen = f.Bot.ExtraDeck.First(c => c.Id == King);
+        f.Move(fallen, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(fallen, 1);
+        var zohah = f.Add(Zohah, L.Grave);
+        var aron = f.Add(Aron, L.Hand);
+        var first = f.Add(Nunu, L.Hand);
+        var second = f.Add(Nunu, L.Hand);
+        f.Chain(first);
+        f.Move(first, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        var aramasa = f.Add(Aramasa, L.Grave);
+        f.Solve(1);
+        if (branch == "no trap") f.Move(trap, L.Removed);
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        menu.SummonableCards.Add(second);
+        menu.MonsterSetableCards.Add(second);
+        if (branch != "not offered")
+        {
+            if (!reverse) Offer(menu, zohah, 0, Zohah * 16 + 1);
+            Offer(menu, first, 1, Nunu * 16 + 1);
+            if (reverse) Offer(menu, zohah, 0, Zohah * 16 + 1);
+        }
+        var action = f.ai.OnSelectIdleCmd(menu);
+        if (branch == "no trap")
+        {
+            Assert(action.Action == A.Activate && action.Index == 0, "recover Zohah without Purification" + label);
+            return;
+        }
+        if (branch == "not offered")
+        {
+            Assert(action.Action == A.Summon && !f.ai.HaveSelectedCards(), "normal Nunu without a revival offer" + label);
+            return;
+        }
+        Assert(action.Action == A.Activate && action.Index == 1, "revive Nunu to reserve the Normal Summon" + label);
+        f.Chain(first, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(first, L.MonsterZone, 2);
+        first.Position = (int)CardPosition.FaceUpDefence;
+        f.Solve(1);
+        bool single = branch == "single";
+        var target = single ? aramasa : zohah;
+        var desc = new[] { Purification * 16 + 1 };
+        if (!single)
+        {
+            f.DragonLink(6637331, aramasa);
+            Assert(f.ai.OnSelectChain(new[] { trap }, desc, new[] { false }, 0) == -1 && !f.ai.HaveSelectedCards(),
+                "wait through Druiswurm on Aramasa" + label);
+        }
+        f.DragonLink(72656408, branch == "wrong target" ? fallen : target);
+        if (branch == "negated first") f.duel.NegatedChainIndexList.Add(1);
+        if (branch == "negated second") f.duel.NegatedChainIndexList.Add(2);
+        if (branch == "no reserve") f.Move(second, L.Removed);
+        int reply = f.ai.OnSelectChain(new[] { trap }, desc, new[] { false }, 0);
+        if (branch == "wrong target" || branch == "no reserve" || branch.StartsWith("negated"))
+        {
+            Assert(reply == -1 && !f.ai.HaveSelectedCards(), "keep Purification outside the two live threats" + label);
+            return;
+        }
+        Assert(reply == 0 && !f.ai.HaveSelectedCards(), "answer Baldrake while keeping the other Nunu" + label);
+        int link = single ? 2 : 3;
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        var targets = new[] { aramasa, zohah, fallen, sword };
+        if (reverse) Array.Reverse(targets);
+        Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == target,
+            "revive Baldrake's target from the offered graveyard cards" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(target);
+        f.duel.SolvingChainIndex = link;
+        f.Move(target, L.MonsterZone, 1);
+        Assert(f.Pick(HintMsg.Release, first) == Nunu && !f.ai.HaveSelectedCards(),
+            "release the self-revived copy as Purification resolves" + label);
+        f.Move(first, L.Removed);
+        f.Solve(link);
+        if (!single)
+        {
+            f.Solve(2);
+            f.duel.SolvingChainIndex = 1;
+            f.Move(aramasa, L.Removed);
+            var dragon = f.duel.CurrentChainInfo[0].RelatedCard;
+            f.duel.RemoveCard(L.Hand, dragon, 1, dragon.Sequence);
+            f.duel.AddCard(L.MonsterZone, dragon, 1, 1, dragon.Position, dragon.Id);
+        }
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        Assert(f.Bot.Banished.Contains(first) && f.Bot.Hand.Contains(second) && f.Accept(target),
+            "trigger the revived monster with the Normal Summon intact" + label);
+        f.Chain(target);
+        if (branch == "clean")
+        {
+            f.duel.SolvingChainIndex = 1;
+            Assert(f.DeckPick(HintMsg.AddToHand, Nauya, Nunu, Keurse) == Nauya, "Zohah takes Nauya" + label);
+            var nauya = f.Add(Nauya, L.Hand);
+            Assert(f.Pick(HintMsg.ToGrave, second, nauya, aron) == Aron, "send Aron on the resolved exchange" + label);
+            f.Move(aron, L.Grave);
+            f.Solve(1);
+            menu = f.Menu();
+            menu.CanBattlePhase = true;
+            menu.SummonableCards.Add(second);
+            nauya.ActionIndex[0] = 1;
+            menu.SummonableCards.Add(nauya);
+            Offer(menu, nauya, 0, Nauya * 16);
+            action = f.ai.OnSelectIdleCmd(menu);
+            Assert(action.Action == A.Summon && action.Index == 1, "normal the searched Nauya over Nunu" + label);
+            return;
+        }
+        bool imperm = branch == "Impermanence";
+        var negate = Card(imperm ? 10045474 : 97268402, imperm ? L.SpellZone : L.Hand, 1);
+        if (imperm) f.duel.AddCard(L.SpellZone, negate, 1, 1, (int)CardPosition.FaceUp, negate.Id);
+        f.Chain(negate, description: imperm ? 0 : negate.Id * 16);
+        if (!imperm)
+        {
+            f.duel.AddCard(L.Grave, negate, 1, 0, (int)CardPosition.FaceUp, negate.Id);
+            f.ai.OnMove(negate, 1, (int)L.Hand, 1, (int)L.Grave);
+        }
+        f.duel.CurrentChainInfo.Last().Targets.Add(target);
+        f.Solve(2);
+        typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1);
+        f.Solve(1, true);
+        if (imperm)
+        {
+            f.duel.RemoveCard(L.SpellZone, negate, 1, 1);
+            f.duel.AddCard(L.Grave, negate, 1, 0, (int)CardPosition.FaceUp, negate.Id);
+        }
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        menu.SummonableCards.Add(second);
+        menu.MonsterSetableCards.Add(second);
+        if (single)
+        {
+            Offer(menu, zohah, 0, Zohah * 16 + 1);
+            Assert(f.ai.OnSelectIdleCmd(menu).Action == A.Activate, "recover Zohah when Aramasa is stopped" + label);
+            f.Chain(zohah, 1);
+            Assert(f.Pick(HintMsg.ToGrave, aron, second) == Aron, "send Aron for Zohah" + label);
+            f.Move(aron, L.Grave);
+            f.duel.SolvingChainIndex = 1;
+            f.Move(zohah, L.Hand);
+            f.Solve(1);
+            menu = f.Menu();
+            menu.CanBattlePhase = true;
+            menu.SummonableCards.Add(zohah);
+            second.ActionIndex[0] = 1;
+            menu.SummonableCards.Add(second);
+        }
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Summon && action.Index == 0 && !f.ai.HaveSelectedCards(),
+            "normal the available partner after the targeted negate" + label);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        var partner = single ? zohah : second;
+        f.Move(partner, L.MonsterZone, 2);
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        var options = f.Bot.ExtraDeck.Where(c => c.IsCode(Knight, Echidna, Masquerena, Lizardose, King))
+            .OrderBy(c => c.IsCode(King) ? 1 : 0).ToList();
+        if (reverse) options.Reverse();
+        foreach (var card in options)
+        {
+            card.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        if (single) Offer(menu, aron, 0, Aron * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.SpSummon && options[action.Index].Id == King, "make King after the negate" + label);
+        var king = options[action.Index];
+        var pair = reverse ? new[] { partner, target } : new[] { target, partner };
+        var materials = f.ai.OnSelectCard(pair, 2, 2, HintMsg.XyzMaterial, false);
+        Assert(materials.Contains(partner) && materials.Contains(target), "overlay both offered monsters" + label);
+        f.ai.CleanSelectMaterials();
+        foreach (var material in new[] { target, partner })
+        {
+            f.Move(material, L.Overlay);
+            king.RawOverlays.Add(material.RawId);
+        }
+        f.Move(king, L.MonsterZone, 2);
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, king, 0, King * 16);
+        Assert(f.ai.OnSelectIdleCmd(menu).Action == A.Activate, "start the new King's search" + label);
+        f.Chain(king);
+        Assert(f.Pick(HintMsg.RemoveXyz, pair) == partner.Id, "detach the normal summon" + label);
+        king.RawOverlays.Remove(partner.RawId);
+        f.Move(partner, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Nauya, Saji, Keurse, Habakiri) == Habakiri && !f.ai.HaveSelectedCards(),
+            "find Habakiri after losing the first search" + label);
+        f.Add(Habakiri, L.Hand);
+        f.Solve(1);
+        f.duel.Turn = 7;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        Assert(f.ai.Executor.OnSelectCard(new[] { king }, 1, 1, HintMsg.Release, false) == null
+            && !f.ai.HaveSelectedCards(), "retire the rescue and release after the turn" + label);
+    }
+
     private static void KingAgainstFieldBaldrake(string branch, bool reverse)
     {
         const int baldrake = 72656408;
@@ -7949,6 +8170,15 @@ internal class OgdoadicChecks
                 AronAfterAsh(branch, false, false);
             foreach (string branch in new[] { "Veiler", "no target", "Maxx", "reset" })
                 AronAfterAsh("save", true, false, branch);
+            ReserveNunu("Veiler", false);
+            ReserveNunu("Veiler", true);
+            ReserveNunu("Impermanence", false);
+            ReserveNunu("Impermanence", true);
+            ReserveNunu("single", false);
+            ReserveNunu("single", true);
+            foreach (string branch in new[] { "clean", "no trap", "not offered", "wrong target", "no reserve",
+                "negated first", "negated second" })
+                ReserveNunu(branch, false);
             KingAgainstFieldBaldrake("recover", false);
             KingAgainstFieldBaldrake("recover", true);
             foreach (string branch in new[] { "three names", "no Nauya", "no Lily", "extra body", "Droll", "Maxx",

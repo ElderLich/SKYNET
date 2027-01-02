@@ -2077,6 +2077,34 @@ namespace WindBot.Game.AI.Decks
             return new Decision { First = rite, Predicted = after, Score = Evaluate(after) };
         }
 
+        private bool CanPairNunuForKing(Position p)
+        {
+            return !_normalUsed && p.Hand.Contains(Nunu) && p.Extra.Contains(King)
+                && p.CanSpecial(King, CardLocation.Extra) && !p.Rules.Negated.Contains(King)
+                && !p.Spent(Use.Reveal | Use.FindRitual) && !p.Rules.Maxx && !p.Rules.Fuwalos
+                && p.Rules.Meowls == 0 && !p.Rules.Winda && !p.Rules.Drain && p.Rules.Search
+                && !p.Hand.Contains(Habakiri) && p.Deck.Contains(Habakiri) && !p.Rules.Negated.Contains(Habakiri)
+                && p.Deck.Contains(Saji) && !p.Rules.Negated.Contains(Saji) && p.CanSpecial(Saji, CardLocation.Deck)
+                && p.Backrow > 0 && SearchTarget(p, Saji) != 0
+                && Enemy.GetFaceupMonsters().Any(c => c.HasAttribute(CardAttribute.Light | CardAttribute.Dark));
+        }
+
+        private Decision ReserveNormalNunu(Position p, Decision decision)
+        {
+            // With no monsters, hand Bystials cannot chain to Nunu's return.
+            // Keep the Normal Summon to pair with a revived Level 4 even
+            // if its search is stopped. Leave all other starters alone.
+            if (decision == null || decision.First == null || decision.First.Kind != ExecutorType.Summon
+                || decision.First.Source != Nunu || !p.Rules.Battle || p.Field.Count != 0
+                || !p.Spent(Use.DarkMill) || p.Spent(Use.Trap | Use.FindMonster) || p.Rules.NoRemove
+                || !p.Grave.Contains(Purification) || !p.Grave.Contains(Aramasa) || !p.Grave.Contains(Zohah)
+                || !CanRaiseNunu(p) || !CanPairNunuForKing(p))
+                return decision;
+            var revive = new Step(Nunu, CardLocation.Grave);
+            var after = Resolve(p, revive);
+            return new Decision { First = revive, Predicted = after, Score = Evaluate(after) };
+        }
+
         private Decision Plan(MainPhase menu)
         {
             var clock = Stopwatch.StartNew();
@@ -2106,6 +2134,7 @@ namespace WindBot.Game.AI.Decks
                         return null;
                     entered = true;
                     Decision result = RitualForBattle(root) ?? KingBeforeRitual(root) ?? Search(root, clock, request.Token);
+                    result = ReserveNormalNunu(root, result);
                     if (result == null || request.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
                     {
                         Logger.DebugWriteLine("[Ogdoadic] Search deadline reached. Reassessing the current offer.");
@@ -2828,16 +2857,20 @@ namespace WindBot.Game.AI.Decks
             {
                 if (i == 0 && target.IsCode(Aramasa))
                     return target;
-                // Baldrake targeted the other Nunu. Aramasa is still
-                // threatened by Druiswurm underneath that hand effect.
-                if (i == 1 && target.IsCode(Nunu) && Bot.Graveyard.Contains(target)
+                // Against a second threat, save Zohah itself if it can
+                // pair with the Normal Summon and deny Baldrake a body.
+                // With a normal Nunu already used, keep saving Aramasa.
+                bool zohah = target.IsCode(Zohah) && !_normalUsed && Hand(Nunu)
+                    && Bot.GetFaceupMonsters().Any(c => c.IsCode(Nunu) && _immobile.Contains(c));
+                if (i == 1 && (zohah || target.IsCode(Nunu) && Bot.Graveyard.Contains(target))
                     && !Duel.NegatedChainIndexList.Contains(1))
                 {
                     var first = links[0];
                     if (first.ActivatePlayer == 1 && first.ActivateLocation == CardLocation.Hand
                         && first.IsActivateCode(Druiswurm) && first.Targets.Count == 1
-                        && first.Targets[0].Controller == 0 && first.Targets[0].IsCode(Aramasa))
-                        return first.Targets[0];
+                        && first.Targets[0].Controller == 0 && first.Targets[0].IsCode(Aramasa)
+                        && (!zohah || Bot.Graveyard.Contains(first.Targets[0])))
+                        return zohah ? target : first.Targets[0];
                 }
             }
             if (target.IsCode(Aron) && (called || bystial || threat.IsActivateCode(Crow)))
@@ -3007,12 +3040,17 @@ namespace WindBot.Game.AI.Decks
                 Position p = Capture(null);
                 if ((_used & Use.Trap) != 0 || !p.CanSpecial(rescue.Id, CardLocation.Grave))
                     return false;
-                // Trade the lone normal Nunu for the targeted Aramasa only
-                // while Habakiri can still bring out a searching Saji.
+                bool reserve = p.Field.Count == 1 && p.Field[0].FaceUp && p.Field[0].Code == Nunu
+                    && p.Field[0].Lock && p.Field[0].BanishOnLeave && CanPairNunuForKing(p);
+                if (rescue.IsCode(Zohah))
+                    return reserve && Bot.DeckTrackingActive && ActivateDescription == Util.GetStringId(Purification, 1)
+                        && !_bystialRemovalUsed && !DefaultCheckWhetherCardIdIsNegated(Baldrake);
+                // After a single threat the saved Aramasa can still
+                // pair with the reserved Nunu if its search is stopped.
                 if (rescue.IsCode(Aramasa))
                     return ActivateDescription == Util.GetStringId(Purification, 1) && Bot.DeckTrackingActive
-                        && _normalUsed && p.Field.Count == 1 && p.Field[0].FaceUp && p.Field[0].Code == Nunu
-                        && !p.Field[0].Lock && !p.Field[0].BanishOnLeave && p.Backrow > 0
+                        && (reserve || _normalUsed && p.Field.Count == 1 && p.Field[0].FaceUp && p.Field[0].Code == Nunu
+                            && !p.Field[0].Lock && !p.Field[0].BanishOnLeave) && p.Backrow > 0
                         && !p.Rules.Maxx && !p.Rules.Drain && !p.Rules.Winda
                         && !p.Spent(Use.FindMonster | Use.Reveal | Use.FindRitual)
                         && !p.Rules.Negated.Contains(Aramasa) && !p.Rules.Negated.Contains(Habakiri)
@@ -3704,7 +3742,7 @@ namespace WindBot.Game.AI.Decks
                         {
                             if (Duel.IsCurrentSolvingChainNegated() || rescue.Location != CardLocation.MonsterZone)
                                 return null;
-                            if (rescue.IsCode(Aramasa))
+                            if (rescue.IsCode(Aramasa, Zohah))
                                 return Prefer(cards, min, max, Nunu);
                             if (rescue.IsCode(Nauya))
                             {
