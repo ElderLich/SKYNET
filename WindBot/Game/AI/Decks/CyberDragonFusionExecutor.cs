@@ -2181,6 +2181,19 @@ namespace WindBot.Game.AI.Decks
                 || cardId == CardId.FinalStrike)
                 && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
+            if (cardId == CardId.Herz && Duel.Player == 0 && Duel.Phase == DuelPhase.Main2
+                && Duel.SolvingChainIndex > 0 && !AI.HaveSelectedPosition() && !Monster(CardId.Spectra)
+                && !Bot.HasInSpellZone(CardId.Night) && positions.Contains(CardPosition.FaceUpDefence))
+            {
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Nova)
+                    && link.ActivateLocation == CardLocation.MonsterZone && !Duel.IsCurrentSolvingChainNegated()
+                    && link.ActivateDescription == Util.GetStringId(CardId.Nova, 0)
+                    && link.Targets.Count == 1 && link.Targets[0].Controller == 0 && link.Targets[0].Id == cardId
+                    && Enemy.GetFaceupMonsters().Any(c => c.Id == _CardId.ThunderDragonColossus
+                        && c.IsAttack() && c.Attack > 100 && !DefaultCheckWhetherCardIsNegated(c)))
+                    return CardPosition.FaceUpDefence;
+            }
             return base.OnSelectPosition(cardId, positions);
         }
 

@@ -3120,6 +3120,67 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private static void NovaHerzPosition()
+    {
+        Start(2, Id.Switchyard, Id.CalledByTheGrave, Id.Cyberload, Id.HarpiesFeatherDuster, Id.Core, Id.Herz, Id.Nachster);
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 6900;
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonlord, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
+        Disable(enemy.MonsterZone[1]);
+        ClientCard colossus = enemy.MonsterZone[2];
+        LeaveHand(Id.CalledByTheGrave, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        LeaveHand(Id.Cyberload, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        ClientCard core = LeaveHand(Id.Core, CardLocation.Grave);
+        ClientCard herz = LeaveHand(Id.Herz, CardLocation.Grave);
+        LeaveHand(Id.Nachster, CardLocation.MonsterZone, 1);
+        ClientCard nova = bot.ExtraDeck.Single(c => c.Id == Id.Nova);
+        MoveFusionCard(nova, CardLocation.MonsterZone, 2);
+        nova.RawOverlays.Add(66664204);
+        BeginLink(nova, Id.Nova * 16);
+        MoveFusionCard(bot.ExtraDeck.First(c => c.Id == Id.Rampage), CardLocation.Grave);
+        ChainInfo link = duel.CurrentChainInfo.Single();
+        link.Targets.Add(herz);
+        var positions = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+        Func<CardPosition> choose = () => ai.Executor.OnSelectPosition(Id.Herz, positions);
+        Check(choose() == 0, "Wait for Nova to resolve before choosing Herz's position");
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectPosition(Id.Herz, positions) == CardPosition.FaceUpDefence,
+            "Revive Herz in defense against Colossus in Main Phase 2");
+        Array.Reverse(positions);
+        Check(choose() == CardPosition.FaceUpDefence && !ai.HaveSelectedPosition(),
+            "Choose defense independent of the position order");
+        Check(ai.Executor.OnSelectPosition(Id.Herz, new[] { CardPosition.FaceUpAttack }) == 0,
+            "Do not request defense if it is absent");
+        link.Targets[0] = core;
+        Check(choose() == 0 && ai.Executor.OnSelectPosition(Id.Core, positions) == 0,
+            "Do not apply the Herz position to another Nova target");
+        link.Targets[0] = herz;
+        duel.NegatedChainIndexList.Add(1);
+        Check(choose() == 0, "Ignore a negated Nova revival");
+        duel.NegatedChainIndexList.Clear();
+        duel.Phase = DuelPhase.Main1;
+        Check(choose() == 0, "Keep the original Herz position before battle");
+        duel.Phase = DuelPhase.Main2;
+        colossus.Position = (int)CardPosition.FaceUpDefence;
+        Check(choose() == 0, "Do not change position for a defending Colossus");
+        colossus.Position = (int)CardPosition.FaceUpAttack;
+        Disable(colossus);
+        Check(choose() == 0, "Do not change position for a disabled Colossus");
+        SetStatus(colossus, 0);
+        ClientCard night = Make(Id.Night, CardLocation.Deck);
+        MoveFusionCard(night, CardLocation.SpellZone, 3);
+        Check(choose() == 0, "Keep the existing revival position with Clockwork Night");
+        MoveFusionCard(night, CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(choose() == 0 && !ai.HaveSelectedPosition(), "Do not retain a position after Nova's chain");
+    }
+
     private static void HerzMain2(int blocker, bool disabled, bool recover)
     {
         Start(6, Id.Luminous, Id.Wurm, Id.Dragon, Id.Dragon, Id.Herz);
@@ -3910,6 +3971,7 @@ internal static class CyberDragonFusionChecks
         HerzBeforeNova(HerzRecovery.MissingNova, Id.HarpiesFeatherDuster, false);
         HerzBeforeNova(HerzRecovery.WrongLevel, Id.HarpiesFeatherDuster, false);
         HerzBeforeNova(HerzRecovery.SkillDrain, Id.HarpiesFeatherDuster, false);
+        NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
         HerzMain2(47084486, false, true); // Vanity's Fiend
         HerzMain2(59509952, false, true); // Archlord Kristya
