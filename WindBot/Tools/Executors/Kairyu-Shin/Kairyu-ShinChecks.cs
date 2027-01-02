@@ -3806,6 +3806,104 @@ internal sealed class KairyuShinChecks
             "finish directly with Giga and Ocean still in the Deck" + label);
     }
 
+    private void SharkBeforePenguin(int response, bool offer = true)
+    {
+        const int wrath = 49010598;
+        SharkMenu(2200);
+        _duel.Turn = 4;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var enemy = _duel.Fields[1];
+        Opponent(69247929, 0);
+        enemy.SpellZone[0] = Card(95220856, CardLocation.SpellZone, 1);
+        if (response != 0)
+            enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        Place(Ocean, CardLocation.Grave);
+        var shark = FieldExtra(Shark);
+        typeof(ClientCard).GetProperty("Attack").SetValue(shark, 2200);
+        typeof(ClientCard).GetProperty("Level").SetValue(shark, 0);
+        var jelly = Place(Jelly, CardLocation.Overlay);
+        var warrior = Place(43797906, CardLocation.Overlay);
+        foreach (var cost in new[] { warrior, jelly })
+        {
+            shark.RawOverlays.Add(cost.RawId);
+            cost.OwnTargets.Add(shark);
+        }
+        for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+        var penguin = Place(Penguin, CardLocation.Hand, 3);
+        typeof(ClientCard).GetProperty("Level").SetValue(penguin, penguin.Data.Level - 1);
+        penguin.ActionIndex[0] = 3;
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.SummonableCards.Add(penguin);
+        if (offer) Offer(menu, shark, 4, Shark * 16 + 1);
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (!offer)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 3 && !_ai.HaveSelectedCards(),
+                "Normal Summon Penguin when no Shark grant is offered");
+            return;
+        }
+        string label = " before Penguin, reply " + (response == 0 ? "none" : NamedCard.Get(response).Name);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 4 && !_ai.HaveSelectedCards(),
+            "try the winning Shark grant" + label);
+        Chain(shark, Shark * 16 + 1);
+        Check(Pick(HintMsg.RemoveXyz, jelly, warrior) == jelly, "pay Jellyfish first" + label);
+        shark.RawOverlays.Remove(jelly.RawId);
+        Move(jelly, CardLocation.Grave);
+        Check(Pick(HintMsg.Faceup, shark) == shark && !_ai.HaveSelectedCards(), "target Shark itself" + label);
+        _duel.CurrentChainInfo[0].Targets.Add(shark);
+        if (response == 0)
+        {
+            End();
+            _duel.Phase = DuelPhase.BattleStart;
+            _ai.OnNewPhase();
+            var battle = new BattlePhase { CanMainPhaseTwo = true };
+            shark.CanDirectAttack = true;
+            battle.AttackableCards.Add(shark);
+            Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+                && _ai.OnSelectBattleDirectAttack() && shark.Attack >= enemy.LifePoints,
+                "take the winning direct attack" + label);
+            return;
+        }
+        if (response == wrath)
+        {
+            enemy.SpellZone[1] = Card(wrath, CardLocation.SpellZone, 1);
+            Chain(enemy.SpellZone[1]);
+            _duel.SolvingChainIndex = 2;
+            _duel.NegatedChainIndexList.Add(1);
+            Move(shark, CardLocation.Grave);
+            shark.RawOverlays.Clear();
+            Move(warrior, CardLocation.Grave);
+            _ai.OnChainSolved(2);
+            FinishChain();
+        }
+        else
+        {
+            ThreatenBackrow(Imperm, shark, 1);
+            _duel.SolvingChainIndex = 2;
+            typeof(ClientCard).GetProperty("Disabled").SetValue(shark, 1);
+            _duel.NegatedChainIndexList.Add(1);
+            _ai.OnChainSolved(2);
+            End();
+        }
+        enemy.SpellZone[1] = null;
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.SummonableCards.Add(penguin);
+        if (response == wrath)
+        {
+            penguin.ActionIndex[1] = 2;
+            menu.SpecialSummonableCards.Add(penguin);
+        }
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(Bot.Graveyard.Contains(jelly) && !_ai.HaveSelectedCards() && (response == wrath
+            ? action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 2 && Bot.Graveyard.Contains(warrior)
+            : action.Action == MainPhaseAction.MainAction.Summon && action.Index == 3 && shark.OverlayCount == 1),
+            "Special Summon Penguin only when the field opens after the interruption" + label);
+    }
+
     private enum SharkBarrier { None, Active, Disabled, AtSummon, OnGrant }
 
     private void SharkOpening(int life, bool summon, bool reverse = false, bool swords = false,
@@ -6575,6 +6673,10 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().JellyPairShark(2650, false, test);
         new KairyuShinChecks().JellyPairShark(2650, true, JellyPair.NoOffer);
         new KairyuShinChecks().JellyPairShark(2650, true, JellyPair.Imperm);
+        new KairyuShinChecks().SharkBeforePenguin(49010598);
+        new KairyuShinChecks().SharkBeforePenguin(Imperm);
+        new KairyuShinChecks().SharkBeforePenguin(0);
+        new KairyuShinChecks().SharkBeforePenguin(0, offer: false);
         new KairyuShinChecks().KrakenSpareWarrior(false);
         new KairyuShinChecks().KrakenSpareWarrior(true);
         new KairyuShinChecks().RestrictedShark(85742772, 2201, 0, hasGiga: true, onField: true);

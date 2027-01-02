@@ -124,6 +124,12 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Gagagigo, () => TryPlan(() => TributeFree() || SpareTributes()));
             AddExecutor(ExecutorType.Summon, CardId.Atlantis, () => TryPlan(() => Field(CardId.Ocean) || !Searchable(CardId.Ocean)));
             AddExecutor(ExecutorType.Summon, CardId.Kraken, () => TryPlan(() => !HasUmi() || Bot.GetMonsterCount() == 0));
+            // Try a winning grant before committing the Normal Summon. If
+            // the lone Shark leaves, Penguin may Special Summon itself instead.
+            AddExecutor(ExecutorType.Activate, CardId.NightmareShark, () => Duel.MainPhase != null && Duel.CurrentChain.Count == 0
+                && Bot.GetMonsterCount() == 1 && ActivateDescription == Util.GetStringId(CardId.NightmareShark, 1)
+                && Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Penguin))
+                && UseNightmareShark());
             // First Penguin can search after a Normal Summon. Only its own Special Summon makes it a Tuner.
             AddExecutor(ExecutorType.Summon, CardId.Penguin, () => TryPlan(() => Bot.GetMonsterCount() == 0));
 
