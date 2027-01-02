@@ -2645,9 +2645,16 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanTransferForBattle(ClientCard material, ClientCard target)
         {
+            if (target == null || target.Data == null)
+                return false;
+            // After Kragen's destruction both Spawn can attack, but neither
+            // converts the blocker to WATER. Keep them if they already win.
+            if (material.IsCode(CardId.KragenSpawn))
+                return Bot.GetMonsterCount() == 2 && Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.KragenSpawn)
+                    && c.Rank == 4 && c.OverlayCount > 0 && WaterAttacker(c) && !c.IsDisabled()
+                    && !Duel.MainPhase.ActivableCards.Contains(c)) == 2 && !OrdinaryLethal(Enemy.GetFaceupMonsters());
             // Keep a winning attacker or a pending removal.
-            if (target == null || target.Data == null || Bot.GetMonsterCount() != 1
-                || !WaterAttacker(material) || Duel.MainPhase.ActivableCards.Contains(material)
+            if (Bot.GetMonsterCount() != 1 || !WaterAttacker(material) || Duel.MainPhase.ActivableCards.Contains(material)
                 || (!SpiritStopsDirect() && material.Attack - target.Attack >= Enemy.LifePoints))
                 return false;
             // Impermanence switches off Kragen's WATER conversion but leaves
@@ -2702,6 +2709,9 @@ namespace WindBot.Game.AI.Decks
             var material = faceup.FirstOrDefault(c => (c.IsCode(CardId.StealthKragen)
                 || (c.IsCode(CardId.Grampulse) && c.Rank == 3)) && c.HasType(CardType.Xyz)
                 && c.Rank > 0 && c.Rank <= 4 && !c.IsMonsterNotBeXyzMaterial());
+            if (material == null && Enemy.GetMonsterCount() == 1)
+                material = faceup.FirstOrDefault(c => c.IsCode(CardId.KragenSpawn) && c.HasType(CardType.Xyz)
+                    && !c.IsMonsterNotBeXyzMaterial());
             if (material == null || Util.GetBotAvailZonesFromExtraDeck(material, CardType.Xyz) == 0
                 || !LancerFinish(material) || Util.GetXyzMaterials(faceup, 4, 3).Any())
                 return false;

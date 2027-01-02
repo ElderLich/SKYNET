@@ -3644,12 +3644,8 @@ internal sealed class KairyuShinChecks
             "choose from the remaining WATER offers using Kragen's original link after removal");
     }
 
-    private void KragenFloat(int limit)
+    private IList<ClientCard> RecoverSpawns(ClientCard source, int limit)
     {
-        var source = FieldExtra(Kragen);
-        Move(source, CardLocation.Grave);
-        Place(Jelly, CardLocation.Grave);
-        Place(43797906, CardLocation.Grave);
         // The native destruction trigger can arrive as an EffectYn with unknown
         // description. An ordinary graveyard offer does not establish that trigger.
         bool unknown = limit == 1;
@@ -3673,7 +3669,7 @@ internal sealed class KairyuShinChecks
         foreach (var spawn in picks)
         {
             Check(_ai.OnSelectEffectYn(spawn, Kragen * 16 + 2), "attach to the newly summoned Spawn");
-            var material = Pick(HintMsg.XyzMaterial, Bot.Graveyard.ToArray());
+            var material = Pick(HintMsg.XyzMaterial, Bot.Graveyard.Where(c => c.HasAttribute(CardAttribute.Water)).ToArray());
             Check(material != source && Bot.Graveyard.Contains(material) && !_ai.HaveSelectedCards(),
                 "leave Kragen available for revival while attaching a WATER material");
             Bot.Graveyard.Remove(material);
@@ -3683,6 +3679,17 @@ internal sealed class KairyuShinChecks
         End();
         var first = picks.First();
         Check(!_ai.OnSelectEffectYn(first, Kragen * 16 + 2), "attachment permission ends with the summon link");
+        return picks;
+    }
+
+    private void KragenFloat(int limit)
+    {
+        var source = FieldExtra(Kragen);
+        Move(source, CardLocation.Grave);
+        Place(Jelly, CardLocation.Grave);
+        Place(43797906, CardLocation.Grave);
+        bool unknown = limit == 1;
+        var first = RecoverSpawns(source, limit).First();
         var jelly = Opponent(Jelly, 0);
         var giga = Opponent(Giga, 1);
         Check(_ai.OnSelectChain(new[] { first }, new[] { Spawn * 16 }, new[] { false }) == 0
@@ -5494,6 +5501,44 @@ internal sealed class KairyuShinChecks
         LancerChoice(source, payment, summon, label, after == LancerBoard.Wrath);
     }
 
+    private void SpawnTransfer(int life, bool summon, LancerBoard board = LancerBoard.Clear)
+    {
+        // Start at Kragen's graveyard trigger after Divine Wrath. Both materials are available again.
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Opponent(69247929, 0);
+        Place(Ocean, CardLocation.SpellZone, 5);
+        Place(Sonar, CardLocation.Grave);
+        Place(Dragon, CardLocation.Grave);
+        Place(Giga, CardLocation.Grave);
+        for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+        Place(81275309, CardLocation.Hand, 3);
+        var payment = Place(Stealth, CardLocation.Hand, 4);
+        var kragen = FieldExtra(Kragen);
+        Move(kragen, CardLocation.Grave);
+        var pair = RecoverSpawns(kragen, 2);
+        foreach (var spawn in pair)
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(spawn, 0);
+            typeof(ClientCard).GetProperty("Rank").SetValue(spawn, 4);
+            typeof(ClientCard).GetProperty("Attack").SetValue(spawn, 2100);
+        }
+        if (board == LancerBoard.UnknownRank) typeof(ClientCard).GetProperty("Rank").SetValue(pair[1], 0);
+        if (board == LancerBoard.Imperm) typeof(ClientCard).GetProperty("Disabled").SetValue(pair[1], 1);
+        if (board == LancerBoard.Roar)
+        {
+            Chain(Card(36361633, CardLocation.SpellZone, 1));
+            End();
+        }
+        string label = " with two Spawn at " + life + " LP, " + board;
+        LancerChoice(pair[0], payment, summon, label, board == LancerBoard.Wrath);
+        Check(Bot.MonsterZone[1] == pair[1] && pair[1].OverlayCount == 1 && Bot.Graveyard.Contains(kragen)
+            && Bot.Hand.Contains(payment) == !summon, "preserve the other Spawn and check the discard" + label);
+    }
+
     private void LancerFinish(int life, bool summon, LancerBoard board = LancerBoard.Clear, int remaining = 0,
         bool reverse = false)
     {
@@ -5636,8 +5681,14 @@ internal sealed class KairyuShinChecks
         if (payment != null)
         {
             var fortress = Bot.ExtraDeck.SingleOrDefault(c => c.Id == Fortress);
-            if (fortress != null && source.IsCode(Grampulse, Kragen))
+            if (fortress != null && source.IsCode(Grampulse, Kragen, Spawn))
                 menu.SpecialSummonableCards.Add(fortress);
+            if (source.IsCode(Spawn))
+                foreach (var link in Bot.ExtraDeck.Where(c => c.IsCode(Anemone, Codaedalus)))
+                {
+                    link.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+                    menu.SpecialSummonableCards.Add(link);
+                }
             lancer.ActionIndex[1] = menu.SpecialSummonableCards.Count;
             menu.SpecialSummonableCards.Add(lancer);
             foreach (var card in Bot.Hand.Where(c => c.HasType(CardType.Spell | CardType.Trap)))
@@ -5655,7 +5706,8 @@ internal sealed class KairyuShinChecks
             "select Lancer before setting " + payment.Name + label);
         // GameBehavior suppresses cancellation on the first select_unselect pick.
         var costs = menu.SpellSetableCards.AsEnumerable().Reverse().ToArray();
-        Check(Pick(HintMsg.XyzMaterial, source) == source && Pick(HintMsg.Discard, costs) == payment,
+        var materials = source.IsCode(Spawn) ? new[] { Bot.MonsterZone[1], source } : new[] { source };
+        Check(Pick(HintMsg.XyzMaterial, materials) == source && Pick(HintMsg.Discard, costs) == payment,
             "overlay " + source.Name + " and discard " + payment.Name + label);
         _ai.CleanSelectMaterials();
         Check(!_ai.HaveSelectedCards(), "no extra choice queued at Lancer's summon" + label);
@@ -7758,6 +7810,14 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenThroughImperm(3201, true, reverse: true);
         new KairyuShinChecks().KragenThroughImperm(3800, true, LancerBoard.Wrath);
         new KairyuShinChecks().KragenThroughImperm(3800, false, LancerBoard.Roar);
+        new KairyuShinChecks().SpawnTransfer(3800, true);
+        new KairyuShinChecks().SpawnTransfer(2200, false);
+        new KairyuShinChecks().SpawnTransfer(2201, true);
+        new KairyuShinChecks().SpawnTransfer(3900, true);
+        new KairyuShinChecks().SpawnTransfer(3901, false);
+        new KairyuShinChecks().SpawnTransfer(3800, true, LancerBoard.Wrath);
+        foreach (var board in new[] { LancerBoard.Imperm, LancerBoard.UnknownRank, LancerBoard.Roar })
+            new KairyuShinChecks().SpawnTransfer(3800, false, board);
         new KairyuShinChecks().KragenLockTransfer(3800, true, true, LancerBoard.Roar);
         foreach (var board in new[] { LancerBoard.NoCost, LancerBoard.NoLancer, LancerBoard.Swords, LancerBoard.BogSpirit })
             new KairyuShinChecks().KragenLockTransfer(3201, false, false, board);
