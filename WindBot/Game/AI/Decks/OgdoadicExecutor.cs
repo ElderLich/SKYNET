@@ -2009,6 +2009,25 @@ namespace WindBot.Game.AI.Decks
             return best;
         }
 
+        private Decision RitualForBattle(Position p)
+        {
+            // A hand tribute can add enough damage without giving the
+            // opponent a monster back through Keurse. Recheck after Ritual.
+            if (!MurakumoBattleWindow() || p.Enemies != 0 || p.Rules.OpposingGY == 0 || p.Spent(Use.NoDirect)
+                || p.Field.Count != 2 || !p.Has(King) || !p.Has(Murakumo) || !p.Hand.Contains(Futsu)
+                || p.Field.Any(b => !b.Attacker || b.Restricted || b.Power <= 0))
+                return null;
+            int direct = p.Field.Sum(b => b.Power);
+            if (direct >= p.Rules.EnemyLife || direct + p.Rules.Printed[Habakiri].Power < p.Rules.EnemyLife)
+                return null;
+            var rite = Rites(p).FirstOrDefault(m => m.From == CardLocation.Hand && m.Option == 1
+                && m.Target == Habakiri && m.Tributes.Length == 1 && m.Tributes[0].Id == Futsu
+                && m.Tributes[0].From == CardLocation.Hand && p.Rules.Offers.Any(m.Matches));
+            if (rite == null) return null;
+            var after = Resolve(p, rite);
+            return new Decision { First = rite, Predicted = after, Score = Evaluate(after) };
+        }
+
         private Decision Plan(MainPhase menu)
         {
             var clock = Stopwatch.StartNew();
@@ -2037,7 +2056,7 @@ namespace WindBot.Game.AI.Decks
                     if (remaining <= 0 || !SearchSlots.Wait(remaining, request.Token))
                         return null;
                     entered = true;
-                    Decision result = Search(root, clock, request.Token);
+                    Decision result = RitualForBattle(root) ?? Search(root, clock, request.Token);
                     if (result == null || request.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
                     {
                         Logger.DebugWriteLine("[Ogdoadic] Search deadline reached. Reassessing the current offer.");

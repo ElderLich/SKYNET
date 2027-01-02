@@ -5327,6 +5327,165 @@ internal class OgdoadicChecks
     // or the Aron revival. Prayers prevents only its own Saji from attacking directly.
     // Labrynth, turn two. The 8100 attack total is already available
     // without enabling a Keurse revival from the opponent's empty grave.
+    // Kusanagi returned Ritual after the hand summon. The field is now
+    // clear, but Murakumo and King alone are 200 short of direct damage.
+    private static void HandFutsuAfterWipe(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7000;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = branch == "enough" ? 5500 : branch == "exact" ? 7900 : 5700;
+        for (int i = 1; i <= 3; i++)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        f.Add(33854624, L.Grave, 1);
+        var dragon = f.Add(72656408, L.MonsterZone, 1);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        foreach (int id in new[] { 24224830, NightSword, Zohah, Nunu, Lily, Habakiri, Prayers })
+            f.Add(id, L.Grave);
+        foreach (int id in new[] { Aron, Purification })
+            f.Move(f.Add(id, L.Grave), L.Removed);
+        for (int i = 0; i < 2; i++)
+            f.Move(f.Bot.ExtraDeck.First(c => c.Id == King), L.Grave);
+        var king = f.Bot.ExtraDeck.First(c => c.Id == King);
+        var nauya = f.Add(Nauya, L.Overlay);
+        var aramasa = f.Add(Aramasa, L.Overlay);
+        king.RawOverlays.Add(nauya.RawId);
+        king.RawOverlays.Add(aramasa.RawId);
+        f.Move(king, L.MonsterZone, 2);
+        foreach (var source in new[] { Card(Nunu, L.Hand), Card(Nunu, L.Grave), Card(Nauya, L.MonsterZone),
+            Card(Lily, L.SpellZone), Card(Aramasa, L.MonsterZone), Card(Habakiri, L.Hand), Card(Saji, L.Grave) })
+        {
+            f.Chain(source);
+            f.Solve(1);
+        }
+        var saji = f.Add(Saji, L.Grave);
+        f.Chain(Card(Prayers, L.SpellZone));
+        f.duel.SolvingChainIndex = 1;
+        f.Move(saji, L.MonsterZone, 0);
+        f.Solve(1);
+        f.Chain(Card(Habakiri, L.Grave), 2);
+        f.Solve(1);
+        var futsu = f.Add(Futsu, L.Hand);
+        var boss = f.Add(Murakumo, L.Hand);
+        var ritual = f.Add(Ritual, L.Hand);
+        string label = ", " + branch + ", reversed " + reverse;
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, ritual, 1, Ritual * 16);
+        Assert(f.ai.OnSelectIdleCmd(menu).Action == A.Activate
+            && f.ai.OnSelectOption(new[] { Ritual * 16 + 1, Ritual * 16 + 2 }) == 1,
+            "use Ritual from hand before the wipe" + label);
+        f.Move(ritual, L.SpellZone);
+        f.Chain(ritual);
+        f.duel.SolvingChainIndex = 1;
+        var kusanagi = f.Add(Kusanagi, L.Grave);
+        f.Move(saji, L.Grave);
+        f.Move(boss, L.MonsterZone, 1);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        f.Solve(1);
+        f.Move(ritual, L.Grave);
+        f.Chain(boss);
+        f.Chain(kusanagi);
+        f.duel.SolvingChainIndex = 2;
+        f.Move(ritual, L.Hand);
+        f.Solve(2);
+        f.duel.SolvingChainIndex = 1;
+        f.duel.RemoveCard(L.MonsterZone, dragon, 1, dragon.Sequence);
+        f.duel.AddCard(L.Grave, dragon, 1, 0, dragon.Position, dragon.Id);
+        f.Solve(1);
+
+        bool full = branch == "full";
+        var payment = futsu;
+        if (full)
+        {
+            payment = f.Add(Keurse, L.MonsterZone);
+            foreach (var c in new[] { payment, f.Add(Token, L.MonsterZone), f.Add(Token, L.MonsterZone) })
+                c.Position = (int)CardPosition.FaceUpDefence;
+        }
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        if (!full)
+        {
+            foreach (int id in new[] { Knight, Knight, 8602351, Masquerena, Lizardose, Lizardose })
+            {
+                var extra = f.Bot.ExtraDeck.First(c => c.Id == id && !menu.SpecialSummonableCards.Contains(c));
+                extra.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+                menu.SpecialSummonableCards.Add(extra);
+            }
+            if (!reverse) Offer(menu, king, 0, King * 16);
+        }
+        menu.SpellSetableCards.Add(ritual);
+        if (branch != "absent") Offer(menu, ritual, 1, Ritual * 16);
+        if (reverse && !full) Offer(menu, king, 0, King * 16);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        if (branch == "enough")
+        {
+            Assert(action.Action == A.ToBattlePhase && !f.ai.HaveSelectedCards(),
+                "keep Futsu and Ritual when existing attackers suffice" + label);
+            return;
+        }
+        if (branch == "absent")
+        {
+            Assert(action.Action == A.Activate && action.Index == 0 && !f.ai.HaveSelectedCards(),
+                "take King when Ritual is unavailable" + label);
+            return;
+        }
+        Assert(action.Action == A.Activate && action.Index == 1 && !f.ai.HaveSelectedCards(),
+            "use the recovered Ritual before an extension can return a blocker" + label);
+        f.Move(ritual, L.SpellZone);
+        f.Chain(ritual);
+        if (branch == "Ash")
+        {
+            f.Chain(Card(14558127, L.Hand, 1));
+            f.Solve(2);
+            f.Solve(1, true);
+            f.Move(ritual, L.Grave);
+            menu = f.Menu();
+            menu.CanBattlePhase = true;
+            Offer(menu, king, 0, King * 16);
+            action = f.ai.OnSelectIdleCmd(menu);
+            Assert(futsu.Location == L.Hand && boss.Location == L.MonsterZone && f.Bot.GetMonsterCount() == 2
+                && action.Action == A.Activate && action.Index == 0 && !f.ai.HaveSelectedCards()
+                && f.Pick(HintMsg.RemoveXyz, aramasa, nauya) == Nauya,
+                "Ash stops the deck summon before payment and King can still detach Nauya" + label);
+            return;
+        }
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.SpSummon, Habakiri, Habakiri) == Habakiri,
+            "choose Habakiri from the remaining deck summons" + label);
+        var costs = reverse ? new[] { payment, boss } : new[] { boss, payment };
+        Assert(f.ai.OnSelectCard(costs, 1, 1, HintMsg.Release, true).Single() == payment
+            && !f.ai.HaveSelectedCards(), "release Futsu in hand or free a full zone with Keurse" + label);
+        f.Move(payment, L.Grave);
+        var summoned = f.Add(Habakiri, L.MonsterZone);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(summoned, 1);
+        f.Solve(1);
+        f.Move(ritual, L.Grave);
+        if (!full)
+        {
+            f.Chain(futsu, 1);
+            f.duel.SolvingChainIndex = 1;
+            Assert(f.DeckPick(HintMsg.AddToHand, Ritual, Prayers, Prayers, Aramasa, Habakiri) == Prayers,
+                "Futsu finds Prayers after paying for Habakiri" + label);
+            f.Add(Prayers, L.Hand);
+            f.Solve(1);
+        }
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, king, 0, King * 16);
+        if (!full) menu.SpellSetableCards.Add(f.Bot.Hand.First(c => c.Id == Prayers));
+        Assert(f.ai.OnSelectIdleCmd(menu).Action == A.ToBattlePhase && !f.ai.HaveSelectedCards(),
+            "enter battle only after Habakiri joins King and Murakumo" + label);
+    }
+
     private static void KeepNunuBeforeLabrynth(bool trapsOnly)
     {
         var f = new OgdoadicChecks();
@@ -6690,6 +6849,13 @@ internal class OgdoadicChecks
             FutsuAgainstBaldrake("spent");
             FutsuAgainstBaldrake("unconfirmed");
             FutsuAgainstBaldrake("Droll");
+            HandFutsuAfterWipe("open", false);
+            HandFutsuAfterWipe("open", true);
+            HandFutsuAfterWipe("exact", false);
+            HandFutsuAfterWipe("enough", false);
+            HandFutsuAfterWipe("absent", true);
+            HandFutsuAfterWipe("full", true);
+            HandFutsuAfterWipe("Ash", false);
             KeepNunuBeforeLabrynth(false);
             KeepNunuBeforeLabrynth(true);
             MurakumoWithPartners("King", 5700, true);
