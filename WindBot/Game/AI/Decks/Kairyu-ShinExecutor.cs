@@ -463,7 +463,10 @@ namespace WindBot.Game.AI.Decks
                     FaceUp = c.IsFaceup(), Water = c.HasAttribute(CardAttribute.Water),
                     // Stumbling has already resolved for these monsters. Bog
                     // instead checks the turn each monster was summoned.
-                    CanAttack = c.IsAttack() && !c.Attacked && (!bog || !_summonedThisTurn.Contains(c))
+                    // After Whale resolves, include surviving attackers the
+                    // current menu actually allows us to turn back to attack.
+                    CanAttack = !c.Attacked && (!bog || !_summonedThisTurn.Contains(c))
+                        && (c.IsAttack() || (_directAttack && c.IsFaceup() && menu.ReposableCards.Contains(c)))
                 }).ToList()
             };
             rules.InitialOceans = position.Ocean ? 1 : 0;
@@ -522,7 +525,9 @@ namespace WindBot.Game.AI.Decks
             {
                 // Recheck the surviving attackers before searching the payment.
                 // Stumbling may have left both in Defense Position.
-                if (pair.Any(c => _summonedThisTurn.Contains(c) || (!c.IsAttack() && !menu.ReposableCards.Contains(c))))
+                if (!r.Offers.Any(m => m.Source == CardId.SeaStealthII || (m.Source == CardId.Kairyu
+                    && p.Available(Use.Kairyu) && r.Search && p.Deck.Contains(CardId.SeaStealthII)))
+                    || pair.Any(c => _summonedThisTurn.Contains(c) || (!c.IsAttack() && !menu.ReposableCards.Contains(c))))
                     return false;
             }
             else if (!pair.All(_summonedThisTurn.Contains))
@@ -658,7 +663,10 @@ namespace WindBot.Game.AI.Decks
                     || m.Id == CardId.Gagagigo || m.Id == CardId.Atlantis || m.Id == CardId.Kraken
                     || (m.Id == CardId.Jellyfish && !p.Umi)))
                     .OrderBy(m => m.Live).ThenBy(m => m.Power).Take(needed).ToList();
-                if (spare.Count < needed)
+                // A modeled Raiho tribute must not outscore the pending
+                // Reef finish by spending one of its two original attackers.
+                if (spare.Count < needed || (id == CardId.Raiho && r.ReefFinish && r.OwnReef
+                    && spare.Any(c => c.Id == CardId.Gagagigo)))
                     continue;
                 summon.Payment = spare[0].Id;
                 summon.SecondTribute = needed == 2 ? spare[1].Id : 0;

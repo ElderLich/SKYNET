@@ -2276,6 +2276,8 @@ internal sealed class KairyuShinChecks
         menu.CanBattlePhase = true;
         if (_duel.Turn == 4)
         {
+            var raiho = Bot.Hand.FirstOrDefault(c => c.IsCode(81275309));
+            if (raiho != null) menu.SummonableCards.Add(raiho);
             foreach (var body in Bot.MonsterZone.Take(2).Where(c => c.IsDefense()))
             {
                 body.ActionIndex[2] = menu.ReposableCards.Count;
@@ -2306,7 +2308,8 @@ internal sealed class KairyuShinChecks
         return support;
     }
 
-    private void DelayedReef(int life, int stop, int expected, int obstacle = 0, bool defense = false, bool ash = false)
+    private void DelayedReef(int life, int stop, int expected, int obstacle = 0, bool defense = false,
+        bool ash = false, bool raiho = false)
     {
         KragenLockBoard(life, 69247929, 0);
         var enemy = _duel.Fields[1];
@@ -2317,8 +2320,9 @@ internal sealed class KairyuShinChecks
         enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
         if (defense) enemy.MonsterZone[0].Position = (int)CardPosition.FaceUpDefence;
         for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
-        var draw = Place(ash ? Imperm : 24224830, CardLocation.Hand, 3);
-        string label = " under " + enemy.SpellZone[0].Name + " at " + life + " LP"
+        var draw = Place(raiho ? 81275309 : ash ? Imperm : 24224830, CardLocation.Hand, 3);
+        if (raiho) typeof(ClientCard).GetProperty("Level").SetValue(draw, draw.Data.Level - 1);
+        string label = " under " + enemy.SpellZone[0].Name + " at " + life + " LP, draw " + draw.Name
             + (defense ? " against Defense Position" : "") + (ash ? " with Ash on Reef" : "");
         if (obstacle != 0)
         {
@@ -2352,8 +2356,12 @@ internal sealed class KairyuShinChecks
         menu.SpellSetableCards.Add(reef);
         Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SetSpell, "set Dark Reef" + label);
         Move(reef, CardLocation.SpellZone);
-        Move(draw, CardLocation.SpellZone, 1);
-        reef.Position = draw.Position = (int)CardPosition.FaceDownDefence;
+        reef.Position = (int)CardPosition.FaceDownDefence;
+        if (!raiho)
+        {
+            Move(draw, CardLocation.SpellZone, 1);
+            draw.Position = (int)CardPosition.FaceDownDefence;
+        }
         _duel.Player = 1;
         _duel.Turn = 3;
         _duel.Phase = DuelPhase.End;
@@ -2391,6 +2399,17 @@ internal sealed class KairyuShinChecks
             NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
             Check(Bot.Graveyard.Contains(sea) && Bot.SpellZone[5] == ocean && Bot.GetMonsterCount() == 2
                 && !_ai.HaveSelectedCards(), "the paid cost stays spent after Ash" + label);
+            if (raiho)
+            {
+                Move(reef, CardLocation.Grave);
+                menu = ReefMenu();
+                action = _ai.OnSelectIdleCmd(menu);
+                Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index] == draw,
+                    "release the reserved tribute once Ash stops the direct line" + label);
+                dragon.OpParam1 = giga.OpParam1 = 1;
+                Check(_ai.OnSelectTribute(new[] { giga, dragon }, 1, 1, HintMsg.Release, false).Single() == giga
+                    && !_ai.HaveSelectedCards(), "keep Dragon with Ocean after Ash" + label);
+            }
             return;
         }
         _duel.SolvingChainIndex = 1;
@@ -2440,6 +2459,9 @@ internal sealed class KairyuShinChecks
         }
         Check(giga.IsAttack() && dragon.IsAttack() && Bot.GetMonsters().Count(c => c.IsAttack()) == 2,
             "only the original pair can attack" + label);
+        menu = ReefMenu();
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+            "keep Giga for the direct attack after the grant" + label);
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
         var battle = new BattlePhase { CanMainPhaseTwo = true };
@@ -5891,6 +5913,9 @@ internal sealed class KairyuShinChecks
         {
             new KairyuShinChecks().DelayedReef(2900, stop, Reef);
             new KairyuShinChecks().DelayedReef(2900, stop, Reef, ash: true);
+            new KairyuShinChecks().DelayedReef(2900, stop, Reef, raiho: true);
+            new KairyuShinChecks().DelayedReef(2900, stop, Reef, ash: true, raiho: true);
+            new KairyuShinChecks().DelayedReef(4851, stop, Stealth, raiho: true);
             foreach (int life in new[] { 1100, 1101, 2650, 2651, 2850, 4851 })
                 new KairyuShinChecks().DelayedReef(life, stop, Stealth);
             foreach (int life in new[] { 2851, 4850 })
