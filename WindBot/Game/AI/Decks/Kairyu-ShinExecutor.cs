@@ -253,7 +253,7 @@ namespace WindBot.Game.AI.Decks
             public readonly HashSet<int> Negated = new HashSet<int>();
             public bool Search, Brionac, WhiteAura, Ark, DarkArk, BanishSpell, BanishMonster, Drain, Necrovalley;
             public bool First, Battle, GravityBind, NewAttackBlocked, Maxx, Fuwalos, Purulia, OpposingUmi, OwnAttack, OwnReef;
-            public bool Winda, NoSpecial, WaterOnly, NoDeckSummon, MonsterNegate, SpellNegate;
+            public bool Winda, NoSpecial, WaterOnly, NoDeckSummon, MonsterNegate, SpellNegate, ReefFinish;
             public int EnemyLife, Life, EnemyPower, EnemyCount, NonWaterCount, EnemySets;
             public int InitialOceans, DisabledColumns;
         }
@@ -494,7 +494,41 @@ namespace WindBot.Game.AI.Decks
                 rules.Offers.Add(new Move(ExecutorType.Summon, card.Id, card.Location));
             foreach (ClientCard card in menu.SpecialSummonableCards.Where(c => c.Controller == 0 && c.IsCode(CardId.Penguin)))
                 rules.Offers.Add(new Move(ExecutorType.SpSummon, card.Id, card.Location));
+            rules.ReefFinish = ReefAttackWindow(position, menu);
             return position;
+        }
+
+        private bool ReefAttackWindow(Position p, MainPhase menu)
+        {
+            // Search Reef for the next turn only if the existing pair needs
+            // Whale to bypass a visible blocker. Never count Reef's new bodies.
+            Conditions r = p.Rules;
+            if (!r.NewAttackBlocked || !r.Battle || _directAttack || r.EnemyCount != 1 || r.EnemyLife <= 0
+                || !p.Ocean || p.Sea || r.OwnAttack || p.Hand.Contains(CardId.StealthAttack)
+                || p.Bodies.Count != 2 || !p.Live(CardId.Kairyu) || !p.Bodies.Any(m => m.Id == CardId.Gagagigo)
+                || !p.CanSpecial || p.Spaces < 2 || r.NoDeckSummon || r.BanishSpell || r.Drain
+                || !p.Ready(CardId.Reef) || !p.Ready(CardId.SeaStealthII) || !p.Ready(CardId.Whale)
+                || !p.Deck.Contains(CardId.Whale) || p.Backrow - r.DisabledColumns < (r.OwnReef ? 1 : 2)
+                || Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor, (int)Floodgate.GravityBind,
+                    (int)Floodgate.LevelLimitAreaB, (int)Floodgate.AntiSpellFragrance, (int)Floodgate.RoyalDecree,
+                    (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords, (int)Floodgate.Lose1Turn }, true, true))
+                return false;
+            var blockers = Enemy.GetFaceupMonsters();
+            var pair = Bot.GetFaceupMonsters();
+            if (blockers.Count != 1 || !blockers[0].HasType(CardType.Normal) || pair.Count != 2
+                || pair.Any(c => c.Attacked || !c.HasAttribute(CardAttribute.Water) || c.Attack <= 0))
+                return false;
+            if (r.OwnReef)
+            {
+                // Recheck the surviving attackers before searching the payment.
+                // Stumbling may have left both in Defense Position.
+                if (pair.Any(c => _summonedThisTurn.Contains(c) || (!c.IsAttack() && !menu.ReposableCards.Contains(c))))
+                    return false;
+            }
+            else if (!pair.All(_summonedThisTurn.Contains))
+                return false;
+            return pair.Max(c => c.Attack) < r.EnemyLife && pair.Sum(c => c.Attack) >= r.EnemyLife
+                && BattleDamageEstimate(pair, blockers) < r.EnemyLife;
         }
 
         // Generate alternatives only from isolated facts. Future moves are hypotheses.
@@ -904,6 +938,12 @@ namespace WindBot.Game.AI.Decks
                     score += 92 * Math.Min(Math.Min(2, extensions), p.Spaces);
                 else
                     score += 18;
+                // Keep both attackers and Ocean. Reserve the second search for
+                // Sea Stealth II, then require it to resolve before paying Reef.
+                if (r.ReefFinish && dragon && p.Ocean && p.Bodies.Any(m => m.Id == CardId.Gagagigo)
+                    && p.Spaces >= 2 && p.Deck.Contains(CardId.Whale)
+                    && (r.OwnReef ? p.Sea : p.Deck.Contains(CardId.SeaStealthII) && p.Backrow - r.DisabledColumns >= 2))
+                    score += 180;
             }
             if (whale)
                 score += 98;

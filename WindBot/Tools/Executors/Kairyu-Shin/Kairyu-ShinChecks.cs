@@ -2270,6 +2270,195 @@ internal sealed class KairyuShinChecks
             "attack directly with Giga after clearing the last monster" + label);
     }
 
+    private MainPhase ReefMenu()
+    {
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        if (_duel.Turn == 4)
+        {
+            foreach (var body in Bot.MonsterZone.Take(2).Where(c => c.IsDefense()))
+            {
+                body.ActionIndex[2] = menu.ReposableCards.Count;
+                menu.ReposableCards.Add(body);
+            }
+        }
+        return menu;
+    }
+
+    private ClientCard DragonSupport(int expected, bool reverse, string label)
+    {
+        var dragon = Bot.MonsterZone[0];
+        var menu = ReefMenu();
+        Offer(menu, dragon, 3);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3,
+            "search support on turn " + _duel.Turn + label);
+        Chain(dragon);
+        _duel.SolvingChainIndex = 1;
+        var choices = new[] { Ocean, SeaII, Reef, Stealth }.SelectMany(id =>
+            Enumerable.Range(0, Bot.GetCardCountInDeck(id)).Select(i => Card(id))).ToArray();
+        if (reverse) Array.Reverse(choices);
+        var added = Pick(HintMsg.AddToHand, choices);
+        Check(choices.Contains(added) && added.Id == expected && !_ai.HaveSelectedCards(),
+            "choose " + NamedCard.Get(expected).Name + " on turn " + _duel.Turn + label);
+        var support = Place(added.Id, CardLocation.Hand, Bot.Hand.Count);
+        End();
+        return support;
+    }
+
+    private void DelayedReef(int life, int stop, int expected, int obstacle = 0, bool defense = false, bool ash = false)
+    {
+        KragenLockBoard(life, 69247929, 0);
+        var enemy = _duel.Fields[1];
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        var ocean = Bot.SpellZone[5];
+        bool stumble = stop == 34646691;
+        enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
+        if (defense) enemy.MonsterZone[0].Position = (int)CardPosition.FaceUpDefence;
+        for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+        var draw = Place(ash ? Imperm : 24224830, CardLocation.Hand, 3);
+        string label = " under " + enemy.SpellZone[0].Name + " at " + life + " LP"
+            + (defense ? " against Defense Position" : "") + (ash ? " with Ash on Reef" : "");
+        if (obstacle != 0)
+        {
+            label += " with " + NamedCard.Get(obstacle).Name;
+            if (obstacle == Whale || obstacle == SeaII)
+            {
+                while (Bot.HasInDeck(obstacle)) Place(obstacle, CardLocation.Grave);
+                label += " depleted";
+            }
+            else if (obstacle == Penguin)
+            {
+                for (int zone = 2; zone <= 3; ++zone)
+                    Place(Penguin, CardLocation.MonsterZone, zone).Position = (int)CardPosition.FaceDownDefence;
+                label += " occupying two zones";
+            }
+            else
+                enemy.SpellZone[1] = Card(obstacle, CardLocation.SpellZone, 1);
+        }
+        // Sonar summoned Giga and Dragon was Normal Summoned under Ocean.
+        _duel.LastSummonPlayer = 0;
+        SpecialSummoned(giga);
+        _duel.SummoningCards.Add(dragon);
+        _ai.OnSummoning();
+        _duel.SummoningCards.Clear();
+        if (stumble) dragon.Position = giga.Position = (int)CardPosition.FaceUpDefence;
+        var reef = DragonSupport(expected, stumble, label);
+        if (life == 1100)
+            RankFourOffer(Kragen, stumble, "preserve the immediate 1100 burn" + label, dragon, giga, battle: true);
+        if (expected != Reef || life != 2900) return;
+        var menu = ReefMenu();
+        menu.SpellSetableCards.Add(reef);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SetSpell, "set Dark Reef" + label);
+        Move(reef, CardLocation.SpellZone);
+        Move(draw, CardLocation.SpellZone, 1);
+        reef.Position = draw.Position = (int)CardPosition.FaceDownDefence;
+        _duel.Player = 1;
+        _duel.Turn = 3;
+        _duel.Phase = DuelPhase.End;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Check(!_ai.OnSelectEffectYn(reef, 0) && !_ai.HaveSelectedCards(), "hold the only Umi through turn three" + label);
+        _duel.Player = 0;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.Main1;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Penguin, CardLocation.Hand, Bot.Hand.Count);
+        var sea = DragonSupport(SeaII, !stumble, label);
+        menu = ReefMenu();
+        Offer(menu, reef, 1);
+        Offer(menu, sea, 2);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2,
+            "secure the second Umi before Reef" + label);
+        Move(sea, CardLocation.SpellZone, 2);
+        Chain(sea);
+        Check(!_ai.OnSelectEffectYn(reef, 0), "wait for Sea Stealth II to resolve" + label);
+        End();
+        menu = ReefMenu();
+        Offer(menu, reef, 3);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3, "use Dark Reef" + label);
+        reef.Position = (int)CardPosition.FaceUpAttack;
+        Chain(reef);
+        Check(Pick(HintMsg.ToGrave, stumble ? new[] { sea, ocean } : new[] { ocean, sea }) == sea,
+            "pay with Sea Stealth II and retain Ocean" + label);
+        Move(sea, CardLocation.Grave);
+        if (ash)
+        {
+            NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+            Check(Bot.Graveyard.Contains(sea) && Bot.SpellZone[5] == ocean && Bot.GetMonsterCount() == 2
+                && !_ai.HaveSelectedCards(), "the paid cost stays spent after Ash" + label);
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        var jelly = Card(Jelly);
+        var whale = Card(Whale);
+        Check(Pick(HintMsg.SpSummon, whale, Card(Dragon), jelly, Card(Kraken)) == jelly
+            && _ai.OnSelectCard(new[] { Card(Kraken), Card(Dragon), whale }, 0, 1, HintMsg.SpSummon, true).Single() == whale
+            && !_ai.HaveSelectedCards(), "take Jellyfish then Whale from the split offers" + label);
+        foreach (var id in new[] { Jelly, Whale })
+        {
+            var body = Place(id, CardLocation.MonsterZone, id == Jelly ? 2 : 3);
+            body.IsSpecialSummoned = true;
+            body.Position = (int)CardPosition.FaceUpDefence;
+            typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + 200);
+            typeof(ClientCard).GetProperty("Level").SetValue(body, body.Data.Level - 1);
+            _duel.SummoningCards.Add(body);
+        }
+        _ai.OnSpSummoned();
+        _duel.SummoningCards.Clear();
+        End();
+        Move(reef, CardLocation.Grave);
+        ReefAttacks(label);
+    }
+
+    private void ReefAttacks(string label)
+    {
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        var whale = Bot.MonsterZone[3];
+        var menu = ReefMenu();
+        Offer(menu, whale, 1, Whale * 16);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "grant direct attacks with Whale in Defense Position" + label);
+        Chain(whale, Whale * 16);
+        End();
+        for (int i = 0; i < 2; ++i)
+        {
+            menu = ReefMenu();
+            if (menu.ReposableCards.Count == 0) break;
+            action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Repos, "recover a surviving attacker" + label);
+            var body = menu.ReposableCards[action.Index];
+            int old = body.Position;
+            body.Position = (int)CardPosition.FaceUpAttack;
+            _ai.OnPosChange(body, old, body.Position);
+        }
+        Check(giga.IsAttack() && dragon.IsAttack() && Bot.GetMonsters().Count(c => c.IsAttack()) == 2,
+            "only the original pair can attack" + label);
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(dragon);
+        battle.AttackableCards.Add(giga);
+        dragon.CanDirectAttack = giga.CanDirectAttack = true;
+        giga.ActionIndex[1] = 1;
+        foreach (var attacker in new[] { giga, dragon })
+        {
+            var attack = _ai.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == attacker.ActionIndex[1]
+                && _ai.OnSelectBattleDirectAttack(), "attack directly with " + attacker.Name + label);
+            _duel.Fields[1].LifePoints -= attacker.Attack;
+            attacker.Attacked = true;
+            battle.AttackableCards.Remove(attacker);
+            _duel.Phase = DuelPhase.BattleStep;
+        }
+    }
+
     private void BogTribute(int life, bool interrupted = true, bool called = false, bool main2 = false, bool stopped = false)
     {
         KragenLockBoard(life, 69247929, 0, turn: 4);
@@ -5514,6 +5703,19 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenLockFinish(3951, false, field: Umiiruka);
         new KairyuShinChecks().KragenLockFinish(3875, true, blocker: 49003308, field: Umiiruka);
         new KairyuShinChecks().KragenLockFinish(3876, false, blocker: 49003308, field: Umiiruka);
+        foreach (int stop in new[] { 95220856, 34646691 })
+        {
+            new KairyuShinChecks().DelayedReef(2900, stop, Reef);
+            new KairyuShinChecks().DelayedReef(2900, stop, Reef, ash: true);
+            foreach (int life in new[] { 1100, 1101, 2650, 2651, 2850, 4851 })
+                new KairyuShinChecks().DelayedReef(life, stop, Stealth);
+            foreach (int life in new[] { 2851, 4850 })
+                new KairyuShinChecks().DelayedReef(life, stop, Reef);
+            new KairyuShinChecks().DelayedReef(2650, stop, Stealth, defense: true);
+            new KairyuShinChecks().DelayedReef(2651, stop, Reef, defense: true);
+        }
+        foreach (int obstacle in new[] { Whale, SeaII, Penguin, 53239672, 85742772, 30606547, Steelcage })
+            new KairyuShinChecks().DelayedReef(2900, 95220856, Stealth, obstacle);
         new KairyuShinChecks().BogTribute(2650);
         new KairyuShinChecks().BogTribute(2650, interrupted: false);
         new KairyuShinChecks().BogTribute(2650, interrupted: false, called: true);
