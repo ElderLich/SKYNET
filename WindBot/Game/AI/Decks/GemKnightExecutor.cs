@@ -1201,14 +1201,21 @@ namespace WindBot.Game.AI.Decks
             // Open with Tract while Lurrie can supply Requiem. If that
             // search is stopped, Crimson remains available on the next menu.
             if (t.Field.Count == 0)
+            {
+                int engravers = t.Deck.Count(id => id == Engraver);
+                bool deckCrimson = t.Deck.Contains(Crimson);
+                // With Lurrie in hand, take a spare Engraver or the second
+                // Crimson. Requiem can summon Crimson from the hand.
+                bool drawnLurrie = t.Hand.Contains(CardId.Lurrie) &&
+                    (engravers > 1 && (deckCrimson || t.Hand.Count(id => id == Crimson) == 2) ||
+                        engravers == 1 && t.Hand.Contains(Engraver) && deckCrimson);
                 return menu.HandTract && t.Space == 5 && t.FreeSpells > 0 && t.Search && !t.RedirectSpells &&
                     !t.NoBanish && !t.Tax && !t.RequiemSummoned && t.Zone(true, false) >= 0 &&
                     t.Hand.Contains(CardId.Tract) && t.Open(CardId.Tract) &&
-                    // With Lurrie already in hand, Tract takes an Engraver.
-                    // Leave the other copy in the Deck for Crimson.
-                    (t.Deck.Contains(CardId.Lurrie) || t.Hand.Contains(CardId.Lurrie) && t.Deck.Count(id => id == Engraver) > 1) &&
-                    t.Open(CardId.Lurrie) && t.Open(Crimson) && t.Deck.Contains(Crimson) && t.Deck.Contains(Engraver) &&
+                    (drawnLurrie || t.Deck.Contains(CardId.Lurrie) && deckCrimson && engravers > 0) &&
+                    t.Open(CardId.Lurrie) && t.Open(Crimson) &&
                     t.Deck.Contains(CardId.Nepyrim) && t.Open(CardId.Nepyrim, 2);
+            }
             return t.Field.Count == 1 && t.Grave.Contains(CardId.Tract) &&
                 (t.Grave.Contains(Engraver) || t.Open(Crimson) && t.Deck.Contains(Engraver)) &&
                 t.Original.Any(c => c.Id == CardId.Lurrie &&
@@ -3483,7 +3490,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     // Without a committed search, keep the last Deck Engraver
                     // for Crimson. Discarding Lurrie preserves the Normal Summon.
-                    if (hint == HintMsg.AddToHand && Hand(CardId.Lurrie) && Hand(Engraver) && !Hand(Crimson) &&
+                    if (hint == HintMsg.AddToHand && Hand(CardId.Lurrie) && Hand(Engraver) && Bot.HasInDeck(Crimson) &&
                         Bot.GetCardCountInDeck(Engraver) == 1 && !_uses.Contains(Crimson * 16) &&
                         !DefaultCheckWhetherCardIdIsNegated(Crimson) &&
                         !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck))
