@@ -3375,6 +3375,84 @@ internal class OgdoadicChecks
             "Futsu returns beside the saved Aron");
     }
 
+    private static void NauyaAgainstBaldrake(string branch)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var trap = f.Add(Purification, L.Grave);
+        f.Add(Aron, L.Hand);
+        var ritual = f.Add(Ritual, L.Hand);
+        f.Move(ritual, L.SpellZone);
+        f.Chain(ritual);
+        f.Chain(Card(14558127, L.Hand, 1));
+        f.Solve(2);
+        f.Solve(1, true);
+        f.Move(ritual, L.Grave);
+        var zohah = f.Add(Zohah, L.MonsterZone);
+        var sword = f.Add(NightSword, L.Hand);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        f.Move(sword, L.MonsterZone, 1);
+        var king = f.Bot.ExtraDeck.First(c => c.IsCode(King));
+        if (branch != "absent")
+        {
+            foreach (var material in new[] { sword, zohah })
+            {
+                f.Move(material, L.Overlay);
+                king.RawOverlays.Add(material.RawId);
+            }
+            f.Move(king, L.MonsterZone);
+        }
+        bool spent = branch == "spent";
+        if (spent)
+        {
+            f.Chain(king);
+            king.RawOverlays.Remove(sword.RawId);
+            f.Move(sword, L.Grave);
+            f.duel.SolvingChainIndex = 1;
+        }
+        var nauya = f.Add(Nauya, L.Hand);
+        if (spent) f.Solve(1);
+        Assert(f.Accept(nauya), "use Nauya's hand effect after Ash, King " + branch);
+        f.Chain(nauya);
+        f.Move(nauya, L.Grave);
+        f.DragonLink(72656408, nauya);
+        int reply = f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false });
+        if (!spent)
+        {
+            Assert(reply == -1, "decline a Nauya rescue with King " + branch);
+            return;
+        }
+        Assert(reply == 0, "save milling Nauya from Baldrake using the spent King");
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        Assert(f.Pick(HintMsg.SpSummon, sword, nauya) == Nauya, "save the targeted Nauya over detached Night Sword");
+        f.duel.CurrentChainInfo.Last().Targets.Add(nauya);
+        f.duel.SolvingChainIndex = 3;
+        f.Move(nauya, L.MonsterZone, 1);
+        Assert(f.Pick(HintMsg.Release, king) == King, "release the spent King after reviving Nauya");
+        king.RawOverlays.Clear();
+        f.Move(zohah, L.Grave);
+        f.Move(king, L.Grave);
+        f.Solve(3);
+        f.Solve(2);
+        f.duel.SolvingChainIndex = 1;
+        // With no opening plan attached, the hand effect prefers Keurse.
+        Assert(f.DeckPick(HintMsg.ToGrave, Nunu, Keurse) == Keurse, "complete Nauya's tactical Keurse mill");
+        f.Add(Keurse, L.Grave);
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        Assert(f.Accept(nauya, 1), "revived Nauya retains its summon trigger");
+        f.Chain(nauya, 1);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Daybreak, Lily) == Lily, "revived Nauya finds Water Lily");
+        f.Add(Lily, L.Hand);
+        f.Solve(1);
+    }
+
     private static void BaoOrder(int[] order, bool reverse, bool direct = false, bool cheaper = false, bool full = false)
     {
         var f = new OgdoadicChecks();
@@ -3875,6 +3953,9 @@ internal class OgdoadicChecks
             FutsuAgainstBaldrake("spent");
             FutsuAgainstBaldrake("unconfirmed");
             FutsuAgainstBaldrake("Droll");
+            NauyaAgainstBaldrake("spent");
+            NauyaAgainstBaldrake("absent");
+            NauyaAgainstBaldrake("unspent");
             BaoOrder(new[] { Aramasa, Nauya, Lily }, true);
             BaoOrder(new[] { Lily, Nauya, Aramasa }, false);
             BaoOrder(new[] { Nauya, Lily, Aramasa }, true);

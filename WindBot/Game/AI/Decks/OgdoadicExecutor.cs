@@ -2611,11 +2611,20 @@ namespace WindBot.Game.AI.Decks
             if ((!called && !bystial) || i == 0 || Duel.NegatedChainIndexList.Contains(i))
                 return null;
             ChainInfo search = links[i - 1];
-            if (search.ActivatePlayer != 0 || search.RelatedCard != target
-                || !search.IsActivateCode(Murakumo) || search.ActivateLocation != CardLocation.Grave
+            if (search.ActivatePlayer != 0 || search.RelatedCard != target)
+                return null;
+            if (bystial && search.IsActivateCode(Nauya) && search.ActivateLocation == CardLocation.Hand
+                && search.ActivateDescription == Util.GetStringId(Nauya, 0))
+                return target;
+            if (!search.IsActivateCode(Murakumo) || search.ActivateLocation != CardLocation.Grave
                 || search.ActivateDescription != Util.GetStringId(Murakumo, 2))
                 return null;
             return target;
+        }
+
+        private bool SpentKing(ClientCard card)
+        {
+            return card.IsCode(King) && card.IsFaceup() && _spentKings.Contains(card);
         }
 
         private bool CanReleaseRitual(ClientCard card, int id)
@@ -2660,6 +2669,11 @@ namespace WindBot.Game.AI.Decks
                 Position p = Capture(null);
                 if ((_used & Use.Trap) != 0 || !p.CanSpecial(rescue.Id, CardLocation.Grave))
                     return false;
+                // Nauya's hand mill resolves independently of its delayed summon search.
+                if (rescue.IsCode(Nauya))
+                    return (_used & Use.GetSpell) == 0 && !p.Rules.Drain && !LimitSummons()
+                        && !DefaultCheckWhetherCardIdIsNegated(Nauya) && CanSearch()
+                        && Bot.HasInDeck(Lily, Daybreak) && Bot.GetFaceupMonsters().Any(SpentKing);
                 if (spare || rescue.IsCode(Aron) && Field(Nauya) && Used(Nauya, CardLocation.MonsterZone))
                     return true;
                 // With no opposing discard, leave the certain negate to Murakumo.
@@ -3184,6 +3198,11 @@ namespace WindBot.Game.AI.Decks
                         {
                             if (Duel.IsCurrentSolvingChainNegated() || rescue.Location != CardLocation.MonsterZone)
                                 return null;
+                            if (rescue.IsCode(Nauya))
+                            {
+                                ClientCard king = cards.FirstOrDefault(SpentKing);
+                                return king == null ? null : new[] { king };
+                            }
                             if (rescue.IsCode(Aron))
                             {
                                 ClientCard nauya = cards.FirstOrDefault(c => c.IsCode(Nauya));
