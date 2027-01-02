@@ -3017,6 +3017,179 @@ internal static class SpringansChecks
             "Keep all four cards banished after Regulus stops Hammer");
     }
 
+    private static void ImpermanenceBeforeRegulus(string scenario)
+    {
+        bool reverse = scenario == "reversed";
+        bool barrage = scenario == "Barrage" || scenario == "both" || scenario == "Barrage Droll";
+        bool search = !barrage || scenario == "both";
+        Start(3, Id.InfiniteImpermanence, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring,
+            Id.Tenki, barrage ? Id.Barrage : Id.Tenki);
+        ClientCard preset = LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone, 1);
+        ClientCard other = LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone, 3);
+        preset.Position = other.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard field = LeaveHand(barrage ? Id.Barrage : Id.Tenki, CardLocation.SpellZone, 2);
+        ClientCard tenki = bot.Hand.Single(c => c.Id == Id.Tenki);
+        ClientCard regulus = Opponent(Id.Regulus, 3);
+        duel.AddCard(CardLocation.SpellZone, 83334932, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard equip = duel.Fields[1].SpellZone[2];
+        equip.SetEquipTarget(regulus);
+        if (scenario == "spent" || scenario == "reset") ResolveSetup(regulus, 1);
+        if (scenario == "reset")
+        {
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        if (scenario == "hand effect") ResolveSetup(new ClientCard(Id.Regulus, CardLocation.Hand, 0, 1) { Controller = 1 }, 0);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(regulus, 1, null);
+        if (scenario == "face down") regulus.Position = (int)CardPosition.FaceDownDefence;
+        if (scenario == "own body") Body(Id.Kitt, 0);
+        if (scenario == "another monster") Opponent(Id.BlueEyes, 0);
+        if (scenario == "normal used")
+        {
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+        }
+        if (scenario == "Droll" || scenario == "Barrage Droll")
+            ResolveSetup(new ClientCard(94145021, CardLocation.Grave, 0, 1) { Controller = 1 }, 0);
+        if (scenario == "Decree") duel.AddCard(CardLocation.SpellZone, 51452091, 1, 1, (int)CardPosition.FaceUpAttack);
+        if (scenario == "used Tenki") ResolveSetup(field, 0);
+        if (scenario == "no targets") bot.SetInitialDeck(deck.Cards.Where(c => c.Id != Id.Ratpier && c.Id != Id.Fraktall));
+        MainPhase menu = Menu();
+        if (scenario == "no battle") menu.CanBattlePhase = false;
+        Normal(menu, Id.AshBlossomJoyousSpring);
+        if (reverse) OfferEffect(menu, other, 0);
+        if (barrage) OfferEffect(menu, field, Id.Barrage * 16);
+        if (search && scenario != "unoffered") OfferEffect(menu, tenki, 0);
+        if (scenario != "no trap")
+        {
+            OfferEffect(menu, preset, 0);
+            if (!reverse) OfferEffect(menu, other, 0);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool attempt = scenario == "stock" || reverse || barrage || scenario == "hand effect"
+            || scenario == "reset" || scenario == "resolved";
+        bool use = move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.InfiniteImpermanence;
+        Check(use == attempt && ai.HaveSelectedCards() == use, "Use a set Impermanence before committing to Regulus, " + scenario);
+        if (!use) return;
+        ClientCard trap = menu.ActivableCards[move.Index];
+        int slot = trap.Sequence;
+        ClientCard reserve = trap == preset ? other : preset;
+        StopRegulus(trap, regulus, equip, scenario == "resolved");
+        menu = Menu();
+        if (barrage) OfferEffect(menu, field, Id.Barrage * 16);
+        if (search) OfferEffect(menu, tenki, 0);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == (search ? tenki : field)
+            && reserve.IsFacedown() && !ai.HaveSelectedCards(), "Keep the spare trap and resume the offered starter");
+        if (scenario == "both")
+        {
+            LeaveHand(Id.Tenki, CardLocation.SpellZone, slot);
+            NegateWithAsh(tenki, 0);
+            menu = Menu();
+            OfferEffect(menu, field, Id.Barrage * 16);
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Follow the negated Tenki with Barrage");
+            BeginLink(field, Id.Barrage * 16);
+            Check(BullPick(reverse, HintMsg.Destroy, reserve, field, tenki) == tenki, "Destroy the spent Tenki");
+            duel.SolvingChainIndex = 1;
+            Check(BullPick(reverse, HintMsg.SpSummon, DeckCard(Id.Ratpier)).Id == Id.Ratpier,
+                "Take the offered Ratpier after Ash");
+        }
+        else if (search)
+        {
+            LeaveHand(Id.Tenki, CardLocation.SpellZone, 0);
+            BeginLink(tenki);
+            duel.SolvingChainIndex = 1;
+            Check(BullPick(reverse, HintMsg.AddToHand, DeckCard(Id.Fraktall), DeckCard(Id.Ratpier)).Id == Id.Ratpier,
+                "Find Ratpier after the Regulus response");
+        }
+    }
+
+    private static void StopRegulus(ClientCard trap, ClientCard regulus, ClientCard equip, bool resolved)
+    {
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        BeginLink(trap);
+        Check(BullPick(false, HintMsg.Disable, regulus) == regulus && !ai.HaveSelectedCards(),
+            "Use the offered Regulus without leaking a second target");
+        duel.CurrentChainInfo.Last().Targets.Add(regulus);
+        if (resolved) typeof(ClientCard).GetProperty("Disabled").SetValue(regulus, 1, null);
+        else
+        {
+            BeginLink(regulus, Id.Regulus * 16 + 1);
+            regulus.ClearEquipRelations();
+            foreach (ClientCard card in new[] { regulus, equip })
+            {
+                CardLocation from = card.Location;
+                duel.RemoveCard(from, card, 1, card.Sequence);
+                duel.AddCard(CardLocation.Grave, card, 1, duel.Fields[1].Graveyard.Count, card.Position, card.Id);
+                ai.OnMove(card, 1, (int)from, 1, (int)CardLocation.Grave);
+            }
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+        }
+        duel.SolvingChainIndex = 1;
+        if (resolved) ai.OnHintZone(0, 0x100 << trap.Sequence);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, trap, 0, trap.Sequence);
+        duel.AddCard(CardLocation.Grave, trap, 0, bot.Graveyard.Count, trap.Position, trap.Id);
+        ai.OnMove(trap, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+    }
+
+    private static void KittAfterRegulus(string scenario)
+    {
+        bool reverse = scenario == "reversed";
+        Start(3, Id.Kitt, Id.InfiniteImpermanence, Id.InfiniteImpermanence, Id.Fraktall, Id.Kitt, Id.Nervall, Id.Fraktall);
+        ClientCard trap = LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone, 2);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard kitt = LeaveHand(Id.Kitt, CardLocation.MonsterZone, 3);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        foreach (int id in new[] { Id.Fraktall, Id.Kitt, Id.Nervall, Id.Fraktall }) LeaveHand(id, CardLocation.Grave);
+        ClientCard regulus = Opponent(Id.Regulus, 3);
+        duel.AddCard(CardLocation.SpellZone, 83334932, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard equip = duel.Fields[1].SpellZone[2];
+        equip.SetEquipTarget(regulus);
+        if (scenario == "spent") ResolveSetup(kitt, 0);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(kitt, 1, null);
+        if (scenario == "Lancea") ResolveSetup(new ClientCard(34267821, CardLocation.Grave, 0, 1) { Controller = 1 }, 1);
+        if (scenario == "no link")
+            foreach (int id in new[] { Id.Bearbrumm, Id.Bearbrumm, Id.Ferrijit }) ExtraGrave(id);
+        if (scenario == "one cost") while (bot.Graveyard.Count > 1) bot.Graveyard.RemoveAt(0);
+        MainPhase menu = Menu();
+        menu.SpellSetableCards.Add(bot.Hand.Single());
+        if (!reverse) OfferEffect(menu, trap, 0);
+        OfferEffect(menu, kitt, Id.Kitt * 16 + (scenario == "wrong effect" ? 1 : 0));
+        if (reverse) OfferEffect(menu, trap, 0);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool attempt = scenario == "stock" || reverse;
+        bool use = move.Action == Action.Activate && menu.ActivableCards[move.Index] == trap;
+        Check(use == attempt && ai.HaveSelectedCards() == use && bot.Banished.Count == 0,
+            "Use the set trap before Kitt pays to summon a Link, " + scenario);
+        if (!use) return;
+        StopRegulus(trap, regulus, equip, false);
+        menu = Menu();
+        menu.SpellSetableCards.Add(bot.Hand.Single());
+        OfferEffect(menu, kitt, Id.Kitt * 16);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == kitt,
+            "Resume Kitt after Regulus leaves");
+        BeginLink(kitt, Id.Kitt * 16);
+        var remaining = bot.Graveyard.Where(c => c.IsCode(Id.Fraktall, Id.Nervall, Id.Kitt)).ToList();
+        if (reverse) remaining.Reverse();
+        for (int i = 0; i < 2; i++)
+        {
+            ClientCard cost = BullPick(false, HintMsg.Remove, remaining.ToArray());
+            Check(cost.Id == Id.Fraktall && remaining.Remove(cost), "Pay a distinct Fraktall for Kitt");
+        }
+        Check(ai.OnSelectCard(remaining, 0, 1, HintMsg.Remove, true).Count == 0,
+            "Stop at two costs after Regulus leaves the field empty");
+        duel.SolvingChainIndex = 1;
+        Check(BullPick(reverse, HintMsg.SpSummon, bot.ExtraDeck.Where(c => c.IsCode(Id.Bearbrumm, Id.Ferrijit)).ToArray())
+            .Id == Id.Bearbrumm, "Take an offered Bearbrumm without paying four for Shuraig");
+    }
+
     private static void DirectLethal()
     {
         Start(3, Id.Fraktall, Id.Watch, Id.Booty);
@@ -7793,6 +7966,12 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "stock", "reversed", "Ash", "face down", "Maxx C", "no Kitt", "no Hammer",
             "no Shuraig", "Macro Cosmos", "reset", "no discard offer", "unoffered" })
             ElfAfterOgre(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "both", "Barrage", "Barrage Droll", "Droll", "Decree",
+            "spent", "reset", "hand effect", "disabled", "face down", "own body", "another monster", "normal used", "used Tenki", "no targets",
+            "no battle", "unoffered", "no trap", "resolved" })
+            ImpermanenceBeforeRegulus(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "spent", "disabled", "Lancea", "no link", "one cost", "wrong effect" })
+            KittAfterRegulus(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "resolved", "Ash on Bear", "other link", "normal free",
             "no Elf", "no Shuraig", "no Hammer", "no fuel", "no Rockey", "no Merry", "Regulus", "Hammer", "unoffered", "reset" })
             KittAfterBelle(scenario);

@@ -129,7 +129,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bootyFieldUsed, bearLock, hammerLock, bearUsed, springUsed, rockeyRecoveryUsed;
         private bool kittLinkUsed, fraktallLinkUsed, tallyStopped;
-        private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed, enemyUltimateSpiritUsed;
+        private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed, enemyUltimateSpiritUsed, enemyRegulusUsed;
         private bool enemyQixingMonsterUsed, enemyQixingSpellUsed, magiaAnsweredField;
         private int summons;
         private ClientCard properMerry;
@@ -996,7 +996,7 @@ namespace WindBot.Game.AI.Decks
             base.OnNewTurn();
             normalUsed = fieldUsed = bootyFieldUsed = bearLock = hammerLock = bearUsed = springUsed = payingTally = false;
             rockeyRecoveryUsed = kittLinkUsed = fraktallLinkUsed = tallyStopped = false;
-            enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = enemyUltimateSpiritUsed = false;
+            enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = enemyUltimateSpiritUsed = enemyRegulusUsed = false;
             enemyQixingMonsterUsed = enemyQixingSpellUsed = magiaAnsweredField = false;
             summons = 0;
             golgondaGungHo = null;
@@ -1181,6 +1181,8 @@ namespace WindBot.Game.AI.Decks
                     && link.ActivateDescription == Util.GetStringId(id, 0)) spent.Add(id);
                 if (link.ActivatePlayer == 0 && CanAttach(id)
                     && link.ActivateDescription == Util.GetStringId(id, id == CardId.Captain ? 0 : 1)) spent.Add(id);
+                if (link.ActivatePlayer == 1 && id == CardId.Regulus && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(id, 1)) enemyRegulusUsed = true;
                 if (link.ActivatePlayer == 1 && id == CardId.UltimateSpirit && link.ActivateLocation == CardLocation.MonsterZone
                     && link.ActivateDescription == Util.GetStringId(id, 1)) enemyUltimateSpiritUsed = true;
                 if (link.ActivatePlayer == 1 && (id == CardId.Tyrant || id == CardId.Sifr)
@@ -2175,14 +2177,47 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanProtectStarter(MainPhase menu)
+        {
+            if (Bot.GetMonsterCount() == 0)
+                return Bot.HasInDeck(CardId.Ratpier) && (!normalUsed && !spent.Contains(CardId.Tenki)
+                    && DefaultCheckWhetherBotCanSearch() && OfferedSpell(CardId.Tenki, CardLocation.Hand, 0)
+                    || Bot.HasInSpellZone(CardId.Barrage, true, true)
+                        && OfferedSpell(CardId.Barrage, CardLocation.SpellZone, Util.GetStringId(CardId.Barrage, 0)));
+
+            ClientCard kitt = Body(CardId.Kitt);
+            if (kitt == null || kittLinkUsed || DefaultCheckWhetherCardIsNegated(kitt) || Bot.GetMonsterCount() != 1
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || !CanBanishOnEmptyField() || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                || GraveLocked() || TriFuel() < 2 || !Bot.HasInExtra(CardId.Bearbrumm) && !Bot.HasInExtra(CardId.Ferrijit)
+                || Util.GetBotAvailZonesFromExtraDeck(CardType.Link) == 0) return false;
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+                if (menu.ActivableCards[i] == kitt && menu.ActivableDescs[i] == Util.GetStringId(CardId.Kitt, 0))
+                    return true;
+            return false;
+        }
+
         private bool OpeningImpermanence()
         {
             // The first summon or Field Spell closes the hand window.
             // Leave all reactive offers to the existing chain handler.
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
                 || Duel.CurrentChain.Count != 0 || CurrentTiming != -1 || AI.SelectingEffectYn
-                || Card.Location != CardLocation.Hand || !Duel.MainPhase.ActivableCards.Contains(Card)
-                || !Bot.IsFieldEmpty() || !Ready() || AI.HaveSelectedCards() || !HasOpeningPlay(Duel.MainPhase)) return false;
+                || !Duel.MainPhase.ActivableCards.Contains(Card) || !Ready() || AI.HaveSelectedCards()) return false;
+            // Regulus can send itself as cost. Use the set trap while there is
+            // still a target, before committing a starter or Kitt's banishes.
+            if (Card.Location == CardLocation.SpellZone)
+            {
+                if (Card.Controller != 0 || !Card.IsFacedown() || ActivateDescription != 0 || !Duel.MainPhase.CanBattlePhase
+                    || enemyRegulusUsed || disconnected.IsCancellationRequested || Enemy.GetMonsterCount() != 1
+                    || DefaultTrapWillBeNegated(Card) || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+                ClientCard regulus = Enemy.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Regulus)
+                    && !DefaultCheckWhetherCardIsNegated(c) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget());
+                if (regulus == null || !CanProtectStarter(Duel.MainPhase)) return false;
+                AI.SelectCard(regulus);
+                return true;
+            }
+            if (Card.Location != CardLocation.Hand || !Bot.IsFieldEmpty() || !HasOpeningPlay(Duel.MainPhase)) return false;
             var active = Enemy.GetFaceupMonsters().Where(c => !DefaultCheckWhetherCardIsNegated(c)).ToList();
             bool canBanish = CanBanishOnEmptyField();
             // Qixing can burn us for the trap before it resolves. Its other
