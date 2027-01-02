@@ -2006,6 +2006,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Zexal, FutureSummon);
             AddExecutor(ExecutorType.Activate, CardId.Regulus, () => Ready() && Card.Location == CardLocation.Hand
                 && !Field(CardId.Regulus) && (!Field(CardId.GungHo) || Field(CardId.Zexal) || !Field(CardId.Merrymaker)));
+            AddExecutor(ExecutorType.SpSummon, CardId.Elf, ElfAfterFraktall);
             AddExecutor(ExecutorType.Activate, CardId.Bearbrumm, BearbrummEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Merrymaker, Promote);
             AddExecutor(ExecutorType.SpSummon, CardId.Elf, ElfSummon);
@@ -2400,6 +2401,34 @@ namespace WindBot.Game.AI.Decks
             if (Field(CardId.Champion) && (UseBodies(CardId.Twins, CardId.Merrymaker) || UseBodies(CardId.Twins, CardId.GungHo)
                 || UseBodies(CardId.GungHo, CardId.Broadbull) || UseBodies(CardId.GungHo, CardId.Merrymaker))) return true;
             return !Hand(CardId.Fraktall) && !Field(CardId.Ferrijit) && UseBodies(CardId.Broadbull, CardId.Tigermortar);
+        }
+
+        // With Fraktall gone, bringing back Kitt would leave only one
+        // Level 4. Link Kerass and Bearbrumm now for Hammer's fourth card.
+        private bool ElfAfterFraktall()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1 || menu == null
+                || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || AI.HaveSelectedCards()
+                || Card.Controller != 0 || Card.Location != CardLocation.Extra || !menu.SpecialSummonableCards.Contains(Card)
+                || !fraktallLinkUsed || !springUsed || bearUsed || bearLock || hammerLock || disconnected.IsCancellationRequested
+                || Bot.GetMonsterCount() != 2 || Bot.Hand.Count < 3 || Hand(CardId.Hammer) || Hand(CardId.Regulus)
+                || !Grave(CardId.Fraktall) || Bot.Graveyard.Count(IsTri) < 2 || !Bot.HasInExtra(CardId.Shuraig)
+                || !Bot.Banished.Any(c => c.IsFaceup() && c.CurrentCode == CardId.SpringKitt && c.Level == 4)
+                || !Bot.SpellZone.Take(5).Any(c => c == null) || !Searchable(CardId.Hammer)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+            ClientCard bear = Body(CardId.Bearbrumm);
+            ClientCard kerass = Body(CardId.Kerass);
+            if (bear == null || bear.LinkCount != 2 || DefaultCheckWhetherCardIsNegated(bear)
+                || kerass == null || kerass.Level != 2
+                || (Util.GetBotAvailZonesFromExtraDeck(new[] { bear, kerass }, CardType.Link) & Zones.ExtraMonsterZones) == 0)
+                return false;
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+                if (menu.ActivableCards[i] == bear && menu.ActivableDescs[i] == Util.GetStringId(CardId.Bearbrumm, 0))
+                    return UseBodies(CardId.Bearbrumm, CardId.Kerass);
+            return false;
         }
 
         private bool ElfSummon()
