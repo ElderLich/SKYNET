@@ -68,6 +68,9 @@ namespace WindBot.Game.AI.Decks
             public const int Sage = 8240199; // Sage with Eyes of Blue
             public const int Maiden = 17947697; // Maiden of White
             public const int TrueLight = 62089826; // True Light
+            public const int DeepEyes = 67886895; // Deep-Eyes White Dragon, the Blue Abyss
+            public const int SpiritWithEyesOfBlue = 42097666; // Spirit with Eyes of Blue
+            public const int BingoMachine = 93437091; // Bingo Machine, Go!!!
         }
 
         private static readonly int[] MainList =
@@ -1355,6 +1358,46 @@ namespace WindBot.Game.AI.Decks
             return Hand(CardId.SpringKitt) && !Committed() ? Planned(fallback) : fallback;
         }
 
+        private bool KeepZexalAgainstSetup()
+        {
+            // Sifr can answer Regulus and destroy Zexal while Ultimate Spirit
+            // stops its control effect. Save both responses for a later chain.
+            if (enemyUltimateSpiritUsed || Duel.CurrentChainInfo.Count != 1) return false;
+            ChainInfo link = Duel.CurrentChainInfo[0];
+            if (link.ActivatePlayer != 1 || link.Targets.Count != 0 || !BlueEyesSetup(link)) return false;
+            ClientCard zexal = Body(CardId.Zexal);
+            if (zexal == null || DefaultCheckWhetherCardIsNegated(zexal) || Body(CardId.Champion) == null) return false;
+            var threats = Enemy.GetFaceupMonsters();
+            return threats.Any(c => c.IsCode(CardId.Sifr) && !spentDragonEffects.Contains(c) && !DefaultCheckWhetherCardIsNegated(c))
+                && threats.Any(c => c.IsCode(CardId.UltimateSpirit) && !DefaultCheckWhetherCardIsNegated(c))
+                && threats.All(c => c.Attack < GetBattleTargetPower(zexal));
+        }
+
+        private bool BlueEyesSetup(ChainInfo link)
+        {
+            // Only known searches, placements and summons. Majesty chooses
+            // what to destroy at resolution, so a lack of targets is not enough.
+            int desc = link.ActivateDescription;
+            switch (link.ActivateLocation)
+            {
+                case CardLocation.SpellZone:
+                    return link.IsActivateCode(CardId.TrueLight) && desc == Util.GetStringId(CardId.TrueLight, 0)
+                        || link.IsActivateCode(CardId.BingoMachine) && desc == 0;
+                case CardLocation.MonsterZone:
+                    return link.IsActivateCode(CardId.Sage) && desc == 0
+                        || link.IsActivateCode(CardId.SpiritWithEyesOfBlue) && desc == Util.GetStringId(CardId.SpiritWithEyesOfBlue, 2)
+                        || link.IsActivateCode(CardId.SpiritDragon) && desc == Util.GetStringId(CardId.SpiritDragon, 1);
+                case CardLocation.Grave:
+                    return link.IsActivateCode(CardId.Maiden) && desc == Util.GetStringId(CardId.Maiden, 1);
+                case CardLocation.Hand:
+                    ClientCard paid = link.RelatedCard;
+                    return paid != null && paid.Controller == 1 && paid.Location == CardLocation.Grave && paid.IsFaceup()
+                        && paid.IsCode(CardId.DeepEyes) && link.IsActivateCode(CardId.DeepEyes) && desc == Util.GetStringId(CardId.DeepEyes, 0);
+                default:
+                    return false;
+            }
+        }
+
         private bool RatpierFacesBlazar(ClientCard ratpier)
         {
             // Blazar can negate a summon, but cannot negate a monster Set.
@@ -1455,8 +1498,10 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, OpeningImpermanence);
             AddExecutor(ExecutorType.Summon, CardId.Rockey, () => RockeyFinishes(Card.Attack));
             AddExecutor(ExecutorType.Activate, CardId.Watch, WatchFinish);
-            AddExecutor(ExecutorType.Activate, CardId.Regulus, () => Ready() && Card.Location == CardLocation.MonsterZone && Respond());
-            AddExecutor(ExecutorType.Activate, CardId.Zexal, () => Ready() && Respond() && Enemy.GetMonsterCount() > 0);
+            AddExecutor(ExecutorType.Activate, CardId.Regulus, () => Ready() && Card.Location == CardLocation.MonsterZone
+                && Respond() && !KeepZexalAgainstSetup());
+            AddExecutor(ExecutorType.Activate, CardId.Zexal, () => Ready() && Respond() && Enemy.GetMonsterCount() > 0
+                && !KeepZexalAgainstSetup());
             AddExecutor(ExecutorType.Activate, CardId.Hammer, HammerAmbush);
             AddExecutor(ExecutorType.Activate, CardId.Shuraig, () => Ready() && (Card.Location == CardLocation.Grave
                 ? DefaultCheckWhetherBotCanSearch() : RemovalAvailable(CardId.Champion)));

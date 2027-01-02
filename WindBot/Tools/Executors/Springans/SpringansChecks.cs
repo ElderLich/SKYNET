@@ -2958,6 +2958,100 @@ internal static class SpringansChecks
         FinishChain();
     }
 
+    private static void HoldZexal(string scenario, bool hold)
+    {
+        const int deepEyes = 67886895, spiritLink = 42097666, bingo = 93437091;
+        bool own = scenario == "our draw" || scenario == "tag" || scenario == "pending";
+        Start(own ? 4 : 3);
+        duel.Player = own ? 0 : 1;
+        duel.Phase = scenario == "tag" ? DuelPhase.Standby : scenario == "draw" || scenario == "our draw"
+            ? DuelPhase.Draw : DuelPhase.Main1;
+        ai.OnNewPhase();
+        ClientCard zexal = Body(Id.Zexal, 1);
+        zexal.Position = (int)CardPosition.FaceUpDefence;
+        typeof(ClientCard).GetProperty("Defense").SetValue(zexal, 4500, null);
+        zexal.RawOverlays.Add(Id.Broadbull);
+        if (scenario != "pending") zexal.RawOverlays.Add(Id.GungHo);
+        ClientCard regulus = Body(Id.Regulus, 2);
+        ClientCard champion = scenario == "no Champion" ? ExtraGrave(Id.Champion) : Body(Id.Champion, 3);
+        ClientCard sifr = Opponent(Id.Sifr, 1);
+        Opponent(Id.Tyrant, 2);
+        ClientCard ultimate = Opponent(Id.UltimateSpirit, 3, !own);
+        if (scenario == "tie") typeof(ClientCard).GetProperty("Attack").SetValue(sifr, 4500, null);
+        if (scenario == "disabled Sifr" || scenario == "disabled Ultimate" || scenario == "disabled Zexal")
+            typeof(ClientCard).GetProperty("Disabled").SetValue(scenario == "disabled Sifr" ? sifr
+                : scenario == "disabled Ultimate" ? ultimate : zexal, 1, null);
+        if (scenario == "spent Sifr" || scenario == "spent Ultimate" || scenario == "reset")
+        {
+            BeginLink(scenario == "spent Sifr" ? sifr : ultimate,
+                scenario == "spent Sifr" ? Id.Sifr * 16 : Id.UltimateSpirit * 16 + 1);
+            duel.NegatedChainIndexList.Add(1);
+            FinishChain();
+            if (scenario == "reset")
+            {
+                duel.Turn++;
+                duel.Player = 0;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+        }
+        if (scenario == "pending")
+        {
+            // Tally detached Gung-Ho. Sifr answered its trigger on link three.
+            BeginLink(champion, Id.Champion * 16 + 2);
+            duel.CurrentChainInfo.Last().Targets.Add(sifr);
+            BeginLink(ExtraGrave(Id.GungHo), Id.GungHo * 16);
+            BeginLink(sifr, Id.Sifr * 16);
+        }
+        else if (scenario == "Sage") BeginLink(Opponent(Id.Sage, 0));
+        else if (scenario == "tag" || scenario == "link")
+        {
+            ClientCard spirit = scenario == "tag" ? Opponent(Id.SpiritDragon, 0) : Opponent(spiritLink, 6);
+            BeginLink(spirit, spirit.Id * 16 + (scenario == "tag" ? 1 : 2));
+            duel.RemoveCard(CardLocation.MonsterZone, spirit, 1, spirit.Sequence);
+            duel.AddCard(CardLocation.Grave, spirit, 1, 0, spirit.Position, spirit.Id);
+        }
+        else if (scenario == "Maiden")
+        {
+            Opponent(Id.BlueEyes, 4);
+            duel.AddCard(CardLocation.Grave, Id.Maiden, 1, 0, (int)CardPosition.FaceUpAttack);
+            BeginLink(duel.Fields[1].Graveyard.Single(), Id.Maiden * 16 + 1);
+        }
+        else if (scenario == "paid" || scenario == "unknown")
+        {
+            // The announced search pays this exact card. An unrelated public copy is insufficient.
+            bool paid = scenario == "paid";
+            ClientCard source = Make(paid ? deepEyes : 0, CardLocation.Hand);
+            source.Controller = 1;
+            BeginLink(source, paid ? deepEyes * 16 : -1);
+            duel.AddCard(CardLocation.Grave, paid ? source : Make(deepEyes, CardLocation.Grave),
+                1, 0, (int)CardPosition.FaceUpAttack, deepEyes);
+        }
+        else
+        {
+            int id = scenario == "target" ? Id.InfiniteImpermanence : scenario == "Majesty" ? Id.Majesty
+                : scenario == "Bingo" ? bingo : Id.TrueLight;
+            duel.AddCard(CardLocation.Grave, Id.BlueEyes, 1, 0, (int)CardPosition.FaceUpAttack);
+            duel.AddCard(CardLocation.SpellZone, id, 1, 2, (int)CardPosition.FaceUpAttack);
+            BeginLink(duel.Fields[1].SpellZone[2], id == Id.TrueLight && scenario != "flip" ? id * 16 : 0);
+            if (scenario == "target") duel.CurrentChainInfo.Last().Targets.Add(zexal);
+        }
+        bool single = scenario == "paid" || scenario == "unknown" || scenario == "Maiden";
+        var offers = single ? new[] { regulus } : new[] { regulus, zexal };
+        if (scenario == "reversed" || scenario == "pending") Array.Reverse(offers);
+        int index = ai.OnSelectChain(offers, offers.Select(c => c.Id * 16 + 1).ToArray(), new bool[offers.Length]);
+        Check(index == (hold ? -1 : Array.IndexOf(offers, regulus)) && !ai.HaveSelectedCards(),
+            (hold ? "Save Regulus and Zexal against Blue-Eyes setup, " : "Keep the Regulus response, ") + scenario);
+        if (scenario != "pending") return;
+        BeginLink(regulus, Id.Regulus * 16 + 1);
+        Check(ai.OnSelectCard(new[] { regulus }, 1, 1, HintMsg.ToGrave, false).Single() == regulus,
+            "Pay Regulus against the pending Sifr");
+        duel.RemoveCard(CardLocation.MonsterZone, regulus, 0, regulus.Sequence);
+        duel.AddCard(CardLocation.Grave, regulus, 0, bot.Graveyard.Count, regulus.Position, regulus.Id);
+        BeginLink(ultimate, Id.UltimateSpirit * 16 + 1);
+        Check(ChainOffer(zexal, 1) && !ai.HaveSelectedCards(), "Use Zexal on link six over Ultimate Spirit");
+    }
+
     private static void ShieldGolgonda(string scenario)
     {
         // Sifr stopped Regulus and destroyed Gung-Ho. Ultimate Spirit can
@@ -4265,6 +4359,11 @@ internal static class SpringansChecks
             SifrOpening(scenario);
         foreach (string scenario in new[] { "no removal", "sole", "stock", "reversed", "no trap", "unknown", "spent", "no Tyrant" })
             GolgondaAfterZexal(scenario);
+        foreach (string scenario in new[] { "draw", "reversed", "paid", "Sage", "link", "Maiden", "Bingo", "our draw", "tag", "reset" })
+            HoldZexal(scenario, true);
+        foreach (string scenario in new[] { "pending", "flip", "unknown", "tie", "Majesty", "target", "no Champion",
+            "disabled Zexal", "disabled Sifr", "disabled Ultimate", "spent Sifr", "spent Ultimate" })
+            HoldZexal(scenario, false);
         foreach (string scenario in new[] { "pending", "disabled", "spent", "live Sifr", "stock", "reversed", "reset" })
             ShieldGolgonda(scenario);
         foreach (string scenario in new[] { "own turn", "forced", "queued", "reset" })
