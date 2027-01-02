@@ -221,19 +221,19 @@ internal sealed class KairyuShinChecks
             "use the reduced Normal Summon with the original cost still paid");
     }
 
-    private void PenguinWhale(int life, bool reverse, bool interrupted = false)
+    private void PenguinWhale(int life, bool reverse, bool interrupted = false, bool clear = false)
     {
-        _duel.Turn = 2;
+        _duel.Turn = clear ? 4 : 2;
         Bot.LifePoints = _duel.Fields[1].LifePoints = life;
         _ai.OnNewTurn();
         _ai.OnNewPhase();
-        Opponent(69247929, 0);
+        if (!clear) Opponent(69247929, 0);
         Place(Ocean, CardLocation.SpellZone, 5);
         var penguin = Place(Penguin, CardLocation.Hand);
         for (int i = 1; i <= 3; ++i) Place(Ash, CardLocation.Hand, i);
-        Place(Imperm, CardLocation.Hand, 4);
-        bool lethal = life == 2750;
-        string label = " at " + life + " LP, reversed " + reverse + ", interrupted " + interrupted;
+        Place(clear ? 81275309 : Imperm, CardLocation.Hand, 4);
+        bool lethal = life > 2300 && life <= 2750;
+        string label = " at " + life + " LP, reversed " + reverse + ", interrupted " + interrupted + ", open " + clear;
         var menu = Menu();
         menu.CanBattlePhase = true;
         menu.SummonableCards.Add(penguin);
@@ -264,7 +264,7 @@ internal sealed class KairyuShinChecks
         Check(paid.Id == Ash, "discard a duplicate Ash before revealing a Synchro" + label);
         Move(paid, CardLocation.Grave);
         Check(Pick(HintMsg.Confirm, reveals).Id == (lethal ? WhiteAuraWhale : Brionac),
-            (lethal ? "reveal White Aura Whale for direct lethal through Warwolf" : "keep Brionac for the Kairyu-Shin lock") + label);
+            (lethal ? "reveal White Aura Whale for a winning direct attack" : "keep Brionac for the Kairyu-Shin lock") + label);
         if (interrupted)
         {
             NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
@@ -307,17 +307,24 @@ internal sealed class KairyuShinChecks
         menu = Menu();
         menu.CanBattlePhase = true;
         Offer(menu, summon, 0, Whale * 16);
-        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
-            "activate Whale's direct attack effect in Main Phase 1" + label);
-        Chain(summon, Whale * 16);
-        End();
+        if (clear)
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                "attack the open field without activating Whale" + label);
+        else
+        {
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+                "activate Whale's direct attack effect in Main Phase 1" + label);
+            Chain(summon, Whale * 16);
+            End();
+        }
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
         var battle = new BattlePhase { CanMainPhaseTwo = true };
         summon.CanDirectAttack = true;
         battle.AttackableCards.Add(summon);
-        Check(summon.Attack == life && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
-            && _ai.OnSelectBattleDirectAttack(), "take 2750 direct instead of battling Warwolf" + label);
+        Check(summon.Attack == 2750 && summon.Attack >= life
+            && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && _ai.OnSelectBattleDirectAttack(), "take the winning direct attack with Whale" + label);
     }
 
     private void PenguinSonar(int life, bool reverse = false, bool drawnGiga = false)
@@ -7623,6 +7630,14 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PenguinWhale(2751, false);
         new KairyuShinChecks().PenguinWhale(2751, true);
         new KairyuShinChecks().PenguinWhale(2750, true, interrupted: true);
+        new KairyuShinChecks().PenguinWhale(2700, false, clear: true);
+        // Raiho is also available for a 2300 attack after the tribute.
+        new KairyuShinChecks().PenguinWhale(2301, true, clear: true);
+        new KairyuShinChecks().PenguinWhale(2201, true, clear: true);
+        new KairyuShinChecks().PenguinWhale(2200, false, clear: true);
+        new KairyuShinChecks().PenguinWhale(2750, true, clear: true);
+        new KairyuShinChecks().PenguinWhale(2751, false, clear: true);
+        new KairyuShinChecks().PenguinWhale(2700, true, interrupted: true, clear: true);
         foreach (int stop in new[] { 95220856, 34646691 })
         {
             new KairyuShinChecks().RestrictedShark(stop, 2200, 0);

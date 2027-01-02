@@ -713,9 +713,16 @@ namespace WindBot.Game.AI.Decks
         private static bool PenguinWhaleFinish(Position p, int payment)
         {
             Conditions r = p.Rules;
-            if (!r.WhiteAura || !r.Battle || r.First || r.EnemyCount == 0 || r.EnemyLife <= 0
+            if (!r.WhiteAura || !r.Battle || r.First || r.EnemyLife <= 0
                 || !p.Ocean || r.Drain || r.MonsterNegate || !p.Ready(CardId.Whale) || !p.Deck.Contains(CardId.Whale))
                 return false;
+            // On an open field a lone Penguin can turn the unused Normal
+            // Summon into a direct attack when Dragon alone falls short.
+            if (r.EnemyCount == 0)
+                return p.Bodies.Count == 1 && p.Available(Use.Normal) && !r.NewAttackBlocked && !r.GravityBind
+                    && p.Level(CardId.Whale) == 6 && !r.NonWater.Contains(CardId.Whale)
+                    && r.Printed[CardId.Kairyu].Attack + 200 < r.EnemyLife
+                    && r.Printed[CardId.Whale].Attack + 200 >= r.EnemyLife;
             // Ocean reduces Mega Fortress Whale to one tribute. Penguin can
             // pay that tribute even after turning face-down during resolution.
             int power = r.GravityBind && p.Level(CardId.Whale) >= 4 ? 0 : r.Printed[CardId.Whale].Attack + 200;
