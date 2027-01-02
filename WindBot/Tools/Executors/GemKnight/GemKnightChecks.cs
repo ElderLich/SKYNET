@@ -5856,6 +5856,121 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void ForestCrystal()
+    {
+        foreach (string state in new[] { "stock", "reversed", "Ash", "no Fusion", "no Crystal", "no Sequence",
+            "no I:P offer", "no S:P", "no Shadow offer", "unknown Shadow", "unknown field", "negated", "reset" })
+        {
+            var f = new Fixture();
+            f.Bot.LifePoints = 7000;
+            var sequence = f.Add(C.FiendsmithsSequence, state == "no Sequence" ? CardLocation.Removed : CardLocation.MonsterZone, 0);
+            f.Add(C.Rose, CardLocation.MonsterZone, 1);
+            var ip = f.Add(C.Masquerena, CardLocation.MonsterZone, 2);
+            var caesar = f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone, 3);
+            caesar.RawOverlays.Add(f.Add(C.FiendsmithEngraver, CardLocation.Overlay).Id);
+            caesar.RawOverlays.Add(f.Add(C.FiendsmithsLacrima, CardLocation.Overlay).Id);
+            var shadow = f.Add(C.Shadow, CardLocation.MonsterZone, 4);
+            f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.CalledByTheGrave, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+            foreach (int id in new[] { C.AshBlossomJoyousSpring, C.Dispersion, C.Hollow, C.Dispersion, C.Armadillo,
+                C.Crystal, C.Seraphinite })
+                f.Add(id, id == C.Crystal && state == "no Crystal" ? CardLocation.Removed : CardLocation.Grave);
+            f.Add(C.Phantom, CardLocation.Removed);
+            f.Add(C.Nepyrim, CardLocation.Removed);
+            var nep = f.Hand(C.Nepyrim);
+            var fusion = state == "no Fusion" ? null : f.Hand(C.Fusion);
+            if (state == "no S:P") f.Add(C.LittleKnight, CardLocation.Removed);
+            f.OpponentMain();
+            var forest = f.Enemy.SpellZone[5] = Card(C.DeepForest, CardLocation.SpellZone, 1);
+            forest.Sequence = 5;
+            Fixture.RefreshStats(forest);
+            var offers = new[] { f.Bot.Graveyard.Single(c => c.Id == C.Hollow), ip, shadow }.ToList();
+            if (state == "no I:P offer") offers.Remove(ip);
+            if (state == "no Shadow offer") offers.Remove(shadow);
+            if (state == "Ash") offers.Add(f.Hand(C.AshBlossomJoyousSpring));
+            if (state == "reset")
+            {
+                f.Link(forest, 0, false);
+                f.AI.Executor.OnSelectChain(offers);
+                f.End(true);
+                Check(Read<ChainInfo>(f, "_forestLink") == null, "Forget the offered I:P after the previous chain");
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+            }
+            f.Link(forest, state == "unknown field" ? -1 : 0, false);
+            if (state == "no Sequence" || state == "no I:P offer" || state == "no S:P")
+            {
+                // The ordinary Shadow handler may still accept destruction
+                // without the Link follow-up. Check only its priority here.
+                var executor = f.AI.Executor;
+                executor.OnSelectChain(offers);
+                executor.SetCard(ExecutorType.Activate, shadow, shadow.Id * 16, 0);
+                var early = executor.Executors.First(e => e.Type == ExecutorType.Activate && e.CardId == C.Shadow);
+                Check(!early.Func() && !f.AI.HaveSelectedCards(), "Require a live I:P partner for early Shadow in " + state);
+                continue;
+            }
+
+            bool reverse = state == "reversed";
+            if (reverse) offers.Reverse();
+            var descs = offers.Select(c => c == shadow && state == "unknown Shadow" ? -1 :
+                c.Id == C.AshBlossomJoyousSpring ? 0 : c.Id * 16 + (c.Id == C.Hollow ? 1 : 0)).ToArray();
+            int reply = f.AI.OnSelectChain(offers, descs, new bool[offers.Count], 0);
+            bool stop = state == "stock" || reverse || state == "negated" || state == "reset";
+            var expected = stop ? shadow : state == "Ash" ? f.Bot.Hand.Single(c => c.Id == C.AshBlossomJoyousSpring) : ip;
+            Check(reply >= 0 && offers[reply] == expected, "Respond to Deep Forest with Sequence on the field in " + state);
+            if (!stop) continue;
+
+            f.Link(shadow, shadow.Id * 16, false);
+            var hand = f.Bot.Hand.ToList();
+            if (reverse) hand.Reverse();
+            Check(f.AI.OnSelectCard(hand, 1, 1, HintMsg.Discard, false).Single() == fusion,
+                "Pay Fusion and retain the returned Nepyrim");
+            f.Pay(fusion, CardLocation.Grave);
+            var options = new[] { C.Shadow * 16 + 2, C.Shadow * 16 + 3 };
+            if (reverse) Array.Reverse(options);
+            Check(options[f.AI.OnSelectOption(options)] == C.Shadow * 16 + 2 &&
+                f.AI.OnSelectChain(new[] { ip }, new[] { ip.Id * 16 }, new[] { false }, 0) == 0,
+                "Choose destruction and use the fresh I:P offer on link three");
+            f.Link(ip, ip.Id * 16, false);
+            Check(f.AI.OnSelectChain(new[] { caesar }, new[] { caesar.Id * 16 }, new[] { false }, 0) == -1,
+                "Leave both materials under Caesar during the I:P summon");
+            f.Duel.SolvingChainIndex = 3;
+            var little = f.Extra(C.LittleKnight);
+            var links = new[] { f.Extra(C.MoonOfTheClosedHeaven), little, f.Extra(C.Sprind) };
+            var bodies = f.Bot.GetFaceupMonsters().ToList();
+            if (reverse) bodies.Reverse();
+            Check(f.AI.OnSelectCard(links, 1, 1, HintMsg.SpSummon, false).Single() == little &&
+                f.AI.OnSelectCard(bodies, 1, 1, HintMsg.LinkMaterial, true).Single() == sequence &&
+                f.AI.OnSelectCard(new[] { ip }, 1, 1, HintMsg.LinkMaterial, true).Single() == ip,
+                "Link the offered Sequence and I:P into S:P");
+            f.AI.CleanSelectMaterials();
+            f.Pay(sequence, CardLocation.Grave);
+            f.Pay(ip, CardLocation.Grave);
+            SmithBody(f, little.Id, 6);
+            f.AI.OnChainSolved(3);
+            f.Duel.SolvingChainIndex = 2;
+            if (state == "negated") f.Duel.NegatedChainIndexList.Add(2);
+            else
+            {
+                var targets = f.Bot.GetFaceupMonsters().Concat(f.Bot.GetSpells()).Concat(new[] { forest }).ToList();
+                if (reverse) targets.Reverse();
+                Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Destroy, false).Single() == forest,
+                    "Destroy Deep Forest on link two after S:P arrives");
+                f.Enemy.SpellZone[5] = null;
+                forest.Location = CardLocation.Grave;
+                f.Enemy.Graveyard.Add(forest);
+                f.AI.OnMove(forest, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+            }
+            f.AI.OnChainSolved(2);
+            f.End(false, 1);
+            Check(f.Bot.Graveyard.Contains(fusion) && f.Bot.Hand.Single() == nep && caesar.OverlayCount == 2 &&
+                (f.Enemy.SpellZone[5] == forest) == (state == "negated") &&
+                Read<ChainInfo>(f, "_forestLink") == null && !f.AI.HaveSelectedCards(),
+                "Keep Fusion spent and clear the Deep Forest response in " + state);
+        }
+    }
+
     private static void ShadowEscape()
     {
         foreach (string state in new[] { "Ash", "Fusion", "set trap", "no revival", "Iron Wall", "Necrovalley",
@@ -7750,7 +7865,7 @@ internal static class GemKnightChecks
             CrimsonAfterSolemn,
             QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion, DispersionAfterIllusion,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
-            ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestTract, ForestReload, ShadowEscape, ShadowDestroy
+            ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestTract, ForestCrystal, ForestReload, ShadowEscape, ShadowDestroy
         })
         {
             try { test(); }

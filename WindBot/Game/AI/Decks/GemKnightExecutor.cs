@@ -80,7 +80,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _mirrorMasterMaterial;
         private int _mirrorDeckPicks;
         private ClientCard _mirrorShadow, _mirrorDiscard, _mirrorTarget;
-        private ChainInfo _quartzRevival;
+        private ChainInfo _quartzRevival, _forestLink;
         private ChainInfo _fusion, _zirconia, _recycledMaster, _mirrorMaster, _returnedNepyrim;
         private int _firstMaterial;
         private readonly List<ClientCard> _diamondSelected = new List<ClientCard>();
@@ -217,7 +217,7 @@ namespace WindBot.Game.AI.Decks
             _mirrorMasterMaterial = null;
             _mirrorDeckPicks = 0;
             _mirrorShadow = _mirrorDiscard = _mirrorTarget = null;
-            _quartzRevival = _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
+            _forestLink = _quartzRevival = _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
             _summons = _pending = _targetStage = _mode = 0;
             _uses.Clear();
             _diamondSelected.Clear();
@@ -226,7 +226,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
-            _quartzRevival = _fusion = _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
+            _forestLink = _quartzRevival = _fusion = _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
             _diamondSelected.Clear();
             _firstMaterial = 0;
             _quartz = _sentForCopy = null;
@@ -1331,6 +1331,13 @@ namespace WindBot.Game.AI.Decks
         public override void OnSelectChain(IList<ClientCard> cards)
         {
             base.OnSelectChain(cards);
+            _forestLink = null;
+            if (Duel.Player == 1 && Duel.CurrentChainInfo.Count == 1 &&
+                Duel.CurrentChainInfo[0].IsActivateCode(CardId.DeepForest) &&
+                cards.Any(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone &&
+                    c.Id == CardId.Masquerena && c.IsFaceup() && Bot.MonsterZone.Contains(c) &&
+                    !DefaultCheckWhetherCardIsNegated(c)))
+                _forestLink = Duel.CurrentChainInfo[0];
             _responding = true;
             _chosen = null;
             _menu = Duel.MainPhase;
@@ -1352,6 +1359,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            _forestLink = null;
             if (player == 1 && card != null && card.IsFaceup() && card.Id == ShangriIra && _announcedZones != 0)
                 _zoneLinks[Duel.CurrentChainInfo.Count + 1] = _announcedZones;
             _announcedZones = 0;
@@ -2059,11 +2067,10 @@ namespace WindBot.Game.AI.Decks
         private bool StopDeepForest()
         {
             // I:P into S:P removes Forest too late to stop the search.
-            // Without Sequence in the GY, Shadow can destroy it instead.
+            // Shadow can destroy it first when I:P already has its partner.
             bool masquerena = Field(CardId.Masquerena);
             bool ash = Hand(CardId.AshBlossomJoyousSpring);
-            if (masquerena ? !Field(CardId.Crystal) || Grave(Sequence) || !Grave(CardId.Tract) ||
-                !Hand(CardId.Fusion) || ash : Bot.Hand.Count != 1 || !ash) return false;
+            if (masquerena ? Grave(Sequence) || !Hand(CardId.Fusion) || ash : Bot.Hand.Count != 1 || !ash) return false;
             if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
                 !Respond() || Duel.CurrentChainInfo.Count != 1 || Duel.NegatedChainIndexList.Contains(1) ||
                 Card.Location != CardLocation.MonsterZone || !Card.IsFaceup() || Index(Card.Id, ActivateDescription) != 0 ||
@@ -2071,6 +2078,16 @@ namespace WindBot.Game.AI.Decks
                 Bot.HasInSpellZone(_CardId.ImperialOrder, true, true)) return false;
             var forest = Enemy.GetFieldSpellCard();
             var link = Duel.CurrentChainInfo[0];
+            if (masquerena && !(Field(CardId.Crystal) && Grave(CardId.Tract)))
+            {
+                // In the Crystal opener Sequence is back on the field. Check
+                // the offered I:P now and take only the materials offered later.
+                if (link != _forestLink || AI.SelectingEffectYn || link.ActivateDescription < 0 ||
+                    ActivateDescription != Util.GetStringId(CardId.Shadow, 0) || !Grave(CardId.Crystal) ||
+                    !Field(Caesar) || !Field(CardId.Rose) || !Bot.HasInExtra(CardId.LittleKnight) ||
+                    !Bot.GetFaceupMonsters().Any(c => c.Id == Sequence && c.HasType(CardType.Effect)) ||
+                    ReadTable().Zone(true, false, Sequence, CardId.Masquerena) < 0) return false;
+            }
             return Enemy.GetMonsterCount() == 0 && Enemy.GetSpellCount() == 1 &&
                 forest != null && forest.IsFaceup() && link.ActivatePlayer == 1 && link.RelatedCard == forest &&
                 link.ActivateLocation == CardLocation.SpellZone && link.IsActivateCode(CardId.DeepForest) &&
