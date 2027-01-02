@@ -131,7 +131,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard golgondaGungHo;
         private ClientCard hammerForShuraig;
         private ClientCard pendingGolgondaCost;
-        private ChainInfo gungHoRegulus;
+        private ChainInfo gungHoRegulus, gungHoKitt;
 
         private void CheckList()
         {
@@ -995,7 +995,7 @@ namespace WindBot.Game.AI.Decks
             golgondaGungHo = null;
             hammerForShuraig = null;
             pendingGolgondaCost = null;
-            gungHoRegulus = null;
+            gungHoRegulus = gungHoKitt = null;
             spent.Clear();
             spentDragonEffects.Clear();
             exposedSifr = null;
@@ -1158,7 +1158,7 @@ namespace WindBot.Game.AI.Decks
                     spentDragonEffects.Add(link.RelatedCard);
             }
             hammerForShuraig = null;
-            gungHoRegulus = null;
+            gungHoRegulus = gungHoKitt = null;
             pendingGolgondaCost = null;
             payingTally = false;
             RetireMenu();
@@ -1196,8 +1196,62 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // A second Kitt can arrive directly from the deck while the
+        // detached copy revives Rockey. Preserve Regulus on other lines.
+        private bool KittRecovery()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && normalUsed && fieldUsed
+                && rockeyRecoveryUsed && spent.Contains(CardId.Tally) && spent.Contains(CardId.SpringKitt)
+                && Body(CardId.Champion) != null && !Field(CardId.Regulus) && !Hand(CardId.Regulus)
+                && !bearLock && !hammerLock && !GraveLocked() && !disconnected.IsCancellationRequested;
+        }
+
+        private bool ExposedSifr()
+        {
+            return exposedSifr != null && exposedSifr.IsCode(CardId.Sifr) && spentDragonEffects.Contains(exposedSifr)
+                && CanDestroyEnemy(exposedSifr) && !DefaultCheckWhetherCardIsNegated(exposedSifr)
+                && !Enemy.GetFaceupMonsters().Any(c => c != exposedSifr && c.IsCode(CardId.Sifr)
+                    && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
+        private bool SummonSecondKitt()
+        {
+            ClientCard gung = Body(CardId.GungHo);
+            return ResolvingMonster(CardId.GungHo, 1) && KittRecovery() && !springUsed
+                && gung != null && gung.OverlayCount == 0 && Body(CardId.Champion).OverlayCount == 0
+                && Bot.Hand.Count == 0 && Grave(CardId.SpringKitt) && Grave(CardId.Rockey)
+                && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2 && SpentDragonResponses() && ExposedSifr()
+                && Bot.HasInExtra(CardId.Broadbull) && Bot.HasInExtra(CardId.Drident) && Bot.HasInExtra(CardId.Zexal)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Drident)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia);
+        }
+
+        private bool AfterKittRevival()
+        {
+            return KittRecovery() && springUsed && spent.Contains(CardId.GungHo) && Hand(CardId.Fraktall);
+        }
+
+        private bool ClearedSifr()
+        {
+            return AfterKittRevival() && enemyUltimateSpiritUsed && Enemy.HasInGraveyard(CardId.Sifr)
+                && !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Sifr));
+        }
+
         private bool Promote()
         {
+            // Search with Broadbull first. Drident can then remove the
+            // exposed Sifr before joining Gung-Ho under Zexal.
+            if (Card.IsCode(CardId.Drident) && AfterKittRevival() && SpentDragonResponses() && ExposedSifr()
+                && Field(CardId.GungHo) && Bot.HasInExtra(CardId.Zexal) && Duel.MainPhase != null
+                && Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Zexal)))
+            {
+                ClientCard bull = Body(CardId.Broadbull);
+                if (bull != null && bull.OverlayCount == 1 && bull.Overlays.Contains(CardId.Rockey)
+                    && UseBody(CardId.Broadbull)) return true;
+            }
             // Save Ratpier for Tiger. Send a second copy, then detach
             // Broadbull and the first Ratpier for four banishes with Kitt.
             if (Card.IsCode(CardId.Drident) && HasBrothersUnderBull() && RatpierForTiger()
@@ -2069,6 +2123,10 @@ namespace WindBot.Game.AI.Decks
         private bool FutureSummon()
         {
             if (Field(CardId.Zexal)) return false;
+            ClientCard drident = Body(CardId.Drident);
+            if (drident != null && drident.OverlayCount == 1 && ClearedSifr()
+                && (drident.Overlays.Contains(CardId.Rockey) || drident.Overlays.Contains(CardId.Broadbull))
+                && UseBodies(CardId.GungHo, CardId.Drident)) return true;
             if (Field(CardId.Champion) && (UseBodies(CardId.Twins, CardId.Merrymaker) || UseBodies(CardId.Twins, CardId.GungHo)
                 || UseBodies(CardId.GungHo, CardId.Broadbull) || UseBodies(CardId.GungHo, CardId.Merrymaker))) return true;
             return !Hand(CardId.Fraktall) && !Field(CardId.Ferrijit) && UseBodies(CardId.Broadbull, CardId.Tigermortar);
@@ -2700,6 +2758,8 @@ namespace WindBot.Game.AI.Decks
             {
                 if (link.IsActivateCode(CardId.GungHo))
                 {
+                    if (ReferenceEquals(link, gungHoKitt) && options.Contains(1152) && SummonSecondKitt())
+                        return options.IndexOf(1152);
                     // A properly summoned Merrymaker is still on the field on
                     // the Fraktall line. There is no Machine in the GY yet.
                     int choice = !DefaultCheckWhetherBotCanSearch() || !Field(CardId.Champion)
@@ -2832,11 +2892,7 @@ namespace WindBot.Game.AI.Decks
                     if (hint == Util.GetStringId(CardId.Tigermortar, 2)) return Prefer(cards, min, max, CardId.Broadbull, CardId.Drident, CardId.Tigermortar);
                     // Prefer the exposed Sifr over cards it may still protect.
                     if (source == CardId.Drident && hint == HintMsg.Destroy && min == 1 && max == 1
-                        && DridentRemoval() && exposedSifr != null && cards.Contains(exposedSifr)
-                        && exposedSifr.IsCode(CardId.Sifr) && spentDragonEffects.Contains(exposedSifr)
-                        && CanDestroyEnemy(exposedSifr) && !DefaultCheckWhetherCardIsNegated(exposedSifr)
-                        && !Enemy.GetFaceupMonsters().Any(c => c != exposedSifr && c.IsCode(CardId.Sifr)
-                            && !DefaultCheckWhetherCardIsNegated(c)))
+                        && DridentRemoval() && ExposedSifr() && cards.Contains(exposedSifr))
                         return new List<ClientCard> { exposedSifr };
                     if (hint == HintMsg.Destroy) return DestroyTarget(cards, min, max);
                     if (source == CardId.Broadbull && hint == HintMsg.AddToHand && min == 1 && max == 1
@@ -2935,6 +2991,19 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Merrymaker, CardId.Brothers, CardId.Captain);
                 case CardId.GungHo:
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Captain);
+                    gungHoKitt = null;
+                    if (hint == HintMsg.OperateCard && min == 1 && max == 1 && SummonSecondKitt()
+                        && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Deck && c.IsCode(CardId.Regulus)))
+                    {
+                        ClientCard second = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                            && c.IsCode(CardId.SpringKitt));
+                        if (second != null)
+                        {
+                            gungHoKitt = Duel.GetCurrentSolvingChainInfo();
+                            gungHoRegulus = null;
+                            return new List<ClientCard> { second };
+                        }
+                    }
                     var selected = Prefer(cards, min, max, CardId.Regulus, CardId.SpringKitt, CardId.Rockey, CardId.Captain);
                     if (hint == HintMsg.OperateCard)
                         gungHoRegulus = selected != null && selected.Count == 1 && selected[0].IsCode(CardId.Regulus)
