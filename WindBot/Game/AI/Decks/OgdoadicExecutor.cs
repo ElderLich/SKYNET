@@ -2105,6 +2105,35 @@ namespace WindBot.Game.AI.Decks
             return new Decision { First = revive, Predicted = after, Score = Evaluate(after) };
         }
 
+        private Decision RecoverRitualForBattle(Position p, Decision decision)
+        {
+            // Keep the chosen hand Ritual, but include Kusanagi if its
+            // retrieval opens enough damage from a second Ritual.
+            var chosen = decision?.First;
+            if (chosen == null || chosen.Source != Ritual || chosen.Option != 2 || chosen.Target != Murakumo
+                || chosen.Tributes.Any(t => t.From != CardLocation.Deck || t.Id == Kusanagi)
+                || !MurakumoBattleWindow() || p.Enemies != 1 || p.FaceUpEnemies != 1 || !p.Has(King)
+                || !p.Hand.Contains(Aron) || !p.Deck.Contains(Futsu) || !p.Deck.Contains(Kusanagi)
+                || p.Spent(Use.FromDeck | Use.Wipe | Use.Retrieve | Use.NoDirect)
+                || p.Rules.NoGrave || p.Rules.Banish || p.Rules.BanishSpell || p.Rules.Maxx
+                || p.Rules.Winda || p.Rules.Fuwalos || p.Rules.MonsterNegate || p.Rules.SpellNegate)
+                return decision;
+            var rite = Rites(p).FirstOrDefault(m => m.Option == 2 && m.Target == Murakumo
+                && m.Tributes.All(t => t.From == CardLocation.Deck) && m.Tributes.Any(t => t.Id == Kusanagi)
+                && p.Rules.Offers.Any(m.Matches));
+            if (rite == null) return decision;
+            var summoned = Resolve(p, rite);
+            var recover = FollowUp(summoned);
+            if (summoned.Enemies != 0 || recover == null || recover.Source != Kusanagi || recover.Add != Ritual)
+                return decision;
+            int direct = summoned.Field.Where(b => b.FaceUp && b.Attacker && !b.Restricted).Sum(b => Math.Max(0, b.Power));
+            if (direct >= p.Rules.EnemyLife || direct + p.Rules.Printed[Futsu].Power < p.Rules.EnemyLife
+                || !Rites(Resolve(summoned, recover)).Any(m => m.Option == 1 && m.Target == Futsu
+                    && m.Tributes.Length == 1 && m.Tributes[0].Id == Aron && m.Tributes[0].From == CardLocation.Hand))
+                return decision;
+            return new Decision { First = rite, Predicted = summoned, Score = Evaluate(summoned) };
+        }
+
         private Decision Plan(MainPhase menu)
         {
             var clock = Stopwatch.StartNew();
@@ -2135,6 +2164,7 @@ namespace WindBot.Game.AI.Decks
                     entered = true;
                     Decision result = RitualForBattle(root) ?? KingBeforeRitual(root) ?? Search(root, clock, request.Token);
                     result = ReserveNormalNunu(root, result);
+                    result = RecoverRitualForBattle(root, result);
                     if (result == null || request.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
                     {
                         Logger.DebugWriteLine("[Ogdoadic] Search deadline reached. Reassessing the current offer.");

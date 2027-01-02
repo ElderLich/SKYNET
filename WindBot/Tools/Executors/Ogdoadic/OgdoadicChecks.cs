@@ -6446,6 +6446,166 @@ internal class OgdoadicChecks
                 "retain King's search without the observed finish after Druiswurm" + label);
     }
 
+    // With just 5500 ATK after the wipe, Kusanagi can recover Ritual
+    // and leave Aron in hand to pay for Futsu.
+    private static void RitualAgainstMagnamhut(string branch, bool reverse)
+    {
+        string label = ", " + branch + ", reversed " + reverse;
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7000;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = branch == "exact" || branch == "short" ? 7500 : 5700;
+        var dragon = enemy.MonsterZone[2] = Card(33854624, L.MonsterZone, 1);
+        dragon.Sequence = 2;
+        for (int i = 1; i <= 3; i++)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        f.Add(14558127, L.Grave, 1);
+        f.Add(18144506, L.Grave, 1);
+        foreach (int id in new[] { 24224830, NightSword, 23434538 }) f.Add(id, L.Grave);
+        f.Move(f.Bot.ExtraDeck.First(c => c.Id == King), L.Grave);
+        var zohah = f.Add(Zohah, L.Grave);
+        var haba = f.Add(Habakiri, L.Grave);
+        var prayer = f.Add(Prayers, L.Grave);
+        var trap = f.Add(Purification, L.Grave);
+        var first = f.Add(Nunu, L.Grave);
+        foreach (var source in new[] { Card(Nunu, L.Hand), first, trap, Card(Aramasa, L.MonsterZone),
+            Card(Habakiri, L.Hand), Card(Saji, L.Grave), Card(Prayers, L.SpellZone), haba })
+        {
+            f.Chain(source, source == first || source == trap ? 1 : source == haba ? 2 : 0);
+            f.Solve(1);
+        }
+        f.Move(trap, L.Removed);
+        f.Move(first, L.Removed);
+        var king = f.Bot.ExtraDeck.First(c => c.Id == King);
+        f.Move(king, L.MonsterZone, 2);
+        foreach (int id in new[] { Aramasa, Saji })
+            king.RawOverlays.Add(f.Add(id, L.Overlay).RawId);
+        var normal = f.Add(Nunu, L.Hand);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        f.Move(normal, L.MonsterZone, 1);
+        var ritual = f.Add(Ritual, L.Hand);
+        var boss = f.Add(Murakumo, L.Hand);
+        var aron = f.Add(Aron, L.Hand);
+        if (branch == "missing") f.Move(f.Add(Kusanagi, L.Grave), L.Removed);
+
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        menu.SpellSetableCards.Add(ritual);
+        Offer(menu, zohah, 0, Zohah * 16 + 1);
+        Offer(menu, ritual, 1, Ritual * 16);
+        Offer(menu, king, 2, King * 16);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        var modes = new[] { Ritual * 16 + 1, Ritual * 16 + 2 };
+        if (reverse) Array.Reverse(modes);
+        Assert(action.Action == A.Activate && action.Index == 1
+            && modes[f.ai.OnSelectOption(modes)] == Ritual * 16 + 2, "keep the hand Ritual against Magnamhut" + label);
+        f.Move(ritual, L.SpellZone, 2);
+        f.Chain(ritual);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.Pick(HintMsg.SpSummon, boss) == Murakumo, "summon Murakumo from hand" + label);
+        var kusa = Card(Kusanagi, L.Deck);
+        var ara = Card(Aramasa, L.Deck);
+        var nunu = Card(Nunu, L.Deck);
+        var costs = new List<ClientCard> { kusa, Card(Nauya, L.Deck), Card(Nauya, L.Deck), Card(Nauya, L.Deck),
+            ara, nunu, Card(Keurse, L.Deck), Card(Futsu, L.Deck), Card(Habakiri, L.Deck), Card(Habakiri, L.Deck),
+            aron, normal };
+        if (branch == "missing") costs.Remove(kusa);
+        if (reverse) costs.Reverse();
+        var payment = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Release, true).Single();
+        bool recover = branch != "missing";
+        Assert(payment == (recover ? kusa : ara), recover
+            ? "pay deck Kusanagi for the second Ritual against Magnamhut" + label
+            : "keep the original Aramasa payment without deck Kusanagi" + label);
+        var rest = costs.Where(c => c != payment && c.Level == 4).ToList();
+        Assert(f.ai.OnSelectCard(rest, 1, 1, HintMsg.Release, true).Single() == (recover ? ara : nunu),
+            "complete the eight levels from deck and preserve normal Nunu" + label);
+        if (!recover) return;
+        kusa = f.Add(Kusanagi, L.Grave);
+        ara = f.Add(Aramasa, L.Grave);
+        f.Move(boss, L.MonsterZone, 3);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        f.Solve(1);
+        f.Move(ritual, L.Grave);
+        var triggers = reverse ? new[] { boss, kusa } : new[] { kusa, boss };
+        int reply = f.ai.OnSelectChain(triggers, triggers.Select(c => c.Id * 16).ToArray(), new bool[2]);
+        Assert(reply >= 0 && triggers[reply] == boss, "start Murakumo's wipe before Kusanagi" + label);
+        f.Chain(boss);
+        Assert(f.ai.OnSelectChain(new[] { kusa }, new[] { Kusanagi * 16 }, new[] { false }) == 0,
+            "chain the released Kusanagi to the wipe" + label);
+        f.Chain(kusa);
+        var targets = new[] { ritual, ara, prayer, haba, trap };
+        if (reverse) Array.Reverse(targets);
+        Assert(f.Pick(HintMsg.AddToHand, targets) == Ritual, "target the just-spent Ritual" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(ritual);
+        if (branch == "Crow")
+        {
+            f.Chain(Card(24508238, L.Hand, 1));
+            f.duel.CurrentChainInfo.Last().Targets.Add(ritual);
+            f.duel.SolvingChainIndex = 3;
+            f.Move(ritual, L.Removed);
+            f.Solve(3);
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = 2;
+            f.Move(ritual, L.Hand);
+        }
+        f.Solve(2);
+        f.duel.SolvingChainIndex = 1;
+        f.duel.RemoveCard(L.MonsterZone, dragon, 1, dragon.Sequence);
+        f.duel.AddCard(L.Grave, dragon, 1, 0, dragon.Position, dragon.Id);
+        f.Solve(1);
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, zohah, 0, Zohah * 16 + 1);
+        Offer(menu, king, 1, King * 16);
+        if (branch == "Crow")
+        {
+            action = f.ai.OnSelectIdleCmd(menu);
+            Assert(action.Action == A.Activate && action.Index == 1 && !f.ai.HaveSelectedCards(),
+                "return to King after Crow takes the recovery target" + label);
+            return;
+        }
+        Offer(menu, ritual, 2, Ritual * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 2, "use the recovered Ritual before King" + label);
+        f.Move(ritual, L.SpellZone, 2);
+        f.Chain(ritual);
+        f.duel.SolvingChainIndex = 1;
+        var summons = reverse ? new[] { Habakiri, Habakiri, Futsu } : new[] { Futsu, Habakiri, Habakiri };
+        var payments = reverse ? new[] { boss, aron } : new[] { aron, boss };
+        Assert(f.DeckPick(HintMsg.SpSummon, summons) == Futsu
+            && f.ai.OnSelectCard(payments, 1, 1, HintMsg.Release, true).Single() == aron,
+            "pay hand Aron for deck Futsu instead of releasing Murakumo" + label);
+        f.Move(aron, L.Grave);
+        var futsu = f.Add(Futsu, L.MonsterZone);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+        f.Solve(1);
+        f.Move(ritual, L.Grave);
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, king, 0, King * 16);
+        Offer(menu, aron, 1, Aron * 16);
+        if (branch == "short")
+        {
+            // The offered attacks no longer cover the opponent's observed LP.
+            enemy.LifePoints = 7501;
+            Assert(f.ai.OnSelectIdleCmd(menu).Action == A.Activate && !f.ai.HaveSelectedCards(),
+                "recheck damage after Futsu when the finish is one point short" + label);
+            return;
+        }
+        Assert(f.ai.OnSelectIdleCmd(menu).Action == A.ToBattlePhase && !f.ai.HaveSelectedCards(),
+            "attack with both Rituals and King before another search" + label);
+    }
+
     private static void BattleAfterBaldrake(string branch, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -8258,6 +8418,12 @@ internal class OgdoadicChecks
             BattleAfterDruiswurm("direct", true);
             foreach (string branch in new[] { "exact", "short", "no effect", "defense", "blocker", "locked", "reset", "closed" })
                 BattleAfterDruiswurm(branch, false);
+            RitualAgainstMagnamhut("recover", false);
+            RitualAgainstMagnamhut("recover", true);
+            RitualAgainstMagnamhut("exact", false);
+            RitualAgainstMagnamhut("short", false);
+            RitualAgainstMagnamhut("missing", true);
+            RitualAgainstMagnamhut("Crow", true);
             BattleAfterBaldrake("direct", false);
             BattleAfterBaldrake("direct", true);
             foreach (string branch in new[] { "short", "empty grave", "blocker", "missing boss", "restricted",
