@@ -3906,6 +3906,21 @@ namespace WindBot.Game.AI.Decks
             return base.OnBattle(attackers, defenders);
         }
 
+        public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
+        {
+            // The Aramasa summoned above Duster cannot attack directly.
+            // Avoid exposing its low ATK during the opponent's Main Phase.
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (cardId == Aramasa && Duel.Player == 1 && Duel.Phase == DuelPhase.Main1
+                && Duel.SolvingChainIndex == 2 && link != null && link.ActivatePlayer == 0
+                && link.IsActivateCode(Prayers) && link.ActivateLocation == CardLocation.SpellZone
+                && !Duel.IsCurrentSolvingChainNegated() && Duel.CurrentChainInfo[0].ActivatePlayer == 1
+                && Duel.CurrentChainInfo[0].IsActivateCode(_CardId.HarpiesFeatherDuster)
+                && !AI.HaveSelectedPosition() && positions.Contains(CardPosition.FaceUpDefence))
+                return CardPosition.FaceUpDefence;
+            return base.OnSelectPosition(cardId, positions);
+        }
+
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
             if (player == 0 && location == CardLocation.SpellZone)

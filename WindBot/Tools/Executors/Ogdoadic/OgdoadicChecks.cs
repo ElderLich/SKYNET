@@ -546,6 +546,12 @@ internal class OgdoadicChecks
         var targets = reverse ? new[] { aramasa, saji, kusa } : new[] { kusa, saji, aramasa };
         Assert(f.ai.OnSelectYesNo(Prayers * 16 + 4) && f.Pick(HintMsg.SpSummon, targets) == Aramasa,
             "summon the searched Aramasa over the other Mikoto" + label);
+        var positions = reverse ? new[] { CardPosition.FaceUpAttack }
+            : new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+        var chosen = f.ai.OnSelectPosition(Aramasa, positions);
+        Assert(chosen == (reverse ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence)
+            && !f.ai.HaveSelectedPosition(), "defend with Aramasa above Duster only when offered" + label);
+        aramasa.Position = (int)chosen;
         f.Move(aramasa, L.MonsterZone, 0);
         f.Solve(2);
         f.Move(prayer, L.Grave);
