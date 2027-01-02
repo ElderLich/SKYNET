@@ -2637,7 +2637,7 @@ internal sealed class KairyuShinChecks
     }
 
     private void GrampulseOpening(int life, bool summon, GrampulseBoard board = GrampulseBoard.Swords, bool reverse = false,
-        bool called = false)
+        bool called = false, int blocker = 0, bool spirit = false)
     {
         var menu = SharkMenu(life);
         Bot.LifePoints = life;
@@ -2659,6 +2659,8 @@ internal sealed class KairyuShinChecks
             End();
         }
         if (board == GrampulseBoard.Monster) Opponent(69247929, 0);
+        var victim = blocker != 0 ? Opponent(blocker, 0) : null;
+        if (spirit) enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
         if (board == GrampulseBoard.TwoLocks) enemy.SpellZone[0] = Card(44656491, CardLocation.SpellZone, 1);
         if (board == GrampulseBoard.Imperm || board == GrampulseBoard.Typhoon || board == GrampulseBoard.SummonLimit)
             enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence)
@@ -2688,6 +2690,7 @@ internal sealed class KairyuShinChecks
             menu.SpecialSummonableCards.Add(card);
         }
         string label = " at " + life + " LP, " + board + ", reversed " + reverse + ", Called " + called;
+        if (victim != null) label += " against " + victim.Name + ", Spirit Barrier " + spirit;
         var action = _ai.OnSelectIdleCmd(menu);
         if (!summon)
         {
@@ -2697,7 +2700,7 @@ internal sealed class KairyuShinChecks
             return;
         }
         Check(action.Action == MainPhaseAction.MainAction.SpSummon && offers[action.Index].Id == Grampulse,
-            "summon Grampulse for a direct finish through one attack restriction" + label);
+            "summon Grampulse for a finish through one attack restriction" + label);
         if (reverse) Array.Reverse(bodies);
         var pair = _ai.OnSelectCard(bodies, 2, 2, HintMsg.XyzMaterial, true);
         Check(pair.Count == 2 && bodies.All(pair.Contains), "overlay Warrior and Jellyfish for Grampulse" + label);
@@ -2786,12 +2789,15 @@ internal sealed class KairyuShinChecks
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
         var battle = new BattlePhase { CanMainPhaseTwo = true };
-        gram.CanDirectAttack = true;
+        gram.CanDirectAttack = victim == null;
         gram.ActionIndex[1] = 0;
         battle.AttackableCards.Add(gram);
         Check(gram.OverlayCount == 1 && gram.Attack == (board == GrampulseBoard.Typhoon ? 1800 : 2000)
             && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
-            "attack directly with one material and the observed Grampulse ATK" + label);
+            "attack with one material and the observed Grampulse ATK" + label);
+        if (victim != null)
+            Check(Pick(HintMsg.AttackTarget, victim) == victim && gram.Attack - victim.Attack >= life,
+                "finish through the remaining monster after destroying the lock" + label);
     }
 
     private enum GrampulseRetry { TurnFour, Dragon, Flipped, Set, Gravity, Roar, TwoLocks, Messenger }
@@ -5084,6 +5090,13 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().DusterFinish(3701, 72302403, true, DusterBoard.TwoCards);
         foreach (var board in new[] { DusterBoard.Set, DusterBoard.Disabled, DusterBoard.Roar, DusterBoard.Monster })
             new KairyuShinChecks().DusterFinish(3700, 72302403, false, board);
+        new KairyuShinChecks().GrampulseOpening(1700, true, blocker: 32274490);
+        new KairyuShinChecks().GrampulseOpening(1701, false, blocker: 32274490);
+        new KairyuShinChecks().GrampulseOpening(1000, true, reverse: true, blocker: 21844576);
+        new KairyuShinChecks().GrampulseOpening(1001, false, blocker: 21844576);
+        new KairyuShinChecks().GrampulseOpening(1700, false, blocker: 32274490, spirit: true);
+        new KairyuShinChecks().GrampulseOpening(1700, true, GrampulseBoard.Imperm, blocker: 32274490);
+        new KairyuShinChecks().GrampulseOpening(1500, true, GrampulseBoard.Typhoon, blocker: 32274490);
         new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Messenger);
         new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Steelcage);
         new KairyuShinChecks().GrampulseOpening(2700, true, GrampulseBoard.Steelcage, reverse: true, called: true);

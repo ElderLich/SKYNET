@@ -2112,13 +2112,30 @@ namespace WindBot.Game.AI.Decks
                 && Duel.MainPhase.SpecialSummonableCards.Contains(lancer);
         }
 
+        private ClientCard LoneNormalAttacker()
+        {
+            if (Enemy.GetMonsterCount() != 1 || SpiritStopsDirect())
+                return null;
+            var target = Enemy.GetFaceupMonsters().FirstOrDefault();
+            return target != null && target.IsAttack() && target.HasType(CardType.Normal) && target.Attack >= 0
+                && !target.IsMonsterInvincible() && !target.IsMonsterDangerous() ? target : null;
+        }
+
         private bool GrampulseFinish(int power, bool considerLancer = false)
         {
-            return Card.Controller == 0 && Ready() && BattleDamageAvailable(Duel.MainPhase, true)
-                && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0
-                && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true) && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
-                && !Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true)
-                && GrampulseTarget() != null && (power >= Enemy.LifePoints || (considerLancer && LancerAfterRemoval()));
+            if (Card.Controller != 0 || !Ready() || !BattleDamageAvailable(Duel.MainPhase, true) || Enemy.LifePoints <= 0
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true)
+                || GrampulseTarget() == null)
+                return false;
+            if (Enemy.GetMonsterCount() == 0)
+                return power >= Enemy.LifePoints || (considerLancer && LancerAfterRemoval());
+            // With a blocker still on the field, Grampulse itself must win
+            // the battle. Its last material must remain attached to attack.
+            if (Card.Location == CardLocation.Extra ? Bot.GetMonsterCount() != 2 : Bot.GetMonsterCount() != 1 || Card.OverlayCount < 2)
+                return false;
+            var target = LoneNormalAttacker();
+            return target != null && power - target.Attack >= Enemy.LifePoints;
         }
 
         private bool SummonGrampulse()
@@ -2276,14 +2293,13 @@ namespace WindBot.Game.AI.Decks
         {
             if (shark == null || shark.Controller != 0 || shark.Location != CardLocation.Extra || shark.Data == null
                 || !ExtraAllowed(shark) || DefaultCheckWhetherCardIsNegated(shark) || !CanPlanBattle()
-                || Bot.GetMonsterCount() != 2 || Enemy.GetMonsterCount() != 1 || KeepRankFourAttackers()
-                || SpiritStopsDirect() || (Active(CardId.Kairyu) && HasUmi()) || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Bot.GetMonsterCount() != 2 || KeepRankFourAttackers()
+                || (Active(CardId.Kairyu) && HasUmi()) || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
                 || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, CardId.VengefulBogSpirit, CardId.Stumbling,
                     (int)Floodgate.Lose1Turn }, true, true))
                 return null;
-            var target = Enemy.GetFaceupMonsters().FirstOrDefault();
-            if (target == null || !target.IsAttack() || !target.HasType(CardType.Normal) || target.Attack < 0
-                || target.IsMonsterInvincible() || target.IsMonsterDangerous() || target.IsMonsterHasPreventActivationEffectInBattle())
+            var target = LoneNormalAttacker();
+            if (target == null || target.IsMonsterHasPreventActivationEffectInBattle())
                 return null;
             // Declare a safe attack even if the trigger is stopped. The reduction
             // applies to the defender and cannot take its ATK below zero.
