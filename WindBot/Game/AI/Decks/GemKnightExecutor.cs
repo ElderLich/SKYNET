@@ -73,7 +73,7 @@ namespace WindBot.Game.AI.Decks
             public const int MindMirrorForce = 66247039; // Mind Mirror Force
         }
 
-        private bool _dispersionSearch, _failedSearch;
+        private bool _dispersionSearch, _failedSearch, _requiemSummoned;
         private ClientCard _mirrorDispersion, _impermFusion;
         private int _mirrorPairFusion;
         private bool _mirrorSpellNegated, _mirrorRedrawNegated, _crimsonDispersionNegated;
@@ -140,6 +140,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, SummonBeforeMirror);
             AddExecutor(ExecutorType.Activate, CardId.Fusion, FusionBeforeMirror);
             AddExecutor(ExecutorType.Activate, Engraver, EngraverBeforeMirror);
+            AddExecutor(ExecutorType.Summon, CardId.EffectVeiler, SmithAfterImperm);
+            AddExecutor(ExecutorType.SpSummon, Moon, SmithAfterImperm);
+            AddExecutor(ExecutorType.SpSummon, Requiem, SmithAfterImperm);
             AddExecutor(ExecutorType.GoToBattlePhase, () => { Decide(); return _stop; });
             AddExecutor(ExecutorType.SpellSet, () => _stop && Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence));
             AddExecutor(ExecutorType.Activate, TryPlan);
@@ -202,7 +205,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             _dispersionSearch = _failedSearch = _dispersionFusion = _gemOnly = _normalUsed = _serSpent = false;
-            _responding = _stop = _allNoDirect = false;
+            _responding = _stop = _allNoDirect = _requiemSummoned = false;
             _menu = null;
             _chosen = _committed = null;
             _quartz = _copy = _sentForCopy = _tractLurrie = null;
@@ -1381,7 +1384,10 @@ namespace WindBot.Game.AI.Decks
         public override void OnSpSummoned()
         {
             base.OnSpSummoned();
-            if (Duel.LastSummonPlayer == 0) _summons += Math.Max(1, Duel.LastSummonedCards.Count);
+            if (Duel.LastSummonPlayer != 0) return;
+            _summons += Math.Max(1, Duel.LastSummonedCards.Count);
+            // Returning Requiem to the Extra Deck cannot refresh its summon.
+            if (Duel.LastSummonedCards.Any(c => c != null && c.Id == Requiem)) _requiemSummoned = true;
         }
 
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
@@ -2840,13 +2846,87 @@ namespace WindBot.Game.AI.Decks
                     c.Overlays.Contains(Lacrima)) && ReadTable().Space > 0;
         }
 
+        // A disabled Shadow ties Caesar. Convert it and Veiler into two
+        // smaller attackers only when Moon alone still leaves a gap.
+        private bool SmithAfterImperm()
+        {
+            if (!_mirrorRedrawNegated || _mirrorSpellNegated || _gemOnly || _requiemSummoned || !MirrorMainPhase() ||
+                !Bot.DeckTrackingActive || !Field(CardId.LittleKnight) || !Field(CardId.Rose) ||
+                Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) ||
+                GraveRecoveryBlocked() || DrawTax(includeFuwalos: true) || Hand(CardId.HarpiesFeatherDuster) ||
+                Bot.Hand.Any(c => c.IsCode(RevivalAttackers))) return false;
+            int highest;
+            int damage = MirrorDamage(out highest);
+            if (damage <= 0 || damage >= Enemy.LifePoints) return false;
+            var t = ReadTable();
+            if (!t.CanLink || t.Redirect || t.DeckLock || !t.Open(Requiem) || !t.Open(Crimson) ||
+                !t.Open(Engraver, 2) || !t.Deck.Contains(Crimson) || !t.Deck.Contains(Engraver) ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck) ||
+                new[] { Requiem, Crimson, Engraver }.Any(DefaultCheckWhetherCardIdIsNegated)) return false;
+            bool normal = Card.Id == CardId.EffectVeiler;
+            if (normal)
+            {
+                if (_normalUsed || t.Space == 0 || !Bot.Hand.Contains(Card) ||
+                    !Duel.MainPhase.SummonableCards.Contains(Card) || CoveringNormal(damage, highest) != null ||
+                    !Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == Moon && Bot.ExtraDeck.Contains(c)))
+                    return false;
+            }
+            else if (!_normalUsed || !Bot.ExtraDeck.Contains(Card) ||
+                !Duel.MainPhase.SpecialSummonableCards.Contains(Card)) return false;
+
+            int[] materials;
+            if (Card.Id == Requiem)
+            {
+                var moon = t.Original.FirstOrDefault(c => c.Id == Moon && c.CanAttack && c.Attack < highest);
+                if (moon == null || !Grave(CardId.Shadow) || !Grave(CardId.EffectVeiler) ||
+                    (moon.Race & (int)CardRace.Fiend) == 0 || (moon.Attribute & (int)CardAttribute.Light) == 0)
+                    return false;
+                damage -= moon.Attack;
+                materials = new[] { Moon };
+            }
+            else
+            {
+                if (!t.Extra.Contains(Moon) || !t.Original.Any(c => c.Id == CardId.Shadow && c.Disabled &&
+                    c.Attack == highest && c.Has(CardType.Effect)) || !normal &&
+                    !t.Original.Any(c => c.Id == CardId.EffectVeiler && c.Has(CardType.Effect) && c.Attack == 0))
+                    return false;
+                materials = normal ? new[] { CardId.Shadow } : new[] { CardId.EffectVeiler, CardId.Shadow };
+            }
+            // Veiler vacates its own slot. Requiem tributes itself before
+            // Crimson arrives, leaving room for Engraver as well.
+            if (t.Zone(true, false, materials) < 0 ||
+                t.Space + t.Original.Count(c => c.Slot < 5 && materials.Contains(c.Id)) < 2) return false;
+            var crimson = YGOSharp.OCGWrapper.NamedCard.Get(Crimson);
+            var engraver = YGOSharp.OCGWrapper.NamedCard.Get(Engraver);
+            return crimson != null && engraver != null && crimson.Attack < highest && engraver.Attack < highest &&
+                damage + crimson.Attack < Enemy.LifePoints &&
+                damage + crimson.Attack + engraver.Attack >= Enemy.LifePoints && (normal || Spend(materials));
+        }
+
         private bool EngraverBeforeMirror()
         {
             if (!MirrorMainPhase() || CurrentTiming != -1 || ActivateDescription != Util.GetStringId(Engraver, 2) ||
                 Card.Location != CardLocation.Grave || !Bot.Graveyard.Contains(Card) || Card.IsDisabled() ||
                 !Duel.MainPhase.ActivableCards.Where((c, i) => c == Card &&
-                    Duel.MainPhase.ActivableDescs[i] == ActivateDescription).Any() ||
-                !_uses.Contains(CardId.Shadow * 16) || Field(CardId.Shadow) ||
+                    Duel.MainPhase.ActivableDescs[i] == ActivateDescription).Any()) return false;
+            if (_mirrorRedrawNegated && _normalUsed && !_gemOnly && _uses.Contains(Requiem * 16) &&
+                _uses.Contains(Crimson * 16) && !_uses.Contains(Engraver * 16 + 2) &&
+                Grave(Moon) && Grave(Requiem) && Grave(CardId.Shadow) && Grave(CardId.EffectVeiler) &&
+                !Field(Engraver) && !DefaultCheckWhetherCardIsNegated(Card) && Card.Data != null &&
+                Field(CardId.LittleKnight) && Field(CardId.Rose) && !GraveRecoveryBlocked() && ReadTable().Space > 0 &&
+                Bot.GetFaceupMonsters().Any(c => c.Id == Crimson && c.IsAttack() && !c.Attacked && DirectAllowed(c)))
+            {
+                int limit;
+                int before = MirrorDamage(out limit);
+                if (before > 0 && before < Enemy.LifePoints && Card.Data.Attack < limit &&
+                    before + Card.Data.Attack >= Enemy.LifePoints)
+                {
+                    AI.SelectCard(Bot.Graveyard.First(c => c.Id == Moon));
+                    AI.SelectPosition(CardPosition.FaceUpAttack);
+                    return true;
+                }
+            }
+            if (!_uses.Contains(CardId.Shadow * 16) || Field(CardId.Shadow) ||
                 !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Nepyrim && c.IsAttack() && !c.Attacked && DirectAllowed(c)))
                 return false;
             if (_crimsonDispersionNegated && CrimsonAfterIllusion() && EngraverRecoveryWindow() && Grave(Crimson) &&

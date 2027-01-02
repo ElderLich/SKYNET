@@ -1944,6 +1944,173 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void SmithAfterImperm()
+    {
+        ShadowFollowUp(C.InfiniteImpermanence, C.Dispersion, "stock", "plain", "reversed", "no marker", "active Shadow",
+            "no public Mirror", "no Lacrima", "no Moon", "no Requiem", "no Deck Crimson", "no Deck Engraver",
+            "no initial Moon", "Skill Drain", "spent Requiem", "previous Requiem",
+            "no normal", "lost Moon offer", "lost Requiem offer", "negated tribute", "negated send",
+            "no Engraver offer", "wrong offset", "negated Engraver", "reset", "6600", "6700", "6701", "8500", "8501");
+        ShadowFollowUp(C.InfiniteImpermanence, C.Lazuli, "stock", "plain", "reversed", "no public Mirror", "6100");
+    }
+
+    private static void RecycleRequiem(Fixture f)
+    {
+        var card = SmithBody(f, C.FiendsmithsRequiem, 5);
+        f.Pay(card, CardLocation.Grave);
+        f.Pay(card, CardLocation.Extra);
+        f.Bot.ExtraDeck.Add(card);
+    }
+
+    private static MainPhase SmithMenu(Fixture f)
+    {
+        var menu = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (var card in f.Bot.GetFaceupMonsters().Where(c => c.Id == C.Shadow))
+            Fixture.Offer(menu, card, C.Shadow * 16);
+        foreach (var card in f.Bot.Graveyard.Where(c => c.Id == C.Fusion ||
+            f.Bot.HasInMonstersZone(C.LacrimaTheCrimsonTears) && c.IsCode(C.FiendsmithsRequiem, C.FiendsmithsSequence)))
+            Fixture.Offer(menu, card, card.Id * 16 + 1);
+        foreach (var spell in f.Bot.Hand.Where(c => c.Id == C.Dispersion))
+        {
+            menu.SpellSetableCards.Add(spell);
+            Fixture.Offer(menu, spell, C.Dispersion * 16);
+        }
+        return menu;
+    }
+
+    private static void SmithImpermTurn(Fixture f, ClientCard shadow, string state)
+    {
+        bool reverse = state == "reversed";
+        var little = f.Bot.MonsterZone[3];
+        typeof(ClientCard).GetProperty("LinkMarker").SetValue(little, little.Data.LinkMarker, null);
+        if (state == "Skill Drain")
+        {
+            var drain = f.Enemy.SpellZone[4] = Card(82732705, CardLocation.SpellZone, 1);
+            drain.Sequence = 4;
+        }
+        if (state == "spent Requiem") RecycleRequiem(f);
+        if (state == "no Moon") f.Add(C.MoonOfTheClosedHeaven, CardLocation.Removed);
+        if (state == "no Requiem") f.Add(C.FiendsmithsRequiem, CardLocation.Removed);
+        if (state == "no Deck Crimson")
+            while (f.Bot.HasInDeck(C.LacrimaTheCrimsonTears)) f.Add(C.LacrimaTheCrimsonTears, CardLocation.Removed);
+        if (state == "no Deck Engraver") f.Add(C.FiendsmithEngraver, CardLocation.Removed);
+        var veiler = f.Bot.Hand.Single(c => c.Id == C.EffectVeiler);
+        var held = f.Bot.Hand.Single(c => c != veiler);
+        var before = SmithMenu(f);
+        if (state != "no normal") before.SummonableCards.Add(veiler);
+        if (held.Id == C.Lazuli) before.SummonableCards.Insert(reverse ? 0 : 1, held);
+        foreach (var card in before.SummonableCards)
+            card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = before.SummonableCards.IndexOf(card);
+        bool use = state == "stock" || state == "plain" || reverse || state == "6701" || state == "8500" ||
+            state == "previous Requiem" ||
+            state == "lost Moon offer" || state == "lost Requiem offer" || state == "negated tribute" ||
+            state == "negated send" || state == "no Engraver offer" || state == "wrong offset" || state == "negated Engraver";
+        var links = new[] { C.Sprind, C.MoonOfTheClosedHeaven };
+        var chosen = f.Select(before, state == "no Moon" || state == "no initial Moon" ? new[] { C.Sprind } : links);
+        Check(chosen == (use ? veiler : state == "6100" || state == "6600" ? held : null) && !f.AI.HaveSelectedCards(),
+            "Evaluate Veiler before battle after Imperm with " + held.Name + " in " + state);
+        if (!use) return;
+
+        f.Pay(veiler, CardLocation.MonsterZone);
+        f.Bot.MonsterZone[veiler.Sequence = 2] = veiler;
+        f.Duel.LastSummonPlayer = 0;
+        f.AI.OnSummoning();
+        Check(f.AI.OnSelectChain(new[] { shadow }, new[] { C.Shadow * 16 }, new[] { false }, 64) == -1 &&
+            !f.AI.HaveSelectedCards(), "Keep the last card instead of paying disabled Shadow");
+        if (reverse) Array.Reverse(links);
+        if (state == "lost Moon offer")
+        {
+            Check(f.Select(SmithMenu(f), C.Sprind) == null && !f.AI.HaveSelectedCards(), "No substitute for a missing Moon offer");
+            return;
+        }
+        Check(f.Select(SmithMenu(f), links) == f.Extra(C.MoonOfTheClosedHeaven), "Link into Moon before battle");
+        var bodies = f.Bot.GetFaceupMonsters().ToList();
+        if (reverse) bodies.Reverse();
+        foreach (var expected in new[] { veiler, shadow })
+        {
+            var picked = f.AI.OnSelectCard(bodies, 1, 1, HintMsg.LinkMaterial, true).Single();
+            Check(picked == expected && bodies.Remove(picked), "Spend only " + expected.Name + " for Moon");
+        }
+        f.AI.CleanSelectMaterials();
+        f.Pay(veiler, CardLocation.Grave);
+        f.Pay(shadow, CardLocation.Grave);
+        var moon = SmithBody(f, C.MoonOfTheClosedHeaven, 2);
+        if (state == "lost Requiem offer")
+        {
+            Check(f.Select(SmithMenu(f), C.Sprind) == null && !f.AI.HaveSelectedCards(), "Keep Moon if Requiem is unavailable");
+            return;
+        }
+        links[reverse ? 0 : 1] = C.FiendsmithsRequiem;
+        Check(f.Select(SmithMenu(f), links) == f.Extra(C.FiendsmithsRequiem) &&
+            f.AI.OnSelectCard(new[] { moon }, 1, 1, HintMsg.LinkMaterial, true).Single() == moon,
+            "Convert the offered Moon to Requiem and preserve the three attackers");
+        f.AI.CleanSelectMaterials();
+        f.Pay(moon, CardLocation.Grave);
+        var requiem = SmithBody(f, C.FiendsmithsRequiem, 2);
+        int call = requiem.Id * 16;
+        Check(f.AI.OnSelectChain(new[] { requiem }, new[] { call }, new[] { false }, 128) == 0,
+            "Use the Requiem tribute on summon");
+        f.Link(requiem, call, false);
+        f.Pay(requiem, CardLocation.Grave);
+        var caesar = f.Bot.MonsterZone[1];
+        Check(f.AI.OnSelectChain(new[] { caesar }, new[] { caesar.Id * 16 }, new[] { false }, 0) == -1,
+            "Leave both materials under Caesar during Requiem");
+        if (state == "negated tribute")
+        {
+            f.End(true);
+            Check(f.Bot.Graveyard.Contains(requiem) && !f.AI.HaveSelectedCards(), "Negated Requiem stays tributed");
+            return;
+        }
+        f.Duel.SolvingChainIndex = 1;
+        var choices = new[] { C.LacrimaTheCrimsonTears, C.LacrimaTheCrimsonTears, C.FiendsmithEngraver }
+            .Select(id => Card(id, CardLocation.Deck, 0)).ToArray();
+        if (reverse) Array.Reverse(choices);
+        var pick = f.AI.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(choices.Contains(pick) && pick.Id == C.LacrimaTheCrimsonTears, "Summon Crimson instead of Engraver");
+        var crimson = f.Add(pick.Id, CardLocation.MonsterZone, 2);
+        crimson.Position = (int)f.AI.OnSelectPosition(pick.Id, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+        f.AI.OnMove(crimson, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        f.End(false);
+        Check(crimson.IsAttack() && f.AI.OnSelectEffectYn(crimson, crimson.Id * 16), "Use Crimson's send in attack position");
+        f.Link(crimson, crimson.Id * 16, false);
+        if (state == "negated send")
+        {
+            f.End(true);
+            Check(!f.Bot.HasInGraveyard(C.FiendsmithEngraver) && !f.AI.HaveSelectedCards(), "No Engraver after a negated send");
+            return;
+        }
+        ResolveCrimsonSend(f, state);
+        var engraver = f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithEngraver);
+        int summon = engraver.Id * 16 + 2;
+        var menu = SmithMenu(f);
+        if (state != "no Engraver offer") Fixture.Offer(menu, engraver, state == "wrong offset" ? -1 : summon);
+        bool revive = state != "no Engraver offer" && state != "wrong offset";
+        Check(f.Select(menu, C.Sprind) == (revive ? engraver : null) && (revive || !f.AI.HaveSelectedCards()),
+            "Evaluate the grave Engraver after Crimson in " + state);
+        if (!revive) return;
+        f.Link(engraver, summon, false);
+        var costs = new[] { f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsSequence), moon, requiem };
+        if (reverse) costs = new[] { moon, requiem, costs[0] };
+        Check(f.AI.OnSelectCard(costs, 1, 1, HintMsg.ToDeck, false).Single() == moon && !f.AI.HaveSelectedCards(),
+            "Return Moon over Sequence and Requiem");
+        f.Pay(moon, CardLocation.Extra);
+        f.Bot.ExtraDeck.Add(moon);
+        if (state == "negated Engraver")
+        {
+            f.End(true);
+            Check(f.Bot.Graveyard.Contains(engraver) && f.Bot.ExtraDeck.Contains(moon), "Negated Engraver leaves Moon paid");
+            return;
+        }
+        f.Duel.SolvingChainIndex = 1;
+        Revive(f, engraver, 4, f.AI.OnSelectPosition(engraver.Id, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence }));
+        f.End(false);
+        var battle = f.Duel.MainPhase = SmithMenu(f);
+        Check(f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase && !f.AI.HaveSelectedCards() &&
+            f.Bot.Hand.Single() == held && caesar.OverlayCount == 2 &&
+            f.Bot.GetFaceupMonsters().Where(c => c.IsAttack() && c != caesar).Sum(c => c.Attack) == 7300,
+            "Preserve the hand card and 7300 damage before Caesar");
+    }
+
     private static void TwinNepyrim()
     {
         foreach (string state in new[] { "stock", "reversed", "one set", "empty hand", "no shield", "no second Nepyrim",
@@ -2438,6 +2605,7 @@ internal static class GemKnightChecks
                 if (state != "compacted slots") f.Add(C.Nepyrim, CardLocation.Removed);
                 if (state == "one Knight") f.Add(C.Hollow, CardLocation.Removed);
             }
+            if (state == "previous Requiem") RecycleRequiem(f);
             f.Hand(plain ? C.EffectVeiler : C.HarpiesFeatherDuster);
             if (afterImperm) f.Hand(route);
             else if (afterAsh)
@@ -3951,6 +4119,11 @@ internal static class GemKnightChecks
         }
         f.Duel.Phase = DuelPhase.Main1;
         f.AI.OnNewPhase();
+        if (f.Bot.Hand.Any(c => c.IsCode(C.Dispersion, C.Lazuli)))
+        {
+            SmithImpermTurn(f, shadow, state);
+            return;
+        }
         if (state == "one Hollowcore")
             while (f.Bot.GetCardCountInDeck(C.Hollow) > 1) f.Add(C.Hollow, CardLocation.Removed);
         if (state == "no Dispersion") f.Add(C.Dispersion, CardLocation.Removed);
@@ -6456,7 +6629,8 @@ internal static class GemKnightChecks
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
-            ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, Main2ImpermColumns, TwinNepyrim, ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion, CrimsonRedrawAfterIllusion,
+            ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, Main2ImpermColumns,
+            SmithAfterImperm, TwinNepyrim, ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion, CrimsonRedrawAfterIllusion,
             CrimsonAfterSolemn,
             QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion, DispersionAfterIllusion,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
