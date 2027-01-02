@@ -727,6 +727,95 @@ internal class OgdoadicChecks
             "destroy the opposing Xyz monster on the new chain" + label);
     }
 
+    // Duster has resolved. Destroying the lone Seventh Tachyon does
+    // not stop its search. Keep Bao for the two Level 8 monsters.
+    private static void BaoAgainstSeventh(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 6400;
+        var bao = f.Bot.ExtraDeck.First(c => c.Id == Bao);
+        f.Move(bao, L.MonsterZone, 1);
+        var aron = f.Add(Aron, L.Grave);
+        f.Move(aron, L.MonsterZone, 2);
+        var aramasa = f.Add(Aramasa, L.Grave);
+        f.Move(aramasa, L.MonsterZone, 3);
+        aramasa.Position = (int)CardPosition.FaceUpDefence;
+        var nunu = f.Add(Nunu, L.Hand);
+        var boss = f.Add(Murakumo, branch == "Murakumo" ? L.MonsterZone : L.Hand);
+        var nauya = f.Add(Nauya, L.Hand);
+        var ritual = f.Add(Ritual, L.Hand);
+        var haba = f.Add(Habakiri, L.Grave);
+        f.Add(Saji, L.Grave);
+        f.Add(Prayers, L.Grave);
+        f.Add(24224830, L.Grave);
+        var enemy = f.duel.Fields[1];
+        f.Add(18144506, L.Grave, 1);
+        var seventh = enemy.SpellZone[2] = Card(7477101, L.SpellZone, 1);
+        seventh.Sequence = 2;
+        if (branch == "monster") f.Add(18294799, L.MonsterZone, 1);
+        if (branch == "other set")
+            enemy.SpellZone[0] = new ClientCard(0, L.SpellZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        f.Chain(seventh, description: 0);
+        if (branch == "Crow")
+        {
+            f.Chain(Card(24508238, L.Hand, 1));
+            f.duel.CurrentChainInfo.Last().Targets.Add(haba);
+        }
+        var replies = branch == "Murakumo" ? new[] { bao, boss } : new[] { bao };
+        if (reverse) Array.Reverse(replies);
+        string label = ", " + branch + ", reversed " + reverse;
+        int choice = f.ai.OnSelectChain(replies, replies.Select(c => c.Id * 16 + (c == boss ? 1 : 0)).ToArray(),
+            new bool[replies.Length]);
+        if (branch == "monster" || branch == "other set" || branch == "Murakumo")
+        {
+            Assert(choice == Array.IndexOf(replies, branch == "Murakumo" ? boss : bao),
+                "preserve a useful response when Seventh has company or a negate is offered" + label);
+            return;
+        }
+        Assert(choice == -1 && !f.ai.HaveSelectedCards(), "hold Bao against the lone Seventh Tachyon" + label);
+        if (branch == "Crow") return;
+        f.Solve(1);
+        f.duel.RemoveCard(L.SpellZone, seventh, 1, seventh.Sequence);
+        f.duel.AddCard(L.Grave, seventh, 1, 0, seventh.Position, seventh.Id);
+        var infinity = f.Add(18294799, L.Hand, 1);
+        f.Chain(infinity, description: 0);
+        Assert(f.ai.OnSelectChain(new[] { bao }, new[] { Bao * 16 }, new[] { false }) == -1
+            && !f.ai.HaveSelectedCards(), "wait for the monsters to reach the field" + label);
+        f.duel.SolvingChainIndex = 1;
+        f.duel.RemoveCard(L.Hand, infinity, 1, infinity.Sequence);
+        f.duel.AddCard(L.MonsterZone, infinity, 1, 2, infinity.Position, infinity.Id);
+        var spiral = enemy.MonsterZone[1] = Card(88774734, L.MonsterZone, 1);
+        spiral.Sequence = 1;
+        spiral.Position = (int)CardPosition.FaceUpDefence;
+        f.Solve(1);
+        f.duel.LastSummonedCards.Add(infinity);
+        f.duel.LastSummonedCards.Add(spiral);
+        Assert(f.ai.OnSelectChain(new[] { bao }, new[] { Bao * 16 }, new[] { false }, 32896) == 0,
+            "use Bao before the Rank 8 summon" + label);
+        f.Chain(bao);
+        var costs = new[] { nunu, boss, nauya, ritual };
+        var options = new[] { Bao * 16 + 2, Bao * 16 + 3 };
+        if (reverse)
+        {
+            Array.Reverse(costs);
+            Array.Reverse(options);
+        }
+        var paid = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Discard, false).Single();
+        Assert(paid == nunu || paid == nauya, "discard an offered Remnant and keep Murakumo and Ritual" + label);
+        f.Move(paid, L.Grave);
+        Assert(options[f.ai.OnSelectOption(options)] == Bao * 16 + 2, "choose destruction after the summons" + label);
+        f.duel.SolvingChainIndex = 1;
+        var targets = new[] { spiral, infinity, bao, aron, aramasa };
+        if (reverse) Array.Reverse(targets);
+        Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.Destroy, false).Single() == spiral && !f.ai.HaveSelectedCards(),
+            "remove the opposing Galactic Spiral Dragon" + label);
+        f.Solve(1);
+    }
+
     private static void Responses()
     {
         var f = new OgdoadicChecks();
@@ -7014,6 +7103,13 @@ internal class OgdoadicChecks
             PrayersWithCalled("low LP", true);
             BaoAgainstDuster("Murakumo", true, true);
             BaoAgainstDuster("Purification", false, true);
+            BaoAgainstSeventh("save", false);
+            BaoAgainstSeventh("save", true);
+            BaoAgainstSeventh("monster", false);
+            BaoAgainstSeventh("other set", true);
+            BaoAgainstSeventh("Murakumo", false);
+            BaoAgainstSeventh("Murakumo", true);
+            BaoAgainstSeventh("Crow", false);
             BaoAgainstDuster("prayers", false);
             BaoAgainstDuster("prayers", true);
             BaoAgainstDuster("alone", false);
