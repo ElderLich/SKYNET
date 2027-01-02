@@ -2854,6 +2854,92 @@ internal class OgdoadicChecks
             "honor the actual Ritual recovery after the response window" + label);
     }
 
+    private static void FutsuAfterTyphon(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.Chain(Card(Habakiri, L.Hand));
+        f.Solve(1);
+        f.duel.Turn = 7;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 6400;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 200;
+        f.Add(0, L.Hand, 1);
+        foreach (int id in new[] { 30748475, 2347656, 14558127 }) f.Add(id, L.Grave, 1);
+        for (int i = 0; i < 2; ++i)
+        {
+            f.Add(Habakiri, L.Hand);
+            f.Move(f.Add(Daybreak, L.Hand), L.Removed);
+        }
+        f.Add(Zohah, L.Hand);
+        foreach (int id in new[] { Prayers, Saji, Kusanagi, Ritual, 14558127, King, Aramasa, Spider, Nauya,
+            Lizardose, 23434538, Ritual, Prayers, 14558127, King, Habakiri, Masquerena, Nunu, Purification,
+            Keurse, NightSword, Prayers, Nauya, Nauya, King, Aramasa, 14558127 })
+        {
+            if (branch == "live" && id == Purification) continue;
+            if (Extra.Contains(id)) f.Move(f.Bot.ExtraDeck.First(c => c.Id == id), L.Grave);
+            else f.Add(id, L.Grave);
+        }
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        f.Add(Nunu, L.MonsterZone).Position = (int)CardPosition.FaceUpDefence;
+        var aron = f.Add(Aron, L.MonsterZone);
+        var futsu = f.Add(Futsu, L.MonsterZone);
+        f.Move(f.Bot.ExtraDeck.First(c => c.Id == Knight), L.MonsterZone, 5);
+        var kusa = f.Bot.Graveyard.First(c => c.Id == Kusanagi);
+        if (branch == "boss") f.Move(boss, L.Grave);
+        if (branch == "aron") f.Move(aron, L.Grave);
+        if (branch == "absent") f.Move(kusa, L.Removed);
+        if (branch == "spent")
+        {
+            f.Chain(kusa);
+            f.Solve(1, true);
+        }
+        foreach (var card in f.Bot.Graveyard.Where(c => c.IsCode(Habakiri, King, Lizardose, Murakumo)))
+            typeof(ClientCard).GetProperty("ProcCompleted").SetValue(card, 1);
+        var typhon = Card(93039339, L.MonsterZone, 1);
+        typhon.RawOverlays.Add(1225009);
+        f.duel.AddCard(L.MonsterZone, typhon, 1, 4, typhon.Position, typhon.Id);
+        f.duel.LastSummonPlayer = 1;
+        f.duel.LastSummonedCards.Add(typhon);
+        string label = ", " + branch + ", reversed " + reverse;
+        Assert(f.Accept(futsu), "offer Futsu on the opposing summon" + label);
+        if (branch != "early") f.Chain(futsu);
+        var offers = f.Bot.Graveyard.Reverse().Where(c => c.HasRace(CardRace.Reptile)).ToList();
+        if (branch == "recover")
+            Assert(offers.Count == 15 && offers[13] == kusa && offers[14].Id == Saji, "match Futsu's grave offer" + label);
+        if (reverse) offers.Reverse();
+        var chosen = f.ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
+        bool recover = branch == "recover" || branch == "early" || branch == "negated";
+        int expected = recover ? Kusanagi : branch == "boss" ? Murakumo : branch == "aron" ? Aron : Saji;
+        Assert(chosen.Id == expected, "Futsu chooses live Kusanagi over exhausted Saji" + label);
+        if (!recover) return;
+        if (branch == "early") f.Chain(futsu);
+        f.duel.CurrentChainInfo[0].Targets.Add(chosen);
+        f.duel.ChainTargets.Add(chosen);
+        if (branch == "negated")
+        {
+            f.Solve(1, true);
+            Assert(kusa.Location == L.Grave && !f.ai.HaveSelectedCards(), "a negated Futsu queues no recovery");
+            return;
+        }
+        f.duel.SolvingChainIndex = 1;
+        f.Move(kusa, L.MonsterZone, 4);
+        f.Solve(1);
+        Assert(f.Accept(kusa), "activate Kusanagi after the Futsu revival" + label);
+        f.Chain(kusa);
+        var targets = f.Bot.Graveyard.Reverse().Where(c => c.IsCode(Prayers, Saji, Ritual, Aramasa, Habakiri, Purification)).ToList();
+        if (reverse) targets.Reverse();
+        var spell = f.ai.OnSelectCard(targets, 1, 1, HintMsg.AddToHand, false).Single();
+        Assert(spell.Id == Ritual, "recover an offered Ritual after Futsu" + label);
+        f.duel.CurrentChainInfo[0].Targets.Add(spell);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(spell, L.Hand);
+        f.Solve(1);
+        Assert(f.Bot.Hand.Contains(spell) && !f.ai.HaveSelectedCards(), "finish the grave recovery without a queued target" + label);
+    }
+
     private static void PaidPrayers(int life)
     {
         var f = new OgdoadicChecks();
@@ -5483,6 +5569,15 @@ internal class OgdoadicChecks
             AttackReturnedTyphon("spent", 200, false);
             AttackReturnedTyphon("material", 200, false);
             AttackReturnedTyphon("backrow", 200, false);
+            FutsuAfterTyphon("recover", false);
+            FutsuAfterTyphon("recover", true);
+            FutsuAfterTyphon("early", false);
+            FutsuAfterTyphon("negated", true);
+            FutsuAfterTyphon("live", false);
+            FutsuAfterTyphon("absent", true);
+            FutsuAfterTyphon("spent", false);
+            FutsuAfterTyphon("boss", true);
+            FutsuAfterTyphon("aron", false);
             BattleOrder();
             DamageTarget(600, true, false, false, false);
             DamageTarget(700, true, false, false, false);

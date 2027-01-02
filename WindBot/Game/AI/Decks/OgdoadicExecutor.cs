@@ -667,9 +667,14 @@ namespace WindBot.Game.AI.Decks
 
         private static bool RecoverRitualWithLily(Position p)
         {
+            return p.Rules.Main2 && RecoverRitualWithKusanagi(p);
+        }
+
+        private static bool RecoverRitualWithKusanagi(Position p)
+        {
             // Saji cannot search an empty Spell/Trap pool. Kusanagi can
             // recover Ritual from the grave even under a deck search lock.
-            return p.Root && p.Rules.Main2 && p.Spent(Use.Reveal) && !p.Spent(Use.Retrieve)
+            return p.Root && p.Spent(Use.Reveal) && !p.Spent(Use.Retrieve)
                 && !p.Rules.Drain && !p.Rules.Negated.Contains(Kusanagi)
                 && !p.Deck.Any(i => i == Ritual || i == Prayers || i == Purification)
                 && !p.Available(Ritual) && p.Grave.Contains(Ritual)
@@ -2610,6 +2615,22 @@ namespace WindBot.Game.AI.Decks
             return CanPayPrayers(true);
         }
 
+        private bool FutsuRecovery(IList<ClientCard> cards)
+        {
+            // Futsu targets at activation, before the revival resolves.
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Duel.SolvingChainIndex != 0
+                || !Bot.DeckTrackingActive || Bot.HasInSpellZone(Ritual))
+                return false;
+            ChainInfo link = RouteLink();
+            bool opening = Duel.CurrentChainInfo.Count == 0
+                ? _offered == Futsu && _offeredLocation == CardLocation.MonsterZone && _offeredDesc == Util.GetStringId(Futsu, 0)
+                : Duel.CurrentChainInfo.Count == 1 && link != null && link.IsActivateCode(Futsu)
+                    && link.ActivateLocation == CardLocation.MonsterZone && link.ActivateDescription == Util.GetStringId(Futsu, 0);
+            return opening && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(Saji))
+                && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(Kusanagi))
+                && RecoverRitualWithKusanagi(Capture(null));
+        }
+
         private bool CanReviveFutsuWithoutTribute()
         {
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main2 || Duel.SolvingChainIndex != 0
@@ -3380,7 +3401,11 @@ namespace WindBot.Game.AI.Decks
                         return Prefer(cards, min, max, !Hand(CardId.Prayers) && !Bot.HasInSpellZone(CardId.Prayers) ? CardId.Prayers :
                             CardId.Purification, CardId.Purification, CardId.Ritual, CardId.Prayers, CardId.Saji);
                     if (hint == HintMsg.SpSummon)
+                    {
+                        if (source == Futsu && min == 1 && max == 1 && !cancelable && FutsuRecovery(cards))
+                            return Prefer(cards, min, max, Murakumo, Aron, Kusanagi);
                         return Prefer(cards, min, max, CardId.Murakumo, CardId.Aron, CardId.Saji, CardId.Aramasa, CardId.Kusanagi, CardId.Keurse, CardId.Nauya);
+                    }
                     break;
                 case CardId.Purification:
                     ClientCard rescue = PurificationRescue();
