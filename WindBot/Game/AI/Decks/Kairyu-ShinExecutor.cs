@@ -1810,6 +1810,30 @@ namespace WindBot.Game.AI.Decks
                     || c == _temporaryMonster || c.IsCode(CardId.Penguin, CardId.Atlantis, CardId.Gagagigo) || c.IsDisabled()));
         }
 
+        private ClientCard KrakenFinishReturn(IList<ClientCard> offered)
+        {
+            // Kraken chooses the ally before the destruction target. Trade the
+            // lock only if keeping Giga instead changes the result this turn.
+            ChainInfo link = RouteLink();
+            if (Duel.SolvingChainIndex != 0 || link == null || link.ActivateLocation != CardLocation.Hand
+                || link.ActivateDescription != Util.GetStringId(CardId.Kraken, 0) || link.RelatedCard == null
+                || link.RelatedCard.Data == null || Duel.GetCurrentChainCard() != link.RelatedCard
+                || !BattleDamageAvailable(Duel.MainPhase, chainLength: 1) || _directAttack || !HasUmi()
+                || Bot.GetMonsterCount() != 2 || Enemy.GetMonsterCount() != 1
+                || Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor, (int)Floodgate.GravityBind,
+                    (int)Floodgate.LevelLimitAreaB, CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
+                return null;
+            var victim = Enemy.GetFaceupMonsters().FirstOrDefault();
+            if (victim == null || !victim.HasType(CardType.Normal) || CanSurviveDestruction(victim)
+                || victim.IsShouldNotBeTarget() || victim.IsShouldNotBeMonsterTarget())
+                return null;
+            var dragon = offered.FirstOrDefault(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled() && WaterAttacker(c));
+            var giga = offered.FirstOrDefault(c => c.IsCode(CardId.Gagagigo) && WaterAttacker(c));
+            int power = link.RelatedCard.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            return dragon != null && giga != null && power + dragon.Attack < Enemy.LifePoints
+                && power + giga.Attack >= Enemy.LifePoints ? dragon : null;
+        }
+
         private bool SpiritStopsDirect()
         {
             // Spirit Barrier can resolve in response to Whale. Recheck it at
@@ -1870,12 +1894,12 @@ namespace WindBot.Game.AI.Decks
                 && c.IsCode((int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace));
         }
 
-        private bool BattleDamageAvailable(MainPhase menu, bool returningLocks = false)
+        private bool BattleDamageAvailable(MainPhase menu, bool returningLocks = false, int chainLength = 0)
         {
             // Mega's direct attacks still require permission to attack and deal damage,
             // whether the planner finds Mega through Penguin, Sonar or the opening hand.
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && menu.CanBattlePhase
-                && Duel.CurrentChain.Count == 0 && _noDamageThrough == 0 && !_battlePrevented
+                && Duel.CurrentChain.Count == chainLength && _noDamageThrough == 0 && !_battlePrevented
                 && !_sharkAttackRestricted && !DefaultCheckWhetherNumber41IsActive()
                 && (returningLocks || !AttackLocks().Any());
         }
@@ -2704,6 +2728,12 @@ namespace WindBot.Game.AI.Decks
                     else if (cancelable)
                         return safe;
                 }
+            }
+            if (source == CardId.Kraken && hint == HintMsg.ReturnToHand)
+            {
+                var dragon = KrakenFinishReturn(own);
+                if (dragon != null)
+                    return new[] { dragon };
             }
             if ((source == CardId.StealthAttack && hint == HintMsg.Remove) || (source == CardId.Kraken && hint == HintMsg.ReturnToHand))
                 return own.Count == 0 ? null : own.OrderByDescending(DefaultOnBecomeTarget)

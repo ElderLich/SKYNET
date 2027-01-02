@@ -2048,6 +2048,75 @@ internal sealed class KairyuShinChecks
         }
     }
 
+    private enum KrakenWindow { Main, Swords, Gravity, Door, Opponent, NoDragon, Hidden, Bounce }
+
+    private void KrakenLockFinish(int life, bool returnDragon, KrakenWindow window = KrakenWindow.Main, bool reverse = false)
+    {
+        KragenLockBoard(life, 69247929, 0);
+        var enemy = _duel.Fields[1];
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        var kraken = Place(Kraken, CardLocation.Hand);
+        if (window == KrakenWindow.Hidden)
+            enemy.MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        if (window == KrakenWindow.Swords || window == KrakenWindow.Gravity || window == KrakenWindow.Door)
+            enemy.SpellZone[0] = Card(window == KrakenWindow.Swords ? 72302403 : window == KrakenWindow.Gravity
+                ? 85742772 : 30606547, CardLocation.SpellZone, 1);
+        var victim = enemy.MonsterZone[0];
+        string label = " with Doom Kraken at " + life + " LP, " + window + ", reversed " + reverse;
+        if (window == KrakenWindow.Opponent)
+        {
+            _duel.Player = 1;
+            _duel.Turn++;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            Check(_ai.OnSelectChain(new[] { kraken }, new[] { Kraken * 16 }, new[] { false }) == 0,
+                "accept the defensive hand effect" + label);
+        }
+        else
+        {
+            var menu = Menu();
+            menu.CanBattlePhase = true;
+            Offer(menu, kraken, 2, Kraken * 16);
+            var action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2,
+                "accept the hand effect before battle" + label);
+        }
+        Chain(kraken, Kraken * 16);
+        var offers = window == KrakenWindow.NoDragon ? new[] { giga } : reverse ? new[] { dragon, giga } : new[] { giga, dragon };
+        var chosen = Pick(HintMsg.ReturnToHand, offers);
+        Check(chosen == (returnDragon ? dragon : giga), "return " + (returnDragon ? dragon.Name : giga.Name) + label);
+        _duel.CurrentChainInfo[0].Targets.Add(chosen);
+        Check(Pick(HintMsg.Destroy, victim) == victim && !_ai.HaveSelectedCards(), "target the opposing monster" + label);
+        _duel.CurrentChainInfo[0].Targets.Add(victim);
+        if (!returnDragon && life != 3800) return;
+        if (window == KrakenWindow.Bounce)
+        {
+            Chain(Card(94192409, CardLocation.SpellZone, 1));
+            _duel.CurrentChainInfo[1].Targets.Add(chosen);
+            _duel.SolvingChainIndex = 2;
+            Move(chosen, CardLocation.Hand);
+            Bot.Hand.Add(chosen);
+            _ai.OnChainSolved(2);
+        }
+        _duel.SolvingChainIndex = 1;
+        Move(kraken, CardLocation.MonsterZone, 2);
+        typeof(ClientCard).GetProperty("Attack").SetValue(kraken, 1600);
+        if (window == KrakenWindow.Bounce)
+        {
+            End();
+            Check(enemy.MonsterZone[0] == victim && !_ai.HaveSelectedCards(),
+                "lost return target leaves the blocker and no stale choice" + label);
+            return;
+        }
+        Move(chosen, CardLocation.Hand);
+        Bot.Hand.Add(chosen);
+        SendOpponentToGrave(victim);
+        End();
+        FinishDirect(kraken, returnDragon ? giga : dragon, label);
+    }
+
     private void KragenLockFinish(int life, bool trade, bool reverse = false, int blocker = 69247929, bool interrupted = false,
         int field = 0)
     {
@@ -2856,11 +2925,17 @@ internal sealed class KairyuShinChecks
         Move(target, CardLocation.MonsterZone, linked);
         target.IsSpecialSummoned = true;
         End();
+        FinishDirect(anemone, target, label);
+    }
+
+    private void FinishDirect(ClientCard first, ClientCard second, string label)
+    {
+        var enemy = _duel.Fields[1];
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
         var battle = new BattlePhase { CanMainPhaseTwo = true };
-        battle.AttackableCards.Add(anemone);
-        battle.AttackableCards.Add(target);
+        battle.AttackableCards.Add(first);
+        battle.AttackableCards.Add(second);
         while (battle.AttackableCards.Count != 0)
         {
             foreach (var card in battle.AttackableCards)
@@ -2870,11 +2945,11 @@ internal sealed class KairyuShinChecks
             }
             var attack = _ai.OnSelectBattleCmd(battle);
             Check(attack.Action == BattlePhaseAction.BattleAction.Attack && _ai.OnSelectBattleDirectAttack(),
-                "take the offered direct attack after revival" + label);
+                "take the offered direct attack" + label);
             enemy.LifePoints -= battle.AttackableCards[attack.Index].Attack;
             battle.AttackableCards.RemoveAt(attack.Index);
         }
-        Check(enemy.LifePoints <= 0, "finish with Jellyfish and Anemone" + label);
+        Check(enemy.LifePoints <= 0, "finish with " + first.Name + " and " + second.Name + label);
     }
 
     private enum LancerBoard
@@ -4908,6 +4983,14 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenOrArk(2101, 0, blocker: 48202661);
         new KairyuShinChecks().KragenOrArk(2701, Ark, blocker: 48202661);
         new KairyuShinChecks().KragenOrArk(2700, Ark, swords: true, blocker: 48202661);
+        new KairyuShinChecks().KrakenLockFinish(4250, true);
+        new KairyuShinChecks().KrakenLockFinish(3801, true, reverse: true);
+        new KairyuShinChecks().KrakenLockFinish(3800, false);
+        new KairyuShinChecks().KrakenLockFinish(4251, false, reverse: true);
+        new KairyuShinChecks().KrakenLockFinish(4250, true, KrakenWindow.Bounce);
+        foreach (var window in new[] { KrakenWindow.Swords, KrakenWindow.Gravity, KrakenWindow.Door,
+            KrakenWindow.Opponent, KrakenWindow.NoDragon, KrakenWindow.Hidden })
+            new KairyuShinChecks().KrakenLockFinish(4250, false, window);
         new KairyuShinChecks().KragenLock(true);
         new KairyuShinChecks().KragenLock(false);
         new KairyuShinChecks().KragenWithSeaII(2900, true);
