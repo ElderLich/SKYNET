@@ -1815,7 +1815,9 @@ namespace WindBot.Game.AI.Decks
                 return Grave(CardId.Raiho) || Bot.HasInDeck(CardId.Raiho);
             if (Duel.Player == 1)
                 return Enemy.GetFaceupMonsters().Count > 0;
-            return HasUmi() && Duel.Phase == DuelPhase.Main1 && Enemy.GetMonsterCount() != 0;
+            // Spirit Barrier stops direct damage until the last opposing monster leaves.
+            return HasUmi() && Duel.Phase == DuelPhase.Main1 && Enemy.GetMonsterCount() != 0
+                && !Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true);
         }
 
         private bool TributeFree()

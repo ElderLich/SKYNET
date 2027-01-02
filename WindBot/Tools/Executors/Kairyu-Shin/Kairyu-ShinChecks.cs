@@ -1612,6 +1612,92 @@ internal sealed class KairyuShinChecks
             "Whale chooses the offered special summon index");
     }
 
+    private void WhaleBarrier(int life, StealthState barrier = StealthState.Active)
+    {
+        KragenLockBoard(life, 69247929, 0, turn: 8);
+        var enemy = _duel.Fields[1];
+        var wolf = enemy.MonsterZone[0];
+        var whale = Place(Whale, CardLocation.MonsterZone, 2);
+        typeof(ClientCard).GetProperty("Attack").SetValue(whale, 2750);
+        typeof(ClientCard).GetProperty("Level").SetValue(whale, 6);
+        var stealth = Place(Stealth, CardLocation.SpellZone);
+        if (barrier == StealthState.Set)
+            enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        else if (barrier != StealthState.Removed)
+        {
+            enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
+            if (barrier == StealthState.Disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(enemy.SpellZone[0], 1);
+        }
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, whale, 3, Whale * 16);
+        string label = " against Warwolf at " + life + " LP, Spirit Barrier " + barrier;
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (barrier != StealthState.Active)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3,
+                "allow Whale's direct attack grant" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+            "decline Whale's direct attack grant" + label);
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        foreach (var attacker in Bot.GetFaceupMonsters().OrderBy(c => life == 3201 ? c.Attack : -c.Attack))
+        {
+            attacker.ActionIndex[1] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(attacker);
+        }
+        var attack = _ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && Pick(HintMsg.AttackTarget, wolf) == wolf,
+            "attack the blocker to end damage prevention" + label);
+        var lead = battle.AttackableCards[attack.Index];
+        Bot.BattlingMonster = lead;
+        enemy.BattlingMonster = wolf;
+        _ai.OnAttack();
+        _duel.Phase = DuelPhase.Damage;
+        Chain(stealth, Stealth * 16 + 2);
+        _duel.SolvingChainIndex = 1;
+        SendOpponentToGrave(wolf);
+        End();
+        Bot.BattlingMonster = enemy.BattlingMonster = null;
+        battle.AttackableCards.Remove(lead);
+        _duel.Phase = DuelPhase.Battle;
+        foreach (var attacker in battle.AttackableCards)
+        {
+            attacker.ActionIndex[1] = battle.AttackableCards.IndexOf(attacker);
+            attacker.CanDirectAttack = true;
+        }
+        Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && _ai.OnSelectBattleDirectAttack(), "attack directly once Warwolf is gone" + label);
+    }
+
+    private void WhaleBarrierRecovery()
+    {
+        _duel.Player = 1;
+        _duel.Turn = 3;
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        _duel.Fields[1].SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
+        var wolf = Opponent(69247929, 0);
+        var whale = Place(Whale, CardLocation.MonsterZone);
+        Check(_ai.OnSelectChain(new[] { whale }, new[] { Whale * 16 + 1 }, new[] { false }, 8) == 0,
+            "still use Whale's destruction on the opponent's turn under Spirit Barrier");
+        Chain(whale, Whale * 16 + 1);
+        Check(Pick(HintMsg.Destroy, wolf) == wolf, "target the opposing monster under Spirit Barrier");
+        NegateFirstLink(Card(49010598, CardLocation.SpellZone, 1)); // Divine Wrath
+        Move(whale, CardLocation.Grave);
+        Check(_ai.OnSelectEffectYn(whale, Whale * 16 + 2), "recover after Whale is destroyed under Spirit Barrier");
+        Chain(whale, Whale * 16 + 2);
+        _duel.SolvingChainIndex = 1;
+        var raiho = Card(81275309);
+        Check(Pick(HintMsg.SpSummon, raiho) == raiho && _ai.OnSelectOption(new[] { 1190, 1152 }) == 1,
+            "summon the offered Raiho from the Deck");
+    }
+
     private void BattleEscape()
     {
         _duel.Player = 1;
@@ -4735,6 +4821,11 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().Interruption();
         new KairyuShinChecks().Searches();
         new KairyuShinChecks().StealthReef();
+        new KairyuShinChecks().WhaleBarrier(3201);
+        new KairyuShinChecks().WhaleBarrier(100);
+        foreach (var state in new[] { StealthState.Set, StealthState.Disabled, StealthState.Removed })
+            new KairyuShinChecks().WhaleBarrier(2750, state);
+        new KairyuShinChecks().WhaleBarrierRecovery();
         new KairyuShinChecks().Battle();
         new KairyuShinChecks().BattleEscape();
         new KairyuShinChecks().BattleStartRevival();
