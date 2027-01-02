@@ -20,7 +20,7 @@ internal sealed class KairyuShinChecks
     private const int Penguin = 12975671, Sonar = 22819092, Tachyon = 7477101, Kraken = 69436288;
     private const int Ark = 48739166, DarkArk = 12744567, Brionac = 50321796;
     private const int Kragen = 67557908, Spawn = 94942656, Shark = 31320433, WhiteAuraWhale = 5614808;
-    private const int Grampulse = 85252081, Lancer = 1269512;
+    private const int Grampulse = 85252081, Lancer = 1269512, Anemone = 79130389;
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
@@ -2719,6 +2719,104 @@ internal sealed class KairyuShinChecks
         }
     }
 
+    private void AnemoneFinish(int life, bool summon, bool kraken = false, bool reverse = false, int stop = 0,
+        bool negate = false, bool offered = true)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.Grave);
+        var jelly = Place(Jelly, CardLocation.MonsterZone, 2);
+        var partner = Place(kraken ? Kraken : Jelly, CardLocation.MonsterZone, 1);
+        partner.IsSpecialSummoned = true;
+        if (stop != 0) enemy.SpellZone[stop == 47355498 ? 5 : 0] = Card(stop, CardLocation.SpellZone, 1);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        var anemone = Bot.ExtraDeck.Single(c => c.Id == Anemone);
+        var offers = Bot.ExtraDeck.Where(c => c.IsCode(Kragen, Spawn, Ark) || (offered && c == anemone)).ToList();
+        if (reverse) offers.Reverse();
+        foreach (var card in offers)
+        {
+            card.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        string label = " at " + life + " LP with " + partner.Name + ", reversed " + reverse + ", stop " + stop
+            + ", offered " + offered + ", Imperm " + negate;
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (!summon)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "keep both attackers without a live Anemone finish" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && offers[action.Index] == anemone,
+            "summon Coral Anemone for the extra damage" + label);
+        var pair = reverse ? new[] { partner, jelly } : new[] { jelly, partner };
+        var first = Pick(HintMsg.LinkMaterial, pair);
+        var second = pair.Single(c => c != first);
+        Check(Pick(HintMsg.LinkMaterial, second) == second, "use the two offered WATER materials" + label);
+        _ai.CleanSelectMaterials();
+        Move(first, CardLocation.Grave);
+        Move(second, CardLocation.Grave);
+        int zone = reverse ? 5 : 6;
+        Check(_ai.OnSelectPlace(Anemone, 1, 1u << zone) == 1u << zone, "use the offered Extra Monster Zone" + label);
+        Bot.ExtraDeck.Remove(anemone);
+        Move(anemone, CardLocation.MonsterZone, zone);
+        anemone.IsSpecialSummoned = true;
+        typeof(ClientCard).GetProperty("LinkMarker").SetValue(anemone, anemone.Data.LinkMarker);
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, anemone, 2, Anemone * 16);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2 && !_ai.HaveSelectedCards(),
+            "activate Anemone without a queued revival" + label);
+        Chain(anemone, Anemone * 16);
+        var target = Pick(HintMsg.SpSummon, pair);
+        Check(pair.Contains(target) && target.Id == Jelly && !_ai.HaveSelectedCards(),
+            "target an actual Jellyfish material in the Graveyard" + label);
+        _duel.CurrentChainInfo[0].Targets.Add(target);
+        if (negate)
+        {
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+            Check(Bot.GetMonsterCount() == 1 && pair.All(Bot.Graveyard.Contains) && !_ai.HaveSelectedCards(),
+                "negation leaves the materials spent and no pending revival" + label);
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        Check(_ai.Executor.OnSelectCard(pair, 1, 1, HintMsg.SpSummon, false) == null,
+            "Anemone never retargets on resolution" + label);
+        var positions = new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack };
+        int linked = zone == 5 ? 1 : 3;
+        Check(anemone.GetLinkedZones() == 1 << linked && _ai.OnSelectPlace(Jelly, 1, 1u << linked) == 1u << linked
+            && _ai.OnSelectPosition(Jelly, positions) == CardPosition.FaceUpAttack,
+            "revive in attack under Anemone's downward arrow" + label);
+        Bot.Graveyard.Remove(target);
+        Move(target, CardLocation.MonsterZone, linked);
+        target.IsSpecialSummoned = true;
+        End();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(anemone);
+        battle.AttackableCards.Add(target);
+        while (battle.AttackableCards.Count != 0)
+        {
+            foreach (var card in battle.AttackableCards)
+            {
+                card.CanDirectAttack = true;
+                card.ActionIndex[1] = battle.AttackableCards.IndexOf(card);
+            }
+            var attack = _ai.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && _ai.OnSelectBattleDirectAttack(),
+                "take the offered direct attack after revival" + label);
+            enemy.LifePoints -= battle.AttackableCards[attack.Index].Attack;
+            battle.AttackableCards.RemoveAt(attack.Index);
+        }
+        Check(enemy.LifePoints <= 0, "finish with Jellyfish and Anemone" + label);
+    }
+
     private enum LancerBoard
     {
         Clear, Kraken, Imperm, Swords, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost, NoLancer, Typhoon, TrapOnly
@@ -4551,7 +4649,7 @@ internal sealed class KairyuShinChecks
         }
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null)
             && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id)
-                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale, Grampulse, Lancer }
+                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale, Grampulse, Lancer, Anemone }
                     .OrderBy(id => id)),
             "deck entries in configured Standard database");
         new KairyuShinChecks().PenguinSonar(7000);
@@ -4668,6 +4766,14 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().GrampulseUpgrade(2501, false);
         foreach (int stop in new[] { 72302403, 36361633, 69247929 })
             new KairyuShinChecks().GrampulseUpgrade(2000, false, stop);
+        new KairyuShinChecks().AnemoneFinish(3400, true);
+        new KairyuShinChecks().AnemoneFinish(2801, true, kraken: true, reverse: true);
+        new KairyuShinChecks().AnemoneFinish(2800, false);
+        new KairyuShinChecks().AnemoneFinish(3401, false);
+        new KairyuShinChecks().AnemoneFinish(3400, false, offered: false);
+        new KairyuShinChecks().AnemoneFinish(3400, true, reverse: true, negate: true);
+        foreach (int stop in new[] { 47355498, 30241314, SkillDrain, 72302403, 30606547, 85742772 })
+            new KairyuShinChecks().AnemoneFinish(3400, false, stop: stop);
         // Kragen destroys Warwolf for 1100. With Ocean, Kragen hits for 2100 or Lancer for 2700.
         new KairyuShinChecks().KragenLockTransfer(3201, true, true);
         new KairyuShinChecks().KragenLockTransfer(3800, true, true, reverse: true);

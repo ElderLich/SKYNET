@@ -50,6 +50,7 @@ namespace WindBot.Game.AI.Decks
             public const int Grampulse = 85252081; // Super Quantal Mech Beast Grampulse
             public const int Lancer = 1269512; // Full Armored Utopic Ray Lancer
             public const int WhiteAuraWhale = 5614808; // White Aura Whale
+            public const int CoralAnemone = 79130389; // Marincess Coral Anemone
 
             // Other card references
             public const int Umi = 22702055; // Umi
@@ -144,6 +145,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.WhiteAuraWhale, UseWhiteAuraWhale);
             AddExecutor(ExecutorType.SpSummon, CardId.Brionac, SummonBrionac);
             AddExecutor(ExecutorType.Activate, CardId.Brionac, UseBrionac);
+            AddExecutor(ExecutorType.SpSummon, CardId.CoralAnemone, SummonCoralAnemone);
+            AddExecutor(ExecutorType.Activate, CardId.CoralAnemone, UseCoralAnemone);
             AddExecutor(ExecutorType.Repos, Reposition);
             AddExecutor(ExecutorType.SpellSet, CardId.StealthAttack, () => !Bot.HasInSpellZone(CardId.StealthAttack) && DefaultSpellSet());
             // Reef can pay with Sea Stealth II and immediately free a backrow slot.
@@ -353,7 +356,8 @@ namespace WindBot.Game.AI.Decks
                 Logger.WriteErrorLine("[Kairyu-Shin] Model card definitions differ from the loaded database.");
             if (!MainCounts.All(entry => Bot.GetCardCountInDeck(entry.Key)
                 + known.Count(c => c.Id == entry.Key) == entry.Value)
-                || Bot.ExtraDeck.Count != 10 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.WhiteAuraWhale)
+                || Bot.ExtraDeck.Count != 11 || !Bot.HasInExtra(CardId.CoralAnemone)
+                || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.WhiteAuraWhale)
                 || !Bot.HasInExtra(CardId.NightmareShark) || !Bot.HasInExtra(CardId.Grampulse)
                 || !Bot.HasInExtra(CardId.Ark) || !Bot.HasInExtra(CardId.DarkArk) || !Bot.HasInExtra(CardId.Lancer)
                 || !Bot.HasInExtra(CardId.StealthKragen) || Bot.ExtraDeck.Count(c => c.IsCode(CardId.KragenSpawn)) != 2)
@@ -1218,7 +1222,7 @@ namespace WindBot.Game.AI.Decks
                     _used |= Use.Tachyon | Use.XyzExtra;
                 if (link.IsActivateCode(CardId.Sonar))
                     _used |= Use.Sonar;
-                if (link.IsActivateCode(CardId.Penguin))
+                if (link.IsActivateCode(CardId.Penguin) || CoralRevival(link))
                     _used |= Use.WaterExtra;
                 if (link.IsActivateCode(CardId.Reef))
                     _reefTurns = Duel.Player == 0 ? 3 : 2;
@@ -2137,6 +2141,45 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool SummonCoralAnemone()
+        {
+            // With just two spare WATER monsters, either Extra Monster Zone
+            // leaves the downward arrow open for a returning attacker.
+            if (Card.Controller != 0 || Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed()
+                || Bot.GetMonsterCount() != 2 || Enemy.GetMonsterCount() != 0 || !BattleDamageAvailable(Duel.MainPhase)
+                || DirectPower() >= Enemy.LifePoints || !Ready() || NecrovalleyActive()
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, CardId.TheDarkDoor, CardId.Stumbling,
+                    CardId.VengefulBogSpirit, (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB,
+                    (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords, (int)Floodgate.Lose1Turn }, true, true))
+                return false;
+            var pair = Util.GetLinkMaterials(Bot.GetFaceupMonsters(), 2, 2, 2, c => c.Owner == 0
+                && c.HasAttribute(CardAttribute.Water) && !c.IsCode(CardId.Kairyu) && Spare(c)).FirstOrDefault();
+            if (pair == null || (Util.GetBotAvailZonesFromExtraDeck(pair, CardType.Link) & Zones.ExtraMonsterZones) == 0)
+                return false;
+            // Revive a spent material. Its printed ATK applies in the Graveyard.
+            var target = pair.FirstOrDefault(c => c.IsCode(CardId.Jellyfish, CardId.Kraken)
+                && c.Data != null && c.Data.Attack <= 1500 && !DefaultCheckWhetherBotWillBeBanished(c));
+            if (target == null || Card.Data.Attack + target.Data.Attack + 2 * FieldAttackBonus(CardAttribute.Water) < Enemy.LifePoints)
+                return false;
+            AI.SelectMaterials(pair, HintMsg.LinkMaterial);
+            return true;
+        }
+
+        private bool CoralRevival(ChainInfo link)
+        {
+            return link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.CoralAnemone)
+                && link.ActivateLocation == CardLocation.MonsterZone
+                && link.ActivateDescription == Util.GetStringId(CardId.CoralAnemone, 0);
+        }
+
+        private bool UseCoralAnemone()
+        {
+            return Card.Controller == 0 && Card.Location == CardLocation.MonsterZone && Card.IsFaceup() && Ready()
+                && ActivateDescription == Util.GetStringId(CardId.CoralAnemone, 0) && !NecrovalleyActive()
+                && Bot.Graveyard.Any(c => c.IsCode(CardId.Jellyfish, CardId.Kraken));
+        }
+
         private List<ClientCard> NumberMaterials(bool dark)
         {
             if (!Enemy.GetFaceupMonsters().Any(c => c.IsSpecialSummoned && (dark || c.IsAttack())
@@ -2561,6 +2604,13 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Grampulse && min <= 1)
                 return SelectGrampulse(cards, hint);
             var own = cards.Where(c => c != null && c.Controller == 0).Distinct().ToList();
+            if (source == CardId.CoralAnemone && hint == HintMsg.SpSummon && min <= 1)
+            {
+                ChainInfo link = RouteLink();
+                if (Duel.SolvingChainIndex != 0 || !CoralRevival(link) || Duel.GetCurrentChainCard() != link.RelatedCard)
+                    return null;
+                return Prefer(own.Where(c => c.Location == CardLocation.Grave).ToList(), min, max, CardId.Jellyfish, CardId.Kraken);
+            }
             if (source == CardId.NightmareShark && min <= 1)
                 return SelectNightmareShark(own, hint);
             if (source == CardId.InfiniteImpermanence && hint == HintMsg.Disable && min <= 1 && Duel.SolvingChainIndex == 0)
@@ -2843,6 +2893,9 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
+            if (player == 0 && location == CardLocation.MonsterZone && cardId == CardId.CoralAnemone
+                && (available & Zones.ExtraMonsterZones) != 0)
+                return available & Zones.ExtraMonsterZones;
             if (player != 0 || location != CardLocation.SpellZone || (available & Zones.SpellZones) == 0)
                 return base.OnSelectPlace(cardId, player, location, available);
             // Avoid an observed negated column, then avoid opposing set cards
@@ -2909,6 +2962,9 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
+            if ((cardId == CardId.Jellyfish || cardId == CardId.Kraken) && CoralRevival(Duel.GetCurrentSolvingChainInfo())
+                && positions.Contains(CardPosition.FaceUpAttack))
+                return CardPosition.FaceUpAttack;
             if ((cardId == CardId.NightmareShark || cardId == CardId.Grampulse || cardId == CardId.Lancer || cardId == CardId.WhiteAuraWhale)
                 && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
