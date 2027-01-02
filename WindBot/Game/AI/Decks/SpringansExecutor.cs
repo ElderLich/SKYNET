@@ -1443,6 +1443,54 @@ namespace WindBot.Game.AI.Decks
                 && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia);
         }
 
+        private bool KeepShuraigForBattle()
+        {
+            // Bearbrumm would spend both attackers. Recheck each menu as
+            // Zexal and Captain move into attack position before battle.
+            MainPhase menu = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || menu == null || !menu.CanBattlePhase
+                || Duel.CurrentChain.Count != 0 || disconnected.IsCancellationRequested
+                || !menu.SpecialSummonableCards.Contains(Card) || Enemy.GetMonsterCount() != 1) return false;
+            ClientCard maiden = Enemy.GetFaceupMonsters().FirstOrDefault();
+            if (maiden == null || !maiden.IsCode(CardId.Maiden) || !maiden.IsDefense() || maiden.Data == null
+                || maiden.IsMonsterDangerous() || maiden.IsMonsterInvincible()) return false;
+            ClientCard captain = Body(CardId.Captain);
+            ClientCard zexal = Body(CardId.Zexal);
+            var remaining = new[] { zexal, Body(CardId.Fraktall), Body(CardId.Champion), Body(CardId.Shuraig) };
+            if (captain == null || captain.Attacked || captain.Attack <= 0
+                || !captain.IsAttack() && !menu.ReposableCards.Contains(captain)
+                || remaining.Any(c => c == null || c.Attacked || c.Attack <= captain.Attack
+                    || !c.IsAttack() && (c != zexal || !menu.ReposableCards.Contains(c)))
+                || DefaultCheckWhetherCardIsNegated(zexal)) return false;
+            int captainPower = captain.RealPower;
+            int maidenPower = maiden.RealPower;
+            try
+            {
+                captain.RealPower = captain.Attack;
+                maiden.RealPower = GetBattleTargetPower(maiden);
+                if (!OnPreBattleBetween(captain, maiden) || Math.Min(captain.Attack, captain.RealPower) <= maiden.RealPower)
+                    return false;
+            }
+            finally
+            {
+                captain.RealPower = captainPower;
+                maiden.RealPower = maidenPower;
+            }
+
+            // Maiden can revive White or a Level 1 LIGHT Tuner. Reserve
+            // enough power for either position even if she is disabled now.
+            var revivals = Enemy.Graveyard.Where(c => c.CurrentCode == CardId.BlueEyes
+                || c.Level == 1 && c.HasType(CardType.Tuner) && c.HasAttribute(CardAttribute.Light)).ToList();
+            if (!revivals.Any(c => c.CurrentCode == CardId.BlueEyes)
+                || revivals.Any(c => c.Data == null || c.Attack < 0 || c.Defense < 0
+                    || c.IsMonsterDangerous() || c.IsMonsterInvincible())) return false;
+            int attack = revivals.Max(c => c.Attack);
+            int defense = revivals.Max(c => c.Defense);
+            int clear = remaining.Where(c => c.Attack > defense).Select(c => c.Attack).DefaultIfEmpty().Min();
+            return zexal.Attack > attack && clear > 0
+                && remaining.Sum(c => c.Attack) - Math.Max(attack, clear) >= Enemy.LifePoints;
+        }
+
         private bool CanClose()
         {
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
@@ -1804,7 +1852,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Merrymaker, () => FinishRatpierRoute()
                 && Field(CardId.Zexal) && UseBodies(CardId.Fraktall, CardId.Ratpier));
             AddExecutor(ExecutorType.SpSummon, CardId.Bearbrumm, () => UseBodies(CardId.Shuraig, CardId.Ferrijit)
-                || Field(CardId.Champion) && UseBodies(CardId.Shuraig, CardId.Fraktall));
+                || Field(CardId.Champion) && !KeepShuraigForBattle() && UseBodies(CardId.Shuraig, CardId.Fraktall));
             AddExecutor(ExecutorType.SpSummon, CardId.Zexal, FutureSummon);
             AddExecutor(ExecutorType.Activate, CardId.Regulus, () => Ready() && Card.Location == CardLocation.Hand
                 && !Field(CardId.Regulus) && (!Field(CardId.GungHo) || Field(CardId.Zexal) || !Field(CardId.Merrymaker)));

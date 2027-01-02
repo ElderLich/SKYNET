@@ -2503,6 +2503,127 @@ internal static class SpringansChecks
         Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Resume the inherited Ratpier effect on a fresh turn");
     }
 
+    private static void BattleBeforeBearbrumm(string scenario)
+    {
+        bool reverse = scenario == "reversed";
+        Start(4, Id.Golgonda, Id.Ratpier, Id.Fraktall, Id.Captain);
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        ClientCard zexal = Body(Id.Zexal, 1);
+        ClientCard fraktall = LeaveHand(Id.Fraktall, CardLocation.MonsterZone, 2);
+        ClientCard champion = Body(Id.Champion, 3);
+        ClientCard captain = LeaveHand(Id.Captain, CardLocation.MonsterZone, 4);
+        ClientCard shuraig = Body(Id.Shuraig, 5);
+        zexal.Position = captain.Position = (int)CardPosition.FaceUpDefence;
+        typeof(ClientCard).GetProperty("Attack").SetValue(zexal, 4500, null);
+        typeof(ClientCard).GetProperty("Defense").SetValue(zexal, 4500, null);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        ClientField enemy = duel.Fields[1];
+        if (scenario != "no White")
+        {
+            ClientCard white = Make(Id.BlueEyes, CardLocation.Grave);
+            UpdateStats(white);
+            duel.AddCard(CardLocation.Grave, white, 1, 0, (int)CardPosition.FaceUpAttack, white.Id);
+        }
+        duel.AddCard(CardLocation.SpellZone, Id.TrueLight, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, reverse ? 0 : 4, (int)CardPosition.FaceDownDefence);
+        duel.AddCard(CardLocation.SpellZone, 24382602, 1, 5, (int)CardPosition.FaceUpAttack);
+        if (scenario == "hidden")
+            duel.AddCard(CardLocation.MonsterZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        else Opponent(scenario == "danger" ? 78371393 : Id.Maiden, 1, scenario != "lethal");
+        ClientCard maiden = enemy.MonsterZone[1];
+        if (scenario == "stock" || reverse)
+        {
+            ClientCard white = Opponent(Id.BlueEyes, 2);
+            BeginLink(shuraig, Id.Shuraig * 16);
+            duel.SolvingChainIndex = 1;
+            var offers = new[] { zexal, fraktall, champion, captain, shuraig, field, maiden, white }
+                .Concat(enemy.SpellZone.Where(c => c != null)).ToArray();
+            Check(BullPick(reverse, HintMsg.Remove, offers) == white, "Keep Shuraig's removal on the attacking White Dragon");
+            duel.RemoveCard(CardLocation.MonsterZone, white, 1, 2);
+            duel.AddCard(CardLocation.Removed, white, 1, 0, white.Position, white.Id);
+            ai.OnMove(white, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+
+        // Reserve Captain for Maiden and 3000 damage for an attacking
+        // White Dragon revived by Maiden. The other four supply 12200.
+        if (scenario == "exact" || scenario == "short") enemy.LifePoints = scenario == "exact" ? 9200 : 9201;
+        if (scenario == "lethal") enemy.LifePoints = 1500;
+        if (scenario == "second") Opponent(Id.BlueEyes, 2);
+        if (scenario == "stronger") typeof(ClientCard).GetProperty("Defense").SetValue(maiden, 1600, null);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(zexal, 1, null);
+        if (scenario == "spent") champion.Attacked = true;
+        if (scenario == "Main 2")
+        {
+            duel.Phase = DuelPhase.Main2;
+            ai.OnNewPhase();
+        }
+        var available = reverse ? new[] { captain, champion, zexal } : new[] { zexal, champion, captain };
+        bool keep = scenario == "stock" || reverse || scenario == "exact" || scenario == "fallback";
+        for (int step = 0; step < 3; step++)
+        {
+            MainPhase menu = BullMenu(reverse, Id.Bearbrumm, Id.Bearbrumm, Id.Ferrijit);
+            if (scenario == "no battle") menu.CanBattlePhase = false;
+            foreach (ClientCard card in available)
+            {
+                if (card != champion && card.IsAttack() || scenario == "no Zexal" && card == zexal
+                    || scenario == "no Captain" && card == captain || scenario == "revoked" && step > 0 && card != champion)
+                    continue;
+                card.ActionIndex[(int)Action.Repos] = menu.ReposableCards.Count;
+                menu.ReposableCards.Add(card);
+            }
+            bool inspect = scenario == "stock" || scenario == "stronger";
+            if (inspect)
+            {
+                captain.RealPower = 137;
+                maiden.RealPower = 281;
+            }
+            MainPhaseAction move = scenario == "fallback" ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+            if (inspect)
+                Check(captain.RealPower == 137 && maiden.RealPower == 281,
+                    "Leave both battle estimates intact after considering Bearbrumm, " + scenario);
+            if (scenario == "lethal")
+            {
+                Check(move.Action == Action.ToBattlePhase, "Keep a winning attack with no need to change position");
+                return;
+            }
+            if (!keep && (scenario != "revoked" || step > 0))
+            {
+                Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Bearbrumm,
+                    "Retain the Bearbrumm line when the battle is unavailable or unsafe, " + scenario);
+                return;
+            }
+            if (step == 2)
+            {
+                Check(move.Action == Action.ToBattlePhase && zexal.IsAttack() && captain.IsAttack() && champion.IsAttack()
+                    && !ai.HaveSelectedCards(), "Keep Shuraig and Fraktall for battle, " + scenario);
+                break;
+            }
+            Check(move.Action == Action.Repos && menu.ReposableCards[move.Index].IsDefense() && !ai.HaveSelectedCards(),
+                "Turn an offered defender to attack before committing to Bearbrumm, " + scenario);
+            ClientCard chosen = menu.ReposableCards[move.Index];
+            int old = chosen.Position;
+            chosen.Position = (int)CardPosition.FaceUpAttack;
+            ai.OnPosChange(chosen, old, chosen.Position);
+        }
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        BattlePhase battle = duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        var attackers = new[] { zexal, fraktall, champion, captain, shuraig };
+        if (reverse) Array.Reverse(attackers);
+        foreach (ClientCard card in attackers)
+        {
+            card.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(card);
+        }
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == captain
+            && BullPick(reverse, HintMsg.AttackTarget, maiden) == maiden, "Attack Maiden with Captain and retain Zexal");
+    }
+
     private static void LastDefenseBlocker(string scenario)
     {
         // After Zexal and the stolen Ultimate Spirit attacked, only Crimson
@@ -5537,6 +5658,10 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "stock", "reversed", "exact", "short", "equal", "next", "attack",
             "hidden", "blocked", "danger", "second", "unoffered", "missing damage" })
             LastDefenseBlocker(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "exact", "short", "no Zexal", "no Captain",
+            "revoked", "lethal", "fallback", "Main 2", "no battle", "no White", "stronger", "hidden", "danger",
+            "second", "disabled", "spent" })
+            BattleBeforeBearbrumm(scenario);
         LaterElf(false);
         LaterElf(true);
         DrawnRockey();
