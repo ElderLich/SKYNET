@@ -120,6 +120,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.StealthKragen, SummonKragen);
             AddExecutor(ExecutorType.Activate, CardId.StealthKragen, UseKragen);
             AddExecutor(ExecutorType.Activate, CardId.KragenSpawn, UseKragen);
+            AddExecutor(ExecutorType.SpSummon, CardId.WhiteAuraWhale, SummonWhiteAuraWhale);
+            AddExecutor(ExecutorType.Activate, CardId.WhiteAuraWhale, UseWhiteAuraWhale);
             AddExecutor(ExecutorType.SpSummon, CardId.Brionac, SummonBrionac);
             AddExecutor(ExecutorType.Activate, CardId.Brionac, DefaultBrionacEffect);
             AddExecutor(ExecutorType.Repos, Reposition);
@@ -1989,6 +1991,51 @@ namespace WindBot.Game.AI.Decks
             return null;
         }
 
+        private bool WhiteAuraVictim(ClientCard monster)
+        {
+            return monster.IsAttack() && !CanSurviveDestruction(monster);
+        }
+
+        private bool SummonWhiteAuraWhale()
+        {
+            if (Card.Location != CardLocation.Extra || !ExtraAllowed() || !Ready() || _directAttack
+                || (Active(CardId.Kairyu) && HasUmi()) || DefaultCheckWhetherNumber41IsActive()
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true))
+                return false;
+            // Without Umi, Mega Fortress Whale can pair with a Penguin that
+            // kept its Tuner type after an interrupted search.
+            var spare = Bot.GetFaceupMonsters().Where(c => c.HasAttribute(CardAttribute.Water)
+                && !c.IsCode(CardId.Kairyu) && (c.IsCode(CardId.Whale) ? !HasUmi() : Spare(c))).ToList();
+            var pair = Util.GetSynchroMaterials(spare, 8, 1, 1, false, false).FirstOrDefault();
+            if (pair == null)
+                return false;
+            var victims = Enemy.GetFaceupMonsters().Where(WhiteAuraVictim).ToList();
+            if (victims.Count < 2 && !victims.Any(c => c.Attack >= pair.Max(m => m.Attack) || Disruption(c) > 0))
+                return false;
+            AI.SelectMaterials(pair);
+            return true;
+        }
+
+        private static bool WhiteAuraCost(ClientCard card, ClientCard source)
+        {
+            return card != source && card.Controller == 0 && card.Location == CardLocation.Grave && card.IsMonster()
+                && (card.Attribute != 0 ? card.HasAttribute(CardAttribute.Water)
+                    : card.Data != null && card.Data.Attribute == (int)CardAttribute.Water);
+        }
+
+        private bool UseWhiteAuraWhale()
+        {
+            if (Card.Controller != 0 || !Ready() || Duel.SolvingChainIndex != 0)
+                return false;
+            bool confirm = AI.SelectingEffectYn && ActivateDescription == -1;
+            if (Card.Location == CardLocation.Grave)
+                return (confirm || ActivateDescription == Util.GetStringId(Card.Id, 1))
+                    && !NecrovalleyActive() && Bot.Graveyard.Any(c => WhiteAuraCost(c, Card));
+            return Card.Location == CardLocation.MonsterZone && Card.IsFaceup()
+                && (confirm || ActivateDescription == Util.GetStringId(Card.Id, 0))
+                && Enemy.GetFaceupMonsters().Any(WhiteAuraVictim);
+        }
+
         private bool SummonBrionac()
         {
             if (!ExtraAllowed() || !EnemyBoard() || Bot.Hand.Count == 0)
@@ -2128,6 +2175,16 @@ namespace WindBot.Game.AI.Decks
             }
             if (min > 1)
                 return null;
+            if (source == CardId.WhiteAuraWhale && hint == HintMsg.Remove)
+            {
+                ChainInfo link = RouteLink();
+                if (link.ActivateLocation != CardLocation.Grave || Duel.GetCurrentChainCard() != link.RelatedCard
+                    || link.ActivateDescription != Util.GetStringId(source, 1))
+                    return null;
+                var cost = own.Where(c => WhiteAuraCost(c, link.RelatedCard)).OrderByDescending(c => c.IsCode(CardId.Penguin))
+                    .ThenBy(c => SonarTargets.Contains(c.Id)).FirstOrDefault();
+                return cost != null ? new[] { cost } : null;
+            }
             if (source == CardId.Kairyu && hint == HintMsg.AddToHand)
                 return Prefer(own, min, max, FindSupport());
             if ((source == CardId.Sonar || source == CardId.Tachyon || source == CardId.Penguin) && hint == HintMsg.AddToHand)
@@ -2404,7 +2461,8 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
-            if (cardId == CardId.NightmareShark && positions.Contains(CardPosition.FaceUpAttack))
+            if ((cardId == CardId.NightmareShark || cardId == CardId.WhiteAuraWhale)
+                && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
             if (positions.Contains(CardPosition.FaceUpDefence) && (cardId == CardId.Penguin ||
                 ((cardId == CardId.Jellyfish || cardId == CardId.Raiho || cardId == CardId.Kraken) && (Duel.Player == 1 || Duel.Turn == 1))))

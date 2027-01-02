@@ -312,6 +312,116 @@ internal sealed class KairyuShinChecks
             && _ai.OnSelectBattleDirectAttack(), "take 2750 direct instead of battling Warwolf" + label);
     }
 
+    private void PenguinSynchro(bool liveLock, bool destroyed = false)
+    {
+        _duel.Turn = liveLock ? 4 : 2;
+        Bot.LifePoints = _duel.Fields[1].LifePoints = 4200;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var enemy = _duel.Fields[1];
+        var blue = Opponent(89631139, 0);
+        blue.IsSpecialSummoned = true;
+        // The hand summon procedure grants Tuner status independently of Penguin's search.
+        var penguin = Place(Penguin, CardLocation.MonsterZone);
+        penguin.IsSpecialSummoned = true;
+        penguin.Position = (int)CardPosition.FaceUpDefence;
+        typeof(ClientCard).GetProperty("Type").SetValue(penguin, penguin.Type | (int)CardType.Tuner);
+        var mega = Place(Whale, CardLocation.Hand);
+        var jelly = Place(Jelly, CardLocation.Hand);
+        if (!liveLock)
+        {
+            Place(Ash, CardLocation.Hand);
+            Place(Ash, CardLocation.Hand);
+            var cost = Place(Ash, CardLocation.Hand);
+            Chain(penguin, Penguin * 16 + 1);
+            Move(cost, CardLocation.Grave);
+            // Mega is already in hand, leaving only Brionac as a legal reveal.
+            Pick(HintMsg.Confirm, Bot.ExtraDeck.Single(c => c.Id == Brionac));
+            NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+        }
+        Move(jelly, CardLocation.MonsterZone, 1);
+        _duel.LastSummonPlayer = 0;
+        _duel.SummoningCards.Add(jelly);
+        _ai.OnSummoning();
+        _duel.SummoningCards.Clear();
+        Chain(jelly, Jelly * 16);
+        Place(Ocean, CardLocation.Grave);
+        _duel.SolvingChainIndex = 1;
+        Move(mega, CardLocation.MonsterZone, 2);
+        mega.IsSpecialSummoned = true;
+        End();
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        var white = Bot.ExtraDeck.Single(c => c.Id == WhiteAuraWhale);
+        menu.SpecialSummonableCards.Add(white);
+        if (liveLock)
+        {
+            // Sea Stealth II leaves Levels unchanged. Both 1+5 and 1+7 are legal,
+            // but Mega and Dragon can already deal 4550 directly.
+            Place(SeaII, CardLocation.SpellZone);
+            Place(Dragon, CardLocation.MonsterZone, 3);
+            menu.SpecialSummonableCards.Add(Bot.ExtraDeck.Single(c => c.Id == Brionac));
+            Offer(menu, mega, 0, Whale * 16);
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
+                "preserve the live lock and Mega's direct attacks over either offered WATER Synchro");
+            return;
+        }
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SpSummon,
+            "Synchro Summon White Aura Whale after Ash stops Penguin against Blue-Eyes");
+        Check(Pick(HintMsg.SynchroMaterial, penguin) == penguin, "use the face-up Penguin Tuner after Ash");
+        penguin.OpParam1 = penguin.Level;
+        mega.OpParam1 = mega.Level;
+        Check(_ai.OnSelectSum(new[] { mega }, new[] { penguin }, 8, 1, 1, HintMsg.SynchroMaterial, true).Single() == mega,
+            "complete Level 8 with Mega and keep Jellyfish for battle");
+        _ai.CleanSelectMaterials();
+        Move(penguin, CardLocation.Grave);
+        Move(mega, CardLocation.Grave);
+        FieldExtra(WhiteAuraWhale);
+        _duel.SummoningCards.Add(white);
+        _ai.OnSpSummoning();
+        _ai.OnSpSummoned();
+        _duel.SummoningCards.Clear();
+        Check(_ai.OnSelectEffectYn(white, destroyed ? WhiteAuraWhale * 16 : -1) && !_ai.HaveSelectedCards(),
+            "accept White Aura Whale's non-targeting destruction without selecting a victim");
+        Chain(white, WhiteAuraWhale * 16);
+        _duel.SolvingChainIndex = 1;
+        enemy.MonsterZone[0] = null;
+        blue.Location = CardLocation.Grave;
+        enemy.Graveyard.Add(blue);
+        _ai.OnMove(blue, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        End();
+        if (destroyed)
+        {
+            ThreatenBackrow(4178474, white, 0);
+            _duel.SolvingChainIndex = 1;
+            Move(white, CardLocation.Grave);
+            End();
+            Check(_ai.OnSelectEffectYn(white, -1), "accept White Aura Whale's graveyard recovery after Raigeki Break");
+            Chain(white, WhiteAuraWhale * 16 + 1);
+            Check(Pick(HintMsg.Remove, mega, penguin) == penguin && !_ai.HaveSelectedCards(),
+                "banish the spent Penguin instead of Mega to revive White Aura Whale");
+            return;
+        }
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(jelly);
+        battle.AttackableCards.Add(white);
+        jelly.CanDirectAttack = white.CanDirectAttack = true;
+        white.ActionIndex[1] = 1;
+        var attack = _ai.OnSelectBattleCmd(battle);
+        var first = battle.AttackableCards[attack.Index];
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && _ai.OnSelectBattleDirectAttack(),
+            "make the first direct attack on the cleared field");
+        enemy.LifePoints -= first.Attack;
+        first.Attacked = true;
+        battle.AttackableCards.Remove(first);
+        var last = battle.AttackableCards.Single();
+        last.ActionIndex[1] = 0;
+        Check(last.Attack == enemy.LifePoints && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && _ai.OnSelectBattleDirectAttack(), "finish 4200 with one direct attack each from White Aura Whale and Jellyfish");
+    }
+
     private void PreserveBackupSearch()
     {
         Place(Ocean, CardLocation.SpellZone, 5);
@@ -2832,6 +2942,9 @@ internal sealed class KairyuShinChecks
             && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id)
                 .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale }.OrderBy(id => id)),
             "deck entries in configured Standard database");
+        new KairyuShinChecks().PenguinSynchro(false);
+        new KairyuShinChecks().PenguinSynchro(true);
+        new KairyuShinChecks().PenguinSynchro(false, destroyed: true);
         new KairyuShinChecks().PenguinWhale(2750, false);
         new KairyuShinChecks().PenguinWhale(2750, true);
         new KairyuShinChecks().PenguinWhale(2751, false);
