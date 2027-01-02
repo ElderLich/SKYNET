@@ -3194,7 +3194,8 @@ internal static class CyberDragonFusionChecks
 
     private enum FusionReply
     {
-        Native, Reversed, Called, NoDiscard, NoFusion, TwoMaterials, DisabledNight, OtherTarget, HiddenCore, OtherSpell
+        Native, Reversed, Called, NoDiscard, NoFusion, TwoMaterials, DisabledNight, OtherTarget, HiddenCore, OtherSpell,
+        NegatedColumn, AdjacentColumn
     }
 
     private static void InfinityForFusion(FusionReply test)
@@ -3207,7 +3208,8 @@ internal static class CyberDragonFusionChecks
         ClientCard core = LeaveHand(Id.Core, CardLocation.Grave);
         ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
         MoveFusionCard(rampage, CardLocation.Grave);
-        ClientCard cyberload = LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1);
+        int column = test == FusionReply.AdjacentColumn ? 0 : 1;
+        ClientCard cyberload = LeaveHand(Id.Cyberload, CardLocation.SpellZone, column);
         cyberload.Position = (int)CardPosition.FaceDownDefence;
         ClientCard night = LeaveHand(Id.Night, CardLocation.SpellZone, 2);
         if (test == FusionReply.DisabledNight) Disable(night);
@@ -3230,6 +3232,23 @@ internal static class CyberDragonFusionChecks
         }
         foreach (ClientCard card in enemy.Graveyard.Concat(enemy.Banished).Where(c => c.Id != 0)) UpdateStats(card);
 
+        if (test == FusionReply.NegatedColumn || test == FusionReply.AdjacentColumn)
+        {
+            // A resolved set Impermanence in opposing slot 3 negates our slot 1 for the turn.
+            duel.AddCard(CardLocation.SpellZone, Id.InfiniteImpermanence, 1, 3, (int)CardPosition.FaceUpAttack);
+            ClientCard trap = enemy.SpellZone[3];
+            UpdateStats(trap);
+            BeginLink(trap);
+            duel.CurrentChainInfo.Last().Targets.Add(bot.MonsterZone[1]);
+            duel.SolvingChainIndex = 1;
+            Disable(bot.MonsterZone[1]);
+            ai.OnHintZone(1, 0x100 << trap.Sequence);
+            ai.OnChainSolved(1);
+            FinishChain();
+            duel.RemoveCard(CardLocation.SpellZone, trap, 1, trap.Sequence);
+            duel.AddCard(CardLocation.Grave, trap, 1, -1, trap.Position, trap.RawId);
+            ai.OnMove(trap, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+        }
         var offers = new[] { infinity, cyberload }.ToList();
         if (test == FusionReply.Reversed) offers.Reverse();
         if (test == FusionReply.Called)
@@ -3250,7 +3269,8 @@ internal static class CyberDragonFusionChecks
         duel.AddCard(CardLocation.Grave, paid, 1, -1, paid.Position, paid.RawId);
         ai.OnMove(paid, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
         bool save = test != FusionReply.NoDiscard && test != FusionReply.NoFusion
-            && test != FusionReply.TwoMaterials && test != FusionReply.DisabledNight;
+            && test != FusionReply.TwoMaterials && test != FusionReply.DisabledNight
+            && test != FusionReply.NegatedColumn;
         ClientCard expected = test == FusionReply.Called ? bot.SpellZone[3] : save ? null : infinity;
         Check(reply() == expected && !ai.HaveSelectedCards(),
             (save && expected == null ? "Reserve Infinity through the paid Lubellion for "

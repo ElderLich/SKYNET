@@ -2284,7 +2284,8 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Duel.CurrentChainInfo.Count != 1
                 || !Monster(CardId.Nachster) || !Monster(CardId.Herz) || !Bot.HasInExtra(CardId.Rampage)
                 || !Bot.HasInSpellZone(CardId.Night, true, true) || !Bot.Hand.Any(c => c.IsSpell() || c.IsTrap())
-                || !Bot.GetSpells().Any(c => c.Id == CardId.Cyberload && c.IsFacedown())) return false;
+                || !Bot.GetSpells().Any(c => c.Id == CardId.Cyberload && c.IsFacedown()
+                    && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c))) return false;
             ChainInfo link = Duel.CurrentChainInfo[0];
             ClientCard source = link.RelatedCard;
             if (link.ActivatePlayer != 1 || source == null || source != Duel.GetCurrentChainCard()
