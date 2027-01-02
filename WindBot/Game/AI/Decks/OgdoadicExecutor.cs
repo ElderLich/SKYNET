@@ -3157,7 +3157,8 @@ namespace WindBot.Game.AI.Decks
                                 ClientCard nauya = cards.FirstOrDefault(c => c.IsCode(Nauya));
                                 if (nauya != null && Used(Nauya, CardLocation.MonsterZone))
                                     return new[] { nauya };
-                                var spare = Prefer(cards, min, max, Token, King, Saji, Aramasa, NightSword);
+                                // Zohah stays expendable even after its hand exchange was used.
+                                var spare = Prefer(cards, min, max, Token, King, Saji, Aramasa, NightSword, Zohah);
                                 if (spare != null) return spare;
                             }
                             ClientCard partner = cards.FirstOrDefault(CanReleaseHabakiri);

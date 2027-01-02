@@ -2909,6 +2909,127 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    private static void ZohahForAron(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        string label = ", " + branch + ", reversed " + reverse;
+        var kusa = f.Add(Kusanagi, L.MonsterZone);
+        var trap = f.Add(Purification, L.Grave);
+        var aron = f.Add(Aron, L.Hand);
+        var zohah = f.Add(Zohah, L.Hand);
+        var ritual = f.Add(Ritual, L.Hand);
+        f.Move(ritual, L.SpellZone);
+        f.Chain(ritual);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(aron, L.Grave);
+        var boss = f.Add(branch == "Futsu" ? Futsu : Murakumo, L.MonsterZone);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        f.Solve(1);
+        f.Move(ritual, L.Grave);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        f.Move(zohah, L.MonsterZone, 3);
+        var tribute = boss;
+        if (branch == "Futsu")
+        {
+            // Prayers releases the properly summoned Futsu. It has already
+            // used its tribute trigger when Aron pays Kusanagi and Saji.
+            var prayer = f.Add(Prayers, L.Hand);
+            f.Move(prayer, L.SpellZone);
+            f.Chain(prayer);
+            f.Move(boss, L.Grave);
+            f.duel.SolvingChainIndex = 1;
+            tribute = f.Add(Saji, L.Hand);
+            f.Bot.LifePoints -= 800;
+            f.Move(tribute, L.MonsterZone, 2);
+            f.Solve(1);
+            f.Move(prayer, L.Grave);
+            f.Chain(boss, 1);
+            f.duel.SolvingChainIndex = 1;
+            f.Add(Habakiri, L.Hand);
+            f.Move(boss, L.MonsterZone, 1);
+            f.Solve(1);
+        }
+        ClientCard nauya = null;
+        if (branch == "Nauya")
+        {
+            nauya = f.Add(Nauya, L.MonsterZone);
+            f.Chain(nauya, 1);
+            f.Add(Daybreak, L.Hand);
+            f.Solve(1);
+        }
+        f.Chain(aron);
+        f.Move(tribute, L.Grave);
+        f.Move(kusa, L.Grave);
+        f.BanishThreat(aron, false);
+        Assert(f.Accept(trap, 1), "respond to Called after Aron's two tributes" + label);
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        var targets = new[] { kusa, tribute, aron };
+        if (reverse) Array.Reverse(targets);
+        Assert(f.Pick(HintMsg.SpSummon, targets) == Aron, "rescue the threatened Aron" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(aron);
+        f.duel.SolvingChainIndex = 3;
+        f.Move(aron, L.MonsterZone);
+        var costs = f.Bot.GetFaceupMonsters().Where(c => c != aron).ToList();
+        if (reverse) costs.Reverse();
+        var selection = branch == "sole" ? f.ai.Executor.OnSelectCard(costs, 1, 1, HintMsg.Release, false)
+            : f.ai.OnSelectCard(costs, 1, 1, HintMsg.Release, false);
+        var paid = selection == null ? null : selection.Single();
+        if (nauya != null)
+        {
+            Assert(paid == nauya, "keep the spent Nauya preference over Zohah" + label);
+            return;
+        }
+        if (branch == "Futsu")
+            Assert(paid == zohah && boss.Location == L.MonsterZone,
+                "release Zohah after saving Aron and keep the returned Futsu" + label);
+        else
+            Assert(paid == zohah, "own the sole Zohah release" + label);
+        f.Move(paid, L.Grave);
+        f.Solve(3);
+        f.Solve(2);
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        if (branch == "Futsu") return;
+
+        // The native follow-up has Murakumo, Kusanagi targeting Ritual, then Zohah.
+        f.Chain(boss, 2);
+        f.Chain(kusa);
+        Assert(f.Pick(HintMsg.AddToHand, boss, trap, ritual) == Ritual, "Kusanagi targets Ritual" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(ritual);
+        Assert(f.Accept(zohah), "Zohah can trigger after release with Aron on the field" + label);
+        f.Chain(zohah);
+        if (branch == "Ash")
+        {
+            f.Chain(f.Add(14558127, L.Grave, 1));
+            f.Solve(4);
+            f.Solve(3, true);
+            Assert(f.Bot.Hand.Count == 0 && !f.ai.HaveSelectedCards(), "stopped Zohah has no search or send" + label);
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = 3;
+            f.Add(0, L.Hand, 1); // Observed opposing draw only.
+            Assert(f.DeckPick(HintMsg.AddToHand, Keurse, Nunu, Nauya) == Nauya, "Zohah finds Nauya" + label);
+            var found = f.Add(Nauya, L.Hand);
+            Assert(f.Pick(HintMsg.ToGrave, found) == Nauya, "send the sole added Nauya by effect" + label);
+            f.Move(found, L.Grave);
+            f.Solve(3);
+        }
+        f.duel.SolvingChainIndex = 2;
+        f.Move(ritual, L.Hand);
+        f.Solve(2);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.Bot.Hand.Single() == ritual && f.DeckPick(HintMsg.AddToHand, Aramasa, Prayers, Ritual) == Prayers
+            && f.ai.OnSelectYesNo(Murakumo * 16 + 4), "retain Ritual and the Murakumo follow-up" + label);
+        f.Solve(1);
+    }
+
     private static void BaoOrder(int[] order, bool reverse, bool direct = false, bool cheaper = false, bool full = false)
     {
         var f = new OgdoadicChecks();
@@ -3379,6 +3500,11 @@ internal class OgdoadicChecks
             AronWithHabakiri("gone", false);
             AronWithHabakiri("Crow", true);
             AronWithHabakiri("negated", false);
+            ZohahForAron("Futsu", false);
+            ZohahForAron("Futsu", true);
+            ZohahForAron("sole", false);
+            ZohahForAron("Nauya", true);
+            ZohahForAron("Ash", true);
             BaoOrder(new[] { Aramasa, Nauya, Lily }, true);
             BaoOrder(new[] { Lily, Nauya, Aramasa }, false);
             BaoOrder(new[] { Nauya, Lily, Aramasa }, true);
