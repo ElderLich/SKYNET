@@ -3192,6 +3192,131 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum FusionReply
+    {
+        Native, Reversed, Called, NoDiscard, NoFusion, TwoMaterials, DisabledNight, OtherTarget, HiddenCore, OtherSpell
+    }
+
+    private static void InfinityForFusion(FusionReply test)
+    {
+        const int fusionId = 95238394, magnamhutId = 33854624, solarId = 44586426;
+        Start(3, Id.Switchyard, Id.Cyberload, Id.Night, Id.Nachster, Id.Herz, Id.Core);
+        duel.Player = 1;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 5800;
+        ClientCard core = LeaveHand(Id.Core, CardLocation.Grave);
+        ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
+        MoveFusionCard(rampage, CardLocation.Grave);
+        ClientCard cyberload = LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1);
+        cyberload.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard night = LeaveHand(Id.Night, CardLocation.SpellZone, 2);
+        if (test == FusionReply.DisabledNight) Disable(night);
+        LeaveHand(Id.Nachster, CardLocation.MonsterZone, 1);
+        LeaveHand(Id.Herz, CardLocation.MonsterZone, 3);
+        ClientCard infinity = Body(Id.Infinity, 2);
+        infinity.RawOverlays.AddRange(new[] { 66664204, Id.Nova, Id.ThunderDragonlord });
+        UpdateStats(infinity, 3200);
+        if (test == FusionReply.NoDiscard) LeaveHand(Id.Switchyard, CardLocation.Grave);
+        if (test != FusionReply.NoFusion)
+            duel.AddCard(CardLocation.Grave, fusionId, 1, -1, (int)CardPosition.FaceUpAttack);
+        // Two face-up banished Dragons plus Colossus in the graveyard. A face-down card is unknown.
+        duel.AddCard(CardLocation.Grave, 15291624, 1, -1, (int)CardPosition.FaceUpAttack);
+        foreach (int id in new[] { 31786629, 31786629, solarId })
+            duel.AddCard(CardLocation.Removed, id, 1, -1, (int)CardPosition.FaceUpAttack);
+        if (test == FusionReply.TwoMaterials)
+        {
+            enemy.Banished[1].SetId(0);
+            enemy.Banished[1].Position = (int)CardPosition.FaceDownDefence;
+        }
+        foreach (ClientCard card in enemy.Graveyard.Concat(enemy.Banished).Where(c => c.Id != 0)) UpdateStats(card);
+
+        var offers = new[] { infinity, cyberload }.ToList();
+        if (test == FusionReply.Reversed) offers.Reverse();
+        if (test == FusionReply.Called)
+        {
+            duel.AddCard(CardLocation.SpellZone, Id.CalledByTheGrave, 0, 3, (int)CardPosition.FaceDownDefence);
+            offers.Add(bot.SpellZone[3]);
+        }
+        Func<ClientCard> reply = () =>
+        {
+            int index = ai.OnSelectChain(offers, new int[offers.Count], new bool[offers.Count], 0);
+            return index < 0 ? null : offers[index];
+        };
+        duel.AddCard(CardLocation.Hand, Id.TheBystialLubellion, 1, 0, (int)CardPosition.FaceUpAttack);
+        ClientCard paid = enemy.Hand.Single();
+        UpdateStats(paid);
+        BeginLink(paid);
+        duel.RemoveCard(CardLocation.Hand, paid, 1, paid.Sequence);
+        duel.AddCard(CardLocation.Grave, paid, 1, -1, paid.Position, paid.RawId);
+        ai.OnMove(paid, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+        bool save = test != FusionReply.NoDiscard && test != FusionReply.NoFusion
+            && test != FusionReply.TwoMaterials && test != FusionReply.DisabledNight;
+        ClientCard expected = test == FusionReply.Called ? bot.SpellZone[3] : save ? null : infinity;
+        Check(reply() == expected && !ai.HaveSelectedCards(),
+            (save && expected == null ? "Reserve Infinity through the paid Lubellion for "
+                : "Keep the original Lubellion response for ") + test);
+        if (expected != null) return;
+        FinishChain();
+
+        duel.AddCard(CardLocation.Hand, magnamhutId, 1, 0, (int)CardPosition.FaceUpAttack);
+        ClientCard magnamhut = enemy.Hand.Single();
+        UpdateStats(magnamhut);
+        BeginLink(magnamhut);
+        bool other = test == FusionReply.OtherTarget;
+        duel.CurrentChainInfo.Last().Targets.Add(other ? rampage : core);
+        Check(reply() == (other ? infinity : null), "Distinguish Magnamhut's actual grave target for " + test);
+        if (other) return;
+        MoveFusionCard(core, CardLocation.Removed);
+        duel.RemoveCard(CardLocation.Hand, magnamhut, 1, magnamhut.Sequence);
+        duel.AddCard(CardLocation.MonsterZone, magnamhut, 1, 2, magnamhut.Position, magnamhut.RawId);
+        UpdateStats(magnamhut, 2000);
+        FinishChain();
+        bool hidden = test == FusionReply.HiddenCore;
+        if (hidden) core.Position = (int)CardPosition.FaceDownDefence;
+        BeginLink(magnamhut);
+        Check(reply() == (hidden ? infinity : null), "Recheck the banished Core before Magnamhut's field trigger for " + test);
+        if (hidden) return;
+        FinishChain();
+        duel.AddCard(CardLocation.MonsterZone, solarId, 1, 1, (int)CardPosition.FaceUpAttack);
+        ClientCard solar = enemy.MonsterZone[1];
+        UpdateStats(solar, 1000);
+        BeginLink(solar, solarId * 16);
+        Check(reply() == null && !ai.HaveSelectedCards(), "Pass the Solar mill without paying Infinity for " + test);
+        FinishChain();
+        if (test == FusionReply.OtherSpell)
+        {
+            duel.AddCard(CardLocation.SpellZone, 12580477, 1, 2, (int)CardPosition.FaceUpAttack); // Raigeki
+            BeginLink(enemy.SpellZone[2]);
+            Check(reply() == infinity, "Keep Infinity available for unrelated removal");
+            return;
+        }
+        foreach (ClientCard body in new[] { solar, magnamhut })
+        {
+            duel.RemoveCard(CardLocation.MonsterZone, body, 1, body.Sequence);
+            duel.AddCard(CardLocation.Grave, body, 1, -1, body.Position, body.RawId);
+            ai.OnMove(body, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        }
+        duel.AddCard(CardLocation.MonsterZone, 50277355, 1, 5, (int)CardPosition.FaceUpAttack); // Cross-Sheep
+        UpdateStats(enemy.MonsterZone[5], 200);
+        ClientCard search = enemy.Graveyard.Single(c => c.Id == fusionId);
+        BeginLink(search);
+        duel.RemoveCard(CardLocation.Grave, search, 1, search.Sequence);
+        duel.AddCard(CardLocation.Removed, search, 1, -1, search.Position, search.RawId);
+        ai.OnMove(search, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+        Check(reply() == null && infinity.OverlayCount == 3 && !ai.HaveSelectedCards(),
+            "Wait through Thunder Dragon Fusion's paid grave search for " + test);
+        FinishChain();
+        duel.AddCard(CardLocation.SpellZone, fusionId, 1, 2, (int)CardPosition.FaceUpAttack);
+        BeginLink(enemy.SpellZone[2]);
+        Check(reply() == infinity, "Negate the Spell Zone Fusion with the same description for " + test);
+        BeginLink(infinity);
+        var materials = infinity.RawOverlays.Select(id => Make(id, CardLocation.Overlay)).ToArray();
+        ClientCard cost = ai.OnSelectCard(materials, 1, 1, HintMsg.RemoveXyz, false).Single();
+        Check(materials.Contains(cost) && infinity.RawOverlays.Remove(cost.RawId)
+            && infinity.OverlayCount == 2 && !ai.HaveSelectedCards(), "Detach exactly one offered material for " + test);
+        FinishChain();
+    }
+
     private enum LubellionReply
     {
         Paid, Reversed, Unknown, Ash, Field, NoCalled, NoInfinity, DisabledInfinity, NegatedColumn, Missing, Interrupted
@@ -3503,6 +3628,8 @@ internal static class CyberDragonFusionChecks
         }
         foreach (AvariceReply test in Enum.GetValues(typeof(AvariceReply)))
             CalledBeforeInfinity(test);
+        foreach (FusionReply test in Enum.GetValues(typeof(FusionReply)))
+            InfinityForFusion(test);
         foreach (LubellionReply test in Enum.GetValues(typeof(LubellionReply)))
             CalledForLubellion(test);
         BudgetChecks();

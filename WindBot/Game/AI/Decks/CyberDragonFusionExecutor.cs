@@ -68,6 +68,9 @@ namespace WindBot.Game.AI.Decks
             public const int TheBystialLubellion = 32731036; // The Bystial Lubellion
             public const int IPMasquerena = 65741786; // I:P Masquerena
             public const int UnionCarrier = 83152482; // Union Carrier
+            public const int BystialMagnamhut = 33854624; // Bystial Magnamhut
+            public const int BatterymanSolar = 44586426; // Batteryman Solar
+            public const int ThunderDragonFusion = 95238394; // Thunder Dragon Fusion
             public const int ThunderDragonTitan = 41685633; // Thunder Dragon Titan
             public const int ThunderDragonlord = 5206415; // Thunder Dragonlord
         }
@@ -2189,10 +2192,39 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(c => c.Attack).FirstOrDefault();
         }
 
+        // With Cyberload and a discard for Chimera, even a banished Core can
+        // contribute to recovery. Save Infinity for the Fusion itself while
+        // three public Thunder Dragons can still make Titan.
+        private bool SaveInfinityForFusion()
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Duel.CurrentChainInfo.Count != 1
+                || !Monster(CardId.Nachster) || !Monster(CardId.Herz) || !Bot.HasInExtra(CardId.Rampage)
+                || !Bot.HasInSpellZone(CardId.Night, true, true) || !Bot.Hand.Any(c => c.IsSpell() || c.IsTrap())
+                || !Bot.GetSpells().Any(c => c.Id == CardId.Cyberload && c.IsFacedown())) return false;
+            ChainInfo link = Duel.CurrentChainInfo[0];
+            ClientCard source = link.RelatedCard;
+            if (link.ActivatePlayer != 1 || source == null || source != Duel.GetCurrentChainCard()
+                || Duel.NegatedChainIndexList.Contains(1)
+                || Enemy.Graveyard.Concat(Enemy.Banished.Where(c => c.IsFaceup()))
+                    .Count(c => c.IsMonster() && c.HasSetcode(0x11c)) < 3) return false;
+
+            bool coreRemoved = Bot.Banished.Any(c => c.Id == CardId.Core && c.IsFaceup());
+            if (link.IsActivateCode(CardId.ThunderDragonFusion))
+                return coreRemoved && link.ActivateLocation == CardLocation.Grave && link.ActivateDescription == 0
+                    && source.Location == CardLocation.Removed && source.IsFaceup() && Enemy.Banished.Contains(source);
+            if (!Enemy.HasInGraveyard(CardId.ThunderDragonFusion)) return false;
+            if (link == calledOffer && PaidLubellion(link)) return !EnemyBoard() && Grave(CardId.Core);
+            if (link.IsActivateCode(CardId.BystialMagnamhut) && link.ActivateLocation == CardLocation.Hand)
+                return link.Targets.Count == 1 && link.Targets[0].Id == CardId.Core && Bot.Graveyard.Contains(link.Targets[0]);
+            return coreRemoved && link.ActivateLocation == CardLocation.MonsterZone && source.IsFaceup()
+                && Enemy.MonsterZone.Contains(source) && (link.IsActivateCode(CardId.BystialMagnamhut) && link.ActivateDescription == 0
+                    || link.IsActivateCode(CardId.BatterymanSolar) && link.ActivateDescription == Util.GetStringId(CardId.BatterymanSolar, 0));
+        }
+
         private bool InfinityEffect()
         {
             if (!Ready()) return false;
-            if (Duel.CurrentChain.Count != 0) return Respond();
+            if (Duel.CurrentChain.Count != 0) return Respond() && !SaveInfinityForFusion();
             ClientCard target = InfinityTarget();
             if (target == null && Monster(CardId.Dawn) && Monster(CardId.Regulus) && !Monster(CardId.Genius) && !LiveBattle())
                 target = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Knight && c.IsAttack());
