@@ -2113,9 +2113,9 @@ namespace WindBot.Game.AI.Decks
                 && Duel.MainPhase.SpecialSummonableCards.Contains(lancer);
         }
 
-        private ClientCard LoneNormalAttacker()
+        private ClientCard LoneNormalAttacker(bool allowSpirit = false)
         {
-            if (Enemy.GetMonsterCount() != 1 || SpiritStopsDirect())
+            if (Enemy.GetMonsterCount() != 1 || (!allowSpirit && SpiritStopsDirect()))
                 return null;
             var target = Enemy.GetFaceupMonsters().FirstOrDefault();
             return target != null && target.IsAttack() && target.HasType(CardType.Normal) && target.Attack >= 0
@@ -2200,11 +2200,12 @@ namespace WindBot.Game.AI.Decks
                 return DirectPower() < Enemy.LifePoints && power >= Enemy.LifePoints;
             // Keep Kragen while its destruction is still offered or its own
             // attack already wins. Check the surviving monster after removal.
-            var target = LoneNormalAttacker();
+            var target = LoneNormalAttacker(allowSpirit: true);
+            bool barrier = SpiritStopsDirect();
             if (target == null || target.Data == null || !target.HasAttribute(CardAttribute.Water)
                 || !material.IsCode(CardId.StealthKragen) || Bot.GetMonsterCount() != 1
                 || !WaterAttacker(material) || material.IsDisabled() || Duel.MainPhase.ActivableCards.Contains(material)
-                || material.Attack - target.Attack >= Enemy.LifePoints || !Ready()
+                || (!barrier && material.Attack - target.Attack >= Enemy.LifePoints) || !Ready()
                 || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
                 || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, (int)Floodgate.Lose1Turn }, true, true))
                 return false;
@@ -2212,10 +2213,13 @@ namespace WindBot.Game.AI.Decks
             // original attribute bonus before applying Lancer's 500 ATK loss.
             int restored = target.Attack - FieldAttackBonus(CardAttribute.Water)
                 + FieldAttackBonus((CardAttribute)target.Data.Attribute);
-            int damage = power - Math.Max(0, restored - 500);
-            // Destroy the last blocker in battle, then use the transferred
-            // material for Lancer's optional follow-up attack.
-            return damage >= Enemy.LifePoints || (damage > 0 && !target.IsMonsterHasPreventActivationEffectInBattle()
+            int advantage = power - Math.Max(0, restored - 500);
+            if (advantage <= 0)
+                return false;
+            // Spirit Barrier stops the first hit's damage. Destroying the
+            // last monster leaves Lancer's follow-up direct attack unshielded.
+            int damage = barrier ? 0 : advantage;
+            return damage >= Enemy.LifePoints || (!target.IsMonsterHasPreventActivationEffectInBattle()
                 && damage + power >= Enemy.LifePoints);
         }
 

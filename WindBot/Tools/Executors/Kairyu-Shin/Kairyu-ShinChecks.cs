@@ -3188,7 +3188,7 @@ internal sealed class KairyuShinChecks
     private enum LancerBoard
     {
         Clear, Kraken, Imperm, Swords, Steelcage, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost, NoLancer,
-        Typhoon, TrapOnly, Barrier, Wrath
+        Typhoon, TrapOnly, Barrier, BarrierDoor, Wrath
     }
 
     private void KragenLockTransfer(int life, bool trade, bool summon, LancerBoard board = LancerBoard.Clear, bool reverse = false)
@@ -3250,9 +3250,16 @@ internal sealed class KairyuShinChecks
         if (remaining != 0) label += " with " + Opponent(remaining, 1).Name + ", reversed " + reverse;
         if (board == LancerBoard.Swords || board == LancerBoard.BogSpirit)
             enemy.SpellZone[0] = Card(board == LancerBoard.Swords ? 72302403 : 95220856, CardLocation.SpellZone, 1);
-        if (board == LancerBoard.Barrier) enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
+        if (board == LancerBoard.Barrier || board == LancerBoard.BarrierDoor)
+            enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
+        if (board == LancerBoard.BarrierDoor) enemy.SpellZone[1] = Card(30606547, CardLocation.SpellZone, 1);
         RankFourOffer(Kragen, reverse, "start with Kragen against Warwolf" + label, first, second, battle: true);
         var source = KragenAgainstWarwolf(first, second, warwolf, board, label, reverse);
+        if (enemy.LifePoints <= 0)
+        {
+            Check(!summon && Bot.Hand.Contains(payment) && !_ai.HaveSelectedCards(), "burn alone finishes" + label);
+            return;
+        }
         if (board == LancerBoard.Ally) Move(Bot.Hand[0], CardLocation.MonsterZone, 1);
         if (board == LancerBoard.Roar)
         {
@@ -3414,7 +3421,8 @@ internal sealed class KairyuShinChecks
         {
             Check(Pick(HintMsg.AttackTarget, blocker) == blocker && lancer.Attack > blocker.Attack,
                 "attack the remaining monster" + label);
-            enemy.LifePoints -= lancer.Attack - blocker.Attack;
+            // Spirit Barrier applies during the first damage calculation, before the blocker leaves.
+            if (!enemy.HasInSpellZone(53239672, true, true)) enemy.LifePoints -= lancer.Attack - blocker.Attack;
             if (enemy.LifePoints > 0) LancerFollowUp(lancer, blocker, wrath, label);
         }
     }
@@ -5292,7 +5300,12 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().LancerFinish(3001, true, remaining: 21844576);
         new KairyuShinChecks().LancerFinish(5500, true, remaining: 21844576);
         new KairyuShinChecks().LancerFinish(5501, false, remaining: 21844576);
-        foreach (var board in new[] { LancerBoard.Imperm, LancerBoard.Barrier, LancerBoard.Swords, LancerBoard.NoCost })
+        new KairyuShinChecks().LancerFinish(3500, true, LancerBoard.Barrier, remaining: 32274490);
+        new KairyuShinChecks().LancerFinish(3500, true, LancerBoard.BarrierDoor, remaining: 32274490, reverse: true);
+        new KairyuShinChecks().LancerFinish(3501, false, LancerBoard.Barrier, remaining: 32274490);
+        new KairyuShinChecks().LancerFinish(2500, true, LancerBoard.Barrier, remaining: 32274490);
+        new KairyuShinChecks().LancerFinish(1000, false, LancerBoard.Barrier, remaining: 32274490);
+        foreach (var board in new[] { LancerBoard.Imperm, LancerBoard.Swords, LancerBoard.NoCost })
             new KairyuShinChecks().LancerFinish(3500, false, board, remaining: 32274490);
         new KairyuShinChecks().LancerFinish(2900, false);
         new KairyuShinChecks().LancerFinish(2901, true);
