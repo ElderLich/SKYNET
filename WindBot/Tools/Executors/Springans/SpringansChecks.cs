@@ -3213,12 +3213,17 @@ internal static class SpringansChecks
         return ai.OnSelectChain(new[] { card }, new[] { card.Id * 16 + offset }, new[] { false }) == 0;
     }
 
-    private static void SecondKittAfterGungHo(string scenario, bool ratpier)
+    private static void SecondKittAfterGungHo(string scenario, bool ratpier, bool rockey = false)
     {
         // With the normal summon spent, the detached Kitt revives either
         // Rockey or Fraktall to pair with the second Kitt from the deck.
         bool reverse = scenario == "reversed";
-        if (ratpier)
+        if (rockey)
+        {
+            Start(2, Id.Golgonda, Id.Golgonda, Id.Tally, Id.Rockey, Id.Ratpier, Id.Booty, Id.Fraktall, Id.SpringKitt);
+            LeaveHand(Id.Golgonda, CardLocation.Grave);
+        }
+        else if (ratpier)
             Start(2, Id.Golgonda, Id.Tally, Id.Brothers, Id.Ratpier, Id.Booty, Id.Fraktall, Id.SpringKitt);
         else
             Start(2, Id.Golgonda, Id.Tally, Id.Brothers, Id.Rockey, Id.Fraktall, Id.SpringKitt);
@@ -3248,13 +3253,42 @@ internal static class SpringansChecks
             ai.OnChainSolved(1);
             FinishChain();
         }
-        ClientCard brothers = LeaveHand(Id.Brothers, CardLocation.Grave);
-        ResolveSetup(brothers, 1);
+        ClientCard discarded = LeaveHand(rockey ? Id.Rockey : Id.Brothers, CardLocation.Grave);
+        if (!rockey) ResolveSetup(discarded, 1);
         ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
-        ResolveSetup(field, 0);
+        ClientCard merry = bot.ExtraDeck.First(c => c.Id == Id.Merrymaker);
+        if (rockey)
+        {
+            BeginLink(field, Id.Golgonda * 16);
+            duel.SolvingChainIndex = 1;
+            SummonMerryFromField(merry);
+            // Magia negated Rockey's attachment. Tally can still revive
+            // Rockey, whose separate recovery is unused.
+            if (scenario != "missing hint") ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
+            if (scenario != "no attachment")
+            {
+                ClientCard magia = Opponent(Id.Magia, 4);
+                BeginLink(discarded, Id.Rockey * 16 + 1);
+                duel.CurrentChainInfo.Last().Targets.Add(merry);
+                BeginLink(magia, Id.Magia * 16 + 1);
+                duel.NegatedChainIndexList.Add(1);
+                duel.SolvingChainIndex = 2;
+                ai.OnChainSolved(2);
+                FinishChain();
+            }
+        }
+        else ResolveSetup(field, 0);
         ClientCard champion = bot.ExtraDeck.Single(c => c.Id == Id.Champion);
-        BullSummon(champion, 3);
-        ExtraGrave(Id.Merrymaker);
+        if (rockey)
+        {
+            BullSummon(champion, 3, merry);
+            BullDetach(champion, merry);
+        }
+        else
+        {
+            BullSummon(champion, 3);
+            ExtraGrave(Id.Merrymaker);
+        }
         ClientCard tally = LeaveHand(Id.Tally, CardLocation.SpellZone);
         ResolveSetup(tally, 0);
         duel.RemoveCard(CardLocation.SpellZone, tally, 0, 0);
@@ -3262,10 +3296,10 @@ internal static class SpringansChecks
         ClientCard partner;
         if (ratpier)
         {
-            partner = brothers;
-            bot.Graveyard.Remove(brothers);
-            duel.AddCard(CardLocation.MonsterZone, brothers, 0, 2, (int)CardPosition.FaceUpDefence, brothers.Id);
-            ai.OnMove(brothers, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+            partner = discarded;
+            bot.Graveyard.Remove(partner);
+            duel.AddCard(CardLocation.MonsterZone, partner, 0, 2, (int)CardPosition.FaceUpDefence, partner.Id);
+            ai.OnMove(partner, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
         }
         else
         {
@@ -3273,6 +3307,13 @@ internal static class SpringansChecks
             if (scenario != "unused recovery") ResolveSetup(partner, 0);
         }
         ResolveSetup(champion, 2);
+        if (rockey && scenario != "no attachment")
+        {
+            ClientCard magia = duel.Fields[1].MonsterZone[4];
+            duel.RemoveCard(CardLocation.MonsterZone, magia, 1, 4);
+            duel.AddCard(CardLocation.Extra, magia, 1, 0, (int)CardPosition.FaceDownDefence, magia.Id);
+            ai.OnMove(magia, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Extra);
+        }
         ResolveSetup(bot.Hand.Single(), 0);
         ClientCard kitt = LeaveHand(Id.SpringKitt, CardLocation.MonsterZone, 4);
         ClientCard gung = bot.ExtraDeck.Single(c => c.Id == Id.GungHo);
@@ -3282,9 +3323,9 @@ internal static class SpringansChecks
             MainPhaseAction summon = ai.OnSelectIdleCmd(rank);
             Check(summon.Action == Action.SpSummon && rank.SpecialSummonableCards[summon.Index] == gung,
                 "Keep Gung-Ho before Broadbull with two Ratpiers in deck");
-            var pair = ai.OnSelectCard(reverse ? new[] { kitt, brothers } : new[] { brothers, kitt },
+            var pair = ai.OnSelectCard(reverse ? new[] { kitt, partner } : new[] { partner, kitt },
                 2, 2, HintMsg.XyzMaterial, false);
-            Check(pair.Count == 2 && pair.Contains(kitt) && pair.Contains(brothers), "Use Brothers and Kitt for Gung-Ho");
+            Check(pair.Count == 2 && pair.Contains(kitt) && pair.Contains(partner), "Use both offered monsters for Gung-Ho");
         }
         BullSummon(gung, 1, partner, kitt);
         if (scenario == "no Drident") ExtraGrave(Id.Drident);
@@ -3303,7 +3344,9 @@ internal static class SpringansChecks
     private static void ResolveSecondKitt(string scenario, ClientCard gung, ClientCard partner, ClientCard kitt, bool ratpier)
     {
         bool reverse = scenario == "reversed";
-        bool extend = reverse || scenario == "stock" || scenario == "Crow";
+        bool attachRockey = ratpier && partner.Id == Id.Rockey;
+        bool extend = reverse || scenario == "stock" || scenario == "Crow" || scenario == "Crow Rockey"
+            || scenario == "Crow Kitt" || scenario == "wrong material";
         ClientCard champion = bot.MonsterZone[3];
         ClientCard field = bot.SpellZone[5];
         ClientCard sifr = duel.Fields[1].MonsterZone[1];
@@ -3320,10 +3363,13 @@ internal static class SpringansChecks
         var deckOffers = ratpier
             ? new[] { DeckCard(Id.Rockey), DeckCard(Id.Rockey), second, DeckCard(Id.Captain), regulus }
             : new[] { DeckCard(Id.Rockey), second, DeckCard(Id.Captain), regulus };
+        if (attachRockey)
+            deckOffers = new[] { DeckCard(Id.Brothers), DeckCard(Id.Rockey), second, DeckCard(Id.Captain), regulus };
         if (captain != null) deckOffers = new[] { DeckCard(Id.Brothers), DeckCard(Id.Rockey), second, regulus };
         if (scenario == "unoffered" || scenario == "missing Kitt") deckOffers = deckOffers.Where(c => c != second).ToArray();
         Check(BullPick(reverse, HintMsg.OperateCard, deckOffers) == (extend ? second : regulus),
-            "Check the second Kitt before passing up Regulus, " + (ratpier ? "Ratpier, " : "Rockey, ") + scenario);
+            "Check the second Kitt before passing up Regulus, "
+            + (attachRockey ? "Ratpier and Rockey, " : ratpier ? "Ratpier, " : "Rockey, ") + scenario);
         int[] options = reverse ? new[] { 1152, 1190 } : new[] { 1190, 1152 };
         // With both Machines still under Champion, Rockey is the sole
         // Machine for Kitt to revive. Regulus must then be summoned directly.
@@ -3352,6 +3398,7 @@ internal static class SpringansChecks
         BeginLink(kitt, Id.SpringKitt * 16 + 1);
         ClientCard fraktall = bot.Graveyard.Single(c => c.Id == Id.Fraktall);
         if (scenario == "Crow") BanishWithCrow(fraktall);
+        if (scenario == "Crow Rockey") BanishWithCrow(partner);
         duel.SolvingChainIndex = magia == null ? 1 : 2;
         if (scenario == "Crow")
         {
@@ -3360,7 +3407,7 @@ internal static class SpringansChecks
                 "Revive the offered Brothers after Crow banishes Fraktall");
             return;
         }
-        ClientCard revived = ratpier ? fraktall : partner;
+        ClientCard revived = ratpier && (!attachRockey || scenario == "Crow Rockey") ? fraktall : partner;
         var choices = bot.Graveyard.Where(c => c.IsCode(Id.Rockey, Id.Captain, Id.Brothers, Id.Fraktall)).Reverse().ToArray();
         Check(BullPick(reverse, HintMsg.SpSummon, choices) == revived, "Revive " + revived.Name + " for Broadbull");
         bot.Graveyard.Remove(revived);
@@ -3378,10 +3425,11 @@ internal static class SpringansChecks
         }
         ai.OnChainSolved(1);
         FinishChain();
-        MainPhase menu = ratpier
+        if (attachRockey && revived == partner) RecoverDetachedKitt(scenario, revived, kitt);
+        MainPhase menu = revived == fraktall
             ? BullMenu(reverse, Id.Twins, Id.Merrymaker, Id.Bearbrumm, Id.Bearbrumm, Id.Ferrijit, Id.Broadbull)
             : BullMenu(reverse, Id.Twins, Id.Merrymaker, Id.Broadbull);
-        OfferEffect(menu, revived, revived.Id * 16 + 1);
+        if (!attachRockey || revived == fraktall) OfferEffect(menu, revived, revived.Id * 16 + 1);
         MainPhaseAction move = ai.OnSelectIdleCmd(menu);
         ClientCard bull = bot.ExtraDeck.Single(c => c.Id == Id.Broadbull);
         Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index] == bull,
@@ -3396,7 +3444,8 @@ internal static class SpringansChecks
         Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Keep Broadbull's search before Drident");
         BeginLink(bull, Id.Broadbull * 16 + 1);
         Check(BullPick(reverse, HintMsg.RemoveXyz, revived, second) == second, "Detach the second Kitt");
-        BullDetach(bull, second);
+        // An alternate cost can leave Kitt on Broadbull instead of Rockey.
+        BullDetach(bull, scenario == "wrong material" ? revived : second);
         duel.SolvingChainIndex = 1;
         var search = new[] { DeckCard(Id.Fraktall), DeckCard(Id.Fraktall), DeckCard(Id.Ratpier), DeckCard(Id.Ratpier) };
         if (!ratpier) search = search.Concat(new[] { DeckCard(Id.Ratpier) }).ToArray();
@@ -3407,6 +3456,12 @@ internal static class SpringansChecks
         FinishChain();
         menu = BullMenu(reverse, Id.Zexal, Id.Twins, Id.Tigermortar, Id.Drident);
         move = ai.OnSelectIdleCmd(menu);
+        if (scenario == "wrong material")
+        {
+            Check(move.Action != Action.SpSummon || menu.SpecialSummonableCards[move.Index].Id != Id.Drident,
+                "Do not promote Broadbull on a stale Rockey attachment");
+            return;
+        }
         ClientCard drident = bot.ExtraDeck.Single(c => c.Id == Id.Drident);
         Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index] == drident
             && BullPick(reverse, HintMsg.XyzMaterial, bull) == bull, "Use Broadbull for Drident before Zexal");
@@ -3433,6 +3488,29 @@ internal static class SpringansChecks
         ClientCard last = first == gung ? drident : gung;
         Check((first == gung || first == drident) && BullPick(reverse, HintMsg.XyzMaterial, last) == last,
             "Use Gung-Ho and Drident for Zexal");
+    }
+
+    private static void RecoverDetachedKitt(string scenario, ClientCard rockey, ClientCard kitt)
+    {
+        Check(ai.OnSelectEffectYn(rockey, Id.Rockey * 16), "Use Rockey recovery after the spent attachment");
+        BeginLink(rockey, Id.Rockey * 16);
+        ClientCard merry = bot.Graveyard.Single(c => c.Id == Id.Merrymaker);
+        ClientCard lost = bot.Graveyard.Single(c => c.Id == Id.Golgonda);
+        Check(BullPick(scenario == "reversed", HintMsg.AddToHand, kitt, merry, lost) == kitt,
+            "Recover the detached Kitt over Merry and the lost field");
+        duel.CurrentChainInfo.Last().Targets.Add(kitt);
+        if (scenario == "Crow Kitt") BanishWithCrow(kitt);
+        duel.SolvingChainIndex = 1;
+        if (scenario != "Crow Kitt")
+        {
+            bot.Graveyard.Remove(kitt);
+            duel.AddCard(CardLocation.Hand, kitt, 0, 0, kitt.Position, kitt.Id);
+            ai.OnMove(kitt, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Hand);
+        }
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(bot.Hand.Contains(kitt) == (scenario != "Crow Kitt") && !ai.HaveSelectedCards(),
+            "Keep only the Kitt actually recovered, " + scenario);
     }
 
     private static void TallyReturnsKitt(string scenario)
@@ -6079,6 +6157,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "stock", "reversed", "Crow", "placement only", "lost Fraktall", "lost Ratpier",
             "protected", "live Ultimate", "unoffered", "no Broadbull", "no Drident", "no Zexal", "Maxx C", "reset" })
             SecondKittAfterGungHo(scenario, true);
+        foreach (string scenario in new[] { "stock", "reversed", "Crow Rockey", "Crow Kitt", "wrong material",
+            "no attachment", "missing hint", "lost Ratpier", "placement only", "no Drident", "unoffered" })
+            SecondKittAfterGungHo(scenario, true, true);
         foreach (string scenario in new[] { "stock", "reversed", "Ash", "Crow", "protected", "normal used", "one Kitt",
             "no Drident", "live Ultimate", "unoffered", "missing hint", "missing Kitt" })
             WatchAfterCaptain(scenario);

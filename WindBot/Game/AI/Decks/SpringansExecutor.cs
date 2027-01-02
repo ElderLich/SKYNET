@@ -1202,7 +1202,8 @@ namespace WindBot.Game.AI.Decks
         private bool KittRecovery()
         {
             return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && normalUsed && fieldUsed
-                && (rockeyRecoveryUsed || bootyFieldUsed && Grave(CardId.Ratpier) && !Grave(CardId.Rockey))
+                && (rockeyRecoveryUsed || bootyFieldUsed && Grave(CardId.Ratpier)
+                    && (!Grave(CardId.Rockey) || RockeyAfterMagia()))
                 && (spent.Contains(CardId.Tally) || WatchRecoveredKitt()) && spent.Contains(CardId.SpringKitt)
                 && Body(CardId.Champion) != null && !Field(CardId.Regulus) && !Hand(CardId.Regulus)
                 && !bearLock && !hammerLock && !GraveLocked() && !disconnected.IsCancellationRequested;
@@ -1216,9 +1217,18 @@ namespace WindBot.Game.AI.Decks
                     && !DefaultCheckWhetherCardIsNegated(c));
         }
 
-        private int KittRevivalTarget()
+        private bool RockeyAfterMagia()
         {
-            return rockeyRecoveryUsed ? CardId.Rockey : CardId.Fraktall;
+            // The attachment and the recovery have independent limits.
+            return spent.Contains(CardId.Rockey) && Enemy.HintDescriptions.Contains(Util.GetStringId(CardId.Magia, 3));
+        }
+
+        private bool HasRevivedMaterial(ClientCard host)
+        {
+            // Check what actually remains, even if the revival or recovery
+            // was interrupted after Gung-Ho supplied the second Kitt.
+            return host.Overlays.Contains(CardId.Rockey) && (rockeyRecoveryUsed || RockeyAfterMagia())
+                || !rockeyRecoveryUsed && host.Overlays.Contains(CardId.Fraktall);
         }
 
         private bool SummonSecondKitt()
@@ -1228,7 +1238,8 @@ namespace WindBot.Game.AI.Decks
                 && gung != null && gung.OverlayCount == 0
                 && (Body(CardId.Champion).OverlayCount == 0 || WatchRecoveredKitt() || BrothersUnderChampion())
                 && Bot.Hand.Count == 0 && Grave(CardId.SpringKitt)
-                && Grave(KittRevivalTarget()) && (rockeyRecoveryUsed || Searchable(CardId.Fraktall)
+                && (Grave(CardId.Rockey) || !rockeyRecoveryUsed && Grave(CardId.Fraktall))
+                && (rockeyRecoveryUsed || Searchable(CardId.Fraktall)
                     && !DefaultCheckWhetherCardIdIsNegated(CardId.Broadbull))
                 && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2 && SpentDragonResponses() && ExposedSifr()
                 && Bot.HasInExtra(CardId.Broadbull) && Bot.HasInExtra(CardId.Drident) && Bot.HasInExtra(CardId.Zexal)
@@ -1259,7 +1270,7 @@ namespace WindBot.Game.AI.Decks
                 && Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Zexal)))
             {
                 ClientCard bull = Body(CardId.Broadbull);
-                if (bull != null && bull.OverlayCount == 1 && bull.Overlays.Contains(KittRevivalTarget())
+                if (bull != null && bull.OverlayCount == 1 && HasRevivedMaterial(bull)
                     && UseBody(CardId.Broadbull)) return true;
             }
             // Save Ratpier for Tiger. Send a second copy, then detach
@@ -2248,7 +2259,7 @@ namespace WindBot.Game.AI.Decks
             if (Field(CardId.Zexal)) return false;
             ClientCard drident = Body(CardId.Drident);
             if (drident != null && drident.OverlayCount == 1 && ClearedSifr()
-                && (drident.Overlays.Contains(KittRevivalTarget()) || drident.Overlays.Contains(CardId.Broadbull))
+                && (HasRevivedMaterial(drident) || drident.Overlays.Contains(CardId.Broadbull))
                 && UseBodies(CardId.GungHo, CardId.Drident)) return true;
             if (Field(CardId.Champion) && (UseBodies(CardId.Twins, CardId.Merrymaker) || UseBodies(CardId.Twins, CardId.GungHo)
                 || UseBodies(CardId.GungHo, CardId.Broadbull) || UseBodies(CardId.GungHo, CardId.Merrymaker))) return true;
