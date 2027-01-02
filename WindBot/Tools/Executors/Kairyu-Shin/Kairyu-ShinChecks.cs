@@ -20,6 +20,7 @@ internal sealed class KairyuShinChecks
     private const int Penguin = 12975671, Sonar = 22819092, Tachyon = 7477101, Kraken = 69436288;
     private const int Ark = 48739166, DarkArk = 12744567, Brionac = 50321796;
     private const int Kragen = 67557908, Spawn = 94942656, Shark = 31320433, WhiteAuraWhale = 5614808;
+    private const int Grampulse = 85252081;
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
@@ -2173,6 +2174,134 @@ internal sealed class KairyuShinChecks
             "overlay both offered Level 3 WATER monsters under Ocean" + label);
     }
 
+    private enum GrampulseBoard { Swords, Messenger, Clear, TwoLocks, Monster, Roar, SharkOath, Imperm, Typhoon }
+
+    private void GrampulseOpening(int life, bool summon, GrampulseBoard board = GrampulseBoard.Swords, bool reverse = false)
+    {
+        var menu = SharkMenu(life);
+        Bot.LifePoints = life;
+        var ocean = Bot.SpellZone[5];
+        var enemy = _duel.Fields[1];
+        if (board == GrampulseBoard.SharkOath)
+        {
+            var shark = FieldExtra(Shark);
+            shark.RawOverlays.Add(43797906);
+            Chain(shark, Shark * 16 + 1);
+            _duel.CurrentChainInfo[0].Targets.Add(shark);
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+            typeof(ClientCard).GetProperty("Disabled").SetValue(shark, 1);
+        }
+        if (board == GrampulseBoard.Roar)
+        {
+            Chain(Card(36361633, CardLocation.SpellZone, 1));
+            End();
+        }
+        if (board == GrampulseBoard.Monster) Opponent(69247929, 0);
+        if (board == GrampulseBoard.TwoLocks) enemy.SpellZone[0] = Card(44656491, CardLocation.SpellZone, 1);
+        if (board == GrampulseBoard.Imperm || board == GrampulseBoard.Typhoon)
+            enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        var stop = Card(board == GrampulseBoard.Messenger ? 44656491 : 72302403, CardLocation.SpellZone, 1);
+        stop.Sequence = 2;
+        if (board != GrampulseBoard.Clear) enemy.SpellZone[2] = stop;
+        Place(Ocean, CardLocation.Grave);
+        for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+        var warrior = Place(43797906, CardLocation.MonsterZone, 1);
+        warrior.IsSpecialSummoned = true;
+        var jelly = Place(Jelly, CardLocation.MonsterZone, 2);
+        var bodies = new[] { warrior, jelly };
+        foreach (var body in bodies)
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(body, 3);
+            typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + 200);
+        }
+        var offers = Bot.ExtraDeck.Where(c => c.IsCode(Grampulse, Shark)).ToList();
+        if (!reverse) offers.Reverse();
+        foreach (var card in offers)
+        {
+            card.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        string label = " at " + life + " LP, " + board + ", reversed " + reverse;
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (!summon)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "preserve both Level 3 monsters without a Grampulse finish" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && offers[action.Index].Id == Grampulse,
+            "summon Grampulse for a direct finish through one attack restriction" + label);
+        if (reverse) Array.Reverse(bodies);
+        var pair = _ai.OnSelectCard(bodies, 2, 2, HintMsg.XyzMaterial, true);
+        Check(pair.Count == 2 && bodies.All(pair.Contains), "overlay Warrior and Jellyfish for Grampulse" + label);
+        _ai.CleanSelectMaterials();
+        foreach (var body in bodies) Move(body, CardLocation.Overlay);
+        var gram = FieldExtra(Grampulse);
+        typeof(ClientCard).GetProperty("Attack").SetValue(gram, 2000);
+        foreach (var body in bodies)
+        {
+            gram.RawOverlays.Add(body.RawId);
+            body.OwnTargets.Add(gram);
+        }
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, gram, 0, Grampulse * 16);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
+            "use the Grampulse destruction effect without preselecting a target" + label);
+        Chain(gram, Grampulse * 16);
+        var foreign = new ClientCard(Jelly, CardLocation.Overlay, -1) { Controller = 0 };
+        foreign.OwnTargets.Add(Card(Shark, CardLocation.MonsterZone));
+        Check(_ai.Executor.OnSelectCard(new[] { foreign }, 1, 1, HintMsg.RemoveXyz, false) == null,
+            "do not claim a detach belonging to another Xyz" + label);
+        Check(Pick(HintMsg.RemoveXyz, bodies) == jelly, "detach Jellyfish and leave Warrior attached" + label);
+        gram.RawOverlays.Remove(jelly.RawId);
+        Move(jelly, CardLocation.Grave);
+        var targets = new[] { ocean, enemy.SpellZone[0], stop }.Where(c => c != null).ToArray();
+        if (reverse) Array.Reverse(targets);
+        Check(Pick(HintMsg.Destroy, targets) == stop && !_ai.HaveSelectedCards(),
+            "target the opposing attack restriction and retain Ocean" + label);
+        _duel.CurrentChainInfo[0].Targets.Add(stop);
+        if (board == GrampulseBoard.Imperm)
+        {
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            menu = Menu();
+            menu.CanBattlePhase = true;
+            Offer(menu, gram, 0, Grampulse * 16);
+            Check(gram.OverlayCount == 1 && Bot.Graveyard.Contains(jelly)
+                && _ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                "keep the last material when detaching it would forbid Grampulse's attack" + label);
+            return;
+        }
+        if (board == GrampulseBoard.Typhoon)
+        {
+            Chain(Card(5318639, CardLocation.SpellZone, 1));
+            _duel.CurrentChainInfo[1].Targets.Add(ocean);
+            _duel.SolvingChainIndex = 2;
+            Move(ocean, CardLocation.Grave);
+            typeof(ClientCard).GetProperty("Attack").SetValue(gram, gram.Data.Attack);
+            _ai.OnChainSolved(2);
+        }
+        _duel.SolvingChainIndex = 1;
+        enemy.SpellZone[stop.Sequence] = null;
+        stop.Location = CardLocation.Grave;
+        enemy.Graveyard.Add(stop);
+        _ai.OnMove(stop, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+        End();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        gram.CanDirectAttack = true;
+        gram.ActionIndex[1] = 0;
+        battle.AttackableCards.Add(gram);
+        Check(gram.OverlayCount == 1 && gram.Attack == (board == GrampulseBoard.Typhoon ? 1800 : 2000)
+            && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
+            "attack directly with one material and the observed Grampulse ATK" + label);
+    }
+
     private enum SharkResult { NextTurn, Flip, Leave, Negated }
 
     private void SharkDirect(SharkResult result, bool ally)
@@ -3694,7 +3823,8 @@ internal sealed class KairyuShinChecks
         }
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null)
             && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id)
-                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale }.OrderBy(id => id)),
+                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale, Grampulse }
+                    .OrderBy(id => id)),
             "deck entries in configured Standard database");
         new KairyuShinChecks().PenguinSonar(7000);
         new KairyuShinChecks().PenguinSonar(7000, reverse: true);
@@ -3748,6 +3878,16 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().SharkOpening(2201, false);
         new KairyuShinChecks().SharkOpening(1700, false);
         new KairyuShinChecks().SharkOpening(2200, false, swords: true);
+        new KairyuShinChecks().GrampulseOpening(2000, true);
+        new KairyuShinChecks().GrampulseOpening(2000, true, reverse: true);
+        new KairyuShinChecks().GrampulseOpening(2001, false);
+        new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Messenger);
+        new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Imperm);
+        new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Typhoon, reverse: true);
+        new KairyuShinChecks().GrampulseOpening(3700, false, GrampulseBoard.Clear);
+        foreach (var board in new[] { GrampulseBoard.TwoLocks, GrampulseBoard.Monster, GrampulseBoard.Roar,
+            GrampulseBoard.SharkOath })
+            new KairyuShinChecks().GrampulseOpening(2000, false, board);
         new KairyuShinChecks().SharkDirect(SharkResult.NextTurn, false);
         new KairyuShinChecks().SharkDirect(SharkResult.Flip, false);
         new KairyuShinChecks().SharkDirect(SharkResult.Leave, true);

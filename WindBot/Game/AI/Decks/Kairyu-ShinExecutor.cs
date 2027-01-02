@@ -47,6 +47,7 @@ namespace WindBot.Game.AI.Decks
             public const int StealthKragen = 67557908; // Number 4: Stealth Kragen
             public const int KragenSpawn = 94942656; // Stealth Kragen Spawn
             public const int NightmareShark = 31320433; // Number 47: Nightmare Shark
+            public const int Grampulse = 85252081; // Super Quantal Mech Beast Grampulse
             public const int WhiteAuraWhale = 5614808; // White Aura Whale
 
             // Other card references
@@ -123,6 +124,8 @@ namespace WindBot.Game.AI.Decks
 
             AddExecutor(ExecutorType.SpSummon, CardId.NightmareShark, SummonNightmareShark);
             AddExecutor(ExecutorType.Activate, CardId.NightmareShark, UseNightmareShark);
+            AddExecutor(ExecutorType.SpSummon, CardId.Grampulse, SummonGrampulse);
+            AddExecutor(ExecutorType.Activate, CardId.Grampulse, UseGrampulse);
             AddExecutor(ExecutorType.SpSummon, CardId.StealthKragen, KragenBeforeArk);
             // The 101s and Brionac are primarily reveals. Spend spare bodies only for removal.
             AddExecutor(ExecutorType.SpSummon, CardId.Ark, SummonNumber);
@@ -345,8 +348,8 @@ namespace WindBot.Game.AI.Decks
                 Logger.WriteErrorLine("[Kairyu-Shin] Model card definitions differ from the loaded database.");
             if (!MainCounts.All(entry => Bot.GetCardCountInDeck(entry.Key)
                 + known.Count(c => c.Id == entry.Key) == entry.Value)
-                || Bot.ExtraDeck.Count != 8 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.WhiteAuraWhale)
-                || !Bot.HasInExtra(CardId.NightmareShark)
+                || Bot.ExtraDeck.Count != 9 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.WhiteAuraWhale)
+                || !Bot.HasInExtra(CardId.NightmareShark) || !Bot.HasInExtra(CardId.Grampulse)
                 || !Bot.HasInExtra(CardId.Ark) || !Bot.HasInExtra(CardId.DarkArk)
                 || !Bot.HasInExtra(CardId.StealthKragen) || Bot.ExtraDeck.Count(c => c.IsCode(CardId.KragenSpawn)) != 2)
                 Logger.DebugWriteLine("[Kairyu-Shin] Tracked list differs from AI_Kairyu-Shin. Only observed resources will be used.");
@@ -1927,18 +1930,22 @@ namespace WindBot.Game.AI.Decks
             return AttributeBonus(Bot.SpellZone[5], attribute) + AttributeBonus(Enemy.SpellZone[5], attribute);
         }
 
+        private IEnumerable<List<ClientCard>> RankThreePairs(IList<ClientCard> faceup)
+        {
+            // A live Jellyfish is the last choice, and only for a decisive hit.
+            var spare = faceup.Where(c => !c.IsCode(CardId.Kairyu) && (Spare(c) || c.IsCode(CardId.Jellyfish))).ToList();
+            return Util.GetXyzMaterials(spare, 3, 2)
+                .OrderBy(p => p.Count(c => !Spare(c))).ThenBy(p => p.Sum(c => c.Attack));
+        }
+
         private bool SummonNightmareShark()
         {
             if (Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed() || !NeedDirectAttack())
                 return false;
             int power = Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
             var faceup = Bot.GetFaceupMonsters();
-            var spare = faceup.Where(c => !c.IsCode(CardId.Kairyu) && (Spare(c) || c.IsCode(CardId.Jellyfish))).ToList();
-            // A live Jellyfish is the last choice, and only for a decisive hit.
-            var pair = Util.GetXyzMaterials(spare, 3, 2)
-                .Where(p => power >= Enemy.LifePoints || faceup.Any(c => !p.Contains(c) && WaterAttacker(c)
-                    && c.Attack >= Enemy.LifePoints))
-                .OrderBy(p => p.Count(c => !Spare(c))).ThenBy(p => p.Sum(c => c.Attack)).FirstOrDefault();
+            var pair = RankThreePairs(faceup).FirstOrDefault(p => power >= Enemy.LifePoints
+                || faceup.Any(c => !p.Contains(c) && WaterAttacker(c) && c.Attack >= Enemy.LifePoints));
             if (pair == null)
                 return false;
             AI.SelectMaterials(pair);
@@ -1973,6 +1980,57 @@ namespace WindBot.Game.AI.Decks
                 choice = own.Where(WaterAttacker).OrderByDescending(c => c.Attack)
                     .ThenByDescending(c => c == link.RelatedCard).FirstOrDefault();
             return choice != null ? new[] { choice } : null;
+        }
+
+        private ClientCard GrampulseTarget()
+        {
+            var locks = AttackLocks().ToList();
+            return locks.Count == 1 && !locks[0].IsShouldNotBeTarget() && !locks[0].IsShouldNotBeMonsterTarget()
+                ? locks[0] : null;
+        }
+
+        private bool GrampulseFinish(int power)
+        {
+            return Card.Controller == 0 && Ready() && BattleDamageAvailable(Duel.MainPhase, true)
+                && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0 && power >= Enemy.LifePoints
+                && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true) && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                && !Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true)
+                && GrampulseTarget() != null;
+        }
+
+        private bool SummonGrampulse()
+        {
+            if (Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed()
+                || !GrampulseFinish(Card.Data.Attack + FieldAttackBonus(CardAttribute.Water)))
+                return false;
+            var pair = RankThreePairs(Bot.GetFaceupMonsters()).FirstOrDefault();
+            if (pair == null)
+                return false;
+            AI.SelectMaterials(pair);
+            return true;
+        }
+
+        private bool UseGrampulse()
+        {
+            // Detaching the last material would prevent Grampulse from attacking.
+            return ActivateDescription == Util.GetStringId(CardId.Grampulse, 0)
+                && WaterAttacker(Card) && Card.OverlayCount >= 2 && GrampulseFinish(Card.Attack);
+        }
+
+        private IList<ClientCard> SelectGrampulse(IList<ClientCard> cards, int hint)
+        {
+            ChainInfo link = RouteLink();
+            if (Duel.SolvingChainIndex != 0 || link == null || link.ActivateLocation != CardLocation.MonsterZone
+                || link.ActivateDescription != Util.GetStringId(CardId.Grampulse, 0)
+                || Duel.GetCurrentChainCard() != link.RelatedCard)
+                return null;
+            ClientCard choice = null;
+            if (hint == HintMsg.RemoveXyz)
+                choice = cards.Where(c => c != null && c.Controller == 0 && c.Location == CardLocation.Overlay
+                    && c.OwnTargets.Contains(link.RelatedCard)).OrderByDescending(c => c.IsCode(CardId.Jellyfish)).FirstOrDefault();
+            if (hint == HintMsg.Destroy)
+                choice = GrampulseTarget();
+            return choice != null && cards.Contains(choice) ? new[] { choice } : null;
         }
 
         private List<ClientCard> NumberMaterials(bool dark)
@@ -2383,6 +2441,8 @@ namespace WindBot.Game.AI.Decks
                 return null;
             if (source == CardId.StealthKragen || source == CardId.KragenSpawn)
                 return SelectKragen(cards, min, max, hint);
+            if (source == CardId.Grampulse && min <= 1)
+                return SelectGrampulse(cards, hint);
             var own = cards.Where(c => c != null && c.Controller == 0).Distinct().ToList();
             if (source == CardId.NightmareShark && min <= 1)
                 return SelectNightmareShark(own, hint);
@@ -2697,7 +2757,7 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
-            if ((cardId == CardId.NightmareShark || cardId == CardId.WhiteAuraWhale)
+            if ((cardId == CardId.NightmareShark || cardId == CardId.Grampulse || cardId == CardId.WhiteAuraWhale)
                 && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
             if (positions.Contains(CardPosition.FaceUpDefence) && (cardId == CardId.Penguin ||
