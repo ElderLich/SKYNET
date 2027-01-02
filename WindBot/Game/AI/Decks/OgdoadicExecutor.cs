@@ -65,6 +65,7 @@ namespace WindBot.Game.AI.Decks
             public const int Saronir = 60242223; // Bystial Saronir
             public const int Baldrake = 72656408; // Bystial Baldrake
             public const int Released = 38776201; // Sacred Beasts Released
+            public const int SeventhTachyon = 7477101; // Seventh Tachyon
         }
 
         private int _offered;
@@ -2854,10 +2855,21 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard KnightTarget(IList<ClientCard> cards)
         {
-            // The server can report S:P's chain link before requesting
-            // either target. Only inspect the opposing link it answered.
+            // The server can report S:P's chain link before asking
+            // for a target. Check the activation snapshot for the on-Link effect.
             int index = Duel.CurrentChainInfo.Count - 1;
             ChainInfo last = index >= 0 ? Duel.CurrentChainInfo[index] : null;
+            if (Duel.SolvingChainIndex == 0 && last != null && last.ActivatePlayer == 0
+                && last.IsActivateCode(Knight) && last.ActivateLocation == CardLocation.MonsterZone
+                && last.ActivateDescription == Util.GetStringId(Knight, 0)
+                && cards.Any(c => c.Controller == 1 && c.Location == CardLocation.SpellZone && c.IsFacedown()))
+            {
+                // These cards have no grave effect. Prefer an offered set
+                // while keeping live grave threats such as Released.
+                var targets = cards.Where(c => c.Location != CardLocation.Grave
+                    || !c.IsCode(AshBlossomJoyousSpring, _CardId.HarpiesFeatherDuster, SeventhTachyon)).ToList();
+                return Threat(targets, 1, 1)?.FirstOrDefault();
+            }
             bool chained = last != null && last.ActivatePlayer == 0 && last.IsActivateCode(Knight)
                 && last.ActivateDescription == Util.GetStringId(Knight, 1);
             if (chained || _offered == Knight && (_offeredDesc == Util.GetStringId(Knight, 1) || _offeredDesc == -1 && Respond()))

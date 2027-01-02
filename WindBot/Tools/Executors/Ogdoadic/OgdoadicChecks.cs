@@ -2445,6 +2445,73 @@ internal class OgdoadicChecks
         Assert(second == (save ? sp : target), "use the offered second target and preserve Murakumo" + label);
     }
 
+    private static void KnightLinkTargets(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.duel.Phase = DuelPhase.Main2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var boss = f.Add(Murakumo, L.Hand);
+        f.Move(boss, L.MonsterZone, 2);
+        var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        f.Move(sp, L.MonsterZone, 5);
+        f.duel.LastSummonedCards.Add(sp);
+        var sets = new List<ClientCard>();
+        for (int i = 1; i <= 3; ++i)
+        {
+            var set = f.duel.Fields[1].SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+            sets.Add(set);
+        }
+        // GameBehavior cancels the optional field-only prompt. Recreate
+        // the full, mandatory on-Link offer, including our own graveyard.
+        var offers = new List<ClientCard> { boss, sp };
+        foreach (int id in new[] { Nauya, Masquerena, King, Aramasa, Kusanagi, Aramasa, Saji, Nunu,
+            Prayers, Habakiri, Lily, Zohah, King, NightSword, Ritual, 24224830 })
+            offers.Add(Card(id, L.Grave));
+        if (branch != "unoffered") offers.AddRange(sets);
+        var duster = f.Add(18144506, L.Grave, 1);
+        var ash = f.Add(14558127, L.Grave, 1);
+        offers.Add(ash);
+        offers.Add(duster);
+        if (branch == "Seventh") offers.Add(f.Add(7477101, L.Grave, 1));
+        ClientCard live = null;
+        if (branch == "Released") live = f.Add(38776201, L.Grave, 1);
+        if (branch == "monster") live = f.Add(72656408, L.MonsterZone, 1);
+        // Draglubion is public in the rescue variant but cannot be offered.
+        if (branch == "rescue") f.Add(28400508, L.MonsterZone, 1);
+        if (live != null) offers.Add(live);
+        if (reverse) offers.Reverse();
+        string label = ", " + branch + ", reversed " + reverse;
+        Assert(f.Accept(sp), "take the on-Link offer in Main 2" + label);
+        f.Chain(sp);
+        var selected = f.ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single();
+        if (live != null)
+            Assert(selected == live, "keep the offered live threat ahead of unknown sets" + label);
+        else if (branch == "unoffered")
+            Assert(selected == ash || selected == duster, "use an offered opposing grave card when sets are absent" + label);
+        else
+            Assert(sets.Contains(selected), "banish an offered set over spent Ash and Duster" + label);
+        if (branch == "rescue")
+        {
+            f.duel.CurrentChainInfo[0].Targets.Add(selected);
+            f.duel.ChainTargets.Add(selected);
+            var trap = sets.First(c => c != selected);
+            trap.SetId(10045474);
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            f.Chain(trap);
+            f.duel.CurrentChainInfo[1].Targets.Add(boss);
+            f.duel.ChainTargets.Add(boss);
+            Assert(f.Accept(sp, 1), "respond separately to Impermanence targeting Murakumo" + label);
+            f.Chain(sp, 1);
+            Assert(f.Pick(HintMsg.Remove, sp, boss) == Murakumo && f.Pick(HintMsg.Remove, sp) == Knight,
+                "use two allies for the rescue without reusing the pending set target" + label);
+        }
+        Assert(!f.ai.HaveSelectedCards(), "no queued S:P target" + label);
+    }
+
     private static void KnightOverlap(bool linked, bool alternative, bool negated)
     {
         var f = new OgdoadicChecks();
@@ -4002,6 +4069,14 @@ internal class OgdoadicChecks
             KnightAgainstDraglubion("disabled", false);
             KnightAgainstDraglubion("partner", true);
             KnightAgainstDraglubion("targeted", true);
+            KnightLinkTargets("sets", false);
+            KnightLinkTargets("sets", true);
+            KnightLinkTargets("Released", false);
+            KnightLinkTargets("Released", true);
+            KnightLinkTargets("monster", false);
+            KnightLinkTargets("unoffered", true);
+            KnightLinkTargets("rescue", true);
+            KnightLinkTargets("Seventh", true);
             KnightOverlap(false, true, false);
             KnightOverlap(true, true, false);
             KnightOverlap(true, false, false);
