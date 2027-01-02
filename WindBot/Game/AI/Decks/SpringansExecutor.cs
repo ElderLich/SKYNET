@@ -1920,6 +1920,7 @@ namespace WindBot.Game.AI.Decks
                 ? DefaultCheckWhetherBotCanSearch() : RemovalAvailable(CardId.Champion)));
             AddExecutor(ExecutorType.Activate, CardId.Elf, ElfRevival);
 
+            AddExecutor(ExecutorType.Activate, CardId.Fraktall, FraktallUnderBearbrumm);
             AddExecutor(ExecutorType.Activate, CardId.Fraktall, FraktallBeforeCommitment);
             AddExecutor(ExecutorType.Activate, CardId.Golgonda, PreserveBootyWithRatpier);
             AddExecutor(ExecutorType.Summon, CardId.Ratpier, PreserveBootyWithRatpier);
@@ -3369,6 +3370,53 @@ namespace WindBot.Game.AI.Decks
                 && Bot.Graveyard.Count(c => c.HasRace(CardRace.Beast | CardRace.BeastWarrior | CardRace.WindBeast)) >= 2;
         }
 
+        // Keep Ratpier and the emptied Broadbull. Springans Kitt can
+        // revive Fraktall for Shuraig without spending either as material.
+        private bool OpenBearbrummArrow()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || !EnemyBoard() || !Bot.DeckTrackingActive
+                || fraktallLinkUsed || bearLock || hammerLock || disconnected.IsCancellationRequested
+                || GraveLocked() || !CanBanishOnEmptyField() || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Live(CardId.Ratpier) || !Bot.HasInExtra(CardId.Shuraig) || DefaultCheckWhetherCardIdIsNegated(CardId.Shuraig)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+            ClientCard bear = Body(CardId.Bearbrumm);
+            ClientCard bull = Body(CardId.Broadbull);
+            ClientCard rat = Body(CardId.Ratpier);
+            return bear != null && bear.LinkCount == 2 && bull != null && bull.OverlayCount == 0
+                && rat != null && LevelFourMaterial(rat)
+                && (bear.GetLinkedZones() & Util.GetBotAvailZonesFromExtraDeck(CardType.Link) & Zones.MainMonsterZones) != 0;
+        }
+
+        private bool FraktallUnderBearbrumm()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (menu == null || !menu.CanBattlePhase || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
+                || AI.SelectingEffectYn || AI.HaveSelectedCards() || Card.Controller != 0 || !Ready()
+                || !menu.ActivableCards.Contains(Card) || !OpenBearbrummArrow()) return false;
+            if (Card.Location == CardLocation.Hand && ActivateDescription == Util.GetStringId(CardId.Fraktall, 0))
+                return Bot.Hand.Contains(Card) && !springUsed && !spent.Contains(CardId.Fraktall) && !spent.Contains(CardId.Kitt)
+                    && Bot.GetMonsterCount() == 3 && TriFuel() >= 2 && Bot.HasInDeck(CardId.Kitt) && Bot.HasInDeck(CardId.SpringKitt)
+                    && !DefaultCheckWhetherCardIdIsNegated(CardId.Kitt) && !DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt)
+                    && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
+                    && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck);
+            return Card == Body(CardId.Fraktall) && ActivateDescription == Util.GetStringId(CardId.Fraktall, 1)
+                && Bot.GetMonsterCount() == 4 && springUsed && spent.Contains(CardId.Fraktall) && spent.Contains(CardId.Kitt)
+                && Grave(CardId.SpringKitt) && TriFuel() >= 4;
+        }
+
+        private bool ReviveUnderBearbrumm()
+        {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            return link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Kitt)
+                && link.ActivateLocation == CardLocation.Grave && link.ActivateDescription == Util.GetStringId(CardId.Kitt, 1)
+                && !Duel.IsCurrentSolvingChainNegated() && spent.Contains(CardId.Fraktall) && !springUsed
+                && Bot.GetMonsterCount() == 3 && Grave(CardId.Fraktall) && TriFuel() >= 4 && OpenBearbrummArrow()
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Fraktall) && !DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck);
+        }
+
         private bool TriBrigadeEffect()
         {
             if (!Ready()) return false;
@@ -3538,6 +3586,15 @@ namespace WindBot.Game.AI.Decks
                 {
                     if ((available & 32) != 0) return 32;
                     if ((available & 64) != 0) return 64;
+                }
+                if (cardId == CardId.Fraktall && spent.Contains(CardId.Fraktall) && spent.Contains(CardId.Kitt)
+                    && Bot.GetMonsterCount() == 3 && OpenBearbrummArrow())
+                {
+                    ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                    int free = available & Zones.MainMonsterZones & ~Body(CardId.Bearbrumm).GetLinkedZones();
+                    if (free != 0 && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.SpringKitt)
+                        && link.ActivateLocation == CardLocation.Grave && !Duel.IsCurrentSolvingChainNegated()
+                        && link.ActivateDescription == Util.GetStringId(CardId.SpringKitt, 1)) available = free;
                 }
                 // Keep extra zones and Ferrijit's left diagonal clear for Links.
                 foreach (int zone in new[] { 8, 2, 16, 4, 1 })
@@ -3944,6 +4001,12 @@ namespace WindBot.Game.AI.Decks
                     }
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Shuraig, CardId.Bearbrumm, CardId.Ferrijit);
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Fraktall, CardId.SpringKitt, CardId.Kerass, CardId.Kitt);
+                    if (source == CardId.Kitt && hint == HintMsg.ToGrave && min == 1 && max == 1 && ReviveUnderBearbrumm())
+                    {
+                        ClientCard revivalKitt = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                            && c.IsCode(CardId.SpringKitt));
+                        if (revivalKitt != null) return new List<ClientCard> { revivalKitt };
+                    }
                     if (source == CardId.Kitt && hint == HintMsg.ToGrave && Grave(CardId.Fraktall)
                         && (spent.Contains(CardId.Nervall) || !Bot.HasInDeck(CardId.Nervall) || !DefaultCheckWhetherBotCanSearch()))
                         return Prefer(cards, min, max, CardId.SpringKitt, CardId.Nervall);

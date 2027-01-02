@@ -3321,6 +3321,213 @@ internal static class SpringansChecks
             && !ai.HaveSelectedCards(), "The negated Hammer still spent all four materials");
     }
 
+    private static void FraktallUnderBearbrumm(string scenario)
+    {
+        bool reverse = scenario == "reversed";
+        int fuel = scenario == "live Ratpier" ? Id.Kerass : Id.Ratpier;
+        // Hammer left Bearbrumm in the Extra Monster Zone. The last Ratpier
+        // is on the field and Broadbull just detached Drident for Fraktall.
+        Start(7, Id.Fraktall, Id.Fraktall, Id.Fraktall, Id.Ratpier, Id.Ratpier, fuel, Id.Barrage,
+            Id.AshBlossomJoyousSpring, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.InfiniteImpermanence,
+            Id.Hammer, Id.Nervall, Id.Kitt);
+        bot.LifePoints = 5900;
+        var remaining = deck.Cards.ToList();
+        foreach (ClientCard card in bot.Hand) remaining.Remove(remaining.First(c => c.Id == card.Id));
+        if (scenario == "no Kitt") remaining.RemoveAll(c => c.Id == Id.Kitt);
+        if (scenario == "no Springans Kitt") remaining.RemoveAll(c => c.Id == Id.SpringKitt);
+        bot.SetInitialDeck(remaining);
+        foreach (int id in new[] { Id.Nervall, Id.Fraktall, Id.Fraktall, Id.Kitt }) LeaveHand(id, CardLocation.Removed);
+        LeaveHand(Id.AshBlossomJoyousSpring, CardLocation.Grave);
+        ExtraGrave(Id.Bearbrumm);
+        foreach (int id in new[] { Id.AshBlossomJoyousSpring, Id.Ratpier, Id.Barrage, Id.InfiniteImpermanence, Id.Hammer, fuel })
+            LeaveHand(id, CardLocation.Grave);
+        ExtraGrave(Id.Drident);
+        ClientCard trap = LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone, 3);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard bear = bot.ExtraDeck.Single(c => c.Id == Id.Bearbrumm);
+        BullSummon(bear, scenario == "right" ? 6 : 5);
+        ClientCard rat = LeaveHand(Id.Ratpier, CardLocation.MonsterZone, scenario == "blocked" ? 2 : 1);
+        rat.Position = (int)CardPosition.FaceUpDefence;
+        ClientCard bull = bot.ExtraDeck.Single(c => c.Id == Id.Broadbull);
+        BullSummon(bull, 3);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        ClientCard fraktall = bot.Hand.Single();
+        if (scenario != "empty")
+        {
+            Opponent(82112494, 1);
+            duel.AddCard(CardLocation.SpellZone, 19510093, 1, 4, (int)CardPosition.FaceUpAttack);
+        }
+        if (scenario == "loaded Bull") bull.RawOverlays.Add(Id.Drident);
+        if (scenario == "no Shuraig") while (bot.HasInExtra(Id.Shuraig)) ExtraGrave(Id.Shuraig);
+        if (scenario == "spent hand" || scenario == "reset") ResolveSetup(fraktall, 0);
+        if (scenario == "spent link") ResolveSetup(Make(Id.Fraktall, CardLocation.MonsterZone), 1);
+        if (scenario == "spent Kitt") ResolveSetup(Make(Id.Kitt, CardLocation.Grave), 1);
+        if (scenario == "spent revival") ResolveSetup(Make(Id.SpringKitt, CardLocation.Grave), 1);
+        if (scenario == "reset")
+        {
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        if (scenario == "Lancea") ResolveSetup(new ClientCard(34267821, CardLocation.Grave, 0, 1) { Controller = 1 }, 1);
+        if (scenario == "Maxx C") ResolveSetup(new ClientCard(23434538, CardLocation.Grave, 0, 1) { Controller = 1 }, 0);
+        if (scenario == "grave lock") duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 1, 5, (int)CardPosition.FaceUpAttack);
+        if (scenario == "Macro Cosmos") duel.AddCard(CardLocation.SpellZone, 30241314, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (scenario == "Skill Drain") duel.AddCard(CardLocation.SpellZone, 82732705, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (scenario == "short")
+            foreach (ClientCard cost in bot.Graveyard.Where(c => c.IsCode(Id.Ratpier, Id.Drident)).ToList())
+                bot.Graveyard.Remove(cost);
+        MainPhase menu = scenario == "no Shuraig" || scenario == "blocked" || scenario == "live Ratpier"
+            ? BullMenu(reverse, Id.Twins, Id.Elf, Id.Ferrijit, Id.Tigermortar)
+            : BullMenu(reverse, Id.Twins, Id.Elf, Id.Shuraig, Id.Shuraig, Id.Ferrijit, Id.Tigermortar);
+        if (scenario == "no battle") menu.CanBattlePhase = false;
+        if (!reverse && scenario != "empty") OfferEffect(menu, trap, 0);
+        if (scenario != "unoffered") OfferEffect(menu, fraktall, scenario == "wrong effect" ? -1 : Id.Fraktall * 16);
+        if (reverse) OfferEffect(menu, trap, 0);
+        MainPhaseAction move = scenario == "timeout" ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+        if (scenario == "live Ratpier")
+        {
+            Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Tigermortar
+                && ai.OnSelectCard(new[] { bull, rat }, 1, 1, HintMsg.XyzMaterial, false).Single() == rat,
+                "Preserve the live Ratpier route through Tigermortar instead of using Fraktall");
+            return;
+        }
+        bool attempt = scenario == "stock" || reverse || scenario == "timeout" || scenario == "reset"
+            || scenario == "Ash" || scenario == "right" || scenario == "missing offer" || scenario == "not resolving" || scenario == "negated Kitt"
+            || scenario == "Crow" || scenario == "negated" || scenario == "lost arrow";
+        bool use = move.Action == Action.Activate && menu.ActivableCards[move.Index] == fraktall;
+        Check(use == attempt && !ai.HaveSelectedCards(), "Use the searched Fraktall under Bearbrumm before battle, " + scenario);
+        if (!use) return;
+        if (scenario == "Ash")
+        {
+            BeginLink(fraktall, Id.Fraktall * 16);
+            LeaveHand(Id.Fraktall, CardLocation.Grave);
+            duel.NegatedChainIndexList.Add(1);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            Check(bot.Graveyard.Contains(fraktall) && !bot.HasInHand(Id.Fraktall) && bot.MonsterZone[5] == bear
+                && !ai.HaveSelectedCards(), "Keep the discarded Fraktall spent when Ash stops the send");
+            return;
+        }
+        BeginLink(fraktall, Id.Fraktall * 16);
+        LeaveHand(Id.Fraktall, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        ClientCard kitt = DeckCard(Id.Kitt);
+        Check(BullPick(reverse, HintMsg.ToGrave, DeckCard(Id.Nervall), kitt, DeckCard(Id.Kerass)) == kitt,
+            "Mill the remaining Kitt after Broadbull's search");
+        duel.AddCard(CardLocation.Grave, kitt, 0, bot.Graveyard.Count, kitt.Position, kitt.Id);
+        ai.OnMove(kitt, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ai.OnSelectEffectYn(kitt, Id.Kitt * 16 + 1), "Use Kitt from the graveyard");
+        BeginLink(kitt, Id.Kitt * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        ClientCard nervall = DeckCard(Id.Nervall);
+        var offers = new List<ClientCard> { DeckCard(Id.Hammer), nervall, DeckCard(Id.Kerass) };
+        if (scenario != "missing offer") offers.AddRange(new[] { DeckCard(Id.SpringKitt), DeckCard(Id.SpringKitt) });
+        if (scenario == "not resolving") duel.SolvingChainIndex = 0;
+        if (scenario == "negated Kitt") duel.NegatedChainIndexList.Add(1);
+        ClientCard spring = BullPick(reverse, HintMsg.ToGrave, offers.ToArray());
+        if (scenario == "missing offer" || scenario == "not resolving" || scenario == "negated Kitt")
+        {
+            Check(spring == nervall && !ai.HaveSelectedCards(), "Keep the normal Kitt selection, " + scenario);
+            return;
+        }
+        Check(offers.Contains(spring) && spring.Id == Id.SpringKitt, "Send Springans Kitt instead of Nervall under Bearbrumm");
+        duel.AddCard(CardLocation.Grave, spring, 0, bot.Graveyard.Count, spring.Position, spring.Id);
+        ai.OnMove(spring, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ai.OnSelectEffectYn(spring, Id.SpringKitt * 16 + 1), "Use the Springans Kitt revival under Bearbrumm");
+        BeginLink(spring, Id.SpringKitt * 16 + 1);
+        if (scenario == "Crow")
+        {
+            BanishWithCrow(fraktall);
+            duel.SolvingChainIndex = 1;
+            Check(BullPick(reverse, HintMsg.SpSummon, kitt) == kitt && !ai.HaveSelectedCards(),
+                "Use the remaining Kitt when Crow removes Fraktall");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        Check(BullPick(reverse, HintMsg.SpSummon, kitt, fraktall) == fraktall, "Revive Fraktall to use its field effect");
+        int arrow = bear.Sequence == 5 ? 2 : 4;
+        uint available = scenario == "lost arrow" ? 1u << arrow : 0x15u;
+        uint place = ai.OnSelectPlace(Id.Fraktall, 1, available);
+        Check((place & available) != 0 && (scenario == "lost arrow" || place != (1u << arrow)),
+            "Leave Bearbrumm's arrow open when a spare zone is offered, " + scenario);
+        int zone = Enumerable.Range(0, 5).Single(i => place == (1u << i));
+        bot.Graveyard.Remove(fraktall);
+        duel.AddCard(CardLocation.MonsterZone, fraktall, 0, zone, (int)CardPosition.FaceUpDefence, fraktall.Id);
+        ai.OnMove(fraktall, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = BullMenu(reverse, Id.Twins, Id.Merrymaker, Id.Merrymaker, Id.Elf, Id.Shuraig, Id.Shuraig, Id.Ferrijit, Id.Tigermortar);
+        if (!reverse) OfferEffect(menu, trap, 0);
+        if (scenario != "lost arrow") OfferEffect(menu, fraktall, Id.Fraktall * 16 + 1);
+        if (reverse) OfferEffect(menu, trap, 0);
+        move = scenario == "timeout" ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+        if (scenario == "lost arrow")
+        {
+            Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Merrymaker,
+                "Use the remaining Xyz line after losing the arrow");
+            return;
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == fraktall,
+            "Take Fraktall's field offer before consuming the two Level 4s");
+        BeginLink(fraktall, Id.Fraktall * 16 + 1);
+        var candidates = bot.Graveyard.Where(c => c.IsCode(Id.SpringKitt, Id.Kitt, Id.Drident, Id.Ratpier, Id.Bearbrumm)).ToList();
+        if (!reverse) candidates.Reverse();
+        var paid = new List<ClientCard>();
+        foreach (int id in new[] { Id.Ratpier, Id.Ratpier, Id.Drident, Id.SpringKitt })
+        {
+            bool optional = paid.Count == 2;
+            var pick = ai.OnSelectCard(candidates, optional ? 0 : 1, 1, HintMsg.Remove, optional);
+            Check(pick.Count == 1 && pick[0].Id == id && candidates.Remove(pick[0]), "Pay a distinct Fraktall cost for Shuraig");
+            paid.Add(pick[0]);
+        }
+        foreach (ClientCard cost in paid)
+        {
+            bot.Graveyard.Remove(cost);
+            duel.AddCard(CardLocation.Removed, cost, 0, bot.Banished.Count, cost.Position, cost.Id);
+            ai.OnMove(cost, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+        }
+        duel.SolvingChainIndex = 1;
+        if (scenario == "negated")
+        {
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(1);
+            FinishChain();
+            Check(paid.All(bot.Banished.Contains) && bot.MonsterZone[arrow] == null && !ai.HaveSelectedCards(),
+                "A negated field ignition still paid all four cards");
+            return;
+        }
+        ClientCard shuraig = BullPick(reverse, HintMsg.SpSummon, bot.ExtraDeck.Where(c => c.Id == Id.Shuraig).ToArray());
+        Check(shuraig.Id == Id.Shuraig && ai.OnSelectPlace(Id.Shuraig, 1, 1u << arrow) == (1u << arrow),
+            "Use the offered Shuraig in Bearbrumm's arrow");
+        BullSummon(shuraig, arrow);
+        ai.OnChainSolved(1);
+        FinishChain();
+        BeginLink(shuraig, Id.Shuraig * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard wakaushi = duel.Fields[1].MonsterZone[1];
+        Check(BullPick(reverse, HintMsg.Remove, trap, bear, rat, bull, shuraig, fraktall, wakaushi,
+            duel.Fields[1].SpellZone[4]) == wakaushi, "Banish the face-up Wakaushi with Shuraig");
+        duel.RemoveCard(CardLocation.MonsterZone, wakaushi, 1, 1);
+        duel.AddCard(CardLocation.Removed, wakaushi, 1, 0, wakaushi.Position, wakaushi.Id);
+        ai.OnMove(wakaushi, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = BullMenu(reverse, Id.Twins, Id.Merrymaker, Id.Merrymaker, Id.Elf, Id.Shuraig, Id.Ferrijit, Id.Tigermortar);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Merrymaker,
+            "Continue into Merrymaker after Shuraig removes the blocker");
+        var pair = ai.OnSelectCard(reverse ? new[] { fraktall, rat } : new[] { rat, fraktall }, 2, 2, HintMsg.XyzMaterial, true);
+        Check(pair.Count == 2 && pair.Contains(rat) && pair.Contains(fraktall) && bot.MonsterZone[arrow] == shuraig,
+            "Keep Shuraig and use the surviving Level 4s for Merrymaker");
+    }
+
     private static void KittAfterRegulus(string scenario)
     {
         bool reverse = scenario == "reversed";
@@ -8323,6 +8530,12 @@ internal static class SpringansChecks
             "own body", "second body", "already set", "no Shuraig", "short", "used Hammer", "Lancea", "grave lock", "Order",
             "Decree", "no battle", "no set", "no trap", "unoffered", "wrong effect", "split copies" })
             HammerAfterRegulus(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "timeout", "reset", "Ash", "Crow", "negated", "lost arrow",
+            "right", "missing offer", "not resolving", "negated Kitt",
+            "live Ratpier", "no Kitt", "no Springans Kitt", "blocked", "loaded Bull", "no Shuraig", "spent hand", "spent link",
+            "spent Kitt", "spent revival", "Lancea", "Maxx C", "grave lock", "Macro Cosmos", "Skill Drain", "short",
+            "empty", "no battle", "unoffered", "wrong effect" })
+            FraktallUnderBearbrumm(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "Tiger", "reverse Tiger", "stopped Bull", "stopped Tiger",
             "no Drident", "no Fraktall", "Maxx C", "Droll", "other body", "reset", "unoffered",
             "missing Tiger", "Rat in hand", "enemy" })
