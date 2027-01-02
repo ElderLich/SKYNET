@@ -72,6 +72,7 @@ namespace WindBot.Game.AI.Decks
         private int _offered;
         private CardLocation _offeredLocation;
         private bool _normalUsed, _habakiriUsed, _prayersTribute;
+        private bool _bystialRemovalUsed;
         private readonly Dictionary<int, CardLocation> _attempts = new Dictionary<int, CardLocation>();
 
         public OgdoadicExecutor(GameAI ai, Duel duel) : base(ai, duel)
@@ -2009,6 +2010,39 @@ namespace WindBot.Game.AI.Decks
             return best;
         }
 
+        private Decision KingBeforeRitual(Position p)
+        {
+            // Baldrake can tribute Druiswurm to remove two bodies. Overlay
+            // both spent searchers first so a banished King leaves no other
+            // target for Druiswurm. Keep a second Ritual independent of King.
+            if (_bystialRemovalUsed || p.Field.Count != 2 || !p.Has(Aramasa) || !p.Has(Saji)
+                || !p.Spent(Use.FindMonster) || !p.Spent(Use.FindRitual) || !MurakumoBattleWindow()
+                || Enemy.Hand.Count == 0 || p.Rules.NoRemove || p.Rules.Banish || p.Rules.BanishSpell
+                || p.Rules.NoGrave || p.Rules.Winda || p.Rules.Maxx || p.Rules.Fuwalos || !p.Rules.Search
+                || p.Spent(Use.Retrieve | Use.FromDeck | Use.Wipe) || p.Rules.Negated.Contains(Kusanagi)
+                || p.Rules.Negated.Contains(Murakumo) || p.Rules.Negated.Contains(King))
+                return null;
+            var enemies = Enemy.GetFaceupMonsters();
+            if (!enemies.Any(c => c.IsCode(Baldrake) && !DefaultCheckWhetherCardIsNegated(c))
+                || !enemies.Any(c => c.IsCode(Druiswurm) && c.HasAttribute(CardAttribute.Light | CardAttribute.Dark))
+                || DefaultCheckWhetherCardIdIsNegated(Druiswurm))
+                return null;
+            var king = ExtraChoices(p).FirstOrDefault(m => m.Source == King && p.Rules.Offers.Any(m.Matches));
+            if (king == null) return null;
+            var rite = Rites(p).FirstOrDefault(m => m.Option == 2 && m.Target == Murakumo
+                && m.Tributes.All(t => t.From == CardLocation.Deck) && m.Tributes.Any(t => t.Id == Kusanagi)
+                && p.Rules.Offers.Any(m.Matches));
+            if (rite == null) return null;
+            var summoned = Resolve(p, rite);
+            var recovery = FollowUp(summoned);
+            if (recovery == null || recovery.Source != Kusanagi || recovery.Add != Ritual
+                || !Rites(Resolve(summoned, recovery)).Any(m => m.Option == 1
+                    && m.Tributes.All(t => t.From == CardLocation.Hand)))
+                return null;
+            var after = Resolve(p, king);
+            return new Decision { First = king, Predicted = after, Score = Evaluate(after) };
+        }
+
         private Decision RitualForBattle(Position p)
         {
             // A hand tribute can add enough damage without giving the
@@ -2056,7 +2090,7 @@ namespace WindBot.Game.AI.Decks
                     if (remaining <= 0 || !SearchSlots.Wait(remaining, request.Token))
                         return null;
                     entered = true;
-                    Decision result = RitualForBattle(root) ?? Search(root, clock, request.Token);
+                    Decision result = RitualForBattle(root) ?? KingBeforeRitual(root) ?? Search(root, clock, request.Token);
                     if (result == null || request.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
                     {
                         Logger.DebugWriteLine("[Ogdoadic] Search deadline reached. Reassessing the current offer.");
@@ -2310,6 +2344,11 @@ namespace WindBot.Game.AI.Decks
                 return;
             if (link.ActivatePlayer == 1)
             {
+                // Each removal has its own count, separate from the hand summon.
+                if (link.IsActivateCode(Baldrake) && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(Baldrake, 1)
+                    || link.IsActivateCode(Druiswurm) && link.ActivateLocation == CardLocation.Grave)
+                    _bystialRemovalUsed = true;
                 if (link.IsActivateCode(Hamon) && link.ActivateLocation == CardLocation.MonsterZone
                     && link.ActivateDescription == Util.GetStringId(Hamon, 1)
                     && link.RelatedCard.Location == CardLocation.MonsterZone && link.RelatedCard.IsFaceup())
@@ -2424,6 +2463,7 @@ namespace WindBot.Game.AI.Decks
             _expected = null;
             _normalUsed = _prayersTribute = false;
             _charged = _summons = _specials = 0;
+            _bystialRemovalUsed = false;
             _spentNegates.Clear();
             _spentKings.Clear();
             _stoppedKings.Clear();

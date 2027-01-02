@@ -5251,6 +5251,227 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    // After Purification and Prayers, Baldrake can tribute Druiswurm
+    // for the hand Ritual. Saji cannot make a direct attack this turn.
+    private static void RitualFacingBaldrake(bool held, bool reverse, string branch = "recover")
+    {
+        var f = new OgdoadicChecks();
+        if (branch == "reset")
+        {
+            f.Chain(Card(72656408, L.MonsterZone, 1), 1);
+            f.Solve(1);
+        }
+        f.duel.Turn = 7;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        if (branch == "spent" || branch == "spent Druiswurm" || branch == "hand")
+        {
+            if (branch == "spent") f.Chain(Card(72656408, L.MonsterZone, 1), 1);
+            else f.Chain(Card(6637331, branch == "hand" ? L.Hand : L.Grave, 1), description: 0);
+            f.Solve(1, branch == "spent");
+        }
+        f.Bot.LifePoints = 2000;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 5700;
+        for (int i = 1; i <= 2; i++)
+        {
+            if (branch != "empty") f.Add(0, L.Hand, 1);
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        f.Add(18144506, L.Grave, 1);
+        f.Add(14558127, L.Grave, 1);
+        var baldrake = f.Add(72656408, L.MonsterZone, 1);
+        f.Add(33854624, L.MonsterZone, 1);
+        var druiswurm = branch == "no Druiswurm" ? null : f.Add(6637331, L.MonsterZone, 1);
+        if (branch == "missing") f.Move(f.Add(Kusanagi, L.Grave), L.Removed);
+        if (branch == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(baldrake, 1);
+        f.Add(24224830, L.Grave);
+        if (!held) f.Add(24224830, L.Grave);
+        f.Add(NightSword, L.Grave);
+        f.Move(f.Bot.ExtraDeck.First(c => c.Id == King), L.Grave);
+        var haba = f.Add(Habakiri, L.Grave);
+        var prayer = f.Add(Prayers, L.Grave);
+        foreach (int id in new[] { Zohah, Aramasa, Nunu, Purification, Nunu })
+            f.Move(f.Add(id, L.Grave), L.Removed);
+        var aramasa = f.Add(Aramasa, L.Grave);
+        var saji = f.Add(Saji, L.Grave);
+        f.Move(aramasa, L.MonsterZone, 1);
+        foreach (var source in new[] { Card(Nunu, L.Hand), Card(Nunu, L.Grave), Card(Purification, L.Grave),
+            aramasa, Card(Habakiri, L.Hand), saji })
+        {
+            f.Chain(source);
+            f.Solve(1);
+        }
+        f.Chain(Card(Prayers, L.SpellZone));
+        f.duel.SolvingChainIndex = 1;
+        f.Move(saji, L.MonsterZone, 2);
+        f.Solve(1);
+        f.Chain(haba, 2);
+        f.Solve(1);
+        foreach (var summoned in new[] { Card(Nunu, L.MonsterZone), aramasa, saji, saji })
+        {
+            f.duel.SummoningCards.Add(summoned);
+            f.ai.OnSpSummoned();
+            f.duel.SummoningCards.Clear();
+        }
+        var aron = f.Add(Aron, L.Hand);
+        var boss = f.Add(Murakumo, L.Hand);
+        var ritual = f.Add(Ritual, L.Hand);
+        var futsu = held ? f.Add(Futsu, L.Hand) : Card(Futsu, L.Deck);
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        menu.SummonableCards.Add(aron);
+        menu.MonsterSetableCards.Add(aron);
+        var extras = new[] { Knight, Knight, 8602351, Masquerena, Lizardose, Lizardose, King, King };
+        if (reverse) Array.Reverse(extras);
+        foreach (int id in extras)
+        {
+            if (id == King && branch == "unavailable") continue;
+            var extra = f.Bot.ExtraDeck.First(c => c.Id == id && !menu.SpecialSummonableCards.Contains(c));
+            extra.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(extra);
+        }
+        Offer(menu, ritual, 0, Ritual * 16);
+        menu.SpellSetableCards.Add(ritual);
+        string label = ", " + branch + ", Futsu in " + futsu.Location + ", reversed " + reverse;
+        var action = f.ai.OnSelectIdleCmd(menu);
+        if (branch != "recover" && branch != "Crow" && branch != "Ash" && branch != "hand" && branch != "reset")
+        {
+            Assert(action.Action == A.Activate && action.Index == 0 && !f.ai.HaveSelectedCards(),
+                "keep Ritual first when the King line is unnecessary or unavailable" + label);
+            return;
+        }
+        Assert(action.Action == A.SpSummon && action.Index >= 0 && action.Index < menu.SpecialSummonableCards.Count
+            && menu.SpecialSummonableCards[action.Index].IsCode(King),
+            "make King before exposing Murakumo to Baldrake and Druiswurm" + label);
+        var king = menu.SpecialSummonableCards[action.Index];
+        var pair = reverse ? new[] { saji, aramasa } : new[] { aramasa, saji };
+        var chosen = f.ai.OnSelectCard(pair, 2, 2, HintMsg.XyzMaterial, true);
+        Assert(chosen.Count == 2 && chosen.Contains(aramasa) && chosen.Contains(saji),
+            "overlay only the two spent searchers" + label);
+        f.ai.CleanSelectMaterials();
+        foreach (var material in chosen)
+        {
+            f.Move(material, L.Overlay);
+            king.RawOverlays.Add(material.RawId);
+        }
+        f.Move(king, L.MonsterZone, 2);
+        f.duel.SummoningCards.Add(king);
+        f.ai.OnSpSummoned();
+        f.duel.SummoningCards.Clear();
+        f.Chain(baldrake, 1);
+        f.duel.RemoveCard(L.MonsterZone, druiswurm, 1, druiswurm.Sequence);
+        f.duel.AddCard(L.Grave, druiswurm, 1, 0, druiswurm.Position, druiswurm.Id);
+        f.duel.CurrentChainInfo.Last().Targets.Add(king);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(king, L.Removed);
+        king.RawOverlays.Clear();
+        foreach (var material in chosen) f.Move(material, L.Grave);
+        f.Solve(1);
+
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        menu.SpellSetableCards.Add(ritual);
+        Offer(menu, ritual, 0, Ritual * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        var modes = new[] { Ritual * 16 + 1, Ritual * 16 + 2 };
+        if (reverse) Array.Reverse(modes);
+        Assert(action.Action == A.Activate && action.Index == 0
+            && modes[f.ai.OnSelectOption(modes)] == Ritual * 16 + 2, "use the hand Ritual after losing King" + label);
+        f.Move(ritual, L.SpellZone, 2);
+        f.Chain(ritual);
+        if (branch == "Ash")
+        {
+            f.Chain(Card(14558127, L.Hand, 1));
+            f.Solve(2);
+            f.Solve(1, true);
+            f.Move(ritual, L.Grave);
+            Assert(f.Bot.HasInDeck(Kusanagi) && boss.Location == L.Hand && !f.ai.HaveSelectedCards(),
+                "Ash stops the first Ritual before either material is taken" + label);
+            return;
+        }
+        f.duel.SolvingChainIndex = 1;
+        var summons = held ? new[] { boss, futsu } : new[] { boss };
+        if (reverse) Array.Reverse(summons);
+        Assert(f.ai.OnSelectCard(summons, 1, 1, HintMsg.SpSummon, false).Single() == boss,
+            "summon Murakumo against the two remaining Bystials" + label);
+        var kusa = Card(Kusanagi, L.Deck);
+        var nunu = Card(Nunu, L.Deck);
+        var materials = new List<ClientCard> { kusa, Card(Nauya, L.Deck), Card(Nauya, L.Deck), Card(Nauya, L.Deck),
+            nunu, Card(Keurse, L.Deck), Card(Habakiri, L.Deck), Card(Habakiri, L.Deck), aron };
+        materials.Insert(held ? 8 : 6, futsu);
+        if (reverse) materials.Reverse();
+        Assert(f.ai.OnSelectCard(materials, 1, 1, HintMsg.Release, false).Single() == kusa,
+            "release the offered deck Kusanagi first" + label);
+        var remaining = materials.Where(c => c != kusa && c.Level == 4).ToList();
+        Assert(f.ai.OnSelectCard(remaining, 1, 1, HintMsg.Release, true).Single() == nunu,
+            "complete the eight levels with deck Nunu" + label);
+        kusa = f.Add(Kusanagi, L.Grave);
+        f.Add(Nunu, L.Grave);
+        f.Move(boss, L.MonsterZone, 2);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        f.Solve(1);
+        f.Move(ritual, L.Grave);
+        var triggers = reverse ? new[] { boss, kusa } : new[] { kusa, boss };
+        int reply = f.ai.OnSelectChain(triggers, triggers.Select(c => c.Id * 16).ToArray(), new[] { false, false });
+        Assert(reply >= 0 && triggers[reply] == boss, "start with Murakumo's wipe" + label);
+        f.Chain(boss);
+        Assert(f.ai.OnSelectChain(new[] { kusa }, new[] { Kusanagi * 16 }, new[] { false }) == 0,
+            "chain Kusanagi to Murakumo" + label);
+        f.Chain(kusa);
+        var targets = new[] { ritual, saji, aramasa, prayer, haba, f.Bot.Banished.Single(c => c.Id == Purification),
+            f.Bot.Banished.Single(c => c.Id == Aramasa) };
+        if (reverse) Array.Reverse(targets);
+        Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.AddToHand, false).Single() == ritual,
+            "target Ritual before resolving Kusanagi" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(ritual);
+        if (branch == "Crow")
+        {
+            f.Chain(Card(24508238, L.Hand, 1));
+            f.duel.CurrentChainInfo.Last().Targets.Add(ritual);
+            f.duel.SolvingChainIndex = 3;
+            f.Move(ritual, L.Removed);
+            f.Solve(3);
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = 2;
+            f.Move(ritual, L.Hand);
+        }
+        f.Solve(2);
+        f.duel.SolvingChainIndex = 1;
+        foreach (var enemyCard in enemy.GetMonsters().ToArray())
+        {
+            f.duel.RemoveCard(L.MonsterZone, enemyCard, 1, enemyCard.Sequence);
+            f.duel.AddCard(L.Grave, enemyCard, 1, 0, enemyCard.Position, enemyCard.Id);
+        }
+        f.Solve(1);
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        if (branch == "Crow")
+        {
+            Assert(f.ai.OnSelectIdleCmd(menu).Action == A.ToBattlePhase && !f.ai.HaveSelectedCards(),
+                "do not expect a second Ritual after Crow removes the target" + label);
+            return;
+        }
+        menu.SpellSetableCards.Add(ritual);
+        Offer(menu, ritual, 0, Ritual * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 0, "use the recovered Ritual for a deck summon" + label);
+        f.Move(ritual, L.SpellZone, 2);
+        f.Chain(ritual);
+        f.duel.SolvingChainIndex = 1;
+        var deck = held ? new[] { Habakiri, Habakiri } : new[] { Futsu, Habakiri, Habakiri };
+        if (reverse) Array.Reverse(deck);
+        var payments = held ? new[] { aron, futsu, boss } : new[] { aron, boss };
+        if (reverse) Array.Reverse(payments);
+        Assert(f.DeckPick(HintMsg.SpSummon, deck) == (held ? Habakiri : Futsu)
+            && f.ai.OnSelectCard(payments, 1, 1, HintMsg.Release, false).Single() == aron && !f.ai.HaveSelectedCards(),
+            "pay Aron for the deck Ritual and preserve Murakumo" + label);
+    }
+
     private static void KusanagiAgainstBaldrake(string branch, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -6930,6 +7151,13 @@ internal class OgdoadicChecks
             FutsuAgainstBaldrake("spent");
             FutsuAgainstBaldrake("unconfirmed");
             FutsuAgainstBaldrake("Droll");
+            RitualFacingBaldrake(true, false);
+            RitualFacingBaldrake(true, true);
+            RitualFacingBaldrake(false, false);
+            RitualFacingBaldrake(false, true);
+            foreach (string branch in new[] { "disabled", "empty", "no Druiswurm", "missing", "unavailable",
+                "spent", "spent Druiswurm", "hand", "reset", "Crow", "Ash" })
+                RitualFacingBaldrake(true, false, branch);
             HandFutsuAfterWipe("open", false);
             HandFutsuAfterWipe("open", true);
             HandFutsuAfterWipe("exact", false);
