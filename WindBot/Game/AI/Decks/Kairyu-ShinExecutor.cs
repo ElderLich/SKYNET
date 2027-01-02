@@ -67,6 +67,10 @@ namespace WindBot.Game.AI.Decks
             public const int ThreateningRoar = 36361633; // Threatening Roar
             public const int OneDayOfPeace = 33782437; // One Day of Peace
             public const int HallowedLifeBarrier = 88789641; // Hallowed Life Barrier
+            public const int TheDarkDoor = 30606547; // The Dark Door
+            public const int SpiritBarrier = 53239672; // Spirit Barrier
+            public const int VengefulBogSpirit = 95220856; // Vengeful Bog Spirit
+            public const int Stumbling = 34646691; // Stumbling
             public const int GaiaPower = 56594520; // Gaia Power
             public const int Umiiruka = 82999629; // Umiiruka
             public const int MoltenDestruction = 19384334; // Molten Destruction
@@ -2111,6 +2115,29 @@ namespace WindBot.Game.AI.Decks
             return monster.IsAttack() && !CanSurviveDestruction(monster);
         }
 
+        private bool WhiteAuraFinish(IList<ClientCard> pair)
+        {
+            if (HasUmi() || Card.Data == null || !NeedDirectAttack()
+                || Enemy.HasInSpellZone(new[] { (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB,
+                    CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
+                return false;
+            var blockers = Enemy.GetFaceupMonsters();
+            if (blockers.Count != Enemy.GetMonsterCount() || blockers.Any(c => !c.HasType(CardType.Normal)))
+                return false;
+            // The summon clears Attack Position monsters. White Aura can pierce
+            // twice against monsters, but cannot follow either hit with a direct attack.
+            int power = Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            var defenders = blockers.Where(c => c.IsDefense()).ToList();
+            if (defenders.Count > 2 || defenders.Any(c => c.Defense < 0 || c.Defense >= power))
+                return false;
+            int damage = power;
+            if (defenders.Count != 0)
+                damage = Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true) ? 0 : defenders.Sum(c => power - c.Defense);
+            if (!Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true))
+                damage += Bot.GetFaceupMonsters().Where(c => !pair.Contains(c) && WaterAttacker(c)).Sum(c => c.Attack);
+            return damage >= Enemy.LifePoints;
+        }
+
         private bool SummonWhiteAuraWhale()
         {
             if (Card.Location != CardLocation.Extra || !ExtraAllowed() || !Ready() || _directAttack
@@ -2125,17 +2152,9 @@ namespace WindBot.Game.AI.Decks
             if (pair == null)
                 return false;
             var victims = Enemy.GetFaceupMonsters().Where(WhiteAuraVictim).ToList();
-            if (victims.Count < 2 && !victims.Any(c => c.Attack >= pair.Max(m => m.Attack) || Disruption(c) > 0))
-            {
-                // Clear a weaker Normal Monster only if the resulting direct
-                // attacks finish the duel and ordinary combat falls short.
-                if (victims.Count != 1 || Enemy.GetMonsterCount() != 1 || !victims[0].HasType(CardType.Normal)
-                    || HasUmi() || Card.Data == null || !NeedDirectAttack())
-                    return false;
-                int remaining = Bot.GetFaceupMonsters().Where(c => !pair.Contains(c) && WaterAttacker(c)).Sum(c => c.Attack);
-                if (Card.Data.Attack + remaining < Enemy.LifePoints)
-                    return false;
-            }
+            if (victims.Count < 2 && !victims.Any(c => c.Attack >= pair.Max(m => m.Attack) || Disruption(c) > 0)
+                && !WhiteAuraFinish(pair))
+                return false;
             AI.SelectMaterials(pair);
             return true;
         }

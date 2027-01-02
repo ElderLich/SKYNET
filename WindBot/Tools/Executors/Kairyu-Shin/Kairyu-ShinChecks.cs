@@ -435,15 +435,8 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.SpSummon, mega) == mega && !_ai.HaveSelectedCards(), "deploy Mega from hand" + label);
     }
 
-    private void PenguinSynchro(bool liveLock, bool destroyed = false, int warwolfLife = 0)
+    private void PenguinMaterials(bool liveLock)
     {
-        _duel.Turn = liveLock ? 4 : 2;
-        Bot.LifePoints = _duel.Fields[1].LifePoints = warwolfLife == 0 ? 4200 : warwolfLife;
-        _ai.OnNewTurn();
-        _ai.OnNewPhase();
-        var enemy = _duel.Fields[1];
-        var blocker = Opponent(warwolfLife == 0 ? 89631139 : 69247929, 0);
-        blocker.IsSpecialSummoned = warwolfLife == 0;
         // The hand summon procedure grants Tuner status independently of Penguin's search.
         var penguin = Place(Penguin, CardLocation.MonsterZone);
         penguin.IsSpecialSummoned = true;
@@ -473,6 +466,49 @@ internal sealed class KairyuShinChecks
         Move(mega, CardLocation.MonsterZone, 2);
         mega.IsSpecialSummoned = true;
         End();
+    }
+
+    private void MakeWhiteAura(ClientCard white)
+    {
+        var penguin = Bot.MonsterZone[0];
+        var mega = Bot.MonsterZone[2];
+        Check(Pick(HintMsg.SynchroMaterial, penguin) == penguin, "use the face-up Penguin Tuner after Ash");
+        penguin.OpParam1 = penguin.Level;
+        mega.OpParam1 = mega.Level;
+        Check(_ai.OnSelectSum(new[] { mega }, new[] { penguin }, 8, 1, 1, HintMsg.SynchroMaterial, true).Single() == mega,
+            "complete Level 8 with Mega and keep Jellyfish for battle");
+        _ai.CleanSelectMaterials();
+        Move(penguin, CardLocation.Grave);
+        Move(mega, CardLocation.Grave);
+        FieldExtra(WhiteAuraWhale);
+        _duel.SummoningCards.Add(white);
+        _ai.OnSpSummoning();
+        _ai.OnSpSummoned();
+        _duel.SummoningCards.Clear();
+    }
+
+    private void SendOpponentToGrave(ClientCard card)
+    {
+        var enemy = _duel.Fields[1];
+        enemy.MonsterZone[card.Sequence] = null;
+        card.Location = CardLocation.Grave;
+        enemy.Graveyard.Add(card);
+        _ai.OnMove(card, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+    }
+
+    private void PenguinSynchro(bool liveLock, bool destroyed = false, int warwolfLife = 0)
+    {
+        _duel.Turn = liveLock ? 4 : 2;
+        Bot.LifePoints = _duel.Fields[1].LifePoints = warwolfLife == 0 ? 4200 : warwolfLife;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var enemy = _duel.Fields[1];
+        var blocker = Opponent(warwolfLife == 0 ? 89631139 : 69247929, 0);
+        blocker.IsSpecialSummoned = warwolfLife == 0;
+        PenguinMaterials(liveLock);
+        var penguin = Bot.MonsterZone[0];
+        var jelly = Bot.MonsterZone[1];
+        var mega = Bot.MonsterZone[2];
         var menu = Menu();
         menu.CanBattlePhase = true;
         var white = Bot.ExtraDeck.Single(c => c.Id == WhiteAuraWhale);
@@ -500,27 +536,12 @@ internal sealed class KairyuShinChecks
         Check(action.Action == MainPhaseAction.MainAction.SpSummon, warwolfLife == 4200
             ? "clear a lone Warwolf with White Aura Whale for 4200 direct after Ash"
             : "Synchro Summon White Aura Whale after Ash stops Penguin against Blue-Eyes");
-        Check(Pick(HintMsg.SynchroMaterial, penguin) == penguin, "use the face-up Penguin Tuner after Ash");
-        penguin.OpParam1 = penguin.Level;
-        mega.OpParam1 = mega.Level;
-        Check(_ai.OnSelectSum(new[] { mega }, new[] { penguin }, 8, 1, 1, HintMsg.SynchroMaterial, true).Single() == mega,
-            "complete Level 8 with Mega and keep Jellyfish for battle");
-        _ai.CleanSelectMaterials();
-        Move(penguin, CardLocation.Grave);
-        Move(mega, CardLocation.Grave);
-        FieldExtra(WhiteAuraWhale);
-        _duel.SummoningCards.Add(white);
-        _ai.OnSpSummoning();
-        _ai.OnSpSummoned();
-        _duel.SummoningCards.Clear();
+        MakeWhiteAura(white);
         Check(_ai.OnSelectEffectYn(white, destroyed ? WhiteAuraWhale * 16 : -1) && !_ai.HaveSelectedCards(),
             "accept White Aura Whale's non-targeting destruction without selecting a victim");
         Chain(white, WhiteAuraWhale * 16);
         _duel.SolvingChainIndex = 1;
-        enemy.MonsterZone[0] = null;
-        blocker.Location = CardLocation.Grave;
-        enemy.Graveyard.Add(blocker);
-        _ai.OnMove(blocker, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        SendOpponentToGrave(blocker);
         End();
         if (destroyed)
         {
@@ -552,6 +573,86 @@ internal sealed class KairyuShinChecks
         last.ActionIndex[1] = 0;
         Check(last.Attack == enemy.LifePoints && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
             && _ai.OnSelectBattleDirectAttack(), "finish 4200 with one direct attack each from White Aura Whale and Jellyfish");
+    }
+
+    private enum PierceBoard { Giga, Pair, Mixed, Set }
+
+    private void WhiteAuraPierce(int life, bool summon, PierceBoard board = PierceBoard.Giga, int obstacle = 0,
+        bool reverse = false)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        if (board == PierceBoard.Set)
+            enemy.MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        else
+            Opponent(Giga, 0, true).IsSpecialSummoned = true; // Ancient Rules in Defense Position
+        if (board == PierceBoard.Pair) Opponent(Giga, 1, true).IsSpecialSummoned = true;
+        if (board == PierceBoard.Mixed) Opponent(69247929, 1);
+        PenguinMaterials(false);
+        if (obstacle == 12607053)
+        {
+            Chain(Card(obstacle, CardLocation.SpellZone, 1));
+            End();
+        }
+        else if (obstacle != 0)
+            enemy.SpellZone[0] = Card(obstacle, CardLocation.SpellZone, 1);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        var white = Bot.ExtraDeck.Single(c => c.Id == WhiteAuraWhale);
+        menu.SpecialSummonableCards.Add(white);
+        var action = _ai.OnSelectIdleCmd(menu);
+        string label = " at " + life + " LP, " + board + ", reversed " + reverse;
+        if (obstacle != 0) label += " under " + NamedCard.Get(obstacle).Name;
+        if (!summon)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "retain Mega without a new piercing finish" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 0,
+            "Synchro Summon White Aura Whale for piercing damage" + label);
+        MakeWhiteAura(white);
+        if (board == PierceBoard.Mixed)
+        {
+            Check(_ai.OnSelectEffectYn(white, WhiteAuraWhale * 16) && !_ai.HaveSelectedCards(),
+                "clear only the attack-position Warwolf" + label);
+            Chain(white, WhiteAuraWhale * 16);
+            _duel.SolvingChainIndex = 1;
+            SendOpponentToGrave(enemy.MonsterZone[1]);
+            End();
+        }
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var jelly = Bot.MonsterZone[1];
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(reverse ? white : jelly);
+        battle.AttackableCards.Add(reverse ? jelly : white);
+        white.ActionIndex[1] = reverse ? 0 : 1;
+        jelly.ActionIndex[1] = reverse ? 1 : 0;
+        for (int strike = 1; strike <= (board == PierceBoard.Pair ? 2 : 1); ++strike)
+        {
+            var attack = _ai.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == white.ActionIndex[1],
+                "pierce with White Aura on attack " + strike + label);
+            var targets = enemy.GetFaceupMonsters().ToArray();
+            if (reverse) Array.Reverse(targets);
+            var target = Pick(HintMsg.AttackTarget, targets);
+            Check(target.IsDefense() && white.Attack - target.Defense == 1300, "pierce an offered Giga" + label);
+            enemy.LifePoints -= white.Attack - target.Defense;
+            SendOpponentToGrave(target);
+        }
+        // The extra attack is only against monsters. The direct offer belongs to Jellyfish.
+        battle.AttackableCards.Remove(white);
+        white.Attacked = true;
+        jelly.CanDirectAttack = true;
+        jelly.ActionIndex[1] = 0;
+        Check(enemy.GetMonsterCount() == 0 && enemy.LifePoints > 0 && enemy.LifePoints <= jelly.Attack
+            && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
+            "finish directly with the retained Jellyfish" + label);
     }
 
     private void PreserveBackupSearch()
@@ -3288,6 +3389,18 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PenguinSynchro(false, warwolfLife: 4200);
         new KairyuShinChecks().PenguinSynchro(false, warwolfLife: 4201);
         new KairyuShinChecks().PenguinSynchro(false, warwolfLife: 1950);
+        new KairyuShinChecks().WhiteAuraPierce(2700, true);
+        new KairyuShinChecks().WhiteAuraPierce(1400, false);
+        new KairyuShinChecks().WhiteAuraPierce(1401, true, reverse: true);
+        new KairyuShinChecks().WhiteAuraPierce(2701, false);
+        new KairyuShinChecks().WhiteAuraPierce(4000, true, PierceBoard.Pair);
+        new KairyuShinChecks().WhiteAuraPierce(4000, true, PierceBoard.Pair, reverse: true);
+        new KairyuShinChecks().WhiteAuraPierce(4001, false, PierceBoard.Pair);
+        new KairyuShinChecks().WhiteAuraPierce(2700, true, PierceBoard.Mixed);
+        new KairyuShinChecks().WhiteAuraPierce(2701, false, PierceBoard.Mixed);
+        new KairyuShinChecks().WhiteAuraPierce(2700, false, PierceBoard.Set);
+        foreach (int obstacle in new[] { 72302403, 12607053, 30606547, 53239672, 85742772 })
+            new KairyuShinChecks().WhiteAuraPierce(2700, false, obstacle: obstacle);
         new KairyuShinChecks().PenguinWhale(2750, false);
         new KairyuShinChecks().PenguinWhale(2750, true);
         new KairyuShinChecks().PenguinWhale(2751, false);
