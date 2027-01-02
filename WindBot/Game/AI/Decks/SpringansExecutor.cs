@@ -1352,6 +1352,30 @@ namespace WindBot.Game.AI.Decks
             return null;
         }
 
+        // Keep enough attack power for direct damage when one face-up
+        // defender remains. Recheck the next battle menu after it leaves.
+        private ClientCard ClearForLethal(IList<ClientCard> attackers, ClientCard defender)
+        {
+            if (Duel.Player != 0 || defender.Controller != 1 || !defender.IsFaceup() || !defender.IsDefense()
+                || defender.Data == null || defender.IsMonsterInvincible() || defender.IsMonsterDangerous()
+                || defender.IsCode(CardId.Sifr) && !DefaultCheckWhetherCardIsNegated(defender)) return null;
+
+            var available = attackers.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
+                && c.IsFaceup() && c.IsAttack() && !c.Attacked && c.GetAttackPower() > 0
+                && (MainList.Contains(c.Id) || ExtraList.Contains(c.Id))).Distinct().ToList();
+            int total = available.Sum(c => c.GetAttackPower());
+            foreach (ClientCard attacker in available.OrderBy(c => c.GetAttackPower()))
+            {
+                int power = attacker.GetAttackPower();
+                if (total - power < Enemy.LifePoints) break;
+                attacker.RealPower = power;
+                defender.RealPower = GetBattleTargetPower(defender);
+                if (power > defender.RealPower && OnPreBattleBetween(attacker, defender)
+                    && Math.Min(power, attacker.RealPower) > defender.RealPower) return attacker;
+            }
+            return null;
+        }
+
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
             if (defenders.Count == 0)
@@ -1364,6 +1388,11 @@ namespace WindBot.Game.AI.Decks
             {
                 var defender = BestVictim(attacker, defenders);
                 if (defender != null) return AI.Attack(attacker, defender);
+            }
+            if (defenders.Count == 1)
+            {
+                ClientCard clear = ClearForLethal(attackers, defenders[0]);
+                if (clear != null) return AI.Attack(clear, defenders[0]);
             }
             return base.OnBattle(attackers, defenders);
         }

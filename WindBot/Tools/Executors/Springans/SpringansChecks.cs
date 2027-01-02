@@ -2249,6 +2249,80 @@ internal static class SpringansChecks
         Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Resume the inherited Ratpier effect on a fresh turn");
     }
 
+    private static void LastDefenseBlocker(string scenario)
+    {
+        // After Zexal and the stolen Ultimate Spirit attacked, only Crimson
+        // Dragon remained. Clearing it with Champion left 1000 LP.
+        const int crimsonDragon = 63436931, yubel = 78371393;
+        Start(4, Id.Golgonda);
+        LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        ClientCard merry = Body(Id.Merrymaker, 0);
+        ClientCard zexal = Body(Id.Zexal, 1);
+        ClientCard ultimate = Body(Id.UltimateSpirit, 2);
+        ClientCard champion = Body(Id.Champion, 3);
+        ClientCard brothers = Body(Id.Brothers, 4);
+        typeof(ClientCard).GetProperty("Attack").SetValue(merry, 2100, null);
+        typeof(ClientCard).GetProperty("Attack").SetValue(zexal, 6500, null);
+        typeof(ClientCard).GetProperty("Attack").SetValue(ultimate, 4500, null);
+        zexal.Attacked = ultimate.Attacked = true;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = scenario == "exact" ? 4900 : scenario == "short" ? 4901 : scenario == "next" ? 3100 : 3400;
+        if (scenario == "hidden")
+            duel.AddCard(CardLocation.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        else Opponent(scenario == "danger" ? yubel : scenario == "blocked" ? Id.SpiritDragon : crimsonDragon,
+            0, scenario != "attack");
+        ClientCard blocker = enemy.MonsterZone[0];
+        if (scenario == "equal" || scenario == "next")
+            typeof(ClientCard).GetProperty("Defense").SetValue(blocker, brothers.Attack, null);
+        if (scenario == "second") Opponent(Id.BlueEyes, 1, true);
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        BattlePhase battle = duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        var offered = new[] { merry, champion, brothers };
+        if (scenario == "reversed") Array.Reverse(offered);
+        foreach (ClientCard attacker in offered)
+        {
+            if (scenario == "unoffered" && attacker == brothers || scenario == "missing damage" && attacker == merry) continue;
+            attacker.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(attacker);
+        }
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(battle);
+        if (scenario == "danger" || scenario == "blocked")
+        {
+            Check(attack.Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+                "Pass instead of claiming lethal through an unsafe defender, " + scenario);
+            return;
+        }
+        bool finish = scenario == "stock" || scenario == "reversed" || scenario == "exact" || scenario == "next";
+        ClientCard expected = !finish ? champion : scenario == "next" ? merry : brothers;
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == expected,
+            (finish ? "Preserve lethal direct damage through the last defender, " : "Keep the usual attack order, ") + scenario);
+        if (!finish) return;
+        Check(ai.OnSelectCard(new[] { blocker }, 1, 1, HintMsg.AttackTarget, true).Single() == blocker
+            && expected.Attack > blocker.Defense && !ai.HaveSelectedCards(), "Clear the offered defender, " + scenario);
+        duel.RemoveCard(CardLocation.MonsterZone, blocker, 1, blocker.Sequence);
+        battle.AttackableCards.Remove(expected);
+        expected.Attacked = true;
+        while (battle.AttackableCards.Count > 0 && enemy.LifePoints > 0)
+        {
+            for (int i = 0; i < battle.AttackableCards.Count; ++i)
+            {
+                ClientCard direct = battle.AttackableCards[i];
+                direct.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = i;
+                direct.CanDirectAttack = true;
+            }
+            attack = ai.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && !battle.AttackableCards[attack.Index].Attacked,
+                "Spend one remaining direct attack, " + scenario);
+            ClientCard selected = battle.AttackableCards[attack.Index];
+            enemy.LifePoints -= selected.Attack;
+            selected.Attacked = true;
+            battle.AttackableCards.Remove(selected);
+        }
+        Check(enemy.LifePoints <= 0, "Finish with only the remaining offered attacks, " + scenario);
+    }
+
     private static void LethalTarget()
     {
         Start(3, Id.Fraktall);
@@ -4603,6 +4677,9 @@ internal static class SpringansChecks
         DrawPressure(23434538); // Maxx "C"
         DrawPressure(94145021); // Droll & Lock Bird
         LethalTarget();
+        foreach (string scenario in new[] { "stock", "reversed", "exact", "short", "equal", "next", "attack",
+            "hidden", "blocked", "danger", "second", "unoffered", "missing damage" })
+            LastDefenseBlocker(scenario);
         LaterElf(false);
         LaterElf(true);
         DrawnRockey();
