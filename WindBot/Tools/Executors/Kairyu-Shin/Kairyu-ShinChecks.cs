@@ -24,6 +24,7 @@ internal sealed class KairyuShinChecks
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
     private const int IronWall = 30459350, Lancea = 34267821;
+    private const int GaiaPower = 56594520, Sogen = 86318356, Umiiruka = 82999629;
     private static readonly List<int> MainDeck = new List<int>();
     private static readonly List<int> Extra = new List<int>();
     private static int _passed;
@@ -1454,7 +1455,7 @@ internal sealed class KairyuShinChecks
     }
 
     private void KragenOrArk(int life, int expected, bool reverse = false, bool offerKragen = true, bool swords = false,
-        int blocker = 89631139)
+        int blocker = 89631139, bool shrunk = false)
     {
         _duel.Turn = 2;
         var enemy = _duel.Fields[1];
@@ -1464,6 +1465,13 @@ internal sealed class KairyuShinChecks
         // Ancient Rules summons Blue-Eyes or Aitsu. Skull Servant is Normal Summoned.
         var victim = Opponent(blocker, 0);
         victim.IsSpecialSummoned = blocker != 32274490;
+        if (shrunk)
+        {
+            Chain(Card(55713623, CardLocation.SpellZone, 1));
+            _duel.CurrentChainInfo[0].Targets.Add(victim);
+            typeof(ClientCard).GetProperty("Attack").SetValue(victim, victim.Data.Attack / 2);
+            End();
+        }
         if (swords) enemy.SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1);
         var first = Place(Jelly, CardLocation.MonsterZone);
         var second = Place(Jelly, CardLocation.MonsterZone, 1);
@@ -1471,7 +1479,7 @@ internal sealed class KairyuShinChecks
         Place(Ocean, CardLocation.Grave);
         string label = (expected == 0 ? "keep both Jellyfish for lethal combat" : expected == Kragen ? "choose Kragen" : "keep ARK")
             + " against " + victim.Name + " at " + life + " LP, reversed " + reverse
-            + ", Kragen offered " + offerKragen + ", Swords " + swords;
+            + ", Kragen offered " + offerKragen + ", Swords " + swords + (shrunk ? ", Shrink" : "");
         RankFourOffer(expected, reverse, label, first, second, battle: true, offerKragen: offerKragen);
         if (expected != 0) return;
         _duel.Phase = DuelPhase.BattleStart;
@@ -1520,7 +1528,8 @@ internal sealed class KairyuShinChecks
         RankFourOffer(Kragen, true, "preserve a live Jellyfish under Sea Stealth II after losing the lock", spare, kraken);
     }
 
-    private void KragenLockFinish(int life, bool trade, bool reverse = false, int blocker = 69247929, bool interrupted = false)
+    private void KragenLockFinish(int life, bool trade, bool reverse = false, int blocker = 69247929, bool interrupted = false,
+        int field = 0)
     {
         _duel.Turn = 2;
         var enemy = _duel.Fields[1];
@@ -1533,13 +1542,22 @@ internal sealed class KairyuShinChecks
         var giga = Place(Giga, CardLocation.MonsterZone, 1);
         giga.IsSpecialSummoned = true;
         var victim = Opponent(blocker, 0);
+        if (field != 0)
+        {
+            enemy.SpellZone[5] = Card(field, CardLocation.SpellZone, 1);
+            enemy.SpellZone[5].Sequence = 5;
+            // Warwolf is currently EARTH and Beast-Warrior. Only the latter survives Kragen.
+            if (victim.IsCode(69247929) && (field == GaiaPower || field == Sogen))
+                typeof(ClientCard).GetProperty("Attack").SetValue(victim, field == GaiaPower ? 2500 : 2200);
+        }
         // Gagagigo already has Ocean's boost. Warwolf gains it only after Kragen enters play.
         foreach (var body in new[] { dragon, giga, victim }.Where(c => c.HasAttribute(CardAttribute.Water)))
         {
             typeof(ClientCard).GetProperty("Level").SetValue(body, body.Data.Level - 1);
-            typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + 200);
+            typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + (field == Umiiruka ? 700 : 200));
         }
         string label = " against " + victim.Name + " at " + life + " LP, reversed " + reverse;
+        if (field != 0) label += " under " + enemy.SpellZone[5].Name;
         if (interrupted)
         {
             var menu = Menu();
@@ -3232,6 +3250,17 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenLockFinish(2900, false, blocker: 55410871); // Chaos MAX
         new KairyuShinChecks().KragenLockFinish(3125, true, blocker: 49003308); // Gagagigo
         new KairyuShinChecks().KragenLockFinish(3126, false, blocker: 49003308);
+        // Warwolf loses Gaia Power on conversion, keeps Sogen and gains Umiiruka only once.
+        new KairyuShinChecks().KragenLockFinish(3201, false, field: GaiaPower);
+        new KairyuShinChecks().KragenLockFinish(3200, true, reverse: true, interrupted: true, field: GaiaPower);
+        new KairyuShinChecks().KragenLockFinish(3300, true, field: Sogen);
+        new KairyuShinChecks().KragenLockFinish(3950, true, field: Umiiruka);
+        new KairyuShinChecks().KragenLockFinish(3951, false, field: Umiiruka);
+        new KairyuShinChecks().KragenLockFinish(3875, true, blocker: 49003308, field: Umiiruka);
+        new KairyuShinChecks().KragenLockFinish(3876, false, blocker: 49003308, field: Umiiruka);
+        // A 1500 ATK Blue-Eyes reduced by Shrink supplies only 750 burn.
+        new KairyuShinChecks().KragenOrArk(2650, Kragen, shrunk: true);
+        new KairyuShinChecks().KragenOrArk(2651, Ark, shrunk: true);
         new KairyuShinChecks().KragenAfterReef();
         new KairyuShinChecks().KragenInterrupted(false);
         new KairyuShinChecks().KragenInterrupted(true);

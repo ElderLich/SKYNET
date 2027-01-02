@@ -65,6 +65,12 @@ namespace WindBot.Game.AI.Decks
             public const int OjamaToken = 29843092; // Ojama Token
             public const int Waboku = 12607053; // Waboku
             public const int ThreateningRoar = 36361633; // Threatening Roar
+            public const int GaiaPower = 56594520; // Gaia Power
+            public const int Umiiruka = 82999629; // Umiiruka
+            public const int MoltenDestruction = 19384334; // Molten Destruction
+            public const int RisingAirCurrent = 45778932; // Rising Air Current
+            public const int LuminousSpark = 81777047; // Luminous Spark
+            public const int MysticPlasmaZone = 18161786; // Mystic Plasma Zone
         }
 
         private ClientCard _temporaryMonster;
@@ -1848,17 +1854,33 @@ namespace WindBot.Game.AI.Decks
                 && card.HasAttribute(CardAttribute.Water) && card.IsAttack() && !card.Attacked && card.Attack > 0;
         }
 
-        private int OceanAttackBonus()
+        private static int AttributeBonus(ClientCard field, CardAttribute attribute)
         {
-            return 200 * Bot.GetSpells().Concat(Enemy.GetSpells())
-                .Count(c => c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.Ocean));
+            if (field == null || !field.IsFaceup() || field.IsDisabled())
+                return 0;
+            switch (field.Id)
+            {
+                case CardId.Ocean: return (attribute & CardAttribute.Water) != 0 ? 200 : 0;
+                case CardId.GaiaPower: return (attribute & CardAttribute.Earth) != 0 ? 500 : 0;
+                case CardId.Umiiruka: return (attribute & CardAttribute.Water) != 0 ? 500 : 0;
+                case CardId.MoltenDestruction: return (attribute & CardAttribute.Fire) != 0 ? 500 : 0;
+                case CardId.RisingAirCurrent: return (attribute & CardAttribute.Wind) != 0 ? 500 : 0;
+                case CardId.LuminousSpark: return (attribute & CardAttribute.Light) != 0 ? 500 : 0;
+                case CardId.MysticPlasmaZone: return (attribute & CardAttribute.Dark) != 0 ? 500 : 0;
+                default: return 0;
+            }
+        }
+
+        private int FieldAttackBonus(CardAttribute attribute)
+        {
+            return AttributeBonus(Bot.SpellZone[5], attribute) + AttributeBonus(Enemy.SpellZone[5], attribute);
         }
 
         private bool SummonNightmareShark()
         {
             if (Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed() || !NeedDirectAttack())
                 return false;
-            int power = Card.Data.Attack + OceanAttackBonus();
+            int power = Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
             var faceup = Bot.GetFaceupMonsters();
             var spare = faceup.Where(c => !c.IsCode(CardId.Kairyu) && (Spare(c) || c.IsCode(CardId.Jellyfish))).ToList();
             // A live Jellyfish is the last choice, and only for a decisive hit.
@@ -1936,7 +1958,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             // Keep ARK's absorption when it already clears the way for lethal.
             int remaining = Bot.GetFaceupMonsters().Where(c => !materials.Contains(c) && WaterAttacker(c)).Sum(c => c.Attack);
-            return ark.Data.Attack + OceanAttackBonus() + remaining < Enemy.LifePoints && SummonKragen();
+            return ark.Data.Attack + FieldAttackBonus(CardAttribute.Water) + remaining < Enemy.LifePoints && SummonKragen();
         }
 
         private bool KragenFinish()
@@ -1944,12 +1966,12 @@ namespace WindBot.Game.AI.Decks
             if (Card.Data == null || Enemy.GetMonsterCount() != 1 || !NeedDirectAttack())
                 return false;
             var victim = Enemy.GetFaceupMonsters().FirstOrDefault();
-            if (victim == null || !victim.HasType(CardType.Normal))
+            if (victim == null || victim.Attribute == 0 || !victim.HasType(CardType.Normal))
                 return false;
-            // Kragen turns the blocker WATER before checking its ATK. A WATER
-            // monster already includes Ocean's bonus in its observed ATK.
-            int bonus = OceanAttackBonus();
-            int attack = victim.Attack + (victim.HasAttribute(CardAttribute.Water) ? 0 : bonus);
+            // Replace only the attribute bonuses lost or gained on becoming WATER.
+            // Other changes to observed ATK, including debuffs, still contribute.
+            int bonus = FieldAttackBonus(CardAttribute.Water);
+            int attack = Math.Max(0, victim.Attack - FieldAttackBonus((CardAttribute)victim.Attribute) + bonus);
             return Card.Data.Attack + bonus + attack / 2 >= Enemy.LifePoints;
         }
 
