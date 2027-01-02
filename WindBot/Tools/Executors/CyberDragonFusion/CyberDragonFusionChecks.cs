@@ -3693,6 +3693,93 @@ internal static class CyberDragonFusionChecks
         }
     }
 
+    private enum RealmCost
+    {
+        Native, Reversed, DragonStarter, ExistingTarget, HandDragon, NoDragon, NoNova, Necrovalley, Banished
+    }
+
+    private static void RealmWurmCost(RealmCost test)
+    {
+        bool starter = test == RealmCost.DragonStarter;
+        int partner = starter ? Id.Dragon : Id.Luminous;
+        var cards = new[] { partner, Id.Realm, Id.Chimera, Id.Night, Id.HarpiesFeatherDuster, Id.Cyberload, Id.Wurm }.ToList();
+        if (test == RealmCost.NoDragon) cards.AddRange(new[] { Id.Dragon, Id.Dragon });
+        if (test == RealmCost.ExistingTarget) cards.Add(Id.Core);
+        if (test == RealmCost.HandDragon) cards.Add(Id.Dragon);
+        Start(2, cards.ToArray());
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonlord, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, Id.UnionCarrier, 1, 6, (int)CardPosition.FaceUpAttack);
+        foreach (ClientCard card in duel.Fields[1].GetMonsters()) UpdateStats(card);
+        if (!starter) Disable(duel.Fields[1].MonsterZone[1]);
+        if (test == RealmCost.Necrovalley)
+            duel.AddCard(CardLocation.SpellZone, 47355498, 1, 5, (int)CardPosition.FaceUpAttack);
+        if (test == RealmCost.NoDragon)
+            for (int i = 0; i < 2; i++) LeaveHand(Id.Dragon, CardLocation.Removed);
+        if (test == RealmCost.ExistingTarget) LeaveHand(Id.Core, CardLocation.Grave);
+        ClientCard nova = bot.ExtraDeck.Single(c => c.Id == Id.Nova);
+        if (test == RealmCost.NoNova) MoveFusionCard(nova, CardLocation.Removed);
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        ClientCard body = LeaveHand(partner, CardLocation.MonsterZone, 2);
+        LeaveHand(Id.Realm, CardLocation.SpellZone, 2);
+        LeaveHand(Id.Chimera, CardLocation.Grave);
+        ClientCard knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        MoveFusionCard(knight, CardLocation.MonsterZone, 6);
+        ClientCard wurm = LeaveHand(Id.Wurm, CardLocation.Grave);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.Night);
+        foreach (ClientCard card in new[] { knight, wurm })
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(card.Id * 16 + 1);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == wurm,
+            "Activate Wurm before forming the Level 5 pair for " + test);
+
+        // RealmL 58 and RealmD 55 offer only Deck cards, including the alternate printing.
+        BeginLink(wurm, Id.Wurm * 16 + 1);
+        var pool = new[] { Id.Herz, Id.Herz, Id.Nachster, Id.Nachster, Id.Core, Id.Core, Id.Core,
+            Id.Dragon, starter ? 66664204 : Id.Dragon, 66664204 }.ToList();
+        if (test == RealmCost.NoDragon) pool.RemoveAll(id => id == Id.Dragon);
+        if (test == RealmCost.ExistingTarget) pool.Remove(Id.Core);
+        if (test == RealmCost.Reversed) pool.Reverse();
+        var offer = pool.Select(id => Make(id, CardLocation.Deck)).ToArray();
+        if (test == RealmCost.HandDragon) offer[7] = bot.Hand.Single(c => c.Id == Id.Dragon);
+        ClientCard paid = ai.OnSelectCard(offer, 1, 1, HintMsg.ToGrave, false).Single();
+        bool fund = test == RealmCost.Native || starter || test == RealmCost.Reversed || test == RealmCost.Banished;
+        // The hand Dragon keeps the existing tribute route and Herz payment.
+        int wanted = test == RealmCost.HandDragon ? Id.Herz : fund ? Id.Dragon : Id.Luminous;
+        Check(offer.Contains(paid) && paid.Location == CardLocation.Deck && paid.Id == wanted && !ai.HaveSelectedCards(),
+            "Choose Wurm's Deck payment for " + test);
+        if (test != RealmCost.Banished) return;
+
+        // Once the only grave target is banished, Nova cannot detach to start its revival.
+        MoveFusionCard(paid, CardLocation.Grave);
+        MoveFusionCard(paid, CardLocation.Removed);
+        duel.SolvingChainIndex = 1;
+        MoveFusionCard(wurm, CardLocation.MonsterZone, 1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        foreach (ClientCard material in new[] { wurm, body })
+        {
+            duel.RemoveCard(CardLocation.MonsterZone, material, 0, material.Sequence);
+            nova.RawOverlays.Add(material.RawId);
+        }
+        MoveFusionCard(nova, CardLocation.MonsterZone, 2);
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferExtra(menu, Id.Genius, Id.Infinity, Id.Little);
+        OfferHandEffect(menu, Id.Night);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Infinity,
+            "Rank up after the Dragon was banished and Nova's revival was absent");
+        Check(ai.OnSelectCard(new[] { nova }, 1, 1, HintMsg.XyzMaterial, true).Single() == nova,
+            "Use the offered Nova after interruption");
+        ai.CleanSelectMaterials();
+        Check(!ai.HaveSelectedCards(), "No stale Dragon selection after interruption");
+    }
+
     private static void NovaHerzPosition()
     {
         Start(2, Id.Switchyard, Id.CalledByTheGrave, Id.Cyberload, Id.HarpiesFeatherDuster, Id.Core, Id.Herz, Id.Nachster);
@@ -4708,6 +4795,7 @@ internal static class CyberDragonFusionChecks
         foreach (LittleRemoval test in Enum.GetValues(typeof(LittleRemoval))) LittleAfterKnight(test);
         foreach (RealmPair test in Enum.GetValues(typeof(RealmPair))) RealmNovaBeforeKnight(test);
         foreach (RealmNight test in Enum.GetValues(typeof(RealmNight))) NightAfterInfinity(test);
+        foreach (RealmCost test in Enum.GetValues(typeof(RealmCost))) RealmWurmCost(test);
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
         HerzMain2(47084486, false, true); // Vanity's Fiend

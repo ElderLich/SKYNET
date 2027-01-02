@@ -1645,6 +1645,24 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Nova needs a Cyber Dragon in the graveyard before it can detach.
+        // Wurm will be a material and Luminous keeps its own name there.
+        private bool SendDragonForNova()
+        {
+            if (Duel.MainPhase == null || !LiveBattle() || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
+                || Card.Controller != 0 || Card.Location != CardLocation.Grave
+                || ActivateDescription != Util.GetStringId(CardId.Wurm, 1)
+                || !Monster(CardId.Knight) || !Grave(CardId.Chimera) || Hand(CardId.Dragon)
+                || !Bot.HasInDeck(CardId.Dragon) || !Bot.HasInExtra(CardId.Nova) || !Bot.HasInExtra(CardId.Infinity)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Nova) || !Ready()
+                || Enemy.MonsterZone.Any(BlocksNovaRevival) || Enemy.SpellZone.Any(BlocksNovaRevival)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)) return false;
+            return Enemy.GetFaceupMonsters().Any(c => c.Id == _CardId.ThunderDragonColossus
+                    && !DefaultCheckWhetherCardIsNegated(c))
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Luminous, CardId.Dragon) && IsLevelFive(c))
+                && !Bot.Graveyard.Any(c => c != Card && c.CurrentCode == CardId.Dragon && c.IsCanRevive());
+        }
+
         private bool WurmEffect()
         {
             if (usedWurm) return false;
@@ -1652,7 +1670,10 @@ namespace WindBot.Game.AI.Decks
                 : TributeRoute() && Grave(CardId.Chimera) ? CardId.Herz
                 : Monster(CardId.Knight) ? (RailPlan() || Monster(CardId.Eternity) ? CardId.Dragon : CardId.Luminous)
                 : Monster(CardId.Knuckle) ? CardId.Luminous : Monster(CardId.Eternity) ? CardId.Nachster : CardId.Herz;
-            AI.SelectCard(send, CardId.Dragon, CardId.Nachster);
+            if (send == CardId.Luminous && SendDragonForNova())
+                AI.SelectCard(CardId.Dragon, CardId.Luminous, CardId.Nachster);
+            else
+                AI.SelectCard(send, CardId.Dragon, CardId.Nachster);
             return true;
         }
 
