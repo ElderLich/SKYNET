@@ -446,22 +446,27 @@ internal static class SpringansChecks
             "Pay Rockey to protect Merrymaker and keep the unused Watch, " + scenario);
     }
 
-    private static void BrothersAfterField(string scenario)
+    private static void LoseFirstGolgonda(string scenario, int spare, int body)
     {
-        bool reversed = scenario == "reversed";
-        int body = scenario == "Rockey" ? Id.Rockey : Id.Brothers;
-        Start(2, Id.Golgonda, Id.Booty, Id.Fraktall, Id.Watch, body, Id.InfiniteImpermanence);
+        int[] hand = { Id.Golgonda, Id.Booty, Id.Fraktall, spare, body, Id.InfiniteImpermanence };
+        if (spare != Id.Watch && scenario == "reversed") Array.Reverse(hand);
+        Start(2, hand);
         Opponent(Id.BlueEyes, 0, true);
         ClientCard sifr = Opponent(Id.Sifr, 1);
         Opponent(Id.Tyrant, 2);
         ClientCard ultimate = Opponent(Id.UltimateSpirit, 3, true);
         ClientCard magia = Opponent(Id.Magia, 4);
-        duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
-        duel.AddCard(CardLocation.SpellZone, 0, 1, 3, (int)CardPosition.FaceDownDefence);
+        if (spare != Id.Watch) duel.AddCard(CardLocation.SpellZone, Id.TrueLight, 1, 2, (int)CardPosition.FaceUpAttack);
+        if (scenario != "no set")
+        {
+            int slot = spare == Id.Watch ? 3 : spare == Id.Tally ? 0 : 4;
+            duel.AddCard(CardLocation.SpellZone, 0, 1, spare == Id.Watch ? 0 : 1, (int)CardPosition.FaceDownDefence);
+            duel.AddCard(CardLocation.SpellZone, 0, 1, slot, (int)CardPosition.FaceDownDefence);
+        }
         // Fraktall and Impermanence have drawn the two Synchro responses.
         LeaveHand(Id.Fraktall, CardLocation.Grave);
         LeaveHand(Id.InfiniteImpermanence, CardLocation.Grave);
-        ResolveSetup(ultimate, 1);
+        if (scenario != "live Ultimate") ResolveSetup(ultimate, 1);
         ResolveSetup(sifr, 0);
         ClientCard first = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
         BeginLink(first);
@@ -473,6 +478,45 @@ internal static class SpringansChecks
         ai.OnChainSolved(2);
         FinishChain();
         if (scenario == "spent") ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
+    }
+
+    private static void SetBeforeBooty(int spare, string scenario)
+    {
+        LoseFirstGolgonda(scenario, spare, Id.Brothers);
+        MainPhase menu = FraktallOpeningMenu(false);
+        if (scenario == "unoffered") menu.SpellSetableCards.Remove(bot.Hand.Single(c => c.Id == spare));
+        MainPhaseAction move = scenario == "stock" ? ai.OnSelectIdleCmd(menu) : WithoutPlanner(menu);
+        bool set = move.Action == Action.SetSpell && menu.SpellSetableCards[move.Index].Id == spare;
+        Check(set == (scenario == "stock" || scenario == "reversed"),
+            "Check the offered " + NamedCard.Get(spare).Name + " set before spending Booty, " + scenario);
+        if (!set) return;
+        ClientCard card = LeaveHand(spare, CardLocation.SpellZone);
+        card.Position = (int)CardPosition.FaceDownDefence;
+        // The unknown back row only becomes Majesty on activation.
+        ClientCard majesty = duel.Fields[1].SpellZone[spare == Id.Tally ? 0 : 4];
+        majesty.SetId(Id.Majesty);
+        majesty.Position = (int)CardPosition.FaceUpAttack;
+        BeginLink(majesty, Id.Majesty * 16);
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.SpellZone, card, 0, card.Sequence);
+        duel.AddCard(CardLocation.Grave, card, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, card.Id);
+        ai.OnMove(card, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, majesty, 1, majesty.Sequence);
+        duel.AddCard(CardLocation.Grave, majesty, 1, 0, majesty.Position, majesty.Id);
+        menu = FraktallOpeningMenu(false);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Booty
+            && bot.HasInHand(Id.Brothers), "Use Booty with Brothers still in hand after Majesty clears the set card");
+    }
+
+    private static void BrothersAfterField(string scenario)
+    {
+        bool reversed = scenario == "reversed";
+        int body = scenario == "Rockey" ? Id.Rockey : Id.Brothers;
+        LoseFirstGolgonda(scenario, Id.Watch, body);
+        ClientCard first = bot.Graveyard.Single(c => c.Id == Id.Golgonda);
         MainPhase menu = FraktallOpeningMenu(reversed);
         if (scenario == "no summon") menu.SummonableCards.Clear();
         MainPhaseAction move = ai.OnSelectIdleCmd(menu);
@@ -1598,6 +1642,7 @@ internal static class SpringansChecks
         foreach (ClientCard card in reverse ? bot.Hand.Reverse() : bot.Hand)
         {
             if (card.IsCode(Id.Fraktall)) OfferEffect(menu, card, Id.Fraktall * 16);
+            if (card.IsCode(Id.Tally)) OfferEffect(menu, card, Id.Tally * 16);
             if (card.IsCode(Id.Golgonda, Id.Booty, Id.Watch, Id.Barrage, Id.Tenki)
                 || trapOffered && card.IsCode(Id.InfiniteImpermanence)) OfferEffect(menu, card, 0);
         }
@@ -5132,6 +5177,9 @@ internal static class SpringansChecks
             SifrOpening(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "spent", "no trap offer", "no field" })
             FraktallBeforeTenki(scenario);
+        foreach (int spare in new[] { Id.Hammer, Id.Tally })
+            foreach (string scenario in new[] { "stock", "reversed", "unoffered", "no set", "spent", "live Ultimate" })
+                SetBeforeBooty(spare, scenario);
         foreach (string scenario in new[] { "no removal", "sole", "stock", "reversed", "no trap", "unknown", "spent", "no Tyrant" })
             GolgondaAfterZexal(scenario);
         foreach (string scenario in new[] { "draw", "reversed", "paid", "Sage", "link", "Maiden", "Bingo", "our draw", "tag", "reset" })

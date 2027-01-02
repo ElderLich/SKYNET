@@ -1260,6 +1260,33 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        // A spare Quick-Play can draw removal before Booty restores the
+        // field. Keep a discard and a second Tally for Champion either way.
+        private bool SetBeforeBooty()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || menu == null || CurrentTiming != -1
+                || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || AI.HaveSelectedCards()
+                || disconnected.IsCancellationRequested || Card.Controller != 0 || Card.Location != CardLocation.Hand
+                || !menu.SpellSetableCards.Contains(Card) || !Bot.DeckTrackingActive || !Bot.IsFieldEmpty()
+                || normalUsed || fieldUsed || bootyFieldUsed || !Grave(CardId.Golgonda) || Hand(CardId.Golgonda)
+                || !Bot.Hand.Any(LiveAttachment) || !Bot.HasInExtra(CardId.Merrymaker) || !Bot.HasInDeck(CardId.Tally)
+                || !ProtectMerryFromMagia() || !SpentDragonResponses() || !Enemy.GetSpells().Any(c => c.IsFacedown())
+                || SingleSummonsOnly() || DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Golgonda) || DefaultCheckWhetherCardIdIsNegated(CardId.Tally)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)) return false;
+
+            // Leave another available starter or normal summon to the planner.
+            return OfferedSpell(CardId.Booty, CardLocation.Hand, 0)
+                && menu.ActivableCards.Count(c => c != Card && Starters.Contains(c.Id)) == 1
+                && menu.SpecialSummonableCards.Count == 0
+                && !menu.SummonableCards.Any(c => c.IsCode(CardId.Ratpier) || IsTri(c) && TriFuel() >= 2
+                    || c.IsCode(CardId.Rockey) && Grave(CardId.SpringKitt));
+        }
+
         // After losing the field, expose Brothers before committing Booty.
         // Removal can still leave Brothers ready to attach from the grave.
         private bool SetUpWatch()
@@ -1649,6 +1676,8 @@ namespace WindBot.Game.AI.Decks
                 && (UseBody(CardId.Merrymaker) || golgondaGungHo != null && golgondaGungHo.OverlayCount < 2
                     && Body(CardId.GungHo) == golgondaGungHo && UseBody(CardId.GungHo)));
             AddExecutor(ExecutorType.Activate, CardId.Champion, ChampionEffect);
+            AddExecutor(ExecutorType.SpellSet, CardId.Hammer, SetBeforeBooty);
+            AddExecutor(ExecutorType.SpellSet, CardId.Tally, SetBeforeBooty);
             AddExecutor(ExecutorType.Activate, CardId.Tally, TallyEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, BroadbullAfterTally);
             AddExecutor(ExecutorType.SpSummon, CardId.GungHo, GungHoSummon);
@@ -1932,8 +1961,12 @@ namespace WindBot.Game.AI.Decks
             if (new[] { CardId.Broadbull, CardId.SpringKitt, CardId.Fraktall, CardId.Ratpier,
                 CardId.Drident, CardId.Tigermortar, CardId.Shuraig }.Any(DefaultCheckWhetherCardIdIsNegated)) return false;
 
-            // Both answers must already have been used. Keep the usual
-            // Regulus route against another live Sifr.
+            // Keep the usual Regulus route against another live Sifr.
+            return SpentDragonResponses();
+        }
+
+        private bool SpentDragonResponses()
+        {
             var dragons = Enemy.GetFaceupMonsters();
             return enemyUltimateSpiritUsed && dragons.Any(c => c.IsCode(CardId.UltimateSpirit))
                 && dragons.Any(c => c.IsCode(CardId.Sifr) && spentDragonEffects.Contains(c))
