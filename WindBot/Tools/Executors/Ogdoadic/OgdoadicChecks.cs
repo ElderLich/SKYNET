@@ -2067,6 +2067,109 @@ internal class OgdoadicChecks
             "recheck the actual attacker before entering battle" + label);
     }
 
+    private static void PrayersAfterFlip(string branch)
+    {
+        var f = new OgdoadicChecks();
+        f.Chain(Card(Habakiri, L.Hand));
+        f.Solve(1);
+        f.duel.Turn = 6;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7200;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 2800;
+        for (int i = 0; i < 4; ++i) f.Add(0, L.Hand, 1);
+        var daruma = f.Add(30748475, L.Grave, 1);
+        var rollback = f.Add(6351147, L.Grave, 1);
+        enemy.Banished.Add(Card(6351147, L.Removed, 1));
+        var haba = f.Add(Habakiri, L.Hand);
+        f.Add(Zohah, L.Hand);
+        f.Add(14558127, L.Hand);
+        var nunu = f.Add(Nunu, L.Hand);
+        foreach (int id in new[] { Prayers, Saji, Kusanagi, Ritual, 14558127, King, Aramasa, Spider, Nauya,
+            Lizardose, 23434538, Ritual, Prayers, 14558127, King, Nunu, Habakiri, Keurse, Masquerena, Nunu, Nauya })
+        {
+            if (branch == "search" && id == Saji) continue;
+            if (branch == "ritual" && id == Ritual && f.Bot.Graveyard.Any(c => c.Id == Ritual)) continue;
+            if (Extra.Contains(id)) f.Move(f.Bot.ExtraDeck.First(c => c.Id == id), L.Grave);
+            else f.Add(id, L.Grave);
+        }
+        for (int i = 0; i < 2; ++i) f.Move(f.Add(Daybreak, L.Hand), L.Removed);
+        var prayers = f.Bot.SpellZone[1] = f.Add(Prayers, L.SpellZone);
+        var trap = f.Bot.SpellZone[2] = f.Add(Purification, L.SpellZone);
+        prayers.Position = trap.Position = (int)CardPosition.FaceDown;
+        prayers.Sequence = 1;
+        trap.Sequence = 2;
+        var menu = f.Menu();
+        menu.CanBattlePhase = branch != "unavailable";
+        foreach (int id in new[] { Murakumo, Aron, Futsu, NightSword, Aramasa })
+        {
+            var c = f.Add(id, L.MonsterZone);
+            if (id != Aramasa) c.Position = (int)CardPosition.FaceDownDefence;
+            c.ActionIndex[2] = c.Sequence;
+            menu.ReposableCards.Add(c);
+        }
+        var boss = f.Bot.MonsterZone[0];
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        Offer(menu, f.Bot.Graveyard.First(c => c.Id == Keurse), 0, Keurse * 16);
+        Offer(menu, nunu, 1, Nunu * 16);
+        Offer(menu, prayers, 2, Prayers * 16);
+        int before = boss.Position;
+        boss.Position = (int)CardPosition.FaceUpAttack;
+        f.ai.OnPosChange(boss, before, boss.Position);
+        f.duel.LastSummonPlayer = 0;
+        f.duel.LastSummonedCards.Add(boss);
+        if (branch == "room")
+        {
+            f.Move(f.Bot.MonsterZone[3], L.Grave);
+            f.Move(f.Bot.ExtraDeck.First(c => c.Id == Knight), L.MonsterZone, 6);
+        }
+        if (branch == "enemy" || branch == "response") f.Add(18294799, L.MonsterZone, 1);
+        if (branch == "response")
+        {
+            f.duel.Turn = 7;
+            f.duel.Player = 1;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+        }
+        string label = ", " + branch;
+        // The optional response directly after a flip uses TIMING_FLIPSUMMON.
+        int timing = branch == "ordinary" || branch == "response" ? 0 : 256;
+        int choice = f.ai.OnSelectChain(new[] { prayers }, new[] { Prayers * 16 }, new[] { false }, timing);
+        if (branch != "flip")
+        {
+            Assert(choice == 0, "retain a live Prayers activation" + label);
+            return;
+        }
+        Assert(choice == -1 && !f.ai.HaveSelectedCards(), "save Prayers after flipping Murakumo with only a duplicate Habakiri left");
+        Assert(f.Bot.Deck.Count == 11 && f.Bot.HasInDeck(Habakiri) && f.Bot.Hand.Contains(haba)
+            && !f.Bot.HasInDeck(Saji, Aramasa, Kusanagi, Futsu, Murakumo, Prayers, Ritual, Purification),
+            "keep the last tribute search target in deck through the free chain window");
+        f.duel.Phase = DuelPhase.BattleStart;
+        f.ai.OnNewPhase();
+        f.Chain(rollback, description: 0);
+        enemy.LifePoints = 1400;
+        enemy.Graveyard.Remove(rollback);
+        rollback.Location = L.Removed;
+        enemy.Banished.Add(rollback);
+        f.duel.CurrentChainInfo[0].Targets.Add(daruma);
+        f.duel.ChainTargets.Add(daruma);
+        choice = f.ai.OnSelectChain(new[] { trap, boss }, new[] { 0, Murakumo * 16 + 1 }, new[] { false, false }, 0);
+        Assert(choice == 0, "answer Transaction Rollback copying Daruma with Great Purification");
+        f.Chain(trap, description: 0);
+        Assert(f.Pick(HintMsg.Release, boss, f.Bot.MonsterZone[1], f.Bot.MonsterZone[2]) == Murakumo,
+            "release Murakumo for Great Purification");
+        f.Move(boss, L.Grave);
+        f.Solve(2);
+        f.Solve(1, true);
+        f.Move(trap, L.Grave);
+        Assert(f.Accept(boss, 2), "trigger the tributed Murakumo after Rollback is negated");
+        f.Chain(boss, 2);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Habakiri) == Habakiri && f.ai.OnSelectYesNo(Murakumo * 16 + 4),
+            "add Habakiri and take Murakumo's return offer");
+    }
+
     private static void BattleOrder()
     {
         var f = new OgdoadicChecks();
@@ -4707,6 +4810,14 @@ internal class OgdoadicChecks
             RiseAfterDaruma("locked", false);
             RiseAfterDaruma("defense", true);
             RiseAfterDaruma("blocker", false);
+            PrayersAfterFlip("flip");
+            PrayersAfterFlip("search");
+            PrayersAfterFlip("ritual");
+            PrayersAfterFlip("room");
+            PrayersAfterFlip("enemy");
+            PrayersAfterFlip("unavailable");
+            PrayersAfterFlip("ordinary");
+            PrayersAfterFlip("response");
             BattleOrder();
             DamageTarget(600, true, false, false, false);
             DamageTarget(700, true, false, false, false);

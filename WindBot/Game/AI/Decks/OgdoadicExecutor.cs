@@ -2574,6 +2574,15 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChain.Count != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
                 return false;
             if (Hand(CardId.Habakiri) && !_habakiriUsed) return false;
+            // After flipping Murakumo, keep Prayers if the only search
+            // replaces the spent Habakiri. The tribute can also find a Spell or Trap.
+            const int flipSummon = 0x100;
+            if (CurrentTiming == flipSummon && Card.Location == CardLocation.SpellZone
+                && ActivateDescription == Util.GetStringId(Prayers, 0) && _habakiriUsed && Hand(Habakiri)
+                && Bot.MonsterZone.Take(5).All(c => c != null) && Enemy.GetMonsterCount() == 0
+                && Duel.LastSummonedCards.Any(c => c.Controller == 0 && c.IsCode(Murakumo)) && MurakumoBattle()
+                && Bot.HasInDeck(Habakiri) && !Bot.HasInDeck(Saji, Aramasa, Kusanagi, Murakumo, Futsu, Ritual, Prayers, Purification))
+                return false;
             return CanSearch() && Bot.HasInDeck(CardId.Habakiri, CardId.Murakumo, CardId.Aramasa, CardId.Saji, CardId.Futsu, CardId.Kusanagi)
                 && (!_habakiriUsed || Hand(CardId.Habakiri) || !Field(CardId.Murakumo)) || CanReviveRitual();
         }
