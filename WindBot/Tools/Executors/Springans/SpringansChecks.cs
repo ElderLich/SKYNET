@@ -2323,6 +2323,55 @@ internal static class SpringansChecks
         Check(enemy.LifePoints <= 0, "Finish with only the remaining offered attacks, " + scenario);
     }
 
+    private static void SifrProtection(string scenario)
+    {
+        Start(2);
+        ClientCard sifr = Opponent(Id.Sifr, 1);
+        ClientCard ultimate = Opponent(Id.UltimateSpirit, 3, true);
+        typeof(ClientCard).GetProperty("Attack").SetValue(ultimate, 4500, null);
+        // Both Impermanence and Sifr can select Sifr in this chain.
+        // Only Sifr's own successful destruction attempt consumes its protection.
+        BeginLink(Make(Id.Fraktall, CardLocation.Hand), Id.Fraktall * 16);
+        BeginLink(sifr, Id.Sifr * 16);
+        ChainInfo response = duel.CurrentChainInfo.Last();
+        BeginLink(Make(Id.InfiniteImpermanence, CardLocation.SpellZone));
+        duel.CurrentChainInfo.Last().Targets.Add(sifr);
+        BeginLink(ultimate, Id.UltimateSpirit * 16 + 1);
+        duel.NegatedChainIndexList.Add(3);
+        if (scenario == "negated") duel.NegatedChainIndexList.Add(2);
+        for (int i = 4; i > 0; i--)
+        {
+            duel.SolvingChainIndex = i;
+            if (i == 2 && scenario != "trap only") response.Targets.Add(scenario == "other" ? ultimate : sifr);
+            ai.OnChainSolved(i);
+        }
+        FinishChain();
+        if (scenario == "next turn")
+        {
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            ResolveSetup(sifr, 0);
+        }
+        if (scenario == "flipped")
+        {
+            int before = sifr.Position;
+            sifr.Position = (int)CardPosition.FaceDownDefence;
+            ai.OnPosChange(sifr, before, sifr.Position);
+            sifr.Position = before;
+            ai.OnPosChange(sifr, (int)CardPosition.FaceDownDefence, before);
+            ResolveSetup(sifr, 0);
+        }
+        if (scenario == "another Sifr") Opponent(Id.Sifr, 4);
+        ClientCard drident = Body(Id.Drident, 1);
+        drident.RawOverlays.Add(Id.Brothers);
+        BeginLink(drident, Id.Drident * 16 + 1);
+        ClientCard target = scenario == "unoffered" ? BullPick(false, HintMsg.Destroy, drident, ultimate)
+            : BullPick(false, HintMsg.Destroy, drident, sifr, ultimate);
+        Check(target == (scenario == "self" ? sifr : ultimate), "Drident checks Sifr's own protection, " + scenario);
+        FinishChain();
+    }
+
     private static MainPhase BullMenu(bool reverse, params int[] ids)
     {
         MainPhase menu = Menu();
@@ -2384,7 +2433,15 @@ internal static class SpringansChecks
         ClientCard sifr = Opponent(Id.Sifr, 1);
         ClientCard tyrant = Opponent(Id.Tyrant, 2);
         ClientCard ultimate = Opponent(Id.UltimateSpirit, 3, true);
-        if (scenario != "live Sifr") ResolveSetup(sifr, 0);
+        typeof(ClientCard).GetProperty("Attack").SetValue(ultimate, 4500, null);
+        if (scenario != "live Sifr")
+        {
+            BeginLink(sifr, Id.Sifr * 16);
+            duel.SolvingChainIndex = 1;
+            duel.CurrentChainInfo.Last().Targets.Add(sifr);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
         if (scenario != "live Ultimate") ResolveSetup(ultimate, 1);
         if (scenario == "other Sifr") Opponent(Id.Sifr, 4);
         BeginLink(bot.Hand.First(c => c.Id == Id.Fraktall), Id.Fraktall * 16);
@@ -2503,9 +2560,12 @@ internal static class SpringansChecks
         Check(BullPick(reverse, HintMsg.RemoveXyz, brothers, bull) == bull, "Detach Broadbull for Fraktall's fourth card");
         BullDetach(drident, bull);
         ClientCard target = BullPick(reverse, HintMsg.Destroy, drident, rat, champion, fraktall, field, white, sifr, tyrant, ultimate);
-        Check(target.Controller == 1, "Use Drident on the opponent's field");
+        Check(target == sifr, "Destroy the Sifr that already used its own protection");
         duel.CurrentChainInfo.Last().Targets.Add(target);
         duel.SolvingChainIndex = 1;
+        duel.Fields[1].MonsterZone[sifr.Sequence] = null;
+        duel.AddCard(CardLocation.Grave, sifr, 1, 0, sifr.Position, sifr.Id);
+        ai.OnMove(sifr, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
         ai.OnChainSolved(1);
         FinishChain();
         menu = BullMenu(reverse, Id.Twins, Id.Merrymaker, Id.Ferrijit, Id.Tigermortar);
@@ -2564,6 +2624,7 @@ internal static class SpringansChecks
         duel.SolvingChainIndex = 1;
         var threats = duel.Fields[1].MonsterZone.Where(c => c != null).ToArray();
         ClientCard banish = BullPick(reverse, HintMsg.Remove, threats);
+        Check(banish == ultimate, "Banish Ultimate Spirit after Drident removes Sifr");
         duel.Fields[1].MonsterZone[banish.Sequence] = null;
         duel.AddCard(CardLocation.Removed, banish, 1, 0, banish.Position, banish.Id);
         ai.OnChainSolved(1);
@@ -4944,6 +5005,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "full", "reversed", "Ash", "lost Fraktall", "two Rats", "live Sifr",
             "other Sifr", "live Ultimate", "banished", "normal used", "no Tiger", "no Shuraig", "Rockey", "no battle" })
             BroadbullAfterTally(scenario);
+        foreach (string scenario in new[] { "self", "trap only", "negated", "other", "next turn", "flipped",
+            "another Sifr", "unoffered" })
+            SifrProtection(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "exact", "short", "equal", "next", "attack",
             "hidden", "blocked", "danger", "second", "unoffered", "missing damage" })
             LastDefenseBlocker(scenario);

@@ -119,6 +119,7 @@ namespace WindBot.Game.AI.Decks
         private Step expected;
         private readonly HashSet<ClientCard> hosts = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> spentDragonEffects = new HashSet<ClientCard>();
+        private ClientCard exposedSifr;
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bootyFieldUsed, bearLock, hammerLock, bearUsed, springUsed, rockeyRecoveryUsed;
         private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed, enemyUltimateSpiritUsed;
@@ -994,6 +995,7 @@ namespace WindBot.Game.AI.Decks
             gungHoRegulus = null;
             spent.Clear();
             spentDragonEffects.Clear();
+            exposedSifr = null;
             hosts.Clear();
             expected = null;
             RetireMenu();
@@ -1048,6 +1050,8 @@ namespace WindBot.Game.AI.Decks
             int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (card == exposedSifr && (currentControler != 1 || currentLocation != (int)CardLocation.MonsterZone))
+                exposedSifr = null;
             if (previousLocation == (int)CardLocation.MonsterZone
                 && currentLocation != (int)CardLocation.MonsterZone) spentDragonEffects.Remove(card);
             if (previousControler != 0 || previousLocation != (int)CardLocation.MonsterZone || card == null
@@ -1065,6 +1069,7 @@ namespace WindBot.Game.AI.Decks
             if ((currentPosition & (int)CardPosition.FaceDown) != 0)
             {
                 spentDragonEffects.Remove(card);
+                if (card == exposedSifr) exposedSifr = null;
                 if (card == golgondaGungHo) golgondaGungHo = null;
             }
         }
@@ -1081,6 +1086,12 @@ namespace WindBot.Game.AI.Decks
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone)
             {
+                // Sifr can select itself for destruction when it negates
+                // a monster. Track that public choice separately from the negate.
+                if (link.IsActivateCode(CardId.Sifr) && link.ActivateDescription == Util.GetStringId(CardId.Sifr, 0)
+                    && !Duel.IsCurrentSolvingChainNegated() && link.Targets.Contains(link.RelatedCard)
+                    && link.RelatedCard.Controller == 1 && link.RelatedCard.Location == CardLocation.MonsterZone
+                    && link.RelatedCard.IsFaceup()) exposedSifr = link.RelatedCard;
                 // Both Chixiao effects share a use. Only Dragite's negate
                 // spends its response, even if the effect is then negated.
                 if (link.IsActivateCode(CardId.Chixiao)) enemyChixiaoUsed = true;
@@ -2722,6 +2733,14 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Tigermortar:
                 case CardId.Broadbull:
                     if (hint == Util.GetStringId(CardId.Tigermortar, 2)) return Prefer(cards, min, max, CardId.Broadbull, CardId.Drident, CardId.Tigermortar);
+                    // Prefer the exposed Sifr over cards it may still protect.
+                    if (source == CardId.Drident && hint == HintMsg.Destroy && min == 1 && max == 1
+                        && DridentRemoval() && exposedSifr != null && cards.Contains(exposedSifr)
+                        && exposedSifr.IsCode(CardId.Sifr) && spentDragonEffects.Contains(exposedSifr)
+                        && CanDestroyEnemy(exposedSifr) && !DefaultCheckWhetherCardIsNegated(exposedSifr)
+                        && !Enemy.GetFaceupMonsters().Any(c => c != exposedSifr && c.IsCode(CardId.Sifr)
+                            && !DefaultCheckWhetherCardIsNegated(c)))
+                        return new List<ClientCard> { exposedSifr };
                     if (hint == HintMsg.Destroy) return DestroyTarget(cards, min, max);
                     if (source == CardId.Broadbull && hint == HintMsg.AddToHand && min == 1 && max == 1
                         && ResolvingMonster(source, 1) && HasBrothersUnderBull() && CanSearchRatpier())
