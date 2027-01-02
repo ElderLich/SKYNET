@@ -401,6 +401,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Little, SalvagePair);
             AddExecutor(ExecutorType.SpSummon, CardId.Knight, PrepareRegulus);
             AddExecutor(ExecutorType.Summon, CardId.Convex, () => Bot.GetMonsterCount() == 0 && !Hand(CardId.Core));
+            AddExecutor(ExecutorType.SpellSet, SetBeforeCyberload);
             FinishRoutes();
         }
 
@@ -1127,6 +1128,25 @@ namespace WindBot.Game.AI.Decks
             futureMaterials.Clear();
             emergencyTarget = repairTarget = strikeSource = 0;
             futureRail = false;
+        }
+
+        // When Rampage would consume Infinity, use the limited back row
+        // for Called and Impermanence before setting Cyberload.
+        private bool SetBeforeCyberload()
+        {
+            if (Duel.Turn != 1 || Duel.MainPhase == null
+                || !Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence) || !DefaultSpellSet()
+                || !Monster(CardId.Dawn) || !Monster(CardId.Eternity) || !Bot.HasInExtra(CardId.Rampage)
+                || !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Infinity && c.OverlayCount > 0
+                    && !DefaultCheckWhetherCardIsNegated(c))) return false;
+
+            var sets = Duel.MainPhase.SpellSetableCards;
+            return sets.Any(c => c.Id == CardId.Cyberload)
+                && Bot.GetSpellCountWithoutField() + sets.Count(c => c.IsCode(CardId.CalledByTheGrave,
+                    CardId.InfiniteImpermanence, CardId.Cyberload)) > 4
+                && Bot.GetMonsters().Concat(Bot.Banished.Where(c => c.IsFaceup()))
+                    .Count(c => c.Id != CardId.Infinity && c.IsMonster() && (c.HasSetcode(0x1093)
+                        || c.Location == CardLocation.MonsterZone && c.IsFaceup() && c.CurrentCode == CardId.Dragon)) < 2;
         }
 
         private bool LiveBattle()
