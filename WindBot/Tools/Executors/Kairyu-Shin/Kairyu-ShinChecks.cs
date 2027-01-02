@@ -2481,7 +2481,8 @@ internal sealed class KairyuShinChecks
         }
     }
 
-    private void DelayStealth(int stop, int life, bool hold, int obstacle = 0, bool attacked = false, bool targeted = false)
+    private void DelayStealth(int stop, int life, bool hold, int obstacle = 0, bool attacked = false, bool targeted = false,
+        bool raiho = false, bool blocked = false)
     {
         KragenLockBoard(life, 69247929, 0);
         var enemy = _duel.Fields[1];
@@ -2492,6 +2493,13 @@ internal sealed class KairyuShinChecks
         var trap = Place(Stealth, CardLocation.SpellZone);
         trap.Position = (int)CardPosition.FaceDownDefence;
         string label = " under " + enemy.SpellZone[0].Name + " at " + life + " LP";
+        if (raiho)
+        {
+            for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+            var draw = Place(81275309, CardLocation.Hand, 3);
+            typeof(ClientCard).GetProperty("Level").SetValue(draw, draw.Data.Level - 1);
+            label += " with a Raiho tribute available";
+        }
         if (obstacle == Giga)
         {
             Opponent(Giga, 1);
@@ -2510,7 +2518,13 @@ internal sealed class KairyuShinChecks
         int response = _ai.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }, 0);
         Check(response == (hold ? -1 : 0) && !_ai.HaveSelectedCards(),
             (hold ? "delay Stealth for battle damage" : "activate Stealth normally") + label);
-        if (!hold) return;
+        if (!hold)
+        {
+            if (!raiho) return;
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            Chain(trap);
+            End();
+        }
         if (attacked || targeted)
         {
             _duel.Phase = attacked ? DuelPhase.BattleStep : DuelPhase.Main1;
@@ -2530,21 +2544,41 @@ internal sealed class KairyuShinChecks
         }
         _duel.Phase = DuelPhase.End;
         _ai.OnNewPhase();
-        Check(!_ai.OnSelectEffectYn(trap, 0), "hold Stealth through the opponent's end phase" + label);
+        if (hold) Check(!_ai.OnSelectEffectYn(trap, 0), "hold Stealth through the opponent's end phase" + label);
         _duel.Player = 0;
         _duel.Turn = 4;
         _duel.Phase = DuelPhase.Main1;
         _ai.OnNewTurn();
         _ai.OnNewPhase();
+        if (raiho)
+        {
+            Place(Penguin, CardLocation.Hand, Bot.Hand.Count);
+            var search = ReefMenu();
+            Offer(search, dragon, 1);
+            if (hold) Offer(search, trap, 2);
+            var activation = _ai.OnSelectIdleCmd(search);
+            Check(activation.Action == MainPhaseAction.MainAction.Activate && activation.Index == 1,
+                "use Dragon before reconsidering the tribute" + label);
+            Chain(dragon);
+            NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+        }
         for (int i = 0; i <= 2; ++i)
         {
             var menu = ReefMenu();
-            Offer(menu, trap, 1);
+            if (hold) Offer(menu, trap, 1);
+            if (blocked)
+            {
+                menu.ReposableCards.Remove(giga);
+                var tribute = _ai.OnSelectIdleCmd(menu);
+                Check(tribute.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[tribute.Index].Id == 81275309,
+                    "do not credit Giga without a reposition offer" + label);
+                return;
+            }
             var choice = _ai.OnSelectIdleCmd(menu);
             if (menu.ReposableCards.Count == 0)
             {
                 Check(choice.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
-                    "enter battle with Stealth still set" + label);
+                    "enter battle with both original attackers" + label);
                 break;
             }
             Check(choice.Action == MainPhaseAction.MainAction.Repos, "recover the original attackers before battle" + label);
@@ -2553,7 +2587,7 @@ internal sealed class KairyuShinChecks
             body.Position = (int)CardPosition.FaceUpAttack;
             _ai.OnPosChange(body, old, body.Position);
         }
-        WarwolfBattle(trap, StealthState.Set, stop == 34646691, label, delay: true);
+        WarwolfBattle(trap, hold ? StealthState.Set : StealthState.Active, stop == 34646691, label, delay: hold);
     }
 
     private void BogTribute(int life, bool interrupted = true, bool called = false, bool main2 = false, bool stopped = false)
@@ -6069,6 +6103,13 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().DelayStealth(stop, 2650, false);
             new KairyuShinChecks().DelayStealth(stop, 2851, false);
         }
+        foreach (int stop in new[] { 34646691, 95220856 })
+        {
+            new KairyuShinChecks().DelayStealth(stop, 2850, true, raiho: true);
+            new KairyuShinChecks().DelayStealth(stop, 2651, true, raiho: true);
+            new KairyuShinChecks().DelayStealth(stop, 2650, false, raiho: true);
+        }
+        new KairyuShinChecks().DelayStealth(34646691, 2650, false, raiho: true, blocked: true);
         new KairyuShinChecks().DelayStealth(34646691, 2850, true, attacked: true);
         new KairyuShinChecks().DelayStealth(95220856, 2651, true, targeted: true);
         foreach (int obstacle in new[] { Giga, 53239672, 85742772, 30606547, Steelcage })

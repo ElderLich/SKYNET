@@ -120,7 +120,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Kairyu, () => TryPlan(() => !Active(CardId.Kairyu) || TributeFree()));
             AddExecutor(ExecutorType.Summon, CardId.Whale, () => TryPlan(() => HasUmi() && SpareTributes()));
             // Defer Raiho to Main Phase 2 when the current attackers can finish.
-            AddExecutor(ExecutorType.Summon, CardId.Raiho, () => !KeepRankFourAttackers() && TryPlan(SpareTributes));
+            AddExecutor(ExecutorType.Summon, CardId.Raiho, () => !KeepRankFourAttackers(beforeTribute: true) && TryPlan(SpareTributes));
             AddExecutor(ExecutorType.Summon, CardId.Gagagigo, () => TryPlan(() => TributeFree() || SpareTributes()));
             AddExecutor(ExecutorType.Summon, CardId.Atlantis, () => TryPlan(() => Field(CardId.Ocean) || !Searchable(CardId.Ocean)));
             AddExecutor(ExecutorType.Summon, CardId.Kraken, () => TryPlan(() => !HasUmi() || Bot.GetMonsterCount() == 0));
@@ -2030,11 +2030,12 @@ namespace WindBot.Game.AI.Decks
                 && Enemy.GetMonsterCount() > 0 && Enemy.LifePoints > 0;
         }
 
-        private bool OrdinaryLethal(IList<ClientCard> defenders)
+        private bool OrdinaryLethal(IList<ClientCard> defenders, bool reposition = false)
         {
             // Preserve a winning battle line before spending extra materials.
             // Compare ordinary attacks only if every blocker is face-up.
-            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
+            var attackers = Bot.GetFaceupMonsters().Where(c => !c.Attacked && c.Attack > 0
+                && (c.IsAttack() || (reposition && Duel.MainPhase.ReposableCards.Contains(c)))).ToList();
             bool single = defenders.Count == 1 && Enemy.GetMonsterCount() == 1 && defenders[0].HasType(CardType.Normal);
             // These attack restrictions apply with or without the Kairyu-Shin lock.
             bool barrier = single && Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true);
@@ -2069,12 +2070,19 @@ namespace WindBot.Game.AI.Decks
                 && BattleDamageEstimate(attackers, defenders) >= Enemy.LifePoints;
         }
 
-        private bool KeepRankFourAttackers()
+        private bool KeepRankFourAttackers(bool beforeTribute = false)
         {
             if (Enemy.GetMonsterCount() != 1 || !CanPlanBattle())
                 return false;
             var defenders = Enemy.GetFaceupMonsters();
-            return defenders.Count == 1 && defenders[0].HasType(CardType.Normal) && OrdinaryLethal(defenders);
+            // The summon handler runs before both Stealth reposition handlers.
+            // Count only position changes offered for the winning pair now.
+            bool reposition = beforeTribute && Enemy.HasInSpellZone(CardId.Stumbling, true, true)
+                && !Enemy.HasInSpellZone((int)Floodgate.LevelLimitAreaB, true, true)
+                && Bot.GetMonsterCount() == 2 && Active(CardId.Kairyu) && Field(CardId.Gagagigo)
+                && (Bot.GetFaceupMonsters().All(StealthBattle)
+                    || (Bot.HasInSpellZone(CardId.StealthAttack) && !Field(CardId.StealthAttack) && HoldStealthForBattle()));
+            return defenders.Count == 1 && defenders[0].HasType(CardType.Normal) && OrdinaryLethal(defenders, reposition);
         }
 
         private bool NeedDirectAttack()
