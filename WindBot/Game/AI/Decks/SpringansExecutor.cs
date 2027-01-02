@@ -123,7 +123,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bootyFieldUsed, bearLock, hammerLock, bearUsed, springUsed, rockeyRecoveryUsed;
         private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed, enemyUltimateSpiritUsed;
-        private bool enemyQixingMonsterUsed, enemyQixingSpellUsed;
+        private bool enemyQixingMonsterUsed, enemyQixingSpellUsed, magiaAnsweredField;
         private int summons;
         private ClientCard properMerry;
         private bool properHost, cheatedHost, payingTally;
@@ -990,7 +990,7 @@ namespace WindBot.Game.AI.Decks
             normalUsed = fieldUsed = bootyFieldUsed = bearLock = hammerLock = bearUsed = springUsed = payingTally = false;
             rockeyRecoveryUsed = false;
             enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = enemyUltimateSpiritUsed = false;
-            enemyQixingMonsterUsed = enemyQixingSpellUsed = false;
+            enemyQixingMonsterUsed = enemyQixingSpellUsed = magiaAnsweredField = false;
             summons = 0;
             golgondaGungHo = null;
             hammerForShuraig = null;
@@ -1131,9 +1131,18 @@ namespace WindBot.Game.AI.Decks
             base.OnChainEnd();
             // Magia can negate the activation before the attachment resolves.
             // Count the attempted effect while all activation links remain.
+            ChainInfo previous = null;
             foreach (ChainInfo link in Duel.CurrentChainInfo)
             {
                 int id = link.ActivateId;
+                // Only Magia's monster response supplies a player hint.
+                // A different dragon stopping the field leaves its spell negate live.
+                if (link.ActivatePlayer == 1 && id == CardId.Magia && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(id, 1) && previous != null
+                    && previous.ActivatePlayer == 0 && previous.IsActivateCode(CardId.Golgonda)
+                    && previous.ActivateLocation == CardLocation.SpellZone && previous.ActivateDescription == 0)
+                    magiaAnsweredField = true;
+                previous = link;
                 // A negated activation can skip OnChainSolved. Golgonda's
                 // ignition still spent its use and the discard.
                 if (link.ActivatePlayer == 0 && id == CardId.Golgonda && link.ActivateLocation == CardLocation.SpellZone
@@ -1338,10 +1347,10 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
-        private bool CanProtectBooty()
+        private bool CanProtectBooty(bool searchDiscard = false)
         {
             return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && !disconnected.IsCancellationRequested
-                && Bot.DeckTrackingActive && !fieldUsed && !bootyFieldUsed && Bot.Hand.Any(LiveAttachment)
+                && Bot.DeckTrackingActive && !fieldUsed && !bootyFieldUsed && (searchDiscard || Bot.Hand.Any(LiveAttachment))
                 && Bot.HasInExtra(CardId.Merrymaker) && Bot.HasInDeck(CardId.Tally) && ProtectMerryFromMagia()
                 && Enemy.GetSpells().Any(c => c.IsFacedown()) && !SingleSummonsOnly()
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)
@@ -1360,12 +1369,16 @@ namespace WindBot.Game.AI.Decks
             if (menu == null || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn
                 || AI.HaveSelectedCards() || Card.Controller != 0 || Card.Location != CardLocation.Hand
                 || !menu.SpellSetableCards.Contains(Card) || !Bot.IsFieldEmpty() || normalUsed
-                || !Grave(CardId.Golgonda) || Hand(CardId.Golgonda) || !CanProtectBooty() || !SpentDragonResponses())
+                || !Grave(CardId.Golgonda) || Hand(CardId.Golgonda) || !SpentDragonResponses())
                 return false;
 
+            // When Tally is the only discard, it can instead find Brothers
+            // to take the monster response before Champion searches Watch.
+            bool searchDiscard = Card.IsCode(CardId.Hammer) && CanFindBrothers()
+                && OfferedSpell(CardId.Tally, CardLocation.Hand, Util.GetStringId(CardId.Tally, 0));
             // Leave another available starter or normal summon to the planner.
-            return OfferedSpell(CardId.Booty, CardLocation.Hand, 0)
-                && menu.ActivableCards.Count(c => c != Card && Starters.Contains(c.Id)) == 1
+            return CanProtectBooty(searchDiscard) && OfferedSpell(CardId.Booty, CardLocation.Hand, 0)
+                && menu.ActivableCards.Count(c => c != Card && Starters.Contains(c.Id)) == (searchDiscard ? 2 : 1)
                 && menu.SpecialSummonableCards.Count == 0
                 && !menu.SummonableCards.Any(c => c.IsCode(CardId.Ratpier) || IsTri(c) && TriFuel() >= 2
                     || c.IsCode(CardId.Rockey) && Grave(CardId.SpringKitt));
@@ -1858,7 +1871,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Brothers, SetUpWatch);
             AddExecutor(ExecutorType.Activate, CardId.Booty, SetUpWatch);
             AddExecutor(ExecutorType.Activate, CardId.Watch, SetUpWatch);
-            AddExecutor(ExecutorType.Activate, CardId.Watch, WatchAfterCaptain);
+            AddExecutor(ExecutorType.Activate, CardId.Watch, WatchAfterAttachment);
             AddExecutor(ExecutorType.Activate, CardId.Golgonda, GolgondaEffect);
             AddExecutor(ExecutorType.Activate, CardId.Booty, BootyEffect);
             AddExecutor(ExecutorType.Activate, CardId.Watch, () => Ready() && Planned(!Field(CardId.Champion) && DefaultCheckWhetherBotCanSearch()));
@@ -2529,21 +2542,55 @@ namespace WindBot.Game.AI.Decks
                 && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia);
         }
 
-        // Captain cannot pair with Kitt. Keep Gung-Ho in the Extra Deck
-        // when Watch can supply Rockey and a Kitt for it to recover.
-        private bool CanSetUpWatch()
+        private bool WatchPairAvailable()
         {
-            return bootyFieldUsed && !normalUsed && !spent.Contains(CardId.Watch) && !spent.Contains(CardId.Tally)
-                && Bot.HasInSpellZone(CardId.Golgonda, true, true) && Grave(CardId.Captain)
+            return !normalUsed && !spent.Contains(CardId.Watch)
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Watch) && RecoverKittWithRockey()
                 && CanSetUpSecondKitt();
         }
 
-        private bool CaptainUnderMagia(int host = CardId.Merrymaker)
+        // Captain cannot pair with Kitt. Keep Gung-Ho in the Extra Deck
+        // when Watch can supply Rockey and a Kitt for it to recover.
+        private bool CanSetUpWatch()
+        {
+            return bootyFieldUsed && !spent.Contains(CardId.Tally) && Grave(CardId.Captain)
+                && Bot.HasInSpellZone(CardId.Golgonda, true, true) && WatchPairAvailable();
+        }
+
+        private bool CanFindBrothers()
+        {
+            return magiaAnsweredField && !fieldUsed && Bot.GetMonsterCount() == 0 && !spent.Any(CanAttach)
+                && !Bot.Hand.Any(LiveAttachment) && !Bot.Graveyard.Any(LiveAttachment)
+                && Bot.HasInDeck(CardId.Tally) && Bot.HasInDeck(CardId.Brothers)
+                && Bot.HasInDeck(CardId.Watch) && Bot.HasInDeck(CardId.Rockey)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Brothers) && !DefaultCheckWhetherCardIdIsNegated(CardId.Golgonda)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
+                && !SingleSummonsOnly() && ProtectMerryFromMagia() && WatchPairAvailable();
+        }
+
+        private bool TallyAfterBooty()
+        {
+            return bootyFieldUsed && Grave(CardId.Hammer) && Bot.HasInSpellZone(CardId.Golgonda, true, true)
+                && !Bot.Hand.Any(c => !c.IsCode(CardId.Tally) && SpringCost.Contains(c.Id)) && CanFindBrothers();
+        }
+
+        private bool PaidBrothers()
+        {
+            return magiaAnsweredField && fieldUsed && bootyFieldUsed && spent.Contains(CardId.Tally)
+                && Grave(CardId.Brothers) && Grave(CardId.Hammer) && Bot.HasInSpellZone(CardId.Golgonda, true, true);
+        }
+
+        private bool WatchForRockey()
+        {
+            return AttachmentUnderMagia(CardId.Captain) && CanSetUpWatch()
+                || AttachmentUnderMagia(CardId.Brothers) && PaidBrothers() && WatchPairAvailable();
+        }
+
+        private bool AttachmentUnderMagia(int attachment, int host = CardId.Merrymaker)
         {
             ClientCard champion = Body(CardId.Champion);
             return champion != null && champion.OverlayCount == 1 && champion.Overlays.Contains(host)
-                && spent.Contains(CardId.Captain) && Grave(CardId.Captain)
+                && spent.Contains(attachment) && Grave(attachment)
                 && Enemy.HintDescriptions.Contains(Util.GetStringId(CardId.Magia, 3));
         }
 
@@ -2554,7 +2601,7 @@ namespace WindBot.Game.AI.Decks
         {
             return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && normalUsed && fieldUsed && bootyFieldUsed
                 && !bearLock && !hammerLock && !spent.Contains(CardId.Tally) && !disconnected.IsCancellationRequested
-                && Field(CardId.Golgonda) && CaptainUnderMagia(CardId.GungHo) && Bot.DeckTrackingActive;
+                && Field(CardId.Golgonda) && AttachmentUnderMagia(CardId.Captain, CardId.GungHo) && Bot.DeckTrackingActive;
         }
 
         private bool CanSetUpFerrijit()
@@ -2625,20 +2672,21 @@ namespace WindBot.Game.AI.Decks
                 && Bot.HasInExtra(CardId.Zexal);
         }
 
-        private bool WatchAfterCaptain()
+        private bool WatchAfterAttachment()
         {
             return Duel.MainPhase != null && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
                 && !AI.SelectingEffectYn && !AI.HaveSelectedCards() && Card.Controller == 0
                 && Card.Location == CardLocation.Hand && ActivateDescription == 0
                 && Duel.MainPhase.ActivableCards.Contains(Card) && !DefaultSpellWillBeNegated(Card)
-                && (CaptainUnderMagia() && CanSetUpWatch() && CanWatchForRockey()
+                && (WatchForRockey() && CanWatchForRockey()
                     || CanWatchForFerrijit() && Ready() && !DefaultCheckWhetherSpellActivateWillBeNegated(Card));
         }
 
         private bool WatchRecoveredKitt()
         {
-            return spent.Contains(CardId.Watch) && !spent.Contains(CardId.Tally)
-                && bootyFieldUsed && rockeyRecoveryUsed && CaptainUnderMagia();
+            return spent.Contains(CardId.Watch) && bootyFieldUsed && rockeyRecoveryUsed
+                && (!spent.Contains(CardId.Tally) && AttachmentUnderMagia(CardId.Captain)
+                    || PaidBrothers() && AttachmentUnderMagia(CardId.Brothers));
         }
 
         // With no further Tally for Champion to find, use one copy to
@@ -2712,12 +2760,17 @@ namespace WindBot.Game.AI.Decks
             return CanAttach(card.Id) && !spent.Contains(card.Id) && !DefaultCheckWhetherCardIsNegated(card);
         }
 
+        private bool MagiaCanStopMerry()
+        {
+            return !Enemy.HintDescriptions.Contains(Util.GetStringId(CardId.Magia, 3))
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Magia) && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
         private bool ProtectMerryFromMagia()
         {
             return Duel.Player == 0 && !bearLock && !hammerLock && !GraveLocked()
                 && Bot.HasInExtra(CardId.Champion) && !spent.Contains(CardId.Tally) && Live(CardId.Tally)
-                && Searchable(CardId.SpringKitt) && !Enemy.HintDescriptions.Contains(Util.GetStringId(CardId.Magia, 3))
-                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Magia) && !DefaultCheckWhetherCardIsNegated(c));
+                && Searchable(CardId.SpringKitt) && MagiaCanStopMerry();
         }
 
         private bool MerryEffect()
@@ -2728,7 +2781,9 @@ namespace WindBot.Game.AI.Decks
             // Magia can destroy Merry on its optional mill. Try attaching
             // from the GY first so the host survives that response.
             if (Card == cheatedMerry && Card.OverlayCount == 0 && !Card.IsMonsterNotBeXyzMaterial()
-                && ProtectMerryFromMagia() && Bot.Graveyard.Any(LiveAttachment))
+                && Bot.Graveyard.Any(LiveAttachment) && (ProtectMerryFromMagia()
+                    || PaidBrothers() && WatchPairAvailable() && !spent.Contains(CardId.Brothers) && Bot.HasInExtra(CardId.Champion)
+                        && Bot.HasInDeck(CardId.Watch) && Bot.HasInDeck(CardId.Rockey) && MagiaCanStopMerry()))
                 return false;
             return Bot.HasInDeck(CardId.Rockey, CardId.Brothers, CardId.Captain, CardId.SpringKitt);
         }
@@ -2809,7 +2864,7 @@ namespace WindBot.Game.AI.Decks
             if (menu == null || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || CurrentTiming != -1
                 || Duel.CurrentChain.Count != 0 || !menu.ActivableCards.Contains(Card)
                 || !bootyFieldUsed || spent.Contains(CardId.Tally) || spent.Contains(CardId.GungHo)
-                || !CaptainUnderMagia() || GraveLocked() || !SpentDragonResponses() || !ExposedSifr()
+                || !AttachmentUnderMagia(CardId.Captain) || GraveLocked() || !SpentDragonResponses() || !ExposedSifr()
                 || Enemy.GetFaceupMonsters().Any(c => c.OverlayCount > 0)) return false;
 
             if (!spent.Contains(CardId.Watch))
@@ -2853,6 +2908,10 @@ namespace WindBot.Game.AI.Decks
             if (Bot.GetFaceupMonsters().Count(c => c.Level == 4) >= 2 || Field(CardId.Ferrijit)
                 || Field(CardId.Fraktall) && (TriFuel() >= 2 || Field(CardId.Bearbrumm))) return false;
             if (SaveTallyAfterFraktall()) return false;
+            const int chainEnd = 0x8000;
+            if (CurrentTiming == chainEnd && Card.Controller == 0 && Card.Location == CardLocation.Hand
+                && ActivateDescription == Util.GetStringId(CardId.Tally, 0) && !AI.SelectingEffectYn
+                && !AI.HaveSelectedCards() && !DefaultSpellWillBeNegated(Card) && TallyAfterBooty()) return true;
             // Golgonda can discard this copy and Sargas can search another.
             if (Card.Location == CardLocation.Hand && Field(CardId.Golgonda)
                 && Bot.HasInExtra(CardId.Merrymaker) && Bot.HasInExtra(CardId.Champion)
@@ -3287,7 +3346,7 @@ namespace WindBot.Game.AI.Decks
                     if (min == 1 && max == 1 && watchLink != null && watchLink.ActivatePlayer == 0 && watchLink.IsActivateCode(source)
                         && watchLink.ActivateLocation == CardLocation.SpellZone && watchLink.ActivateDescription == 0
                         && !Duel.IsCurrentSolvingChainNegated()
-                        && (hint == HintMsg.ToGrave && Hand(CardId.Rockey) && CaptainUnderMagia() && CanSetUpWatch()
+                        && (hint == HintMsg.ToGrave && Hand(CardId.Rockey) && WatchForRockey()
                             || (hint == HintMsg.AddToHand && !Hand(CardId.SpringKitt)
                                 || hint == HintMsg.ToGrave && Hand(CardId.SpringKitt)) && CanWatchForFerrijit()))
                     {
@@ -3336,7 +3395,7 @@ namespace WindBot.Game.AI.Decks
                         if (partner != null) return new List<ClientCard> { partner };
                     }
                     if (hint == HintMsg.AddToHand && min == 1 && max == 1 && ResolvingMonster(source, 1)
-                        && Bot.Hand.Count == 0 && (CaptainUnderMagia() && Bot.HasInDeck(CardId.Rockey) && CanSetUpWatch()
+                        && Bot.Hand.Count == 0 && (WatchForRockey() && Bot.HasInDeck(CardId.Rockey)
                             || CanWatchForFerrijit()))
                     {
                         ClientCard watch = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
@@ -3355,10 +3414,12 @@ namespace WindBot.Game.AI.Decks
                         && tallyLink.ActivatePlayer == 0 && tallyLink.IsActivateCode(source)
                         && tallyLink.ActivateLocation == CardLocation.SpellZone
                         && tallyLink.ActivateDescription == Util.GetStringId(source, 0)
-                        && !Duel.IsCurrentSolvingChainNegated() && Hand(CardId.Tally) && CanSearchRockeyWithTally())
+                        && !Duel.IsCurrentSolvingChainNegated())
                     {
-                        ClientCard search = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
-                            && c.IsCode(CardId.Rockey));
+                        int target = Hand(CardId.Tally) && CanSearchRockeyWithTally() ? CardId.Rockey
+                            : TallyAfterBooty() ? CardId.Brothers : 0;
+                        ClientCard search = target == 0 ? null : cards.FirstOrDefault(c => c.Controller == 0
+                            && c.Location == CardLocation.Deck && c.IsCode(target));
                         if (search != null) return new List<ClientCard> { search };
                     }
                     // Prefer a graveyard copy even on a one-body revival. With

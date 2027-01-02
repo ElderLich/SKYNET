@@ -478,7 +478,7 @@ internal static class SpringansChecks
         FinishChain();
         ClientCard first = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
         BeginLink(first);
-        BeginLink(magia, Id.Magia * 16 + 1);
+        BeginLink(magia, scenario == "unknown response" ? -1 : Id.Magia * 16 + 1);
         duel.NegatedChainIndexList.Add(1);
         duel.SolvingChainIndex = 2;
         duel.RemoveCard(CardLocation.SpellZone, first, 0, 5);
@@ -728,15 +728,18 @@ internal static class SpringansChecks
         return RestoreWithBooty(first, scenario);
     }
 
-    private static ClientCard RestoreWithBooty(ClientCard first, string scenario)
+    private static ClientCard RestoreWithBooty(ClientCard first, string scenario, ClientCard tally = null)
     {
         bool reversed = scenario == "reversed";
         ClientCard booty = LeaveHand(Id.Booty, CardLocation.SpellZone, 2);
         BeginLink(booty);
+        if (tally != null) Check(!HandTallyWindow(tally, 0), "Wait for Booty placement");
         duel.SolvingChainIndex = 1;
         ai.OnChainSolved(1);
         FinishChain();
+        if (tally != null) Check(!HandTallyWindow(tally, 0x8000), "Placement alone does not restore Golgonda");
         MainPhase menu = Menu();
+        if (tally != null) OfferEffect(menu, tally, Id.Tally * 16);
         if (bot.HasInHand(Id.Rockey)) Normal(menu, Id.Rockey);
         if (reversed) OfferEffect(menu, booty, Id.Booty * 16 + 1);
         if (bot.HasInHand(Id.Watch)) OfferHandEffect(menu, Id.Watch);
@@ -747,6 +750,17 @@ internal static class SpringansChecks
         BeginLink(booty, Id.Booty * 16 + 1);
         duel.RemoveCard(CardLocation.SpellZone, booty, 0, booty.Sequence);
         duel.AddCard(CardLocation.Grave, booty, 0, bot.Graveyard.Count, booty.Position, booty.Id);
+        if (tally != null) Check(!HandTallyWindow(tally, 0), "Wait for Booty's paid effect to resolve");
+        if (scenario == "no field")
+        {
+            duel.NegatedChainIndexList.Add(1);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            Check(bot.HasInGraveyard(Id.Booty) && bot.GetFieldSpellCard() == null && !HandTallyWindow(tally, 0x8000)
+                && !ai.HaveSelectedCards(), "A stopped Booty stays paid and supplies no field for Tally");
+            return null;
+        }
         duel.SolvingChainIndex = 1;
         var fields = new[] { DeckCard(Id.Golgonda), DeckCard(Id.Golgonda), first };
         if (reversed) Array.Reverse(fields);
@@ -4125,6 +4139,143 @@ internal static class SpringansChecks
         FinishChain();
     }
 
+    private static bool HandTallyWindow(ClientCard tally, int timing)
+    {
+        return ai.OnSelectChain(new[] { tally }, new[] { Id.Tally * 16 }, new[] { false }, timing) == 0;
+    }
+
+    private static void HammerBeforeBooty(string scenario)
+    {
+        bool reverse = scenario == "reversed";
+        LoseFirstGolgonda(scenario, Id.Hammer, Id.Tally, scenario != "protected");
+        ClientCard tally = bot.Hand.Single(c => c.Id == Id.Tally);
+        ClientCard first = bot.Graveyard.Single(c => c.Id == Id.Golgonda);
+        MainPhase menu = FraktallOpeningMenu(false, tallySpent: scenario == "no Tally offer");
+        if (scenario == "normal used")
+        {
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+        }
+        if (scenario == "reset")
+        {
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            ResolveSetup(duel.Fields[1].MonsterZone[3], 1);
+            ClientCard sifr = duel.Fields[1].MonsterZone[1];
+            BeginLink(sifr, Id.Sifr * 16);
+            duel.CurrentChainInfo.Last().Targets.Add(sifr);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        bool ordinary = scenario == "protected" || scenario == "live Ultimate" || scenario == "spent"
+            || scenario == "no set" || scenario == "one Kitt" || scenario == "no Tally offer"
+            || scenario == "normal used" || scenario == "unknown response" || scenario == "reset";
+        MainPhaseAction move = reverse || ordinary ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+        bool set = move.Action == Action.SetSpell && menu.SpellSetableCards[move.Index].Id == Id.Hammer;
+        Check(set == !ordinary && !ai.HaveSelectedCards(), "Set Hammer while Tally can supply Brothers, " + scenario);
+        if (ordinary) return;
+
+        ClientCard hammer = LeaveHand(Id.Hammer, CardLocation.SpellZone);
+        hammer.Position = (int)CardPosition.FaceDownDefence;
+        Check(!HandTallyWindow(tally, 1024), "Hold Tally after setting Hammer");
+        ClientCard majesty = duel.Fields[1].SpellZone[4];
+        majesty.SetId(Id.Majesty);
+        majesty.Position = (int)CardPosition.FaceUpAttack;
+        BeginLink(majesty, Id.Majesty * 16);
+        Check(!HandTallyWindow(tally, 0), "Hold Tally while Majesty is pending");
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.SpellZone, hammer, 0, hammer.Sequence);
+        CardLocation destination = scenario == "banished" ? CardLocation.Removed : CardLocation.Grave;
+        duel.AddCard(destination, hammer, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, hammer.Id);
+        ai.OnMove(hammer, 0, (int)CardLocation.SpellZone, 0, (int)destination);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, majesty, 1, majesty.Sequence);
+        duel.AddCard(CardLocation.Grave, majesty, 1, 0, majesty.Position, majesty.Id);
+        Check(!HandTallyWindow(tally, 8945664), "Hold Tally after Majesty resolves");
+        menu = FraktallOpeningMenu(reverse);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Booty,
+            "Place Booty after Majesty removes Hammer");
+        ClientCard field = RestoreWithBooty(first, scenario, tally);
+        if (scenario == "no field") return;
+        if (scenario == "field spent") ResolveSetup(field, 0);
+        var remaining = deck.Cards.ToList();
+        foreach (int id in new[] { Id.Golgonda, Id.Booty, Id.Fraktall, Id.Hammer, Id.Tally, Id.InfiniteImpermanence })
+            remaining.Remove(remaining.First(c => c.Id == id));
+        if (field != first) remaining.Remove(remaining.First(c => c.Id == Id.Golgonda));
+        if (scenario == "no reserve") remaining.RemoveAll(c => c.Id == Id.Tally);
+        bot.SetInitialDeck(remaining);
+        bool hold = scenario == "banished" || scenario == "field spent" || scenario == "wrong timing";
+        Check(HandTallyWindow(tally, scenario == "wrong timing" ? 0 : 0x8000) == !hold && !ai.HaveSelectedCards(),
+            "Use hand Tally at chain end only with the restored field ready, " + scenario);
+        if (hold) return;
+        LeaveHand(Id.Tally, CardLocation.SpellZone);
+        if (scenario == "Ash Tally")
+        {
+            NegateWithAsh(tally, Id.Tally * 16);
+            duel.RemoveCard(CardLocation.SpellZone, tally, 0, tally.Sequence);
+            duel.AddCard(CardLocation.Grave, tally, 0, bot.Graveyard.Count, tally.Position, tally.Id);
+            Check(bot.Hand.Count == 0 && bot.HasInGraveyard(Id.Booty) && bot.GetFieldSpellCard() == field
+                && !ai.HaveSelectedCards() && ai.OnSelectIdleCmd(Menu()).Action == Action.ToEndPhase,
+                "Stop without a discard after Ash negates the zero-material search");
+            return;
+        }
+
+        // Without any Xyz materials Tally goes straight to the search.
+        BeginLink(tally, Id.Tally * 16);
+        if (scenario == "lost field")
+        {
+            duel.RemoveCard(CardLocation.SpellZone, field, 0, 5);
+            duel.AddCard(CardLocation.Grave, field, 0, bot.Graveyard.Count, field.Position, field.Id);
+            ai.OnMove(field, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        }
+        duel.SolvingChainIndex = 1;
+        var pool = new[] { Id.Brothers, Id.Rockey, Id.Rockey, Id.SpringKitt, Id.SpringKitt, Id.Captain }
+            .Select(DeckCard).ToList();
+        if (scenario == "missing Brothers") pool.RemoveAll(c => c.Id == Id.Brothers);
+        ClientCard brothers = BullPick(reverse, HintMsg.AddToHand, pool.ToArray());
+        bool keepKitt = scenario == "no reserve" || scenario == "missing Brothers" || scenario == "lost field";
+        Check(brothers.Id == (keepKitt ? Id.SpringKitt : Id.Brothers) && !ai.HaveSelectedCards(),
+            "Search Brothers over Kitt only with a spare Tally in the deck, " + scenario);
+        if (keepKitt) return;
+        remaining.RemoveAll(c => c.Id == Id.Brothers);
+        bot.SetInitialDeck(remaining);
+        duel.AddCard(CardLocation.Hand, brothers, 0, 0, brothers.Position, brothers.Id);
+        ai.OnMove(brothers, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, tally, 0, tally.Sequence);
+        duel.AddCard(CardLocation.Grave, tally, 0, bot.Graveyard.Count, tally.Position, tally.Id);
+        menu = FraktallOpeningMenu(reverse);
+        OfferEffect(menu, field, Id.Golgonda * 16);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == field,
+            "Keep the normal summon for Rockey after finding Brothers");
+        BeginLink(field, Id.Golgonda * 16);
+        Check(BullPick(reverse, HintMsg.Discard, brothers) == brothers, "Pay the offered Brothers");
+        LeaveHand(Id.Brothers, CardLocation.Grave);
+        if (scenario == "interrupted")
+        {
+            duel.NegatedChainIndexList.Add(1);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            Check(bot.Hand.Count == 0 && bot.HasInGraveyard(Id.Brothers) && bot.HasInGraveyard(Id.Tally)
+                && !ai.HaveSelectedCards() && ai.OnSelectIdleCmd(Menu()).Action == Action.ToEndPhase,
+                "Keep Brothers spent when Golgonda is stopped after the discard");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        ClientCard host = BullPick(reverse, HintMsg.SpSummon,
+            bot.ExtraDeck.Where(c => c.IsCode(Id.Merrymaker, Id.GungHo)).ToArray());
+        Check(host.Id == Id.Merrymaker, "Keep Gung-Ho for the Watch pair after paying Brothers");
+        SummonFromField(host);
+        WatchAfterAttachment(scenario, host, brothers, first, null);
+    }
+
     private static void TallyBeforeBooty(string scenario)
     {
         bool reverse = scenario == "reversed";
@@ -4589,11 +4740,21 @@ internal static class SpringansChecks
             "Reserve Gung-Ho only for a live Watch pair, " + scenario);
         if (keep) return;
         SummonFromField(host);
+        WatchAfterAttachment(scenario, host, captain, first, tally);
+    }
+
+    private static void WatchAfterAttachment(string scenario, ClientCard host, ClientCard material,
+        ClientCard first, ClientCard tally)
+    {
+        bool reverse = scenario == "reversed";
+        bool graveTally = tally != null;
+        bool brothers = material.Id == Id.Brothers;
+        int description = material.Id * 16 + (brothers ? 1 : 0);
         Check(!ai.OnSelectEffectYn(host, Id.Merrymaker * 16), "Keep Merry out of Magia's monster response");
-        menu = BullMenu(reverse, Id.Champion);
-        OfferEffect(menu, captain, Id.Captain * 16);
-        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Captain before ranking");
-        BeginLink(captain, Id.Captain * 16);
+        MainPhase menu = BullMenu(reverse, Id.Champion);
+        OfferEffect(menu, material, description);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use " + material.Name + " before ranking");
+        BeginLink(material, description);
         Check(BullPick(reverse, HintMsg.Target, host) == host, "Target Merry from the grave");
         ClientCard magia = duel.Fields[1].MonsterZone[4];
         if (scenario != "missing hint") ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
@@ -4603,7 +4764,7 @@ internal static class SpringansChecks
         ai.OnChainSolved(2);
         FinishChain();
         Check(ai.OnSelectIdleCmd(BullMenu(reverse, Id.Champion)).Action == Action.SpSummon
-            && BullPick(reverse, HintMsg.XyzMaterial, host) == host, "Rank Merry after Magia stops Captain");
+            && BullPick(reverse, HintMsg.XyzMaterial, host) == host, "Rank Merry after Magia stops " + material.Name);
         ClientCard champion = bot.ExtraDeck.Single(c => c.Id == Id.Champion);
         BullSummon(champion, 3, host);
         menu = Menu();
@@ -4612,17 +4773,17 @@ internal static class SpringansChecks
         if (graveTally && reverse) OfferEffect(menu, tally, Id.Tally * 16 + 3);
         MainPhaseAction move = ai.OnSelectIdleCmd(menu);
         Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == champion,
-            "Search with Champion after losing Captain");
+            "Search with Champion after losing the attachment");
         BeginLink(champion, Id.Champion * 16 + 1);
         duel.SolvingChainIndex = 1;
-        var choices = new[] { Id.Watch, Id.Watch, Id.Watch, Id.Tally, graveTally ? Id.Booty : Id.Tally,
-            Id.Booty, Id.Brothers,
+        var choices = new[] { Id.Watch, Id.Watch, Id.Watch, Id.Tally, graveTally || brothers ? Id.Booty : Id.Tally,
+            Id.Booty, brothers ? Id.Captain : Id.Brothers,
             Id.Rockey, Id.Rockey, Id.SpringKitt, Id.SpringKitt, Id.Regulus }.Select(DeckCard).ToArray();
         if (scenario == "unoffered") choices = choices.Where(c => c.Id != Id.Watch).ToArray();
         ClientCard watch = BullPick(reverse, HintMsg.AddToHand, choices);
         bool ordinary = scenario == "unoffered" || scenario == "missing hint";
         Check(watch.Id == (ordinary ? Id.Tally : Id.Watch) && !ai.HaveSelectedCards(),
-            "Choose Watch only when offered on the Captain line, " + scenario);
+            "Choose Watch only after Magia stops the attachment, " + scenario);
         if (ordinary) return;
         duel.AddCard(CardLocation.Hand, watch, 0, 0, watch.Position, watch.Id);
         ai.OnMove(watch, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
@@ -4655,7 +4816,8 @@ internal static class SpringansChecks
         BeginLink(watch);
         duel.SolvingChainIndex = 1;
         Check(ai.OnSelectYesNo(Id.Watch * 16), "Use Watch's second effect with the restored field");
-        var bodies = new[] { Id.Brothers, Id.Rockey, Id.Rockey, Id.SpringKitt, Id.SpringKitt }.Select(DeckCard).ToList();
+        var bodies = new[] { brothers ? Id.Captain : Id.Brothers, Id.Rockey, Id.Rockey, Id.SpringKitt, Id.SpringKitt }
+            .Select(DeckCard).ToList();
         if (reverse) bodies.Reverse();
         ClientCard found = ai.OnSelectCard(bodies, 1, 1, HintMsg.AddToHand, false).Single();
         Check(bodies.Remove(found) && found.Id == Id.Rockey, "Find the normal summon before sending Kitt");
@@ -4670,7 +4832,7 @@ internal static class SpringansChecks
         duel.RemoveCard(CardLocation.SpellZone, watch, 0, watch.Sequence);
         duel.AddCard(CardLocation.Grave, watch, 0, bot.Graveyard.Count, watch.Position, watch.Id);
         Check(!ai.OnSelectEffectYn(sent, Id.SpringKitt * 16 + 1), "Keep Kitt's revival for the later detachment");
-        var targets = new[] { sent, captain, first }.Where(c => c.Location == CardLocation.Grave).ToArray();
+        var targets = new[] { sent, material, first }.Where(c => c.Location == CardLocation.Grave).ToArray();
         RecoverWatchKitt(scenario, found, sent, tally, targets);
         if (scenario == "Crow")
         {
@@ -6355,6 +6517,11 @@ internal static class SpringansChecks
         deck = Deck.Load(args[1]);
         Check(DecksManager.HasDeck("Springans") && deck != null && deck.Cards.Count == 40
             && deck.ExtraCards.Count == 15, "Springans registration and 40/15 list");
+        foreach (string scenario in new[] { "stock", "reversed", "Ash Tally", "interrupted", "no field", "Ash", "Crow",
+            "unoffered", "missing Brothers", "missing hint", "missing Kitt", "no reserve", "banished", "field spent",
+            "wrong timing", "lost field", "unknown response", "protected", "live Ultimate", "spent", "no set",
+            "one Kitt", "no Tally offer", "normal used", "reset" })
+            HammerBeforeBooty(scenario);
         ZooChecks();
         FraktallLine(false);
         FraktallLine(true);
