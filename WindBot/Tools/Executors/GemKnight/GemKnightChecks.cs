@@ -1909,6 +1909,13 @@ internal static class GemKnightChecks
             "4250", "4251", "6050", "6051", "lost Lacrima", "lost Lady", "negated Engraver");
     }
 
+    private static void SeraphiniteAfterIllusion()
+    {
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.Seraphinite, "stock", "reversed", "no marker", "other link",
+            "public Mirror", "no sets", "other Fiend", "lost Lacrima", "lost Fairy", "no extra normal",
+            "wrong offset", "no Engraver offer", "negated Engraver", "reset", "3850", "3851", "5650", "5651");
+    }
+
     private static void QuartzAfterIllusion()
     {
         foreach (string state in new[] { "stock", "reversed", "Main2", "no Veiler", "no Quartz", "no Fusion target",
@@ -2045,7 +2052,8 @@ internal static class GemKnightChecks
     {
         bool plain = setupId != C.HarpiesFeatherDuster;
         bool afterAsh = setupId == C.AshBlossomJoyousSpring;
-        bool returnedNepyrim = afterAsh && route == C.Rose;
+        bool clear = afterAsh && route == C.Seraphinite;
+        bool returnedNepyrim = afterAsh && (route == C.Rose || clear);
         bool heldLazuli = setupId == C.Lazuli;
         bool revive = setupId == 0 || heldLazuli;
         bool armadillo = revive && route == C.Armadillo;
@@ -2061,7 +2069,7 @@ internal static class GemKnightChecks
             if (state == "cheaper normal") life = 6100;
             f.Bot.LifePoints = 7000;
             f.Enemy.LifePoints = revive ? life : life + 1500;
-            if (state != "no public Mirror") f.Enemy.Graveyard.Add(Card(C.MindMirrorForce, CardLocation.Grave, 1));
+            if (!clear && state != "no public Mirror") f.Enemy.Graveyard.Add(Card(C.MindMirrorForce, CardLocation.Grave, 1));
             else if (master || revive || dusterFairy || afterAsh) f.Enemy.Graveyard.Add(Card(78114463, CardLocation.Grave, 1));
             if (state == "Call of the Haunted") f.Enemy.Graveyard.Add(Card(89631139, CardLocation.Grave, 1));
             if (state == "Mind Crush") f.Enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
@@ -2131,7 +2139,7 @@ internal static class GemKnightChecks
                 ShadowAshChain(f, state);
                 if (returnedNepyrim)
                 {
-                    ShadowReturnedFairy(f, fusion, caesar, engraver, lacrima, state);
+                    ShadowReturnedFairy(f, fusion, caesar, engraver, lacrima, state, clear);
                     continue;
                 }
                 bool normalRoute = route != C.InfiniteImpermanence && route != C.Hollow &&
@@ -2542,20 +2550,33 @@ internal static class GemKnightChecks
     }
 
     private static void ShadowReturnedFairy(Fixture f, ClientCard fusion, ClientCard caesar,
-        ClientCard engraver, ClientCard lacrima, string state)
+        ClientCard engraver, ClientCard lacrima, string state, bool clear)
     {
         bool reverse = state == "reversed";
         var nepyrim = f.Bot.Hand.Single(c => c.Id == C.Nepyrim);
         var veiler = f.Bot.Hand.Single(c => c.Id == C.EffectVeiler);
         var imperm = f.Bot.SpellZone[1];
-        f.Pay(nepyrim, CardLocation.MonsterZone);
-        f.Bot.MonsterZone[nepyrim.Sequence = 2] = nepyrim;
-        f.Duel.LastSummonPlayer = 0;
-        if (state != "unused normal") f.AI.OnSummoning();
-        ShadowSummonSearch(f, nepyrim, f.Bot.MonsterZone[4], state);
+        if (clear)
+        {
+            var before = f.Duel.MainPhase = Activate(f.Bot.MonsterZone[4], C.Shadow * 16);
+            Fixture.Offer(before, fusion, C.Fusion * 16 + 1);
+            before.SummonableCards.Add(veiler);
+            before.SummonableCards.Add(nepyrim);
+            before.CanBattlePhase = before.CanEndPhase = true;
+            Check(f.AI.OnSelectIdleCmd(before).Action == MainPhaseAction.MainAction.ToBattlePhase,
+                "Without public Mirror keep the Normal Summon before Illusion");
+        }
+        else
+        {
+            f.Pay(nepyrim, CardLocation.MonsterZone);
+            f.Bot.MonsterZone[nepyrim.Sequence = 2] = nepyrim;
+            f.Duel.LastSummonPlayer = 0;
+            if (state != "unused normal") f.AI.OnSummoning();
+            ShadowSummonSearch(f, nepyrim, f.Bot.MonsterZone[4], state);
+        }
 
         // Caesar detached Lacrima. Illusion returned our field and
-        // Lacrima recycled Sequence for 600 damage before our next idle prompt.
+        // Lacrima recycled Sequence for 1200, halved after Nepyrim's search.
         caesar.RawOverlays.Clear();
         if (state != "no Lacrima") f.Pay(lacrima, CardLocation.Grave);
         else f.Add(C.LacrimaTheCrimsonTears, CardLocation.Grave);
@@ -2564,7 +2585,7 @@ internal static class GemKnightChecks
         f.Pay(sequence, CardLocation.Extra);
         f.Bot.ExtraDeck.Add(sequence);
         f.Pay(imperm, CardLocation.Hand);
-        f.Pay(nepyrim, CardLocation.Hand);
+        if (!clear) f.Pay(nepyrim, CardLocation.Hand);
         foreach (var card in f.Bot.GetFaceupMonsters().ToArray())
         {
             f.Pay(card, CardLocation.Extra);
@@ -2572,6 +2593,13 @@ internal static class GemKnightChecks
         }
         f.Pay(engraver, CardLocation.Grave);
         if (state != "no Lacrima") f.End(false);
+        if (clear)
+        {
+            f.Enemy.LifePoints = 5300;
+            ShadowExtraNormal(f, fusion, engraver, nepyrim, veiler, imperm, state);
+            ShadowRevivedEngraver(f, fusion, engraver, lacrima, imperm, state, true);
+            return;
+        }
         int life;
         f.Enemy.LifePoints = int.TryParse(state, out life) ? life : 5900;
 
@@ -2645,18 +2673,88 @@ internal static class GemKnightChecks
         ShadowRevivedEngraver(f, fusion, engraver, lacrima, imperm, state);
     }
 
+    private static void ShadowExtraNormal(Fixture f, ClientCard fusion, ClientCard engraver, ClientCard nepyrim,
+        ClientCard veiler, ClientCard imperm, string state)
+    {
+        bool reverse = state == "reversed";
+        int desc = C.FiendsmithEngraver * 16 + 2;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            var menu = Activate(fusion, C.Fusion * 16 + 1);
+            Fixture.Offer(menu, engraver, desc);
+            menu.SpellSetableCards.Add(imperm);
+            menu.CanBattlePhase = true;
+            menu.SummonableCards.Add(nepyrim);
+            menu.SummonableCards.Insert(pass == 0 ? 1 : 0, veiler);
+            foreach (var card in menu.SummonableCards)
+                card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = menu.SummonableCards.IndexOf(card);
+            Check(f.Select(menu) == nepyrim, "Use Nepyrim for the offered Normal Summon after Illusion in " + state);
+            f.Pay(nepyrim, CardLocation.MonsterZone);
+            f.Bot.MonsterZone[nepyrim.Sequence = 2 - pass] = nepyrim;
+            f.Duel.LastSummonPlayer = 0;
+            if (pass == 0 || state != "no extra normal") f.AI.OnSummoning();
+            if (pass != 0) break;
+            ShadowSummonSearch(f, nepyrim, null, state);
+            var spell = f.Bot.Hand.Single(c => c.Id == C.Dispersion);
+            var cast = Activate(fusion, C.Fusion * 16 + 1);
+            Fixture.Offer(cast, engraver, desc);
+            Fixture.Offer(cast, spell, C.Dispersion * 16);
+            cast.CanBattlePhase = true;
+            Check(f.Select(cast) == spell, "Use the searched Dispersion after the first Normal Summon");
+            f.Pay(spell, CardLocation.SpellZone);
+            f.Bot.SpellZone[spell.Sequence = 3] = spell;
+            var options = new[] { C.Dispersion * 16 + 1, C.Dispersion * 16 + 2 };
+            Check(f.AI.OnSelectOption(options) == 0, "Keep the original Fusion mode without a public Mirror");
+            f.Link(spell, C.Dispersion * 16, true);
+            var bodies = new[] { f.Extra(C.Rose), f.Extra(C.Seraphinite), f.Extra(C.Master) };
+            Check(f.AI.OnSelectCard(bodies, 1, 1, HintMsg.SpSummon, false).Single() == bodies[1],
+                "Use Seraphinite for the extra Normal Summon");
+            var pool = new[] { C.Garnet, C.Quartz, C.Hollow }
+                .SelectMany(id => Enumerable.Range(0, f.Bot.GetCardCountInDeck(id)).Select(i => Card(id, CardLocation.Deck, 0))).ToList();
+            for (int i = 0; i < pool.Count; ++i) pool[i].Sequence = i;
+            pool.AddRange(new[] { veiler, nepyrim, bodies[0] });
+            Check(f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single() == nepyrim,
+                "Use the on-field Nepyrim with Quartz");
+            pool.Remove(nepyrim);
+            var partner = f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single();
+            Check(pool.Contains(partner) && partner.Id == C.Quartz && partner.Location == CardLocation.Deck,
+                "Send the offered Deck Quartz for its recovery");
+            var quartz = f.Add(C.Quartz, CardLocation.Grave);
+            f.Pay(nepyrim, CardLocation.Grave);
+            SmithBody(f, C.Seraphinite, 2);
+            f.End(false);
+            f.Pay(spell, CardLocation.Grave);
+            Check(f.AI.OnSelectEffectYn(quartz, 0), "Use Quartz after making Seraphinite");
+            f.Link(quartz, 0, true);
+            var cards = f.Bot.Graveyard.Where(c => c.IsCode(C.Nepyrim, C.Seraphinite)).Reverse().ToArray();
+            if (reverse) Array.Reverse(cards);
+            nepyrim = f.AI.OnSelectCard(cards, 1, 1, HintMsg.AddToHand, false).Single();
+            Check(cards.Contains(nepyrim) && nepyrim.Id == C.Nepyrim, "Recover an offered Nepyrim over Seraphinite");
+            f.Pay(nepyrim, CardLocation.Hand);
+            f.End(false);
+        }
+        int life;
+        if (int.TryParse(state, out life)) f.Enemy.LifePoints = life;
+        if (state == "public Mirror") f.Enemy.Graveyard.Add(Card(C.MindMirrorForce, CardLocation.Grave, 1));
+        if (state == "no sets") f.Enemy.SpellZone[2] = f.Enemy.SpellZone[3] = null;
+        if (state == "lost Fairy") f.Pay(nepyrim, CardLocation.Removed);
+        if (state == "lost Lacrima") f.Pay(f.Bot.Graveyard.Single(c => c.Id == C.FiendsmithsLacrima), CardLocation.Removed);
+        if (state == "lost Lacrima" || state == "other Fiend") f.Add(C.LacrimaTheCrimsonTears, CardLocation.Grave);
+    }
+
     private static void ShadowRevivedEngraver(Fixture f, ClientCard fusion, ClientCard engraver, ClientCard lacrima,
-        ClientCard imperm, string state)
+        ClientCard imperm, string state, bool clear = false)
     {
         bool reverse = state == "reversed";
         int desc = C.FiendsmithEngraver * 16 + 2;
         var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
         menu.SpellSetableCards.Add(imperm);
         if (!reverse) Fixture.Offer(menu, fusion, C.Fusion * 16 + 1);
-        Fixture.Offer(menu, engraver, desc);
+        if (state != "no Engraver offer") Fixture.Offer(menu, engraver, state == "wrong offset" ? -1 : desc);
         if (reverse) Fixture.Offer(menu, fusion, C.Fusion * 16 + 1);
-        var action = state == "lost Lady" ? f.Select(menu) : f.Select(menu, C.MoonOfTheClosedHeaven, C.LittleKnight);
-        bool use = state != "4250" && state != "lost Lady" && state != "lost Lacrima";
+        var action = f.Bot.GetMonsterCount() < 2 ? f.Select(menu) : f.Select(menu, C.MoonOfTheClosedHeaven, C.LittleKnight);
+        bool use = clear ? state == "stock" || reverse || state == "3851" || state == "5650" || state == "negated Engraver" :
+            state != "4250" && state != "lost Lady" && state != "lost Lacrima";
         Check((action == engraver) == use, "Evaluate Engraver after reviving Nepyrim in " + state);
         if (!use) return;
         if (reverse) f.Link(engraver, desc, false);
@@ -2687,8 +2785,8 @@ internal static class GemKnightChecks
         f.Duel.LastSummonedCards.Add(engraver);
         f.AI.OnSpSummoned();
         f.End(false);
-        Check(engraver.IsAttack() && f.Bot.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => c.Attack) == 6050,
-            "Revive Engraver in attack position beside Lady Rose and Nepyrim");
+        Check(engraver.IsAttack() && f.Bot.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => c.Attack) == (clear ? 5650 : 6050),
+            "Revive Engraver in attack position beside Nepyrim and the Fusion");
         var battle = f.Duel.MainPhase = Activate(fusion, C.Fusion * 16 + 1);
         battle.SpellSetableCards.Add(imperm);
         foreach (int id in new[] { C.MoonOfTheClosedHeaven, C.FiendsmithsRequiem, C.FiendsmithsSequence, C.LittleKnight })
@@ -2700,7 +2798,7 @@ internal static class GemKnightChecks
         battle.CanBattlePhase = battle.CanEndPhase = true;
         Check(f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase && !f.AI.HaveSelectedCards(),
             "Keep the three attackers instead of recovering Fusion");
-        ShadowRoseBattle(f, reverse);
+        if (!clear) ShadowRoseBattle(f, reverse);
     }
 
     private static void ShadowRoseBattle(Fixture f, bool reverse)
@@ -5335,7 +5433,7 @@ internal static class GemKnightChecks
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw,
             ShadowAfterAsh, ShadowNormalAfterAsh,
-            QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion,
+            QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
         })
