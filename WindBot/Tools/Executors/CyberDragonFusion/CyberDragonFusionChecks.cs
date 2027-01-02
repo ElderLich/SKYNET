@@ -3120,6 +3120,38 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private static void EternityGraveTrigger()
+    {
+        Start(5);
+        duel.Player = 1;
+        duel.Phase = DuelPhase.Damage;
+        ai.OnNewPhase();
+        ClientCard eternity = bot.ExtraDeck.Single(c => c.Id == Id.Eternity);
+        MoveFusionCard(eternity, CardLocation.MonsterZone, 2);
+        Check(!ai.OnSelectEffectYn(eternity, -1), "Do not infer a grave trigger on the field");
+        MoveFusionCard(eternity, CardLocation.Grave);
+        Check(ai.OnSelectEffectYn(eternity, -1) && !ai.HaveSelectedCards() && !ai.HaveSelectedPosition(),
+            "Accept Eternity's optional grave summon with an unknown description");
+        Check(ai.OnSelectChain(new[] { eternity }, new[] { -1 }, new bool[1], 0) == -1,
+            "Do not infer Eternity's summon from an unknown chain offer");
+        Check(ai.OnSelectChain(new[] { eternity }, new[] { Id.Eternity * 16 }, new bool[1], 0) == 0,
+            "Keep the explicit Eternity summon in a chain offer");
+        Check(!ai.OnSelectEffectYn(eternity, Id.Eternity * 16 + 1)
+            && !ai.HaveSelectedCards() && !ai.HaveSelectedPosition(),
+            "Keep Eternity's protection separate from the optional summon");
+
+        Start(6);
+        eternity = bot.ExtraDeck.Single(c => c.Id == Id.Eternity);
+        MoveFusionCard(eternity, CardLocation.Grave);
+        MoveFusionCard(bot.ExtraDeck.First(c => c.Id == Id.Rampage), CardLocation.MonsterZone, 2);
+        var menu = duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        menu.ActivableCards.Add(eternity);
+        menu.ActivableDescs.Add(Id.Eternity * 16 + 1);
+        menu.ActivableIndexes.Add(0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && !ai.HaveSelectedCards() && !ai.HaveSelectedPosition(),
+            "Keep the grave ignition to protect Rampage before battle");
+    }
+
     private static void NovaHerzPosition()
     {
         Start(2, Id.Switchyard, Id.CalledByTheGrave, Id.Cyberload, Id.HarpiesFeatherDuster, Id.Core, Id.Herz, Id.Nachster);
@@ -4126,6 +4158,7 @@ internal static class CyberDragonFusionChecks
         HerzBeforeNova(HerzRecovery.MissingNova, Id.HarpiesFeatherDuster, false);
         HerzBeforeNova(HerzRecovery.WrongLevel, Id.HarpiesFeatherDuster, false);
         HerzBeforeNova(HerzRecovery.SkillDrain, Id.HarpiesFeatherDuster, false);
+        EternityGraveTrigger();
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
         HerzMain2(47084486, false, true); // Vanity's Fiend

@@ -315,8 +315,12 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, ClearDragonBuster);
             AddExecutor(ExecutorType.Activate, CardId.Future, () => Planned(!Field(CardId.Future) && Bot.HasInDeck(CardId.Dragon)
                 && Bot.HasInDeck(CardId.Core) && Bot.HasInDeck(CardId.Herz) && Bot.HasInExtra(CardId.Eternity) && !LiveBattle()));
-            AddExecutor(ExecutorType.Activate, CardId.Eternity, () => ActivateDescription == Util.GetStringId(CardId.Eternity, 0)
-                || Card.Location == CardLocation.Grave && LiveBattle() && Monster(CardId.Rampage));
+            // The optional summon can arrive without a description. The other grave effect
+            // is an ignition that banishes Eternity to protect our Fusions before battle.
+            AddExecutor(ExecutorType.Activate, CardId.Eternity, () => Card.Controller == 0 && Card.Location == CardLocation.Grave
+                && (ActivateDescription == Util.GetStringId(CardId.Eternity, 0)
+                    || AI.SelectingEffectYn && ActivateDescription == -1
+                    || ActivateDescription == Util.GetStringId(CardId.Eternity, 1) && LiveBattle() && Monster(CardId.Rampage)));
             AddExecutor(ExecutorType.Activate, CardId.Emergency, EmergencyEffect);
             AddExecutor(ExecutorType.Activate, CardId.Core, CoreBeforeDragon);
             AddExecutor(ExecutorType.SpSummon, CardId.Dragon, () => Planned(true));
