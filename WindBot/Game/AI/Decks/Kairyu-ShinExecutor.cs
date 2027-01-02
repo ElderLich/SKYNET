@@ -2013,7 +2013,8 @@ namespace WindBot.Game.AI.Decks
         {
             // Sea Stealth II revives Giga in Defense Position until the end of
             // battle. Leave Kraken in hand to exchange it for that temporary body.
-            if (Card.Location != CardLocation.Hand || Card.Data == null || !Ready() || !CanPlanBattle()
+            var menu = Duel.MainPhase;
+            if (menu == null || !CanPlanBattle()
                 || Bot.GetMonsterCount() != 1 || Field(CardId.StealthAttack) || NecrovalleyActive()
                 || !Bot.HasInSpellZone(CardId.SeaStealthII, true, true) || !Grave(CardId.Gagagigo)
                 || Bot.Graveyard.Any(c => !c.IsCode(CardId.Gagagigo) && SonarTargets.Contains(c.Id))
@@ -2021,8 +2022,11 @@ namespace WindBot.Game.AI.Decks
                     (int)Floodgate.LevelLimitAreaB, CardId.VengefulBogSpirit, CardId.Stumbling,
                     (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords }, true, true))
                 return false;
-            var menu = Duel.MainPhase;
-            int index = menu.ActivableCards.IndexOf(Card);
+            var kraken = menu.SummonableCards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                && c.IsCode(CardId.Kraken) && c.Data != null && !DefaultCheckWhetherCardIsNegated(c));
+            if (kraken == null)
+                return false;
+            int index = menu.ActivableCards.IndexOf(kraken);
             if (index < 0 || index >= menu.ActivableDescs.Count || menu.ActivableDescs[index] != Util.GetStringId(CardId.Kraken, 0))
                 return false;
             var dragon = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled() && WaterAttacker(c));
@@ -2030,9 +2034,10 @@ namespace WindBot.Game.AI.Decks
             if (dragon == null || blocker == null || CanSurviveDestruction(blocker)
                 || blocker.IsShouldNotBeTarget() || blocker.IsShouldNotBeMonsterTarget())
                 return false;
-            int power = Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
-            return power + Math.Max(0, dragon.Attack - blocker.Attack) < Enemy.LifePoints
-                && power + dragon.Attack >= Enemy.LifePoints;
+            int power = kraken.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            // Without a winning battle the other monster has no clear lane.
+            int ordinary = Math.Max(power, dragon.Attack) > blocker.Attack ? power + dragon.Attack - blocker.Attack : 0;
+            return ordinary < Enemy.LifePoints && power + dragon.Attack >= Enemy.LifePoints;
         }
 
         private bool KeepSharkForBattle(ClientCard monster)
@@ -3672,6 +3677,10 @@ namespace WindBot.Game.AI.Decks
 
         private bool Reposition()
         {
+            // Keep Dragon in attack when Kraken can clear a stronger blocker
+            // after the Battle Start revival.
+            if (Card.IsCode(CardId.Kairyu) && Card.IsAttack() && HoldKrakenForGiga())
+                return false;
             // After Stumbling, both current DEF values can be lower than the
             // blocker even when switching the pair back to attack wins.
             if (Card.IsDefense() && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1

@@ -1714,7 +1714,7 @@ internal sealed class KairyuShinChecks
             "finish the revival without a queued second summon" + label);
     }
 
-    private enum GigaRevival { Normal, Clear, Stealth, NoHandEffect, Belle, NoGiga, Door }
+    private enum GigaRevival { Normal, Clear, Stealth, NoHandEffect, Belle, NoGiga, Door, BlueEyes, Avian }
 
     private void HoldKraken(int life, bool hold, GigaRevival test = GigaRevival.Normal, bool reverse = false)
     {
@@ -1724,7 +1724,9 @@ internal sealed class KairyuShinChecks
         enemy.LifePoints = life;
         _ai.OnNewTurn();
         _ai.OnNewPhase();
-        var wolf = test == GigaRevival.Clear ? null : Opponent(69247929, 0);
+        var blocker = test == GigaRevival.Clear ? null
+            : Opponent(test == GigaRevival.BlueEyes ? 89631139 : test == GigaRevival.Avian ? 21844576 : 69247929, 0);
+        if (test == GigaRevival.BlueEyes) blocker.IsSpecialSummoned = true;
         if (test == GigaRevival.Door) enemy.SpellZone[0] = Card(30606547, CardLocation.SpellZone, 1);
         var dragon = Place(Dragon, CardLocation.MonsterZone, 2);
         var sea = Place(SeaII, CardLocation.SpellZone);
@@ -1743,7 +1745,8 @@ internal sealed class KairyuShinChecks
         var menu = Menu();
         menu.CanBattlePhase = true;
         menu.SummonableCards.Add(kraken);
-        if (wolf != null && test != GigaRevival.NoHandEffect) Offer(menu, kraken, 4, Kraken * 16);
+        menu.ReposableCards.Add(dragon);
+        if (blocker != null && test != GigaRevival.NoHandEffect) Offer(menu, kraken, 4, Kraken * 16);
         var action = _ai.OnSelectIdleCmd(menu);
         string label = " with Sea Stealth II at " + life + " LP, " + test + ", reversed " + reverse;
         if (!hold)
@@ -1779,15 +1782,15 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.ReturnToHand, reverse ? new[] { dragon, giga } : new[] { giga, dragon }) == giga,
             "return the temporary Giga instead of Dragon" + label);
         _duel.CurrentChainInfo[0].Targets.Add(giga);
-        Check(Pick(HintMsg.Destroy, wolf) == wolf && !_ai.HaveSelectedCards(), "target Warwolf" + label);
-        _duel.CurrentChainInfo[0].Targets.Add(wolf);
+        Check(Pick(HintMsg.Destroy, blocker) == blocker && !_ai.HaveSelectedCards(), "target " + blocker.Name + label);
+        _duel.CurrentChainInfo[0].Targets.Add(blocker);
         _duel.SolvingChainIndex = 1;
         Move(kraken, CardLocation.MonsterZone, 1);
         kraken.IsSpecialSummoned = true;
         SpecialSummoned(kraken);
         Move(giga, CardLocation.Hand);
         Bot.Hand.Add(giga);
-        SendOpponentToGrave(wolf);
+        SendOpponentToGrave(blocker);
         End();
         FinishAttacks(dragon, kraken, label);
     }
@@ -7566,7 +7569,12 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().HoldKraken(3400, true);
         new KairyuShinChecks().HoldKraken(3400, true, GigaRevival.Belle);
         new KairyuShinChecks().HoldKraken(1401, true, reverse: true);
-        new KairyuShinChecks().HoldKraken(1400, false);
+        new KairyuShinChecks().HoldKraken(1400, true);
+        new KairyuShinChecks().HoldKraken(1400, true, GigaRevival.BlueEyes);
+        new KairyuShinChecks().HoldKraken(1401, true, GigaRevival.BlueEyes, reverse: true);
+        new KairyuShinChecks().HoldKraken(3400, true, GigaRevival.BlueEyes);
+        new KairyuShinChecks().HoldKraken(2400, false, GigaRevival.Avian);
+        new KairyuShinChecks().HoldKraken(2401, true, GigaRevival.Avian);
         new KairyuShinChecks().HoldKraken(3401, false);
         foreach (var board in new[] { GigaRevival.Clear, GigaRevival.Stealth, GigaRevival.NoHandEffect,
             GigaRevival.NoGiga, GigaRevival.Door })
