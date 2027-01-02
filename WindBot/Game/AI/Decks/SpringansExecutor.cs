@@ -1184,6 +1184,10 @@ namespace WindBot.Game.AI.Decks
 
         private bool Promote()
         {
+            // Save Ratpier for Tiger. Send a second copy, then detach
+            // Broadbull and the first Ratpier for four banishes with Kitt.
+            if (Card.IsCode(CardId.Drident) && HasBrothersUnderBull() && RatpierForTiger()
+                && Bot.HasInExtra(CardId.Tigermortar) && UseBody(CardId.Broadbull)) return true;
             if (Card.Id == CardId.Merrymaker && Field(CardId.Champion) && Field(CardId.GungHo)
                 && spent.Contains(CardId.GungHo) && spent.Contains(CardId.Tally)) return RecoveryMerry();
             if (!Committed() && Duel.MainPhase != null && CurrentTiming == -1)
@@ -1603,15 +1607,19 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Golgonda, GolgondaBeforeRatpier);
             AddExecutor(ExecutorType.MonsterSet, CardId.Ratpier, () => Bot.Hand.Count == 1
                 && RatpierFacesBlazar(Card) && Duel.MainPhase.ActivableCards.Count == 0);
-            AddExecutor(ExecutorType.Summon, CardId.Ratpier, () => Planned(!Field(CardId.Champion) && !Field(CardId.Ratpier)));
-            AddExecutor(ExecutorType.Activate, CardId.Ratpier, () => Ready() && Bot.HasInDeck(CardId.Barrage));
+            AddExecutor(ExecutorType.Summon, CardId.Ratpier, () => !normalUsed && HasBrothersUnderBull()
+                && Field(CardId.Fraktall) && !Field(CardId.Ratpier) && Bot.GetCardCountInDeck(CardId.Ratpier) >= 2
+                || Planned(!Field(CardId.Champion) && !Field(CardId.Ratpier)));
+            AddExecutor(ExecutorType.Activate, CardId.Ratpier, () => Ready() && (Bot.HasInDeck(CardId.Barrage) || SendSecondRatpier()));
             AddExecutor(ExecutorType.Activate, CardId.Barrage, UseBarrage);
             AddExecutor(ExecutorType.SpSummon, CardId.Drident, Promote);
             AddExecutor(ExecutorType.Activate, CardId.Drident, ZooEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, () => !HoldDrident() && UseBody(CardId.Drident));
             AddExecutor(ExecutorType.Activate, CardId.Broadbull, PreferredBroadbullEffect);
             AddExecutor(ExecutorType.Activate, CardId.Broadbull, ZooEffect);
-            AddExecutor(ExecutorType.SpSummon, CardId.Tigermortar, () => Field(CardId.Broadbull) && Live(CardId.Ratpier) && UseBody(CardId.Ratpier));
+            AddExecutor(ExecutorType.SpSummon, CardId.Tigermortar, () => (Field(CardId.Broadbull)
+                || RatpierForTiger() && Field(CardId.Drident) && Grave(CardId.Broadbull))
+                && Live(CardId.Ratpier) && UseBody(CardId.Ratpier));
             AddExecutor(ExecutorType.Activate, CardId.Tigermortar, ZooEffect);
             AddExecutor(ExecutorType.Activate, CardId.Fraktall, () => Card.Location == CardLocation.Hand && Field(CardId.Broadbull) && TriBrigadeEffect());
             AddExecutor(ExecutorType.SpSummon, CardId.Zexal, RecoverRatpier);
@@ -1629,6 +1637,7 @@ namespace WindBot.Game.AI.Decks
                     && Body(CardId.GungHo) == golgondaGungHo && UseBody(CardId.GungHo)));
             AddExecutor(ExecutorType.Activate, CardId.Champion, ChampionEffect);
             AddExecutor(ExecutorType.Activate, CardId.Tally, TallyEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, BroadbullAfterTally);
             AddExecutor(ExecutorType.SpSummon, CardId.GungHo, GungHoSummon);
             AddExecutor(ExecutorType.Activate, CardId.Golgonda, ProtectGolgonda);
             AddExecutor(ExecutorType.Activate, CardId.GungHo, GungHoEffect);
@@ -1652,6 +1661,12 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Nervall, TriBrigadeEffect);
             AddExecutor(ExecutorType.Activate, CardId.Kerass, TriBrigadeEffect);
             AddExecutor(ExecutorType.Summon, CardId.Fraktall, () => Planned(!Field(CardId.Fraktall) && !Field(CardId.Ferrijit)));
+            // Keep Shuraig on the field. Bearbrumm would consume it
+            // and Fraktall before we could make the second Merrymaker.
+            AddExecutor(ExecutorType.SpSummon, CardId.Zexal, () => FinishRatpierRoute()
+                && !Field(CardId.Zexal) && UseBodies(CardId.Drident, CardId.Tigermortar));
+            AddExecutor(ExecutorType.SpSummon, CardId.Merrymaker, () => FinishRatpierRoute()
+                && Field(CardId.Zexal) && UseBodies(CardId.Fraktall, CardId.Ratpier));
             AddExecutor(ExecutorType.SpSummon, CardId.Bearbrumm, () => UseBodies(CardId.Shuraig, CardId.Ferrijit)
                 || Field(CardId.Champion) && UseBodies(CardId.Shuraig, CardId.Fraktall));
             AddExecutor(ExecutorType.SpSummon, CardId.Zexal, FutureSummon);
@@ -1860,6 +1875,97 @@ namespace WindBot.Game.AI.Decks
                 && gung.OverlayCount == 0 && !gung.IsMonsterNotBeXyzMaterial() && regulus != null
                 && regulus.EquipCards.Any(c => c.Controller == 0 && c.Location == CardLocation.SpellZone
                     && c.IsFaceup() && c.IsCode(CardId.Merrymaker));
+        }
+
+        // Tally left two Level 4s and no Rockey to recover Kitt. With
+        // the normal summon intact, Broadbull can supply all three Rats
+        // while Kitt brings Fraktall back for the Link Summon.
+        private bool CanSearchRatpier()
+        {
+            ClientCard champion = Body(CardId.Champion);
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || normalUsed || springUsed
+                || !fieldUsed || !spent.Contains(CardId.Tally) || spent.Contains(CardId.GungHo)
+                || !spent.Contains(CardId.SpringKitt) || Bot.Hand.Count != 0 || !Grave(CardId.Fraktall)
+                || Grave(CardId.Rockey) || Grave(CardId.Brothers) || Grave(CardId.Captain)
+                || champion == null || champion.OverlayCount != 0 || !Field(CardId.Golgonda)
+                || bearLock || hammerLock || GraveLocked() || !CanBanishOnEmptyField()
+                || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) || disconnected.IsCancellationRequested
+                || !Bot.DeckTrackingActive || Bot.GetCardCountInDeck(CardId.Ratpier) < 3 || !DefaultCheckWhetherBotCanSearch()
+                || !Bot.HasInExtra(CardId.Drident) || !Bot.HasInExtra(CardId.Tigermortar)
+                || !Bot.HasInExtra(CardId.Zexal) || !Bot.HasInExtra(CardId.Merrymaker) || !Bot.HasInExtra(CardId.Shuraig)
+                || (Util.GetBotAvailZonesFromExtraDeck(CardType.Link) & Zones.ExtraMonsterZones) == 0
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Overlay)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)) return false;
+            if (new[] { CardId.Broadbull, CardId.SpringKitt, CardId.Fraktall, CardId.Ratpier,
+                CardId.Drident, CardId.Tigermortar, CardId.Shuraig }.Any(DefaultCheckWhetherCardIdIsNegated)) return false;
+
+            // Both answers must already have been used. Keep the usual
+            // Regulus route against another live Sifr.
+            var dragons = Enemy.GetFaceupMonsters();
+            return enemyUltimateSpiritUsed && dragons.Any(c => c.IsCode(CardId.UltimateSpirit))
+                && dragons.Any(c => c.IsCode(CardId.Sifr) && spentDragonEffects.Contains(c))
+                && !dragons.Any(c => c.IsCode(CardId.Sifr) && !spentDragonEffects.Contains(c)
+                    && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
+        private bool BroadbullAfterTally()
+        {
+            MainPhase menu = Duel.MainPhase;
+            return menu != null && menu.CanBattlePhase && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
+                && menu.SpecialSummonableCards.Contains(Card) && menu.SpecialSummonableCards.Any(c => c.IsCode(CardId.GungHo))
+                && Bot.GetMonsterCount() == 3 && !Grave(CardId.SpringKitt) && CanSearchRatpier()
+                && UseBodies(CardId.Brothers, CardId.SpringKitt);
+        }
+
+        private bool HasBrothersUnderBull()
+        {
+            ClientCard bull = Body(CardId.Broadbull);
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && !bearLock && !hammerLock
+                && spent.Contains(CardId.Tally) && Field(CardId.Champion) && !Field(CardId.Regulus)
+                && bull != null && bull.OverlayCount == 1 && bull.Overlays.Contains(CardId.Brothers)
+                && Grave(CardId.SpringKitt) && !disconnected.IsCancellationRequested;
+        }
+
+        private bool SendSecondRatpier()
+        {
+            return normalUsed && HasBrothersUnderBull() && Field(CardId.Fraktall) && Field(CardId.Ratpier)
+                && Bot.GetCardCountInDeck(CardId.Ratpier) >= 2 && Bot.HasInExtra(CardId.Drident)
+                && Bot.HasInExtra(CardId.Tigermortar) && Bot.HasInExtra(CardId.Shuraig)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck);
+        }
+
+        private bool RatpierForTiger()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && !bearLock && !hammerLock
+                && normalUsed && spent.Contains(CardId.Tally) && Field(CardId.Champion)
+                && Field(CardId.Fraktall) && Field(CardId.Ratpier) && Grave(CardId.Ratpier)
+                && Grave(CardId.SpringKitt) && Bot.HasInDeck(CardId.Ratpier) && !disconnected.IsCancellationRequested;
+        }
+
+        private bool DridentRemoval()
+        {
+            ChainInfo link = RouteLink();
+            return Duel.GetCurrentSolvingChainInfo() == null && link != null && link.IsActivateCode(CardId.Drident)
+                && link.ActivateLocation == CardLocation.MonsterZone && link.RelatedCard == Body(CardId.Drident)
+                && link.ActivateDescription == Util.GetStringId(CardId.Drident, 1);
+        }
+
+        private bool FinishRatpierRoute()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && !hammerLock && !bearLock
+                && spent.Contains(CardId.Tally) && Field(CardId.Champion) && Field(CardId.Shuraig)
+                && Field(CardId.Fraktall) && Field(CardId.Ratpier) && !disconnected.IsCancellationRequested;
+        }
+
+        private bool ResolvingMonster(int id, int effect)
+        {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            return link != null && link.ActivatePlayer == 0 && link.IsActivateCode(id)
+                && link.ActivateLocation == CardLocation.MonsterZone && !Duel.IsCurrentSolvingChainNegated()
+                && link.ActivateDescription == Util.GetStringId(id, effect);
         }
 
         private bool GungHoSummon()
@@ -2302,7 +2408,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave)
-                return Field(CardId.GungHo) || !Field(CardId.Merrymaker) && !Field(CardId.Champion);
+                return Field(CardId.GungHo) || !Field(CardId.Merrymaker) && !Field(CardId.Champion)
+                    || !springUsed && HasBrothersUnderBull() && Hand(CardId.Ratpier) && Grave(CardId.Fraktall) && !GraveLocked();
             if (Card.Location != CardLocation.Hand || Field(CardId.SpringKitt)) return false;
             // Champion may have removed Spirit Dragon since Tally resolved.
             ClientCard partner = Body(CardId.Rockey) ?? (spent.Contains(CardId.Brothers) ? Body(CardId.Brothers) : null);
@@ -2590,6 +2697,9 @@ namespace WindBot.Game.AI.Decks
                     && RouteLink().ActivateLocation != CardLocation.Grave) return TallyCost(cards, min, max);
                 if (source == CardId.Zexal) return Prefer(cards, min, max, CardId.Twins, CardId.GungHo, CardId.Merrymaker, CardId.Broadbull);
                 if (source == CardId.Captain) return Prefer(cards, min, max, CardId.Rockey, CardId.Brothers, CardId.Captain, CardId.Merrymaker);
+                if (source == CardId.Drident && hint == HintMsg.RemoveXyz && min == 1 && max == 1
+                    && DridentRemoval() && RatpierForTiger() && Body(CardId.Drident).Overlays.Contains(CardId.Brothers))
+                    return Prefer(cards, min, max, CardId.Broadbull);
                 if (source == CardId.Broadbull || source == CardId.Drident || source == CardId.Tigermortar)
                     return Prefer(cards, min, max, CardId.SpringKitt, CardId.Ratpier, CardId.Drident, CardId.Barrage);
                 return null;
@@ -2601,6 +2711,8 @@ namespace WindBot.Game.AI.Decks
                     return !Hand(CardId.Ratpier) && !Field(CardId.Champion) ? Prefer(cards, min, max, CardId.Ratpier, CardId.Fraktall)
                         : Prefer(cards, min, max, CardId.Fraktall, CardId.Ratpier);
                 case CardId.Ratpier:
+                    if (hint == HintMsg.ToGrave && min == 1 && max == 1 && ResolvingMonster(source, 0) && SendSecondRatpier())
+                        return Prefer(cards.Where(c => c.Location == CardLocation.Deck).ToList(), min, max, CardId.Ratpier);
                     return Prefer(cards, min, max, CardId.Barrage);
                 case CardId.Barrage:
                     if (hint == HintMsg.Destroy) return Prefer(cards, min, max, CardId.Tenki, CardId.Barrage);
@@ -2611,6 +2723,9 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Broadbull:
                     if (hint == Util.GetStringId(CardId.Tigermortar, 2)) return Prefer(cards, min, max, CardId.Broadbull, CardId.Drident, CardId.Tigermortar);
                     if (hint == HintMsg.Destroy) return DestroyTarget(cards, min, max);
+                    if (source == CardId.Broadbull && hint == HintMsg.AddToHand && min == 1 && max == 1
+                        && ResolvingMonster(source, 1) && HasBrothersUnderBull() && CanSearchRatpier())
+                        return Prefer(cards.Where(c => c.Location == CardLocation.Deck).ToList(), min, max, CardId.Ratpier, CardId.Fraktall);
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Fraktall, CardId.Ratpier);
                     return Prefer(cards, min, max, CardId.Ratpier);
                 case CardId.Golgonda:
