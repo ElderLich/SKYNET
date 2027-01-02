@@ -1924,6 +1924,158 @@ internal static class CyberDragonFusionChecks
         ai.CleanSelectMaterials();
     }
 
+    private static void ProtectTitan(ClientCard titan)
+    {
+        // Protect Titan while it is still a Thunder, before Night resolves.
+        duel.AddCard(CardLocation.MonsterZone, 5206415, 1, 1, (int)CardPosition.FaceUpDefence);
+        ClientCard lord = duel.Fields[1].MonsterZone[1];
+        UpdateStats(lord);
+        duel.AddCard(CardLocation.Removed, 31786629, 1, -1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.Removed, 95238394, 1, -1, (int)CardPosition.FaceUpAttack);
+        BeginLink(lord, 5206415 * 16);
+        duel.CurrentChainInfo.Last().Targets.Add(titan);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private enum TitanLink
+    {
+        Native, Reversed, MissingKnight, MissingLittle, MissingTitan, Protected, Locked
+    }
+
+    private static void KnightBeforeLittle(TitanLink test)
+    {
+        Start(4, Id.AshBlossomJoyousSpring, Id.Night, Id.Cyberload, Id.Core, Id.Realm, Id.Chimera);
+        ClientField enemy = duel.Fields[1];
+        bot.LifePoints = 3000;
+        enemy.LifePoints = 4800;
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonTitan, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard titan = enemy.MonsterZone[2];
+        UpdateStats(titan);
+        if (test == TitanLink.Protected)
+            ProtectTitan(titan);
+        if (test == TitanLink.MissingTitan)
+            duel.RemoveCard(CardLocation.MonsterZone, titan, 1, titan.Sequence);
+        LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        LeaveHand(Id.Night, CardLocation.SpellZone, 2);
+        LeaveHand(Id.Realm, CardLocation.SpellZone, 3);
+        ClientCard core = LeaveHand(Id.Core, CardLocation.MonsterZone, 2);
+        ClientCard chimera = LeaveHand(Id.Chimera, CardLocation.MonsterZone, 1);
+        UpdateStats(core, 900);
+        UpdateStats(chimera, 1300);
+        UpdateStats(titan, 2700);
+        bool reverse = test == TitanLink.Reversed;
+        int[] links = { Id.Camellia, Id.Genius, Id.Knuckle, Id.Little, Id.Knight };
+        if (reverse) Array.Reverse(links);
+        if (test == TitanLink.Native || reverse)
+        {
+            enemy.LifePoints = 5800;
+            duel.AddCard(CardLocation.MonsterZone, 65741786, 1, 6, (int)CardPosition.FaceUpAttack);
+            ClientCard ip = enemy.MonsterZone[6];
+            UpdateStats(ip, 300);
+            var first = duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+            OfferExtra(first, links);
+            Check(ai.OnSelectIdleCmd(first).Action == Action.ToBattlePhase && !ai.HaveSelectedCards(),
+                "Keep Chimera for combat before committing the Link materials for " + test);
+            duel.Phase = DuelPhase.BattleStep;
+            ai.OnNewPhase();
+            AttackOffer(reverse ? new[] { core, chimera } : new[] { chimera, core },
+                reverse ? new[] { ip, titan } : new[] { titan, ip }, ip, "Attack I:P with Chimera for " + test);
+            chimera.Attacked = true;
+            enemy.LifePoints -= 1000;
+            duel.RemoveCard(CardLocation.MonsterZone, ip, 1, ip.Sequence);
+            duel.AddCard(CardLocation.Grave, ip, 1, -1, ip.Position, ip.RawId);
+            ai.OnMove(ip, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        }
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        if (test == TitanLink.Locked)
+        {
+            ClientCard herz = Body(Id.Herz, 0);
+            BeginLink(herz, Id.Herz * 16);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            MoveFusionCard(herz, CardLocation.Grave);
+        }
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        bool noLittle = test == TitanLink.MissingLittle || test == TitanLink.Locked;
+        OfferExtra(menu, links.Where(id => !(noLittle && id == Id.Little)
+            && !(test == TitanLink.MissingKnight && id == Id.Knight)).ToArray());
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (noLittle)
+        {
+            Check(move.Action == Action.ToEndPhase && !ai.HaveSelectedCards(),
+                "Skip the extra Link without an S:P offer for " + test);
+            if (test != TitanLink.Locked) return;
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+            OfferExtra(menu, links);
+            move = ai.OnSelectIdleCmd(menu);
+        }
+        if (test == TitanLink.MissingKnight || test == TitanLink.Protected || test == TitanLink.MissingTitan)
+        {
+            Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Little,
+                "Keep the direct S:P fallback for " + test);
+            return;
+        }
+        Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Knight,
+            "Use Clockwork Knight before S:P to banish Titan after battle for " + test);
+        var bodies = reverse ? new[] { core, chimera } : new[] { chimera, core };
+        Check(ai.OnSelectCard(bodies, 1, 1, HintMsg.LinkMaterial, false).Single() == core,
+            "Commit only Core to Clockwork Knight and preserve Chimera for " + test);
+        ai.CleanSelectMaterials();
+        ClientCard knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        MoveFusionCard(core, CardLocation.Grave);
+        MoveFusionCard(knight, CardLocation.MonsterZone, 6);
+        UpdateStats(knight, knight.Data.Attack + 500);
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        OfferExtra(menu, links.Where(id => id != Id.Knight).ToArray());
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(knight);
+        menu.ActivableDescs.Add(Id.Knight * 16 + 1);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Little,
+            "Take the new S:P offer over Knight's revival for " + test);
+        bodies = reverse ? new[] { knight, chimera } : new[] { chimera, knight };
+        ClientCard firstPick = ai.OnSelectCard(bodies, 1, 1, HintMsg.LinkMaterial, false).Single();
+        ClientCard remaining = bodies.Single(c => c != firstPick);
+        Check(ai.OnSelectCard(new[] { remaining }, 1, 1, HintMsg.LinkMaterial, true).Single() == remaining,
+            "Supply Chimera and Knight in separate Link prompts for " + test);
+        ai.CleanSelectMaterials();
+        MoveFusionCard(chimera, CardLocation.Grave);
+        MoveFusionCard(knight, CardLocation.Grave);
+        ClientCard little = bot.ExtraDeck.Single(c => c.Id == Id.Little);
+        MoveFusionCard(little, CardLocation.MonsterZone, 6);
+        UpdateStats(little, 2100);
+        var triggers = reverse ? new[] { little, chimera } : new[] { chimera, little };
+        var descs = triggers.Select(c => c.Id * 16 + (c == little ? 0 : 1)).ToArray();
+        Check(ai.OnSelectChain(triggers, descs, new bool[2], 128) == Array.IndexOf(triggers, little),
+            "Activate the S:P banish before Chimera for " + test);
+        // GameBehavior auto-cancels field-first 575 without consuming the target.
+        var targets = new[] { little, bot.SpellZone[1], knight, chimera, core, titan };
+        if (reverse) Array.Reverse(targets);
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single() == titan && !ai.HaveSelectedCards(),
+            "Banish Titan with S:P's single target for " + test);
+        BeginLink(little, Id.Little * 16);
+        duel.CurrentChainInfo.Last().Targets.Add(titan);
+        int send = Id.Chimera * 16 + 1;
+        Check(ai.OnSelectChain(new[] { chimera }, new[] { send }, new bool[1], 0) == 0,
+            "Chain Chimera after targeting Titan for " + test);
+        BeginLink(chimera, send);
+        duel.SolvingChainIndex = 2;
+        ClientCard wurm = Make(Id.Wurm, CardLocation.Deck);
+        Check(ai.OnSelectCard(new[] { wurm }, 1, 1, HintMsg.ToGrave, false).Single() == wurm
+            && !ai.HaveSelectedCards(), "Keep Chimera's Wurm send separate for " + test);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private enum TitanRevival
     {
         Native, Reversed, MissingInfinity, Defense, DisabledNight, Protected, Expired
@@ -1949,17 +2101,7 @@ internal static class CyberDragonFusionChecks
         UpdateStats(titan);
         if (test == TitanRevival.Protected || test == TitanRevival.Expired)
         {
-            // Protect Titan while it is still a Thunder, before Night resolves.
-            duel.AddCard(CardLocation.MonsterZone, 5206415, 1, 1, (int)CardPosition.FaceUpDefence);
-            ClientCard lord = duel.Fields[1].MonsterZone[1];
-            UpdateStats(lord);
-            duel.AddCard(CardLocation.Removed, 31786629, 1, -1, (int)CardPosition.FaceUpAttack);
-            duel.AddCard(CardLocation.Removed, 95238394, 1, -1, (int)CardPosition.FaceUpAttack);
-            BeginLink(lord, 5206415 * 16);
-            duel.CurrentChainInfo.Last().Targets.Add(titan);
-            duel.SolvingChainIndex = 1;
-            ai.OnChainSolved(1);
-            FinishChain();
+            ProtectTitan(titan);
             if (test == TitanRevival.Expired)
             {
                 duel.Turn += 2;
@@ -3057,6 +3199,8 @@ internal static class CyberDragonFusionChecks
             RampageBeforeCore(test);
         foreach (TitanRevival test in Enum.GetValues(typeof(TitanRevival)))
             NachsterAgainstTitan(test);
+        foreach (TitanLink test in Enum.GetValues(typeof(TitanLink)))
+            KnightBeforeLittle(test);
         BondRampageMaterials(false, 0);
         BondRampageMaterials(true, 0);
         BondRampageMaterials(false, 3);

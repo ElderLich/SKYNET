@@ -380,6 +380,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Repair, RepairStarter);
             // S:P plus Regulus gives a second interruption when both links
             // are legal. Keep Knight for Machine locks and single bodies.
+            AddExecutor(ExecutorType.SpSummon, CardId.Knight, KnightForLittle);
             AddExecutor(ExecutorType.SpSummon, CardId.Little, SalvagePair);
             AddExecutor(ExecutorType.SpSummon, CardId.Knight, PrepareRegulus);
             AddExecutor(ExecutorType.Summon, CardId.Convex, () => Bot.GetMonsterCount() == 0 && !Hand(CardId.Core));
@@ -1383,6 +1384,22 @@ namespace WindBot.Game.AI.Decks
                 if (add >= 0) return add;
             }
             return base.OnSelectOption(options);
+        }
+
+        // After battle, give S:P a Link material so it can banish Titan
+        // on summon. Wait for a fresh Link offer after Knight resolves.
+        private bool KnightForLittle()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main2 || machineOnly || extraMachineOnly
+                || Bot.GetMonsterCount() != 2 || !Monster(CardId.Core) || !Monster(CardId.Chimera)
+                || !Bot.HasInSpellZone(CardId.Night, true, true)
+                || !Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == CardId.Little)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Little) || resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, _CardId.ImperialIronWall }, true, true)
+                || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)) return false;
+            ClientCard target = InfinityTarget();
+            return target?.Id == CardId.ThunderDragonTitan && target == Util.GetBestEnemyCard()
+                && UseMaterials(CardId.Core);
         }
 
         private bool SalvagePair()
