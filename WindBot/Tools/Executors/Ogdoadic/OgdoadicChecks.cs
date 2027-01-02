@@ -3107,7 +3107,7 @@ internal class OgdoadicChecks
             "remove the lone attacker over newly summoned disabled Galactic Spiral" + label);
     }
 
-    private static void KnightAgainstBaldrake(string branch, bool reverse)
+    private static void KnightAgainstBaldrake(string branch, bool reverse, int discarded = 72656408)
     {
         var f = new OgdoadicChecks();
         f.duel.Turn = 4;
@@ -3145,10 +3145,12 @@ internal class OgdoadicChecks
         f.Add(18144506, L.Grave, 1);
         f.Add(14558127, L.Grave, 1);
         if (branch == "Lubellion") f.Add(32731036, L.Grave, 1);
-        var baldrake = f.Add(72656408, L.Grave, 1);
+        var bystial = f.Add(discarded, L.Grave, 1);
+        if (discarded != 72656408) bystial.LastLocation = branch == "field" ? L.MonsterZone : L.Hand;
+        label += ", Bystial " + discarded;
         if (branch == "Seventh") f.Add(7477101, L.Grave, 1);
         if (branch == "Released") expected = f.Add(38776201, L.Grave, 1);
-        if (branch == "Lubellion" || branch == "bare") expected = baldrake;
+        if (branch == "Lubellion" || branch == "bare" || branch == "field") expected = bystial;
         if (branch == "temporary")
         {
             var dragon = f.Add(33854624, L.MonsterZone, 1);
@@ -3165,7 +3167,7 @@ internal class OgdoadicChecks
         offers.Add(Card(Nauya, L.Grave));
         offers.Add(Card(Masquerena, L.Grave));
         offers.Add(Card(King, L.Grave));
-        // When Baldrake discards itself, its target still leaves the grave.
+        // When the Bystial discards itself, its target still leaves the grave.
         if (branch != "discard" && branch != "bare") offers.Add(Card(Aramasa, L.Grave));
         foreach (int id in new[] { Kusanagi, Aramasa, Saji, Nunu, Prayers, Habakiri, Lily, Zohah, King, NightSword, Ritual, 24224830 })
             offers.Add(Card(id, L.Grave));
@@ -3174,7 +3176,7 @@ internal class OgdoadicChecks
         f.Chain(sp);
         var chosen = f.ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single();
         if (expected == null)
-            Assert(sets.Contains(chosen), "banish an offered set over discarded Baldrake and spent cards" + label);
+            Assert(sets.Contains(chosen), "banish an offered set over the discarded Bystial and spent cards" + label);
         else
             Assert(chosen == expected, "retain the existing offered target outside the spent graveyard" + label);
     }
@@ -4893,6 +4895,13 @@ internal class OgdoadicChecks
             KnightAgainstBaldrake("Released", false);
             KnightAgainstBaldrake("bare", false);
             KnightAgainstBaldrake("temporary", false);
+            foreach (int discarded in new[] { 33854624, 6637331 })
+            {
+                KnightAgainstBaldrake("discard", false, discarded);
+                KnightAgainstBaldrake("discard", true, discarded);
+                KnightAgainstBaldrake("Lubellion", false, discarded);
+            }
+            KnightAgainstBaldrake("field", false, 6637331);
             KnightOverlap(false, true, false);
             KnightOverlap(true, true, false);
             KnightOverlap(true, false, false);

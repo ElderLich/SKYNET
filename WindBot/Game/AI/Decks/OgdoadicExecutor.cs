@@ -2914,11 +2914,13 @@ namespace WindBot.Game.AI.Decks
                 // while keeping live grave threats such as Released.
                 var targets = cards.Where(c => c.Controller == 1 && (c.Location != CardLocation.Grave
                     || !c.IsCode(AshBlossomJoyousSpring, _CardId.HarpiesFeatherDuster, SeventhTachyon))).ToList();
-                // Baldrake cannot summon itself from the grave. Prefer an
-                // offered set when no other opposing resource is offered.
+                // These Bystials summon from the hand. A discard neither
+                // summons Magnamhut nor sends Druiswurm from the field.
+                bool singleGraveTarget = targets.Count(c => c.Location == CardLocation.Grave) == 1;
                 if (index == 0 && Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && Enemy.GetMonsterCount() == 0
                     && targets.All(c => c.Location == CardLocation.SpellZone && c.IsFacedown()
-                        || c.Location == CardLocation.Grave && c.IsCode(Baldrake)))
+                        || c.Location == CardLocation.Grave && (c.IsCode(Baldrake)
+                            || singleGraveTarget && c.LastLocation == CardLocation.Hand && c.IsCode(Magnamhut, Druiswurm))))
                     targets.RemoveAll(c => c.Location == CardLocation.Grave);
                 return Threat(targets, 1, 1)?.FirstOrDefault();
             }
