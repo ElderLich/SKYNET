@@ -1879,6 +1879,35 @@ internal sealed class KairyuShinChecks
 
     private enum StealthState { Active, Set, Disabled, Removed }
 
+    private void KragenRestricted(int restriction, int life, bool trade, bool interrupted = false, bool stealth = false)
+    {
+        KragenLockBoard(life, 69247929, 0, turn: stealth ? 3 : 2);
+        var enemy = _duel.Fields[1];
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        if (!stealth) trap.Position = (int)CardPosition.FaceDownDefence;
+        var stop = Card(restriction, CardLocation.SpellZone, 1);
+        string label = " under " + stop.Name + " at " + life + " LP, active Stealth " + stealth;
+        if (interrupted)
+        {
+            enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+            RankFourOffer(0, false, "do not infer an attack restriction from a set card" + label, battle: true);
+            enemy.SpellZone[0] = stop;
+            typeof(ClientCard).GetProperty("Disabled").SetValue(stop, 1);
+            RankFourOffer(0, true, "ignore a disabled restriction" + label, battle: true);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(stop, 0);
+            enemy.SpellZone[1] = Card(72302403, CardLocation.SpellZone, 1);
+            RankFourOffer(0, true, "do not count the Kragen attack through Swords" + label, battle: true);
+            enemy.SpellZone[1] = null;
+        }
+        enemy.SpellZone[0] = stop;
+        RankFourOffer(trade ? Kragen : 0, interrupted,
+            (trade ? "take Kragen when normal combat falls short" : "preserve Dragon and Giga") + label,
+            dragon, giga, battle: true);
+    }
+
     private void KragenStealth(int life, bool trade, StealthState state = StealthState.Active, bool reverse = false)
     {
         KragenLockBoard(life, 69247929, 0, turn: 3);
@@ -4429,6 +4458,19 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenStealth(2850, false, StealthState.Set);
         new KairyuShinChecks().KragenStealth(2850, false, StealthState.Disabled, reverse: true);
         new KairyuShinChecks().KragenStealth(2850, false, StealthState.Removed);
+        foreach (int restriction in new[] { 30606547, 53239672, 85742772 })
+        {
+            new KairyuShinChecks().KragenRestricted(restriction, 2800, true, interrupted: true);
+            new KairyuShinChecks().KragenRestricted(restriction, 3200, true);
+            new KairyuShinChecks().KragenRestricted(restriction, 3201, false);
+        }
+        // The Dark Door permits only Giga's 650. Spirit Barrier leaves only Dragon's 2200 direct hit.
+        new KairyuShinChecks().KragenRestricted(30606547, 650, false);
+        new KairyuShinChecks().KragenRestricted(30606547, 651, true);
+        new KairyuShinChecks().KragenRestricted(53239672, 2200, false);
+        new KairyuShinChecks().KragenRestricted(53239672, 2201, true);
+        new KairyuShinChecks().KragenRestricted(53239672, 2650, false, stealth: true);
+        new KairyuShinChecks().KragenRestricted(53239672, 2651, true, stealth: true);
         // A 1500 ATK Blue-Eyes reduced by Shrink supplies only 750 burn.
         new KairyuShinChecks().KragenOrArk(2650, Kragen, shrunk: true);
         new KairyuShinChecks().KragenOrArk(2651, Ark, shrunk: true);

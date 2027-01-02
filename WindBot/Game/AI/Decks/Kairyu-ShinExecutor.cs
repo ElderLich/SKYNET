@@ -1873,16 +1873,31 @@ namespace WindBot.Game.AI.Decks
             // Preserve a winning battle line before spending extra materials.
             // Compare ordinary attacks only if every blocker is face-up.
             var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
-            if (attackers.Where(c => c.CanDirectAttack).Sum(c => c.Attack) >= Enemy.LifePoints)
+            bool single = defenders.Count == 1 && Enemy.GetMonsterCount() == 1 && defenders[0].HasType(CardType.Normal);
+            bool locked = single && Active(CardId.Kairyu) && HasUmi();
+            bool barrier = locked && Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true);
+            bool oneAttack = Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true);
+            if (locked && Enemy.HasInSpellZone((int)Floodgate.GravityBind, true, true))
+                attackers.RemoveAll(c => c.Level >= 4);
+            if (!barrier && attackers.Where(c => c.CanDirectAttack).Sum(c => c.Attack) >= Enemy.LifePoints)
                 return true;
-            if (defenders.Count == 1 && Enemy.GetMonsterCount() == 1 && defenders[0].HasType(CardType.Normal))
+            if (single)
             {
                 // Stealth destroys the lone blocker before damage calculation.
                 // The opening attacker spends its attack even against a weaker monster.
                 var lead = StealthAttacker(attackers.Where(c => !c.CanDirectAttack));
+                if (lead == null && (barrier || (locked && oneAttack)))
+                {
+                    // Without Stealth, GameAI leads with the strongest attacker.
+                    // Spirit Barrier stops its damage until the monster is gone.
+                    lead = attackers.OrderByDescending(c => c.Attack).FirstOrDefault();
+                    if (lead == null || lead.Attack <= defenders[0].GetDefensePower())
+                        return false;
+                    if (!barrier)
+                        return DamageOnDestruction(lead, defenders[0], PiercingMultiplier(lead)) >= Enemy.LifePoints;
+                }
                 if (lead != null)
-                    return !Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true)
-                        && attackers.Where(c => c != lead).Sum(c => c.Attack) >= Enemy.LifePoints;
+                    return !oneAttack && attackers.Where(c => c != lead).Sum(c => c.Attack) >= Enemy.LifePoints;
             }
             return defenders.Count == Enemy.GetMonsterCount() && !defenders.Any(c => c.IsMonsterInvincible() || c.IsMonsterDangerous())
                 && BattleDamageEstimate(attackers, defenders) >= Enemy.LifePoints;
