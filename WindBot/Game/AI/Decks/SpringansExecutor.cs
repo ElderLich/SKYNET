@@ -2182,13 +2182,35 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Hammer pays before Regulus can respond. Draw out the negate
+        // with the set trap, then recheck the board before setting Hammer.
+        private bool CanProtectHammer(MainPhase menu)
+        {
+            if (hammerLock || Bot.HasInSpellZone(CardId.Hammer) || !Bot.HasInExtra(CardId.Shuraig)
+                || Bot.Graveyard.Count(IsTri) < 4 || GraveLocked() || !CanBanishOnEmptyField()
+                || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                || Util.GetBotAvailZonesFromExtraDeck(CardType.Link) == 0) return false;
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+            {
+                ClientCard offer = menu.ActivableCards[i];
+                if (offer.Controller == 0 && offer.Location == CardLocation.Hand && offer.IsCode(CardId.Hammer)
+                    && menu.ActivableDescs[i] == Util.GetStringId(CardId.Hammer, 0) && Bot.Hand.Contains(offer)
+                    && menu.SpellSetableCards.Contains(offer) && !DefaultSpellWillBeNegated(offer)
+                    && !DefaultCheckWhetherSpellActivateWillBeNegated(offer)) return true;
+            }
+            return false;
+        }
+
         private bool CanProtectStarter(MainPhase menu)
         {
             if (Bot.GetMonsterCount() == 0)
+            {
+                if (CanProtectHammer(menu)) return true;
                 return Bot.HasInDeck(CardId.Ratpier) && (!normalUsed && !spent.Contains(CardId.Tenki)
                     && DefaultCheckWhetherBotCanSearch() && OfferedSpell(CardId.Tenki, CardLocation.Hand, 0)
                     || Bot.HasInSpellZone(CardId.Barrage, true, true)
                         && OfferedSpell(CardId.Barrage, CardLocation.SpellZone, Util.GetStringId(CardId.Barrage, 0)));
+            }
 
             ClientCard kitt = Body(CardId.Kitt);
             if (kitt == null || kittLinkUsed || DefaultCheckWhetherCardIsNegated(kitt) || Bot.GetMonsterCount() != 1
