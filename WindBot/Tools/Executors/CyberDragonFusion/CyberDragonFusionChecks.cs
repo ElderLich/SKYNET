@@ -943,16 +943,21 @@ internal static class CyberDragonFusionChecks
         RegulusAfterKnight(nachster);
     }
 
-    private static void Disable(ClientCard core)
+    private static void Disable(ClientCard card)
+    {
+        SetStatus(card, 1);
+    }
+
+    private static void SetStatus(ClientCard card, int status)
     {
         using (var stream = new MemoryStream())
         using (var writer = new BinaryWriter(stream))
         using (var reader = new BinaryReader(stream))
         {
             writer.Write((int)Query.Status);
-            writer.Write(1);
+            writer.Write(status);
             stream.Position = 0;
-            core.Update(reader, duel);
+            card.Update(reader, duel);
         }
     }
 
@@ -2074,6 +2079,71 @@ internal static class CyberDragonFusionChecks
         duel.SolvingChainIndex = 1;
         ai.OnChainSolved(1);
         FinishChain();
+    }
+
+    private enum TitanRecovery
+    {
+        Native, Reversed, MissingNachster, MissingInfinity, Unqualified, MissingTitan, Defense, DisabledNight, NoCore, Blocked, Protected
+    }
+
+    private static void HerzAfterTitan(TitanRecovery test)
+    {
+        Start(3, Id.Core, Id.Herz, Id.Nachster, Id.Night, Id.Cyberload, Id.Luminous, Id.HarpiesFeatherDuster, Id.CalledByTheGrave);
+        duel.Player = 1;
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        bot.LifePoints = 5900;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 5800;
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        ClientCard core = LeaveHand(Id.Core, test == TitanRecovery.NoCore ? CardLocation.Removed : CardLocation.Grave);
+        LeaveHand(Id.CalledByTheGrave, CardLocation.Grave);
+        MoveFusionCard(bot.ExtraDeck.First(c => c.Id == Id.Rampage), CardLocation.Grave);
+        LeaveHand(Id.Luminous, CardLocation.Grave);
+        ClientCard infinity = bot.ExtraDeck.Single(c => c.Id == Id.Infinity);
+        MoveFusionCard(infinity, test == TitanRecovery.MissingInfinity ? CardLocation.Removed : CardLocation.Grave);
+        if (test != TitanRecovery.Unqualified) SetStatus(infinity, 8); // STATUS_PROC_COMPLETE
+        MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Nova), CardLocation.Grave);
+        ClientCard nachster = LeaveHand(Id.Nachster, CardLocation.Grave);
+        ClientCard herz = LeaveHand(Id.Herz, CardLocation.Grave);
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonTitan, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard titan = enemy.MonsterZone[2];
+        UpdateStats(titan);
+        if (test == TitanRecovery.Protected) ProtectTitan(titan);
+        if (test == TitanRecovery.MissingTitan) duel.RemoveCard(CardLocation.MonsterZone, titan, 1, titan.Sequence);
+        if (test == TitanRecovery.Defense) titan.Position = (int)CardPosition.FaceUpDefence;
+        LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        ClientCard night = LeaveHand(Id.Night, CardLocation.SpellZone, 2);
+        if (test == TitanRecovery.DisabledNight) Disable(night);
+        if (test == TitanRecovery.Blocked)
+            duel.AddCard(CardLocation.SpellZone, 82732705, 1, 1, (int)CardPosition.FaceUpAttack);
+        if (test != TitanRecovery.Protected)
+            duel.AddCard(CardLocation.MonsterZone, 90488465, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 31786629, 1, 3, (int)CardPosition.FaceUpAttack);
+        foreach (ClientCard card in enemy.GetMonsters())
+            UpdateStats(card, card.Data.Attack - (night.IsDisabled() ? 0 : 500));
+        int desc = Id.Herz * 16 + 2;
+        bool reverse = test == TitanRecovery.Reversed;
+        Check(ai.OnSelectEffectYn(herz, reverse ? desc : -1) && !ai.HaveSelectedCards(),
+            "Wait for the opposing-turn Herz recovery offers for " + test);
+        BeginLink(herz, desc);
+        duel.SolvingChainIndex = 1;
+        var choices = new[] { Make(Id.Dragon, CardLocation.Deck), Make(Id.Dragon, CardLocation.Deck), nachster, core }.ToList();
+        if (reverse) choices.Reverse();
+        if (test == TitanRecovery.MissingNachster) choices.Remove(nachster);
+        if (test == TitanRecovery.NoCore) choices.Remove(core);
+        ClientCard picked = ai.OnSelectCard(choices, 1, 1, HintMsg.AddToHand, false).Single();
+        bool keepCore = test == TitanRecovery.Native || reverse;
+        Check(!ai.HaveSelectedCards() && choices.Contains(picked) && (keepCore ? picked == nachster
+            : test == TitanRecovery.NoCore ? picked.Id == Id.Dragon : picked == core),
+            (keepCore ? "Recover Nachster and preserve the grave Core against Titan for "
+                : "Keep the original Herz recovery for ") + test);
+        MoveFusionCard(picked, CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (keepCore)
+            Check(bot.Hand.Single() == nachster && bot.Graveyard.Contains(core) && !ai.HaveSelectedCards(),
+                "Keep Core available for its own next-turn offer for " + test);
     }
 
     private enum TitanRevival
@@ -3201,6 +3271,8 @@ internal static class CyberDragonFusionChecks
             NachsterAgainstTitan(test);
         foreach (TitanLink test in Enum.GetValues(typeof(TitanLink)))
             KnightBeforeLittle(test);
+        foreach (TitanRecovery test in Enum.GetValues(typeof(TitanRecovery)))
+            HerzAfterTitan(test);
         BondRampageMaterials(false, 0);
         BondRampageMaterials(true, 0);
         BondRampageMaterials(false, 3);

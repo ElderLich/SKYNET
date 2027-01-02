@@ -1902,6 +1902,27 @@ namespace WindBot.Game.AI.Decks
                 && Duel.MainPhase.SummonableCards.Any(c => c.Id == CardId.Core && Bot.Hand.Contains(c));
         }
 
+        private bool CanReturnInfinity()
+        {
+            return Bot.HasInSpellZone(CardId.Night, true, true)
+                && InfinityTarget()?.Id == CardId.ThunderDragonTitan
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Infinity)
+                && Bot.Graveyard.Any(c => c.Id == CardId.Infinity && c.IsCanRevive())
+                && CanSummonAndReviveWithNachster()
+                && !Enemy.MonsterZone.Any(BlocksNovaRevival) && !Enemy.SpellZone.Any(BlocksNovaRevival);
+        }
+
+        // Preserve Core's empty-field summon and recover a separate
+        // normal summon. Recheck both choices on the next actual menu.
+        private bool KeepCoreInGrave()
+        {
+            return Duel.Player == 1 && Bot.Hand.Count == 0 && Bot.GetMonsterCount() == 0
+                && Grave(CardId.Core) && Bot.HasInDeck(CardId.Nachster)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Core)
+                && !Enemy.HasInSpellZone((int)Enums.Floodgate.SoulDrain, true, true)
+                && !Enemy.GetFaceupMonsters().Any(ActiveWinda) && CanReturnInfinity();
+        }
+
         private bool RecoverNachster()
         {
             return earlyRampage && usedLuminousFusion && Monster(CardId.Rampage)
@@ -2249,7 +2270,7 @@ namespace WindBot.Game.AI.Decks
                 ChainInfo link = Duel.GetCurrentSolvingChainInfo();
                 if (hint == HintMsg.AddToHand && min == 1 && max == 1 && link != null
                     && link.ActivateDescription == Util.GetStringId(CardId.Herz, 2)
-                    && link.ActivateLocation == CardLocation.Grave && RecoverNachster())
+                    && link.ActivateLocation == CardLocation.Grave && (RecoverNachster() || KeepCoreInGrave()))
                 {
                     var nachster = cards.FirstOrDefault(c => c.Controller == 0 && c.Id == CardId.Nachster
                         && c.Location == CardLocation.Grave);
