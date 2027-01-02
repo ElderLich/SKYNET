@@ -574,6 +574,51 @@ internal static class SpringansChecks
             && bot.HasInHand(Id.Brothers), "Use Booty with Brothers still in hand after Majesty clears the set card");
     }
 
+    private static void RatpierAfterMagia(string scenario)
+    {
+        LoseFirstGolgonda(scenario, Id.Ratpier, Id.Brothers);
+        ClientCard first = bot.Graveyard.Single(c => c.Id == Id.Golgonda);
+        if (scenario == "no Booty") LeaveHand(Id.Booty, CardLocation.Grave);
+        if (scenario == "no attachment") LeaveHand(Id.Brothers, CardLocation.Removed);
+        if (scenario == "reset")
+        {
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        bool reverse = scenario == "reversed";
+        bool hold = scenario == "stock" || scenario == "unknown" || reverse;
+        if (hold)
+        {
+            MainPhase menu = FraktallOpeningMenu(reverse);
+            MainPhaseAction move = reverse ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+            Check(move.Action == Action.Summon && menu.SummonableCards[move.Index].Id == Id.Ratpier
+                && bot.GetCardCountInDeck(Id.Ratpier) == 2 && !ai.HaveSelectedCards(),
+                "Normal Summon Ratpier before Booty with two copies left in deck, " + scenario);
+        }
+        ClientCard rat = LeaveHand(Id.Ratpier, CardLocation.MonsterZone, 3);
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(rat);
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        bool mill = reverse ? ChainOffer(rat, 0) : ai.OnSelectEffectYn(rat, scenario == "unknown" ? -1 : Id.Ratpier * 16);
+        Check(mill != hold && !ai.HaveSelectedCards(), "Check Magia before attempting Ratpier's optional send, " + scenario);
+        if (!hold) return;
+
+        ClientCard field = RestoreAfterMajesty(rat, first, scenario);
+        MainPhase restored = Menu();
+        OfferEffect(restored, field, Id.Golgonda * 16);
+        Check(ai.OnSelectIdleCmd(restored).Action == Action.Activate, "Activate the restored field");
+        BeginLink(field, Id.Golgonda * 16);
+        ClientCard brothers = bot.Hand.Single();
+        Check(brothers.Id == Id.Brothers && BullPick(reverse, HintMsg.Discard, brothers) == brothers && !ai.HaveSelectedCards(),
+            "Use Brothers to pay the recovered Golgonda after losing Ratpier");
+        LeaveHand(Id.Brothers, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        var offers = bot.ExtraDeck.Where(c => c.IsCode(Id.Merrymaker, Id.GungHo)).ToArray();
+        Check(BullPick(reverse, HintMsg.SpSummon, offers).Id == Id.Merrymaker, "Keep Gung-Ho for the follow-up");
+    }
+
     private static void BrothersAfterField(string scenario)
     {
         bool reversed = scenario == "reversed";
@@ -597,23 +642,30 @@ internal static class SpringansChecks
         ai.OnSummoning();
         duel.SummoningCards.Clear();
 
+        ClientCard field = RestoreAfterMajesty(brothers, first, scenario);
+        WatchAfterBrothers(field, scenario);
+    }
+
+    private static ClientCard RestoreAfterMajesty(ClientCard monster, ClientCard first, string scenario)
+    {
+        bool reversed = scenario == "reversed";
         // Only identify the set card on activation. Majesty chooses on resolution.
         ClientCard majesty = duel.Fields[1].SpellZone[3];
         majesty.SetId(Id.Majesty);
         majesty.Position = (int)CardPosition.FaceUpAttack;
         BeginLink(majesty, Id.Majesty * 16);
         duel.SolvingChainIndex = 1;
-        duel.RemoveCard(CardLocation.MonsterZone, brothers, 0, brothers.Sequence);
-        duel.AddCard(CardLocation.Grave, brothers, 0, bot.Graveyard.Count, brothers.Position, brothers.Id);
-        ai.OnMove(brothers, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        duel.RemoveCard(CardLocation.MonsterZone, monster, 0, monster.Sequence);
+        duel.AddCard(CardLocation.Grave, monster, 0, bot.Graveyard.Count, monster.Position, monster.Id);
+        ai.OnMove(monster, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
         ai.OnChainSolved(1);
         FinishChain();
         duel.RemoveCard(CardLocation.SpellZone, majesty, 1, majesty.Sequence);
         duel.AddCard(CardLocation.Grave, majesty, 1, 0, majesty.Position, majesty.Id);
-        menu = FraktallOpeningMenu(reversed);
-        move = ai.OnSelectIdleCmd(menu);
+        MainPhase menu = FraktallOpeningMenu(reversed, normalAvailable: false);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
         Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Booty
-            && !ai.HaveSelectedCards(), "Place Booty after Majesty destroys Brothers, " + scenario);
+            && !ai.HaveSelectedCards(), "Place Booty after Majesty destroys " + monster.Name + ", " + scenario);
         ClientCard booty = LeaveHand(Id.Booty, CardLocation.SpellZone, 2);
         BeginLink(booty);
         duel.SolvingChainIndex = 1;
@@ -621,11 +673,11 @@ internal static class SpringansChecks
         FinishChain();
         menu = Menu();
         if (reversed) OfferEffect(menu, booty, Id.Booty * 16 + 1);
-        OfferHandEffect(menu, Id.Watch);
+        if (bot.HasInHand(Id.Watch)) OfferHandEffect(menu, Id.Watch);
         if (!reversed) OfferEffect(menu, booty, Id.Booty * 16 + 1);
         move = ai.OnSelectIdleCmd(menu);
         Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == booty
-            && !ai.HaveSelectedCards(), "Ignite face-up Booty before Watch, " + scenario);
+            && !ai.HaveSelectedCards(), "Ignite face-up Booty after Majesty, " + scenario);
         BeginLink(booty, Id.Booty * 16 + 1);
         duel.RemoveCard(CardLocation.SpellZone, booty, 0, booty.Sequence);
         duel.AddCard(CardLocation.Grave, booty, 0, bot.Graveyard.Count, booty.Position, booty.Id);
@@ -640,7 +692,7 @@ internal static class SpringansChecks
         ai.OnMove(field, 0, (int)source, 0, (int)CardLocation.SpellZone);
         ai.OnChainSolved(1);
         FinishChain();
-        WatchAfterBrothers(field, scenario);
+        return field;
     }
 
     private static void WatchAfterBrothers(ClientCard field, string scenario)
@@ -1229,6 +1281,9 @@ internal static class SpringansChecks
         MainPhaseAction action = ai.OnSelectIdleCmd(menu);
         Check(action.Action == Action.Summon && action.Index == 1, "Choose Ratpier at its offered normal index");
         ClientCard rat = LeaveHand(Id.Ratpier, CardLocation.MonsterZone);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        Check(ai.OnSelectEffectYn(rat, Id.Ratpier * 16), "Keep Ratpier's optional send on the ordinary opening");
         BeginLink(rat, Id.Ratpier * 16);
         duel.SolvingChainIndex = 1;
         ClientCard barrage = DeckCard(Id.Barrage);
@@ -1688,10 +1743,10 @@ internal static class SpringansChecks
         }
     }
 
-    private static MainPhase FraktallOpeningMenu(bool reverse, bool trapOffered = true)
+    private static MainPhase FraktallOpeningMenu(bool reverse, bool trapOffered = true, bool normalAvailable = true)
     {
         MainPhase menu = Menu();
-        foreach (ClientCard card in bot.Hand.Where(c => c.IsCode(Id.Fraktall, Id.Rockey, Id.Brothers)))
+        foreach (ClientCard card in bot.Hand.Where(c => normalAvailable && c.IsCode(Id.Fraktall, Id.Rockey, Id.Brothers, Id.Ratpier)))
         {
             Normal(menu, card.Id);
             card.ActionIndex[(int)Action.SetMonster] = menu.MonsterSetableCards.Count;
@@ -1736,19 +1791,19 @@ internal static class SpringansChecks
             && !ai.HaveSelectedCards(), "Keep Impermanence available before Tenki only for a live Sifr line, " + scenario);
     }
 
-    private static void SifrOpening(string scenario)
+    private static void SifrOpening(string scenario, bool ratpier = false)
     {
         // Blue-Eyes turn two. Fraktall pays from hand before Sifr can respond.
         bool barrage = scenario == "Barrage" || scenario == "no field";
-        int body = scenario == "Watch" ? Id.Rockey : scenario == "Barrage" ? Id.Brothers : Id.Captain;
-        Start(2, Id.Golgonda, Id.Booty, Id.Fraktall, barrage ? Id.Barrage : Id.Watch, body,
+        int body = scenario == "Watch" ? Id.Rockey : ratpier || scenario == "Barrage" ? Id.Brothers : Id.Captain;
+        Start(2, Id.Golgonda, Id.Booty, Id.Fraktall, ratpier ? Id.Ratpier : barrage ? Id.Barrage : Id.Watch, body,
             scenario == "no trap" ? Id.Hammer : Id.InfiniteImpermanence);
         ClientCard sifr = Opponent(scenario == "absent" ? 89631139 : Id.Sifr, 0, true);
         ClientCard ultimate = Opponent(89604813, 1, true);
         ClientCard magia = Opponent(Id.Magia, 2);
         ClientCard tyrant = Opponent(Id.Tyrant, 3);
         ClientCard white = Opponent(Id.BlueEyes, 4, true);
-        duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        if (scenario != "no set") duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
         if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(sifr, 1, null);
         if (scenario == "spent" || scenario == "reset") ResolveSetup(sifr, 0);
         if (scenario == "other copy") ResolveSetup(Opponent(Id.Sifr, 5), 0);
@@ -1770,11 +1825,17 @@ internal static class SpringansChecks
             || scenario == "admitted" || scenario == "reset" || scenario == "other copy";
         MainPhase menu = FraktallOpeningMenu(scenario == "reversed", scenario != "unoffered");
         MainPhaseAction move = scenario == "admitted" ? ai.OnSelectIdleCmd(menu) : WithoutPlanner(menu);
+        if (ratpier && !protect)
+        {
+            Check(move.Action == Action.Summon && menu.SummonableCards[move.Index].Id == Id.Ratpier
+                && !ai.HaveSelectedCards(), "Keep the normal Ratpier opening, " + scenario);
+            return;
+        }
         int spell = barrage ? Id.Barrage : Id.Golgonda;
         Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == (protect ? Id.Fraktall : spell)
             && !ai.HaveSelectedCards(), (protect ? "Keep Impermanence live against Sifr" : "Keep the usual spell order")
-                + ", " + scenario);
-        if (scenario != "Watch" && scenario != "Barrage" && scenario != "reversed") return;
+                + (ratpier ? " before Ratpier, " : ", ") + scenario);
+        if (!ratpier && scenario != "Watch" && scenario != "Barrage" && scenario != "reversed") return;
         ClientCard fraktall = menu.ActivableCards[move.Index];
         BeginLink(fraktall, Id.Fraktall * 16);
         LeaveHand(Id.Fraktall, CardLocation.Grave);
@@ -1783,7 +1844,7 @@ internal static class SpringansChecks
         Check(bot.IsFieldEmpty() && ai.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }) == 0,
             "Chain hand Impermanence after paying Fraktall, " + scenario);
         LeaveHand(trap.Id, CardLocation.SpellZone);
-        var offers = new[] { white, magia, tyrant, sifr, ultimate };
+        var offers = ratpier ? new[] { sifr, tyrant, ultimate, magia } : new[] { white, magia, tyrant, sifr, ultimate };
         if (scenario == "reversed") Array.Reverse(offers);
         Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single() == sifr && !ai.HaveSelectedCards(),
             "Target Sifr exactly once, " + scenario);
@@ -1794,6 +1855,7 @@ internal static class SpringansChecks
         duel.NegatedChainIndexList.Add(3);
         ai.OnChainSolved(4);
         duel.SolvingChainIndex = 2;
+        if (ratpier) duel.CurrentChainInfo[1].Targets.Add(sifr);
         duel.NegatedChainIndexList.Add(1);
         ai.OnChainSolved(2);
         duel.SolvingChainIndex = 1;
@@ -1801,8 +1863,8 @@ internal static class SpringansChecks
         duel.RemoveCard(CardLocation.SpellZone, trap, 0, 0);
         duel.AddCard(CardLocation.Grave, trap, 0, bot.Graveyard.Count, trap.Position, trap.Id);
         FinishChain();
-        menu = FraktallOpeningMenu(false);
-        move = ai.OnSelectIdleCmd(menu);
+        menu = FraktallOpeningMenu(ratpier && scenario == "reversed");
+        move = ratpier && scenario == "reversed" ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
         Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == spell
             && bot.Graveyard.Contains(fraktall) && bot.Graveyard.Contains(trap) && !ai.HaveSelectedCards(),
             "Use " + NamedCard.Get(spell).Name + " after Ultimate stops Impermanence and Sifr stops Fraktall");
@@ -5412,6 +5474,11 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "absent", "disabled", "spent", "no trap", "unoffered", "no discard",
             "no field", "no Fraktall", "admitted", "Watch", "Barrage", "reversed", "reset", "other copy" })
             SifrOpening(scenario);
+        foreach (string scenario in new[] { "admitted", "reversed", "spent", "unoffered", "no set", "disabled", "reset" })
+            SifrOpening(scenario, true);
+        foreach (string scenario in new[] { "stock", "reversed", "unknown", "spent", "no set", "no Booty",
+            "no attachment", "live Ultimate", "reset" })
+            RatpierAfterMagia(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "spent", "no trap offer", "no field" })
             FraktallBeforeTenki(scenario);
         foreach (int spare in new[] { Id.Hammer, Id.Tally })

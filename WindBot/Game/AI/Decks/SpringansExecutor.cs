@@ -1317,24 +1317,30 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        private bool CanProtectBooty()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && !disconnected.IsCancellationRequested
+                && Bot.DeckTrackingActive && !fieldUsed && !bootyFieldUsed && Bot.Hand.Any(LiveAttachment)
+                && Bot.HasInExtra(CardId.Merrymaker) && Bot.HasInDeck(CardId.Tally) && ProtectMerryFromMagia()
+                && Enemy.GetSpells().Any(c => c.IsFacedown()) && !SingleSummonsOnly()
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Golgonda) && !DefaultCheckWhetherCardIdIsNegated(CardId.Tally)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia);
+        }
+
         // A spare Quick-Play can draw removal before Booty restores the
         // field. Keep a discard and a second Tally for Champion either way.
         private bool SetBeforeBooty()
         {
             MainPhase menu = Duel.MainPhase;
-            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || menu == null || CurrentTiming != -1
-                || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || AI.HaveSelectedCards()
-                || disconnected.IsCancellationRequested || Card.Controller != 0 || Card.Location != CardLocation.Hand
-                || !menu.SpellSetableCards.Contains(Card) || !Bot.DeckTrackingActive || !Bot.IsFieldEmpty()
-                || normalUsed || fieldUsed || bootyFieldUsed || !Grave(CardId.Golgonda) || Hand(CardId.Golgonda)
-                || !Bot.Hand.Any(LiveAttachment) || !Bot.HasInExtra(CardId.Merrymaker) || !Bot.HasInDeck(CardId.Tally)
-                || !ProtectMerryFromMagia() || !SpentDragonResponses() || !Enemy.GetSpells().Any(c => c.IsFacedown())
-                || SingleSummonsOnly() || DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)
-                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
-                || DefaultCheckWhetherCardIdIsNegated(CardId.Golgonda) || DefaultCheckWhetherCardIdIsNegated(CardId.Tally)
-                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
-                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
-                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)) return false;
+            if (menu == null || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn
+                || AI.HaveSelectedCards() || Card.Controller != 0 || Card.Location != CardLocation.Hand
+                || !menu.SpellSetableCards.Contains(Card) || !Bot.IsFieldEmpty() || normalUsed
+                || !Grave(CardId.Golgonda) || Hand(CardId.Golgonda) || !CanProtectBooty() || !SpentDragonResponses())
+                return false;
 
             // Leave another available starter or normal summon to the planner.
             return OfferedSpell(CardId.Booty, CardLocation.Hand, 0)
@@ -1696,7 +1702,9 @@ namespace WindBot.Game.AI.Decks
                 ? DefaultCheckWhetherBotCanSearch() : RemovalAvailable(CardId.Champion)));
             AddExecutor(ExecutorType.Activate, CardId.Elf, ElfRevival);
 
-            AddExecutor(ExecutorType.Activate, CardId.Fraktall, FraktallBeforeTenki);
+            AddExecutor(ExecutorType.Activate, CardId.Fraktall, FraktallBeforeCommitment);
+            AddExecutor(ExecutorType.Activate, CardId.Golgonda, PreserveBootyWithRatpier);
+            AddExecutor(ExecutorType.Summon, CardId.Ratpier, PreserveBootyWithRatpier);
 
             // Ratpier confers a separate ignition effect on each Beast-Warrior
             // Xyz host. A native Drident pop must not consume the first Rat.
@@ -1707,7 +1715,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Ratpier, () => !normalUsed && HasBrothersUnderBull()
                 && Field(CardId.Fraktall) && !Field(CardId.Ratpier) && Bot.GetCardCountInDeck(CardId.Ratpier) >= 2
                 || Planned(!Field(CardId.Champion) && !Field(CardId.Ratpier)));
-            AddExecutor(ExecutorType.Activate, CardId.Ratpier, () => Ready() && (Bot.HasInDeck(CardId.Barrage) || SendSecondRatpier()));
+            AddExecutor(ExecutorType.Activate, CardId.Ratpier, RatpierEffect);
             AddExecutor(ExecutorType.Activate, CardId.Barrage, UseBarrage);
             AddExecutor(ExecutorType.SpSummon, CardId.Drident, Promote);
             AddExecutor(ExecutorType.Activate, CardId.Drident, ZooEffect);
@@ -1817,17 +1825,52 @@ namespace WindBot.Game.AI.Decks
                     && OpensGolgonda(c) && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c));
         }
 
-        private bool FraktallBeforeTenki()
+        private bool RatpierOpening(MainPhase menu)
         {
-            // Tenki would put a card on the field before Impermanence
-            // could answer Sifr. Lead with the hand effect instead.
+            return !normalUsed && menu.SummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                    && c.IsCode(CardId.Ratpier)) && CanProtectBooty() && OfferedSpell(CardId.Booty, CardLocation.Hand, 0);
+        }
+
+        private bool FraktallBeforeCommitment()
+        {
+            // Tenki and Ratpier both close the window for Impermanence
+            // from hand. Let Fraktall draw Sifr's response first.
             MainPhase menu = Duel.MainPhase;
             return menu != null && Duel.Player == 0 && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
                 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
                 && !AI.SelectingEffectYn && !AI.HaveSelectedCards() && !disconnected.IsCancellationRequested
                 && Card.Location == CardLocation.Hand && ActivateDescription == Util.GetStringId(CardId.Fraktall, 0)
                 && Ready() && Bot.IsFieldEmpty() && !bearLock && !hammerLock && menu.ActivableCards.Contains(Card)
-                && OfferedSpell(CardId.Tenki, CardLocation.Hand, 0) && CanAnswerSifr(menu) && CanLeadFraktall(menu);
+                && (OfferedSpell(CardId.Tenki, CardLocation.Hand, 0) || RatpierOpening(menu)
+                    && OfferedSpell(CardId.Golgonda, CardLocation.Hand, 0))
+                && CanAnswerSifr(menu) && CanLeadFraktall(menu);
+        }
+
+        private bool PreserveBootyWithRatpier()
+        {
+            // Test the field first. If it is lost, expose Ratpier to the
+            // unknown back row while Booty and the discard are still safe.
+            MainPhase menu = Duel.MainPhase;
+            if (menu == null || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn
+                || AI.HaveSelectedCards() || Card.Controller != 0 || Card.Location != CardLocation.Hand
+                || !Bot.IsFieldEmpty() || !Grave(CardId.Fraktall) || !SpentDragonResponses() || !RatpierOpening(menu))
+                return false;
+            if (Card.IsCode(CardId.Golgonda))
+                return ActivateDescription == 0 && menu.ActivableCards.Contains(Card) && Ready()
+                    && !DefaultSpellWillBeNegated(Card) && !DefaultCheckWhetherSpellActivateWillBeNegated(Card);
+            return menu.SummonableCards.Contains(Card) && Grave(CardId.Golgonda) && !Hand(CardId.Golgonda);
+        }
+
+        private bool RatpierEffect()
+        {
+            // Magia can remove Ratpier on its optional mill, leaving the
+            // back row free to destroy Booty instead.
+            if (normalUsed && Card == Body(CardId.Ratpier) && (ActivateDescription == Util.GetStringId(CardId.Ratpier, 0)
+                    || AI.SelectingEffectYn && ActivateDescription < 0)
+                && Bot.GetMonsterCount() == 1 && Bot.GetSpellCount() == 0 && Grave(CardId.Fraktall)
+                && Grave(CardId.Golgonda) && !Hand(CardId.Golgonda) && Hand(CardId.Booty)
+                && SpentDragonResponses() && CanProtectBooty()) return false;
+            return Ready() && (Bot.HasInDeck(CardId.Barrage) || SendSecondRatpier());
         }
 
         private bool PreferFraktallFirst(MainPhase menu)
