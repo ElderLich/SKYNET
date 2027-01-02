@@ -494,7 +494,14 @@ internal static class GemKnightChecks
             "normal spent", "no Requiem", "recycled", "Droll", "reset" });
     }
 
-    private static void CheckDrawnCrimson(bool paired, string[] states)
+    private static void PairedCrimsonEngraver()
+    {
+        CheckDrawnCrimson(true, new[] { "stock", "reversed", "held Ash", "Ash", "fallback", "no offer",
+            "unknown effect", "both Engravers", "lost Engraver", "lost Crimson", "lost Lurrie",
+            "normal spent", "spent Requiem", "Droll", "reset" }, heldEngraver: true);
+    }
+
+    private static void CheckDrawnCrimson(bool paired, string[] states, bool heldEngraver = false)
     {
         foreach (string state in states)
         {
@@ -507,10 +514,12 @@ internal static class GemKnightChecks
             if (state == "lost Crimson") f.Pay(other, CardLocation.Removed);
             if (state == "lost Lurrie") f.Add(C.Lurrie, CardLocation.Removed);
             if (state == "lost Engraver") f.Add(C.FiendsmithEngraver, CardLocation.Removed);
-            var spare = f.Hand(state == "held Ash" ? C.AshBlossomJoyousSpring : state == "held Maxx" ? C.MaxxC :
-                state == "held Engraver" || state == "both Engravers" ?
-                C.FiendsmithEngraver : C.InfiniteImpermanence);
-            f.Hand(state == "Ash" ? C.HarpiesFeatherDuster : C.CalledByTheGrave);
+            var spare = f.Hand(heldEngraver || state == "held Engraver" || state == "both Engravers" ?
+                C.FiendsmithEngraver : state == "held Ash" ? C.AshBlossomJoyousSpring :
+                state == "held Maxx" ? C.MaxxC : C.InfiniteImpermanence);
+            f.Hand(heldEngraver && state == "both Engravers" ? C.FiendsmithEngraver :
+                heldEngraver && state == "held Ash" ? C.AshBlossomJoyousSpring :
+                state == "Ash" ? C.HarpiesFeatherDuster : C.CalledByTheGrave);
             if (state == "no Crimson") f.Add(C.LacrimaTheCrimsonTears, CardLocation.Grave);
             if (state == "no Crystal") f.Add(C.Crystal, CardLocation.Grave);
             if (state == "no Nepyrim")
@@ -610,7 +619,7 @@ internal static class GemKnightChecks
             if (state == "stock" || state == "fallback")
             {
                 var ids = new[] { C.CalledByTheGrave, paired ? C.LacrimaTheCrimsonTears : C.InfiniteImpermanence,
-                    C.Lurrie, C.LacrimaTheCrimsonTears, C.InfiniteImpermanence };
+                    C.Lurrie, C.LacrimaTheCrimsonTears, heldEngraver ? C.FiendsmithEngraver : C.InfiniteImpermanence };
                 for (int i = 0; i < ids.Length; i++)
                 {
                     hand[i].SetId(ids[i]);
@@ -629,7 +638,8 @@ internal static class GemKnightChecks
             Revive(f, lurrie, 2, CardPosition.FaceUpAttack);
             f.End(false);
             var link = Activate(tract, desc + 1);
-            foreach (var card in hand.Where(c => c.Id == C.LacrimaTheCrimsonTears))
+            foreach (var card in hand.Where(c => c.Id == C.LacrimaTheCrimsonTears ||
+                heldEngraver && c.Id == C.FiendsmithEngraver))
             {
                 card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = link.SummonableCards.Count;
                 link.SummonableCards.Add(card);
@@ -651,9 +661,20 @@ internal static class GemKnightChecks
             var offers = choices.Where(c => c.Id == C.FiendsmithEngraver).Concat(link.SummonableCards).ToList();
             if (state == "reversed") offers.Reverse();
             var chosen = f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
-            Check(link.SummonableCards.Contains(chosen) && f.Bot.Hand.Contains(chosen) &&
-                f.Bot.GetCardCountInDeck(C.FiendsmithEngraver) == 2 && Slots(f, "Normals") == 1,
-                "Choose one offered hand Crimson over both Deck Engravers in " + state);
+            Check(link.SummonableCards.Contains(chosen) && f.Bot.Hand.Contains(chosen) && chosen.Id == C.LacrimaTheCrimsonTears &&
+                f.Bot.GetCardCountInDeck(C.FiendsmithEngraver) == (heldEngraver ? 1 : 2) && Slots(f, "Normals") == 1,
+                (heldEngraver ? "Choose an offered Crimson over the hand and Deck Engravers in " :
+                    "Choose one offered hand Crimson over both Deck Engravers in ") + state);
+            f.Pay(chosen, CardLocation.MonsterZone);
+            f.Bot.MonsterZone[chosen.Sequence = 2] = chosen;
+            f.End(false);
+            if (!heldEngraver) continue;
+            Check(f.AI.OnSelectEffectYn(chosen, chosen.Id * 16), "Use Crimson with one Deck Engraver in " + state);
+            f.Link(chosen, chosen.Id * 16, true);
+            var smith = Card(C.FiendsmithEngraver, CardLocation.Deck, 0);
+            Check(f.AI.OnSelectCard(new[] { smith }, 1, 1, HintMsg.ToGrave, false).Single() == smith &&
+                f.Bot.Hand.Count(c => c.Id == smith.Id) == 1 && f.Bot.Hand.Count(c => c.Id == chosen.Id) == 1 &&
+                Slots(f, "Normals") == 1, "Send the last Deck Engraver and keep both spare Fiendsmiths in " + state);
             f.End(false);
         }
     }
@@ -8188,7 +8209,8 @@ internal static class GemKnightChecks
             GarnetWithFieldNepyrim, GarnetAfterCompulsory,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
-            TractWithLurrie, EngraverWithLurrie, DrawnCrimsonTract, PairedCrimsonTract, HeldLurrieCrimson, DrawnHeldTract, TractNormal, TractKeepAsh, TractKeepCalled,
+            TractWithLurrie, EngraverWithLurrie, DrawnCrimsonTract, PairedCrimsonTract, PairedCrimsonEngraver,
+            HeldLurrieCrimson, DrawnHeldTract, TractNormal, TractKeepAsh, TractKeepCalled,
             LittleKnightMirror, QuartzRevival, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
             FiendsmithGuards, CrystalSpace, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,

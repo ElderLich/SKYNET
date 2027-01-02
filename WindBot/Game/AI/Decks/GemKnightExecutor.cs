@@ -1207,11 +1207,11 @@ namespace WindBot.Game.AI.Decks
                 // With both Crimson in hand, Requiem can summon one and
                 // leave the other for Nepyrim, even when Tract adds Lurrie.
                 bool bothCrimson = t.Hand.Count(id => id == Crimson) == 2;
+                bool lastEngraver = engravers == 1 && t.Hand.Contains(Engraver);
                 bool deckLurrie = t.Deck.Contains(CardId.Lurrie) &&
-                    (deckCrimson && engravers > 0 || bothCrimson && engravers > 1);
+                    (deckCrimson && engravers > 0 || bothCrimson && (engravers > 1 || lastEngraver));
                 bool drawnLurrie = t.Hand.Contains(CardId.Lurrie) &&
-                    (engravers > 1 && (deckCrimson || bothCrimson) ||
-                        engravers == 1 && t.Hand.Contains(Engraver) && deckCrimson);
+                    (engravers > 1 && (deckCrimson || bothCrimson) || lastEngraver && deckCrimson);
                 return menu.HandTract && t.Space == 5 && t.FreeSpells > 0 && t.Search && !t.RedirectSpells &&
                     !t.NoBanish && !t.Tax && !t.RequiemSummoned && t.Zone(true, false) >= 0 &&
                     t.Hand.Contains(CardId.Tract) && t.Open(CardId.Tract) &&
