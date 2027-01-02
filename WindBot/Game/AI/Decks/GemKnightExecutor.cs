@@ -3370,10 +3370,10 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Nepyrim && hint == HintMsg.ToGrave)
             {
                 var link = Duel.GetCurrentSolvingChainInfo();
-                if (min == 1 && max == 1 && link != null && link.ActivatePlayer == 0 &&
+                bool revival = min == 1 && max == 1 && link != null && link.ActivatePlayer == 0 &&
                     link.IsActivateCode(CardId.Nepyrim) && link.ActivateLocation == CardLocation.Grave &&
-                    link.ActivateDescription == Util.GetStringId(CardId.Nepyrim, 2) && !Duel.IsCurrentSolvingChainNegated() &&
-                    _normalUsed && !_serSpent && !_mirrorRedrawNegated && Field(CardId.Seraphinite) && Grave(Engraver) &&
+                    link.ActivateDescription == Util.GetStringId(CardId.Nepyrim, 2) && !Duel.IsCurrentSolvingChainNegated();
+                if (revival && _normalUsed && !_serSpent && !_mirrorRedrawNegated && Field(CardId.Seraphinite) && Grave(Engraver) &&
                     _uses.Contains(CardId.Shadow * 16) && _uses.Contains(CardId.Shadow * 16 + 1))
                 {
                     // After regular Fusion, Crimson was already used as material.
@@ -3385,8 +3385,22 @@ namespace WindBot.Game.AI.Decks
                         if (send != null) return new[] { send };
                     }
                 }
-                return Prefer(cards, min, max, CardId.Hollow, CardId.Garnet, CardId.Lazuli, CardId.Fusion, _CardId.HarpiesFeatherDuster,
-                    _CardId.EffectVeiler, _CardId.AshBlossom);
+                var sendOrder = Prefer(cards, min, max, CardId.Hollow, CardId.Garnet, CardId.Lazuli, CardId.Fusion,
+                    _CardId.HarpiesFeatherDuster, _CardId.EffectVeiler, _CardId.AshBlossom);
+                // Tract was our only search target. After Engraver has
+                // revived, put the spare copy in the GY and keep Ash live.
+                if (revival && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && sendOrder != null &&
+                    sendOrder[0].Id == CardId.AshBlossomJoyousSpring && Bot.Hand.Contains(sendOrder[0]) &&
+                    !DefaultCheckWhetherCardIsNegated(sendOrder[0]) &&
+                    Grave(CardId.Tract) && _uses.Contains(Engraver * 16 + 2) && Field(Crimson) &&
+                    Field(CardId.Sprind) && Field(CardId.Crystal) &&
+                    !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
+                {
+                    var spare = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                        c.Id == Engraver && Bot.Hand.Contains(c));
+                    if (spare != null) return new[] { spare };
+                }
+                return sendOrder;
             }
             if (source == CardId.Nepyrim && hint == HintMsg.Summon)
                 return Prefer(cards, min, max, CardId.Armadillo, CardId.Nepyrim, CardId.Quartz, CardId.Garnet, CardId.Lazuli);

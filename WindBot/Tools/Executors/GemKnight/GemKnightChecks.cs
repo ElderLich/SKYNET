@@ -622,6 +622,76 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void TractKeepAsh()
+    {
+        foreach (string state in new[] { "stock", "reversed", "Veiler", "Duster", "no spare", "no Tract", "unspent",
+            "no Crimson", "no Sprind", "no Crystal", "unknown effect", "Called", "other chain", "negated", "reset" })
+        {
+            var f = new Fixture();
+            var ash = f.Hand(C.AshBlossomJoyousSpring);
+            f.Hand(C.CalledByTheGrave);
+            var cheaper = f.Hand(state == "Veiler" ? C.EffectVeiler : state == "Duster" ? C.HarpiesFeatherDuster : C.InfiniteImpermanence);
+            var spare = f.Hand(C.FiendsmithEngraver);
+            if (state == "no spare") f.Pay(spare, CardLocation.Removed);
+            if (state != "no Tract") f.Add(C.Tract, CardLocation.Grave);
+            // Engraver paid Lurrie earlier and was shuffled back by Sequence.
+            if (state != "unspent")
+            {
+                var smith = f.Add(C.FiendsmithEngraver, CardLocation.Grave);
+                var lurrie = f.Add(C.Lurrie, CardLocation.Grave);
+                f.Link(smith, smith.Id * 16 + 2, false);
+                f.Pay(lurrie, CardLocation.Deck);
+                f.Duel.SolvingChainIndex = 1;
+                Revive(f, smith, 1, CardPosition.FaceUpAttack);
+                f.End(false);
+                f.Pay(smith, CardLocation.Grave);
+                f.Pay(smith, CardLocation.Deck);
+            }
+            if (state == "reset")
+            {
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+            }
+            if (state != "no Crimson") f.Add(C.LacrimaTheCrimsonTears, CardLocation.MonsterZone, 1);
+            if (state != "no Sprind") SmithBody(f, C.Sprind, 6);
+            f.Add(C.FiendsmithsLacrima, CardLocation.Removed);
+            if (state != "no Crystal")
+                f.Add(C.Crystal, CardLocation.MonsterZone, 3).Position = (int)CardPosition.FaceUpDefence;
+            var nep = f.Add(C.Nepyrim, CardLocation.Grave);
+            int desc = state == "unknown effect" ? -1 : C.Nepyrim * 16 + 2;
+            Check(f.AI.OnSelectEffectYn(nep, desc), "Accept Nepyrim after the Crystal send in " + state);
+            f.Link(nep, desc, true);
+            if (state == "negated")
+            {
+                f.End(true);
+                Check(f.Bot.Hand.Contains(ash) && f.Bot.Hand.Contains(spare) && !f.AI.HaveSelectedCards(),
+                    "A negated Nepyrim sends no card");
+                continue;
+            }
+            if (state == "Called" || state == "other chain")
+            {
+                var target = f.Add(state == "Called" ? ash.Id : C.MaxxC, CardLocation.Grave);
+                f.Link(Card(C.CalledByTheGrave, CardLocation.SpellZone, 1), C.CalledByTheGrave * 16, true);
+                f.Pay(target, CardLocation.Removed);
+                f.AI.OnChainSolved(2);
+                f.Duel.SolvingChainIndex = 1;
+            }
+            var options = f.Bot.Hand.ToList();
+            if (state == "reversed") options.Reverse();
+            var selected = f.AI.OnSelectCard(options, 1, 1, HintMsg.ToGrave, false).Single();
+            var expected = state == "stock" || state == "reversed" || state == "other chain" ? spare :
+                state == "Veiler" || state == "Duster" ? cheaper : ash;
+            Check(selected == expected && !f.AI.HaveSelectedCards(),
+                "Choose the hand card for Nepyrim after Tract in " + state);
+            f.Pay(selected, CardLocation.Grave);
+            Revive(f, nep, 2, CardPosition.FaceUpAttack);
+            f.End(false, 1);
+            if (selected == spare)
+                Check(f.Bot.Hand.Contains(ash) && f.Bot.Graveyard.Contains(spare) &&
+                    f.AI.OnSelectEffectYn(nep, C.Nepyrim * 16), "Keep Ash live and take Nepyrim's search");
+        }
+    }
+
     private static object ObserveTable(Fixture f)
     {
         return typeof(GemKnightExecutor).GetMethod("ReadTable",
@@ -6774,7 +6844,7 @@ internal static class GemKnightChecks
             GarnetWithFieldNepyrim, GarnetAfterCompulsory,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
-            TractWithLurrie, EngraverWithLurrie, TractNormal, ZoneAnnouncements, SeraphiniteNormal,
+            TractWithLurrie, EngraverWithLurrie, TractNormal, TractKeepAsh, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
             FiendsmithGuards, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,
             ProtectSequence, ProtectSequenceGuards, ShadowWithoutLight,
