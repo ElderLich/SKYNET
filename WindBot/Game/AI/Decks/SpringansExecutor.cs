@@ -2657,9 +2657,43 @@ namespace WindBot.Game.AI.Decks
                 && Grave(CardId.Brothers) && Grave(CardId.Hammer) && Bot.HasInSpellZone(CardId.Golgonda, true, true);
         }
 
+        // A stopped mill leaves only Merry under Champion. A single
+        // detach can summon Kitt, while Watch gives Rockey and Kitt for
+        // Gung-Ho. Count direct damage after Champion returns Golgonda.
+        private bool WatchForDamage()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
+                || !Duel.MainPhase.CanBattlePhase || disconnected.IsCancellationRequested || !Enemy.IsFieldEmpty()
+                || !fieldUsed || !Bot.HasInSpellZone(CardId.Golgonda, true, true) || !Grave(CardId.Tally)
+                || !Grave(CardId.Fraktall) || spent.Contains(CardId.Tally) || spent.Contains(CardId.GungHo)
+                || bearLock || hammerLock || GraveLocked() || !Bot.HasInExtra(CardId.GungHo)
+                || !Bot.HasInDeck(CardId.Regulus) || DefaultCheckWhetherCardIdIsNegated(CardId.GungHo)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)) return false;
+            ClientCard champion = Body(CardId.Champion);
+            if (champion == null || !champion.IsAttack() || champion.Attacked || champion.OverlayCount != 1
+                || !champion.Overlays.Contains(CardId.Merrymaker)) return false;
+            int missing = Enemy.LifePoints - champion.GetAttackPower();
+            return missing > Attack(CardId.SpringKitt) && missing <= Attack(CardId.GungHo) + Attack(CardId.Regulus);
+        }
+
+        private bool CanSetUpWatchAttack()
+        {
+            return !normalUsed && !rockeyRecoveryUsed && !springUsed && !spent.Contains(CardId.Watch)
+                && !spent.Contains(CardId.SpringKitt) && Bot.GetMonsterCount() == 1
+                && !Bot.Graveyard.Any(c => SpringBody(c.Id)) && !Hand(CardId.SpringKitt)
+                && Bot.HasInDeck(CardId.SpringKitt) && DefaultCheckWhetherBotCanSearch()
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Watch) && !DefaultCheckWhetherCardIdIsNegated(CardId.Rockey)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Overlay)
+                && WatchForDamage();
+        }
+
         private bool WatchForRockey()
         {
-            return AttachmentUnderMagia(CardId.Captain) && CanSetUpWatch()
+            return CanSetUpWatchAttack() || AttachmentUnderMagia(CardId.Captain) && CanSetUpWatch()
                 || AttachmentUnderMagia(CardId.Brothers) && PaidBrothers() && WatchPairAvailable();
         }
 
@@ -2761,9 +2795,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool WatchRecoveredKitt()
         {
-            return spent.Contains(CardId.Watch) && bootyFieldUsed && rockeyRecoveryUsed
-                && (!spent.Contains(CardId.Tally) && AttachmentUnderMagia(CardId.Captain)
-                    || PaidBrothers() && AttachmentUnderMagia(CardId.Brothers));
+            return spent.Contains(CardId.Watch) && rockeyRecoveryUsed
+                && (normalUsed && WatchForDamage() || bootyFieldUsed && !spent.Contains(CardId.Tally)
+                    && AttachmentUnderMagia(CardId.Captain) || PaidBrothers() && AttachmentUnderMagia(CardId.Brothers));
         }
 
         // With no further Tally for Champion to find, use one copy to
@@ -3483,8 +3517,9 @@ namespace WindBot.Game.AI.Decks
                         if (partner != null) return new List<ClientCard> { partner };
                     }
                     if (hint == HintMsg.AddToHand && min == 1 && max == 1 && ResolvingMonster(source, 1)
-                        && Bot.Hand.Count == 0 && (WatchForRockey() && Bot.HasInDeck(CardId.Rockey)
-                            || CanWatchForFerrijit()))
+                        && (Bot.Hand.Count == 0 && (WatchForRockey() && Bot.HasInDeck(CardId.Rockey) || CanWatchForFerrijit())
+                            || !Hand(CardId.Watch) && !Bot.Hand.Any(c => SpringBody(c.Id)) && !DefaultCheckAllAvailableSpellColumnNegated()
+                                && Bot.HasInDeck(CardId.Rockey) && CanSetUpWatchAttack()))
                     {
                         ClientCard watch = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
                             && c.IsCode(CardId.Watch));
