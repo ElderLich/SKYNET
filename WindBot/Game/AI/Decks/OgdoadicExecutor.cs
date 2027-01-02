@@ -66,6 +66,7 @@ namespace WindBot.Game.AI.Decks
             public const int Baldrake = 72656408; // Bystial Baldrake
             public const int Released = 38776201; // Sacred Beasts Released
             public const int SeventhTachyon = 7477101; // Seventh Tachyon
+            public const int Typhon = 93039339; // Super Starslayer TY-PHON - Sky Crisis
         }
 
         private int _offered;
@@ -2951,6 +2952,31 @@ namespace WindBot.Game.AI.Decks
                 .FirstOrDefault(c => c.Attack > 0 || c == raviel && exposed > 0);
         }
 
+        private ClientCard TyphonPair(IList<ClientCard> cards)
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Duel.SolvingChainIndex != 0
+                || Enemy.GetMonsterCount() != 1 || Enemy.GetSpellCount() != 0 || Enemy.LifePoints <= 0
+                || Duel.NegatedChainIndexList.Contains(1))
+                return null;
+            ChainInfo bounce = Duel.CurrentChainInfo[0];
+            ClientCard enemy = bounce.RelatedCard;
+            if (bounce.ActivatePlayer != 1 || !bounce.IsActivateCode(Typhon) || bounce.ActivateLocation != CardLocation.MonsterZone
+                || bounce.ActivateDescription != Util.GetStringId(Typhon, 1) || bounce.Targets.Count != 0
+                || enemy == null || enemy.Controller != 1 || enemy.Location != CardLocation.MonsterZone
+                || !enemy.IsAttack() || enemy.Attack <= 0 || enemy.OverlayCount != 0 || enemy.IsDisabled()
+                || !DefaultFaceUpAndCanBeMonsterTarget(enemy))
+                return null;
+            // TY-PHON chooses at resolution. Keep the one attacker that can
+            // deal enough damage over it if both return in attack position.
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack()
+                && c.Attack - enemy.Attack >= Enemy.LifePoints).ToList();
+            if (attackers.Count != 1 || !attackers[0].IsCode(Murakumo) || attackers[0].Sequence >= 5)
+                return null;
+            if (cards.Contains(enemy)) return enemy;
+            return cards.Contains(attackers[0]) && cards.All(c => c.Controller == 0 && !Duel.ChainTargets.Contains(c))
+                ? attackers[0] : null;
+        }
+
         private ClientCard KnightTarget(IList<ClientCard> cards)
         {
             // The server can report S:P's chain link before asking
@@ -2999,6 +3025,11 @@ namespace WindBot.Game.AI.Decks
                 ChainInfo wipe = KnightWipeAt(chained ? index - 1 : index);
                 if (wipe == null)
                 {
+                    if (chained && index == 1 && last.ActivateLocation == CardLocation.MonsterZone)
+                    {
+                        ClientCard target = TyphonPair(cards);
+                        if (target != null) return target;
+                    }
                     // A temporary banish must not make our earlier permanent
                     // banish lose its target when another enemy is offered.
                     for (int i = 0; i < index; ++i)

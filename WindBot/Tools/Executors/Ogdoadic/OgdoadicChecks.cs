@@ -3575,6 +3575,122 @@ internal class OgdoadicChecks
             Assert(chosen == expected, "retain the existing offered target outside the spent graveyard" + label);
     }
 
+    private static void KnightAgainstTyphon(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 7;
+        f.duel.Player = 1;
+        f.duel.Phase = branch == "late" ? DuelPhase.Main2 : DuelPhase.Main1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 6400;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = branch == "exact" ? 300 : branch == "short" ? 301 : 200;
+        f.Add(0, L.Hand, 1);
+        f.Add(0, L.Hand, 1);
+        f.Add(Zohah, L.Hand);
+        bool lily = branch == "lily";
+        if (!lily) f.Add(Habakiri, L.Hand);
+        var ash = f.Add(14558127, L.Hand);
+        if (!lily) f.Add(Habakiri, L.Hand);
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        f.Add(Futsu, L.MonsterZone);
+        if (lily) f.Add(Kusanagi, L.MonsterZone);
+        var aron = f.Add(Aron, L.MonsterZone);
+        if (lily) f.Add(Habakiri, L.MonsterZone);
+        else
+        {
+            f.Add(Saji, L.MonsterZone);
+            f.Add(Nunu, L.MonsterZone).Position = (int)CardPosition.FaceUpDefence;
+        }
+        var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        f.Move(sp, L.MonsterZone, 5);
+        int zone = lily ? 4 : 0;
+        var arianna = Card(1225009, L.MonsterZone, 1);
+        f.duel.AddCard(L.MonsterZone, arianna, 1, zone, arianna.Position, arianna.Id);
+        string label = ", " + branch + ", reversed " + reverse;
+        if (branch == "pair" || lily)
+        {
+            f.Chain(arianna);
+            var replies = new List<ClientCard> { ash, boss, sp };
+            if (reverse) replies.Reverse();
+            int choice = f.ai.OnSelectChain(replies, replies.Select(c => c == ash ? 0 : c.Id * 16 + 1).ToArray(),
+                new bool[3], 0);
+            Assert(choice == replies.IndexOf(ash), "keep Ash first for Arianna's search" + label);
+            f.Chain(ash, description: 0);
+            f.Move(ash, L.Grave);
+            f.Solve(2);
+            f.Solve(1, true);
+        }
+        f.duel.RemoveCard(L.MonsterZone, arianna, 1, zone);
+        var typhon = Card(93039339, L.MonsterZone, 1);
+        f.duel.AddCard(L.MonsterZone, typhon, 1, zone, typhon.Position, typhon.Id);
+        if (lily) typeof(ClientCard).GetProperty("Attack").SetValue(typhon, 2100);
+        typhon.LastLocation = L.Extra;
+        typhon.IsSpecialSummoned = true;
+        f.duel.LastSummonedCards.Add(typhon);
+        if (branch == "material") typhon.RawOverlays.Add(23995346);
+        if (branch == "backrow")
+        {
+            var set = enemy.SpellZone[0] = Card(0, L.SpellZone, 1);
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        if (branch == "unavailable") boss.Position = (int)CardPosition.FaceDownDefence;
+        if (branch == "defense") boss.Position = (int)CardPosition.FaceUpDefence;
+        f.Chain(typhon, 1);
+        f.duel.AddCard(L.Grave, arianna, 1, 0, (int)CardPosition.FaceUp, arianna.Id);
+        Assert(f.ai.OnSelectChain(new[] { sp }, new[] { Knight * 16 + 1 }, new[] { false }, 0) == 0,
+            "chain the offered temporary banish after TY-PHON detaches" + label);
+        f.Chain(sp, 1);
+        // TY-PHON chooses at resolution. No public target is known at CL2.
+        var offers = f.Bot.GetFaceupMonsters().ToList();
+        if (reverse) offers.Reverse();
+        var first = f.ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single();
+        bool save = branch == "pair" || branch == "exact";
+        Assert(first == (save ? boss : sp), "protect Murakumo when its next attack covers TY-PHON and the remaining LP" + label);
+        if (!reverse)
+        {
+            f.duel.CurrentChainInfo[1].Targets.Add(first);
+            f.duel.ChainTargets.Add(first);
+        }
+        offers.Remove(first);
+        offers.Insert(reverse ? offers.Count : 0, typhon);
+        var second = f.ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single();
+        Assert(second == typhon && !f.ai.HaveSelectedCards(), "banish the offered TY-PHON with the chosen ally" + label);
+        if (!save) return;
+        f.duel.SolvingChainIndex = 2;
+        f.Move(boss, L.Removed);
+        f.duel.RemoveCard(L.MonsterZone, typhon, 1, zone);
+        f.duel.AddCard(L.Removed, typhon, 1, 0, typhon.Position, typhon.Id);
+        f.Solve(2);
+        // Model the opponent choosing another remaining body on resolution.
+        f.duel.SolvingChainIndex = 1;
+        f.Move(aron, L.Hand);
+        f.Solve(1);
+        f.duel.Phase = DuelPhase.End;
+        f.ai.OnNewPhase();
+        f.duel.RemoveCard(L.Removed, typhon, 1, 0);
+        f.duel.AddCard(L.MonsterZone, typhon, 1, zone, typhon.Position, typhon.Id);
+        f.Move(boss, L.MonsterZone);
+        f.duel.Turn++;
+        f.duel.Player = 0;
+        f.duel.Phase = DuelPhase.Main1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Assert(f.ai.OnSelectIdleCmd(menu).Action == A.ToBattlePhase, "enter battle after both monsters return" + label);
+        f.duel.Phase = DuelPhase.BattleStep;
+        f.ai.OnNewPhase();
+        boss.ActionIndex[1] = 0;
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(boss);
+        var attack = f.ai.OnSelectBattleCmd(battle);
+        Assert(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0
+            && f.ai.OnSelectCard(new[] { typhon }, 1, 1, HintMsg.AttackTarget, true).Single() == typhon,
+            "choose the returned TY-PHON for the 300 damage attack" + label);
+    }
+
     private static void KnightOverlap(bool linked, bool alternative, bool negated)
     {
         var f = new OgdoadicChecks();
@@ -5344,6 +5460,17 @@ internal class OgdoadicChecks
                 KnightAgainstBaldrake("Lubellion", false, discarded);
             }
             KnightAgainstBaldrake("field", false, 6637331);
+            KnightAgainstTyphon("pair", false);
+            KnightAgainstTyphon("pair", true);
+            KnightAgainstTyphon("lily", false);
+            KnightAgainstTyphon("lily", true);
+            KnightAgainstTyphon("exact", false);
+            KnightAgainstTyphon("short", true);
+            KnightAgainstTyphon("unavailable", false);
+            KnightAgainstTyphon("defense", true);
+            KnightAgainstTyphon("material", false);
+            KnightAgainstTyphon("backrow", true);
+            KnightAgainstTyphon("late", false);
             KnightOverlap(false, true, false);
             KnightOverlap(true, true, false);
             KnightOverlap(true, false, false);
