@@ -21,7 +21,7 @@ internal sealed class KairyuShinChecks
     private const int Ark = 48739166, DarkArk = 12744567, Brionac = 50321796;
     private const int Kragen = 67557908, Spawn = 94942656, Shark = 31320433, WhiteAuraWhale = 5614808;
     private const int Grampulse = 85252081, Lancer = 1269512, Anemone = 79130389, Spider = 37279508;
-    private const int Fortress = 20145685;
+    private const int Fortress = 20145685, Gungnir = 65749035;
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
@@ -806,6 +806,105 @@ internal sealed class KairyuShinChecks
         Check(enemy.GetMonsterCount() == 0 && enemy.LifePoints > 0 && enemy.LifePoints <= jelly.Attack
             && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
             "finish directly with the retained Jellyfish" + label);
+    }
+
+    private enum GungnirBoard { Bog, ShortHand, NoOffer, Imperm, ThreeTargets, SharkOath, Gravity, Stumbling }
+
+    private void GungnirFinish(int life, int count, GungnirBoard board = GungnirBoard.Bog, bool reverse = false)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var wolf = Opponent(69247929, 0);
+        int stop = board == GungnirBoard.Gravity ? 85742772 : board == GungnirBoard.Stumbling ? 34646691 : 95220856;
+        var restriction = enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
+        if (board == GungnirBoard.ThreeTargets)
+            enemy.SpellZone[1] = Card(72302403, CardLocation.SpellZone, 1);
+        if (board == GungnirBoard.Imperm)
+            enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        PenguinMaterials(false, 81275309);
+        SpecialSummoned(Bot.MonsterZone[2]);
+        if (board == GungnirBoard.Stumbling)
+            Bot.MonsterZone[1].Position = Bot.MonsterZone[2].Position = (int)CardPosition.FaceUpDefence;
+        if (board == GungnirBoard.ShortHand) Move(Bot.Hand.Last(), CardLocation.Grave);
+        if (board == GungnirBoard.ThreeTargets) Place(Imperm, CardLocation.Hand, 2);
+        if (board == GungnirBoard.SharkOath)
+        {
+            var shark = Card(Shark, CardLocation.MonsterZone);
+            Chain(shark, Shark * 16 + 1);
+            _duel.CurrentChainInfo[0].Targets.Add(shark);
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+        }
+        var gungnir = Bot.ExtraDeck.Single(c => c.Id == Gungnir);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        gungnir.ActionIndex[1] = 3;
+        if (board != GungnirBoard.NoOffer) menu.SpecialSummonableCards.Add(gungnir);
+        string label = " with Raiho after Ash at " + life + " LP, " + board + ", reversed " + reverse;
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (count == 0)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.SpSummon && !_ai.HaveSelectedCards(),
+                "hold the materials without an offered Gungnir finish" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 3,
+            "Synchro Summon Gungnir" + label);
+        MakePenguinSynchro(gungnir);
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, gungnir, 4, Gungnir * 16);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 4 && !_ai.HaveSelectedCards(),
+            "use Gungnir to clear the attack path" + label);
+        Chain(gungnir, Gungnir * 16);
+        var costs = Bot.Hand.ToList();
+        if (reverse) costs.Reverse();
+        var first = Pick(HintMsg.Discard, costs.ToArray());
+        var paid = new List<ClientCard> { first };
+        if (costs.Count > 1)
+            paid.AddRange(_ai.OnSelectCard(costs.Except(paid).ToList(), 0, 1, HintMsg.Discard, true));
+        Check(paid.Count == count && paid.Distinct().Count() == count && paid.All(costs.Contains),
+            "pay only the required number of distinct discards" + label);
+        foreach (var card in paid) Move(card, CardLocation.Grave);
+        var offers = new List<ClientCard> { wolf, restriction };
+        if (board == GungnirBoard.Imperm) offers.Insert(0, enemy.SpellZone[1]);
+        if (reverse) offers.Reverse();
+        var targets = _ai.OnSelectCard(offers, count, count, HintMsg.Destroy, false);
+        Check(targets.Count == count && targets.Contains(restriction) && targets.Contains(wolf) == (count == 2)
+            && !_ai.HaveSelectedCards(), "target the restriction and only a necessary Warwolf" + label);
+        foreach (var target in targets) _duel.CurrentChainInfo[0].Targets.Add(target);
+        if (board == GungnirBoard.Imperm)
+        {
+            ThreatenBackrow(Imperm, gungnir, 1);
+            _duel.SolvingChainIndex = 2;
+            _duel.NegatedChainIndexList.Add(1);
+            _ai.OnChainSolved(2);
+            End();
+            Check(paid.All(Bot.Graveyard.Contains) && enemy.MonsterZone[0] == wolf && enemy.SpellZone[0] == restriction
+                && !_ai.HaveSelectedCards(), "leave both costs spent and both targets in place after Impermanence" + label);
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            menu = Menu();
+            menu.CanBattlePhase = true;
+            Place(Imperm, CardLocation.Hand);
+            Offer(menu, gungnir, 4, Gungnir * 16);
+            Check(_ai.OnSelectIdleCmd(menu).Action != MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
+                "retire the stopped two-target plan before the next turn" + label);
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        if (targets.Contains(wolf)) SendOpponentToGrave(wolf);
+        enemy.SpellZone[0] = null;
+        restriction.Location = CardLocation.Grave;
+        enemy.Graveyard.Add(restriction);
+        _ai.OnMove(restriction, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+        End();
+        FinishAttacks(gungnir, Bot.MonsterZone[1], label);
     }
 
     private void BrionacFinish(int life, bool summon, int blocker = 69247929, bool swords = false,
@@ -4670,7 +4769,7 @@ internal sealed class KairyuShinChecks
             if (blocker != null)
             {
                 Check(attacker == first && attacker.Attack > blocker.Attack && Pick(HintMsg.AttackTarget, blocker) == blocker,
-                    "clear the blocker with Anemone" + label);
+                    "clear the blocker with " + first.Name + label);
                 enemy.LifePoints -= attacker.Attack - blocker.Attack;
                 SendOpponentToGrave(blocker);
             }
@@ -6584,9 +6683,23 @@ internal sealed class KairyuShinChecks
         }
         var expected = new List<int> { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale, Grampulse, Lancer, Anemone, Spider };
         if (Extra.Contains(Fortress)) expected.Add(Fortress);
+        if (Extra.Contains(Gungnir)) expected.Add(Gungnir);
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null)
             && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id).SequenceEqual(expected.OrderBy(id => id)),
             "deck entries in configured Standard database");
+        if (Extra.Contains(Gungnir))
+        {
+            new KairyuShinChecks().GungnirFinish(3900, 2);
+            new KairyuShinChecks().GungnirFinish(3901, 0);
+            new KairyuShinChecks().GungnirFinish(1900, 1, reverse: true);
+            new KairyuShinChecks().GungnirFinish(1901, 2, reverse: true);
+            new KairyuShinChecks().GungnirFinish(1900, 1, GungnirBoard.ShortHand);
+            new KairyuShinChecks().GungnirFinish(3900, 2, GungnirBoard.Gravity, reverse: true);
+            new KairyuShinChecks().GungnirFinish(3900, 2, GungnirBoard.Imperm);
+            foreach (var board in new[] { GungnirBoard.ShortHand, GungnirBoard.ThreeTargets, GungnirBoard.NoOffer,
+                GungnirBoard.SharkOath, GungnirBoard.Stumbling })
+                new KairyuShinChecks().GungnirFinish(3900, 0, board);
+        }
         new KairyuShinChecks().PenguinSonar(7000);
         new KairyuShinChecks().PenguinSonar(7000, reverse: true);
         new KairyuShinChecks().PenguinSonar(7001);

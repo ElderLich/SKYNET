@@ -50,6 +50,7 @@ namespace WindBot.Game.AI.Decks
             public const int Grampulse = 85252081; // Super Quantal Mech Beast Grampulse
             public const int Lancer = 1269512; // Full Armored Utopic Ray Lancer
             public const int Fortress = 20145685; // Xyz Armor Fortress
+            public const int Gungnir = 65749035; // Gungnir, Dragon of the Ice Barrier
             public const int WhiteAuraWhale = 5614808; // White Aura Whale
             public const int CoralAnemone = 79130389; // Marincess Coral Anemone
             public const int SpiderShark = 37279508; // Number 37: Hope Woven Dragon Spider Shark
@@ -158,6 +159,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.WhiteAuraWhale, UseWhiteAuraWhale);
             AddExecutor(ExecutorType.SpSummon, CardId.Brionac, SummonBrionac);
             AddExecutor(ExecutorType.Activate, CardId.Brionac, UseBrionac);
+            AddExecutor(ExecutorType.SpSummon, CardId.Gungnir, SummonGungnir);
+            AddExecutor(ExecutorType.Activate, CardId.Gungnir, UseGungnir);
             AddExecutor(ExecutorType.SpSummon, CardId.CoralAnemone, SummonCoralAnemone);
             AddExecutor(ExecutorType.Activate, CardId.CoralAnemone, UseCoralAnemone);
             AddExecutor(ExecutorType.SpSummon, CardId.SpiderShark, SummonSpiderShark);
@@ -337,8 +340,9 @@ namespace WindBot.Game.AI.Decks
         private bool _validated, _compatible;
         private bool _directAttack, _stealthUsed;
         private ClientCard _sharkAttacker;
-        private ClientCard _brionacFinisher;
-        private IList<ClientCard> _brionacTargets;
+        private ClientCard _removalFinisher;
+        private IList<ClientCard> _removalTargets;
+        private IList<ClientCard> _gungnirCosts;
         private bool _sharkTargetLost, _sharkAttackRestricted, _battlePrevented;
         private int _peaceDraws, _noDamageThrough;
         private readonly HashSet<int> _spentNegates = new HashSet<int>();
@@ -373,7 +377,8 @@ namespace WindBot.Game.AI.Decks
                 Logger.WriteErrorLine("[Kairyu-Shin] Model card definitions differ from the loaded database.");
             if (!MainCounts.All(entry => Bot.GetCardCountInDeck(entry.Key)
                 + known.Count(c => c.Id == entry.Key) == entry.Value)
-                || Bot.ExtraDeck.Count != (Bot.HasInExtra(CardId.Fortress) ? 13 : 12)
+                || Bot.ExtraDeck.Count != 12 + (Bot.HasInExtra(CardId.Fortress) ? 1 : 0)
+                    + (Bot.HasInExtra(CardId.Gungnir) ? 1 : 0)
                 || !Bot.HasInExtra(CardId.CoralAnemone) || !Bot.HasInExtra(CardId.SpiderShark)
                 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.WhiteAuraWhale)
                 || !Bot.HasInExtra(CardId.NightmareShark) || !Bot.HasInExtra(CardId.Grampulse)
@@ -1215,8 +1220,9 @@ namespace WindBot.Game.AI.Decks
         {
             RetireMenu();
             _pending = null;
-            _brionacFinisher = null;
-            _brionacTargets = null;
+            _removalFinisher = null;
+            _removalTargets = null;
+            _gungnirCosts = null;
             _link = 0;
         }
 
@@ -3007,12 +3013,12 @@ namespace WindBot.Game.AI.Decks
         {
             // DefaultExecutor owns both the repeated discard prompts and the exact
             // return count. The paid cards have already left the hand at targeting.
-            if (brionac == _brionacFinisher && Duel.GetCurrentChainCard() == brionac)
-                return _brionacTargets;
+            if (brionac == _removalFinisher && Duel.GetCurrentChainCard() == brionac)
+                return _removalTargets;
             return base.GetBrionacTargets(brionac);
         }
 
-        private IList<ClientCard> BrionacFinish(IList<ClientCard> pair)
+        private IList<ClientCard> SynchroFinish(IList<ClientCard> pair)
         {
             if (!BattleDamageAvailable(Duel.MainPhase, true) || Enemy.LifePoints <= 0 || _directAttack
                 || Enemy.HasInSpellZone(new[] { (int)Floodgate.LevelLimitAreaB, CardId.Stumbling }, true, true))
@@ -3039,8 +3045,8 @@ namespace WindBot.Game.AI.Decks
             if (locks.Count == 0 && (oneAttack && blockers.Count == 0
                 ? DirectPower() >= Enemy.LifePoints : OrdinaryLethal(blockers)))
                 return null;
-            int brionacPower = pair == null ? Card.Attack : Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
-            int power = pair == null ? 0 : brionacPower;
+            int synchroPower = pair == null ? Card.Attack : Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            int power = pair == null ? 0 : synchroPower;
             int strongest = power;
             foreach (var attacker in Bot.GetFaceupMonsters().Where(WaterAttacker))
             {
@@ -3056,10 +3062,10 @@ namespace WindBot.Game.AI.Decks
                 locks.AddRange(Enemy.GetSpells().Where(c => c.IsCode(CardId.TheDarkDoor) && c.IsFaceup() && !c.IsDisabled()));
                 oneAttack = false;
             }
-            // Save a discard when Brionac can beat the lone attacker in battle
+            // Save a discard when the Synchro can beat the lone attacker in battle
             // and the remaining damage wins after removing just the attack locks.
             bool battle = locks.Count > 0 && blockers.Count == 1 && blockers[0].IsAttack()
-                && blockers[0].Attack >= 0 && blockers[0].Attack < brionacPower && (pair != null || WaterAttacker(Card))
+                && blockers[0].Attack >= 0 && blockers[0].Attack < synchroPower && (pair != null || WaterAttacker(Card))
                 && !oneAttack && !Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true)
                 && !(HasUmi() && Bot.HasInSpellZone(CardId.StealthAttack, true, true))
                 && power - blockers[0].Attack >= Enemy.LifePoints;
@@ -3070,15 +3076,75 @@ namespace WindBot.Game.AI.Decks
             return targets;
         }
 
+        private IList<ClientCard> GungnirFinish(IList<ClientCard> pair)
+        {
+            if ((Active(CardId.Kairyu) && HasUmi()) || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, (int)Floodgate.Lose1Turn }, true, true))
+                return null;
+            var targets = SynchroFinish(pair);
+            return targets != null && targets.Count <= 2 && !targets.Any(CanSurviveDestruction) ? targets : null;
+        }
+
+        private bool SummonGungnir()
+        {
+            // A stopped Penguin search can leave the Special Summoned Tuner
+            // beside Raiho. Keep both unless destroying up to two cards wins.
+            if (Card.Controller != 0 || Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed() || !Ready())
+                return false;
+            var pair = Util.GetSynchroMaterials(Bot.GetFaceupMonsters(), 7, 1, 1, false, false,
+                c => c.IsCode(CardId.Penguin), c => c.IsCode(CardId.Raiho) && c.HasAttribute(CardAttribute.Water)).FirstOrDefault();
+            if (pair == null || GungnirFinish(pair) == null)
+                return false;
+            AI.SelectMaterials(pair);
+            return true;
+        }
+
+        private bool UseGungnir()
+        {
+            if (!WaterAttacker(Card) || !Ready() || ActivateDescription != Util.GetStringId(CardId.Gungnir, 0))
+                return false;
+            var targets = GungnirFinish(null);
+            if (targets == null)
+                return false;
+            _removalFinisher = Card;
+            _removalTargets = targets;
+            _gungnirCosts = null;
+            return true;
+        }
+
+        private IList<ClientCard> SelectGungnir(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            ChainInfo link = RouteLink();
+            if (Duel.SolvingChainIndex != 0 || link == null || link.ActivateLocation != CardLocation.MonsterZone
+                || link.ActivateDescription != Util.GetStringId(CardId.Gungnir, 0) || _removalFinisher == null
+                || link.RelatedCard != _removalFinisher || Duel.GetCurrentChainCard() != _removalFinisher)
+                return null;
+            if (hint == HintMsg.Discard)
+            {
+                // SelectSubGroup excludes each selected card from later offers
+                // but leaves it in the hand until the group is complete.
+                if (_gungnirCosts == null)
+                    _gungnirCosts = GetBrionacCosts().Where(cards.Contains).Take(_removalTargets.Count).ToList();
+                var costs = _gungnirCosts.Where(cards.Contains).Take(max).ToList();
+                return costs.Count >= min && (costs.Count > 0 || cancelable) ? costs : null;
+            }
+            if (hint == HintMsg.Destroy && min > 0 && min <= 2 && min == max)
+            {
+                var targets = _removalTargets.Where(cards.Contains).Take(min).ToList();
+                return targets.Count == min ? targets : null;
+            }
+            return null;
+        }
+
         private bool UseBrionac()
         {
             if (!Ready())
                 return false;
-            var targets = BrionacFinish(null);
+            var targets = SynchroFinish(null);
             if (targets == null)
                 return DefaultBrionacEffect();
-            _brionacFinisher = Card;
-            _brionacTargets = targets;
+            _removalFinisher = Card;
+            _removalTargets = targets;
             return true;
         }
 
@@ -3093,7 +3159,7 @@ namespace WindBot.Game.AI.Decks
             // unless the ordinary removal policy has a target or bouncing wins.
             int power = Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
             if (pair == null || (!base.GetBrionacTargets(Card).Any(c => !c.HasType(CardType.Normal)
-                || c.GetDefensePower() >= power) && BrionacFinish(pair) == null))
+                || c.GetDefensePower() >= power) && SynchroFinish(pair) == null))
                 return false;
             AI.SelectMaterials(pair);
             return true;
@@ -3204,6 +3270,8 @@ namespace WindBot.Game.AI.Decks
                 return null;
             if (source == CardId.StealthKragen || source == CardId.KragenSpawn)
                 return SelectKragen(cards, min, max, hint);
+            if (source == CardId.Gungnir)
+                return SelectGungnir(cards, min, max, hint, cancelable);
             if (source == CardId.Grampulse && min <= 1)
                 return SelectGrampulse(cards, hint);
             var own = cards.Where(c => c != null && c.Controller == 0).Distinct().ToList();
@@ -3599,7 +3667,7 @@ namespace WindBot.Game.AI.Decks
                 && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
             if ((cardId == CardId.NightmareShark || cardId == CardId.Grampulse || cardId == CardId.Lancer
-                || cardId == CardId.Fortress || cardId == CardId.WhiteAuraWhale || cardId == CardId.SpiderShark)
+                || cardId == CardId.Fortress || cardId == CardId.WhiteAuraWhale || cardId == CardId.SpiderShark || cardId == CardId.Gungnir)
                 && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
             if (positions.Contains(CardPosition.FaceUpDefence) && (cardId == CardId.Penguin ||
