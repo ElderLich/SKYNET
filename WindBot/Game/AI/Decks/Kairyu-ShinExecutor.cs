@@ -2047,17 +2047,20 @@ namespace WindBot.Game.AI.Decks
 
         private bool SummonLancer()
         {
-            // After Kragen clears the field, only upgrade it for a decisive direct hit.
+            // Recheck the field after removal. Losing Ocean can leave Grampulse
+            // short of a direct finish even when it cleared the attack lock.
             if (Card.Location != CardLocation.Extra || Card.Controller != 0 || Card.Data == null || !ExtraAllowed()
                 || !BattleDamageAvailable(Duel.MainPhase) || Enemy.GetMonsterCount() != 0 || Enemy.LifePoints <= 0
                 || Card.Data.Attack + FieldAttackBonus(CardAttribute.Water) < Enemy.LifePoints
                 || Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
                 return false;
             var faceup = Bot.GetFaceupMonsters();
-            var kragen = faceup.FirstOrDefault(c => c.IsCode(CardId.StealthKragen) && c.HasType(CardType.Xyz)
+            var material = faceup.FirstOrDefault(c => (c.IsCode(CardId.StealthKragen)
+                || (c.IsCode(CardId.Grampulse) && c.Rank == 3)) && c.HasType(CardType.Xyz)
                 && c.Rank > 0 && c.Rank <= 4 && !c.IsMonsterNotBeXyzMaterial());
-            if (kragen == null || Util.GetBotAvailZonesFromExtraDeck(kragen, CardType.Xyz) == 0
-                || faceup.Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).Sum(c => c.Attack) >= Enemy.LifePoints
+            if (material == null || Util.GetBotAvailZonesFromExtraDeck(material, CardType.Xyz) == 0
+                || faceup.Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0
+                    && (!c.IsCode(CardId.Grampulse) || c.OverlayCount > 0 || c.IsDisabled())).Sum(c => c.Attack) >= Enemy.LifePoints
                 || Util.GetXyzMaterials(faceup, 4, 3).Any())
                 return false;
             var discard = Bot.Hand.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
@@ -2065,7 +2068,7 @@ namespace WindBot.Game.AI.Decks
             if (discard == null)
                 return false;
             // The alternate procedure selects the Xyz monster before asking for the discard.
-            AI.SelectMaterials(kragen, HintMsg.XyzMaterial);
+            AI.SelectMaterials(material, HintMsg.XyzMaterial);
             AI.SelectCard(discard);
             return true;
         }

@@ -2176,7 +2176,8 @@ internal sealed class KairyuShinChecks
 
     private enum GrampulseBoard { Swords, Messenger, Clear, TwoLocks, Monster, Roar, SharkOath, Imperm, Typhoon }
 
-    private void GrampulseOpening(int life, bool summon, GrampulseBoard board = GrampulseBoard.Swords, bool reverse = false)
+    private void GrampulseOpening(int life, bool summon, GrampulseBoard board = GrampulseBoard.Swords, bool reverse = false,
+        bool called = false)
     {
         var menu = SharkMenu(life);
         Bot.LifePoints = life;
@@ -2205,7 +2206,9 @@ internal sealed class KairyuShinChecks
         stop.Sequence = 2;
         if (board != GrampulseBoard.Clear) enemy.SpellZone[2] = stop;
         Place(Ocean, CardLocation.Grave);
-        for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+        for (int i = 0; i < (called ? 2 : 3); ++i) Place(Ash, CardLocation.Hand, i);
+        var payment = called ? Place(24224830, CardLocation.Hand, 2) : null;
+        if (called) menu.SpellSetableCards.Add(payment);
         var warrior = Place(43797906, CardLocation.MonsterZone, 1);
         warrior.IsSpecialSummoned = true;
         var jelly = Place(Jelly, CardLocation.MonsterZone, 2);
@@ -2222,7 +2225,7 @@ internal sealed class KairyuShinChecks
             card.ActionIndex[1] = menu.SpecialSummonableCards.Count;
             menu.SpecialSummonableCards.Add(card);
         }
-        string label = " at " + life + " LP, " + board + ", reversed " + reverse;
+        string label = " at " + life + " LP, " + board + ", reversed " + reverse + ", Called " + called;
         var action = _ai.OnSelectIdleCmd(menu);
         if (!summon)
         {
@@ -2239,6 +2242,8 @@ internal sealed class KairyuShinChecks
         foreach (var body in bodies) Move(body, CardLocation.Overlay);
         var gram = FieldExtra(Grampulse);
         typeof(ClientCard).GetProperty("Attack").SetValue(gram, 2000);
+        typeof(ClientCard).GetProperty("Level").SetValue(gram, 0);
+        typeof(ClientCard).GetProperty("Rank").SetValue(gram, 3);
         foreach (var body in bodies)
         {
             gram.RawOverlays.Add(body.RawId);
@@ -2246,6 +2251,11 @@ internal sealed class KairyuShinChecks
         }
         menu = Menu();
         menu.CanBattlePhase = true;
+        if (called)
+        {
+            menu.SpecialSummonableCards.Add(Bot.ExtraDeck.Single(c => c.Id == Lancer));
+            menu.SpellSetableCards.Add(payment);
+        }
         Offer(menu, gram, 0, Grampulse * 16);
         Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
             "use the Grampulse destruction effect without preselecting a target" + label);
@@ -2278,6 +2288,7 @@ internal sealed class KairyuShinChecks
         }
         if (board == GrampulseBoard.Typhoon)
         {
+            enemy.SpellZone[0] = null;
             Chain(Card(5318639, CardLocation.SpellZone, 1));
             _duel.CurrentChainInfo[1].Targets.Add(ocean);
             _duel.SolvingChainIndex = 2;
@@ -2291,6 +2302,11 @@ internal sealed class KairyuShinChecks
         enemy.Graveyard.Add(stop);
         _ai.OnMove(stop, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
         End();
+        if (called)
+        {
+            LancerChoice(gram, payment, life > gram.Attack, label);
+            return;
+        }
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
         var battle = new BattlePhase { CanMainPhaseTwo = true };
@@ -2472,6 +2488,35 @@ internal sealed class KairyuShinChecks
             NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
             Move(shark, CardLocation.Grave);
         }
+        LancerChoice(source, payment, summon, label);
+    }
+
+    private void GrampulseUpgrade(int life, bool summon, int stop = 0)
+    {
+        _duel.Turn = 2;
+        Bot.LifePoints = _duel.Fields[1].LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.Grave);
+        Place(Ocean, CardLocation.Grave);
+        Place(Jelly, CardLocation.Grave);
+        var gram = FieldExtra(Grampulse);
+        typeof(ClientCard).GetProperty("Level").SetValue(gram, 0);
+        typeof(ClientCard).GetProperty("Rank").SetValue(gram, 3);
+        gram.RawOverlays.Add(43797906);
+        if (stop == 69247929) Opponent(stop, 0);
+        else if (stop == 36361633)
+        {
+            Chain(Card(stop, CardLocation.SpellZone, 1));
+            End();
+        }
+        else if (stop != 0) _duel.Fields[1].SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
+        LancerChoice(gram, Place(24224830, CardLocation.Hand), summon, " at " + life + " LP, stop " + stop);
+    }
+
+    private void LancerChoice(ClientCard source, ClientCard payment, bool summon, string label)
+    {
+        var enemy = _duel.Fields[1];
         var menu = Menu();
         menu.CanBattlePhase = true;
         var lancer = Bot.ExtraDeck.Single(c => c.Id == Lancer);
@@ -2479,25 +2524,27 @@ internal sealed class KairyuShinChecks
         {
             menu.SpecialSummonableCards.Add(lancer);
             menu.SpellSetableCards.Add(payment);
-            if (enemy.Graveyard.Contains(warwolf)) Offer(menu, payment, 0);
+            if (enemy.Graveyard.Any(c => c.IsMonster())) Offer(menu, payment, 0);
         }
         var action = _ai.OnSelectIdleCmd(menu);
         if (!summon)
         {
             Check(action.Action != MainPhaseAction.MainAction.SpSummon && !_ai.HaveSelectedCards(),
-                "retain Kragen without a necessary and available Lancer finish" + label);
+                "retain " + source.Name + " without a necessary and available Lancer finish" + label);
             return;
         }
         Check(action.Action == MainPhaseAction.MainAction.SpSummon && menu.SpecialSummonableCards[action.Index] == lancer,
             "select Lancer before setting Called by the Grave" + label);
-        // The first select_unselect offers Kragen alone. GameBehavior suppresses cancellation on that first pick.
+        // GameBehavior suppresses cancellation on the first select_unselect pick.
         Check(Pick(HintMsg.XyzMaterial, source) == source && Pick(HintMsg.Discard, payment) == payment,
-            "overlay Kragen and discard Called by the Grave" + label);
+            "overlay " + source.Name + " and discard Called by the Grave" + label);
         _ai.CleanSelectMaterials();
         Check(!_ai.HaveSelectedCards(), "no extra choice queued at Lancer's summon" + label);
         Move(payment, CardLocation.Grave);
         Move(source, CardLocation.Overlay);
         lancer = FieldExtra(Lancer);
+        if (Bot.SpellZone[5] != null && Bot.SpellZone[5].IsCode(Ocean))
+            typeof(ClientCard).GetProperty("Attack").SetValue(lancer, 2700);
         lancer.RawOverlays.AddRange(source.RawOverlays);
         source.RawOverlays.Clear();
         lancer.RawOverlays.Add(source.RawId);
@@ -2506,7 +2553,7 @@ internal sealed class KairyuShinChecks
         var battle = new BattlePhase { CanMainPhaseTwo = true };
         lancer.CanDirectAttack = true;
         battle.AttackableCards.Add(lancer);
-        Check(lancer.OverlayCount == 3 && lancer.Attack >= enemy.LifePoints
+        Check(lancer.OverlayCount == (source.Id == Grampulse ? 2 : 3) && lancer.Attack >= enemy.LifePoints
             && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
             "attack directly with Lancer after the transfer" + label);
     }
@@ -4206,6 +4253,14 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().GrampulseLastMaterial(state, true);
         new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Dragon, true, 2200);
         new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Dragon, false, 2201);
+        new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Typhoon, called: true);
+        new KairyuShinChecks().GrampulseOpening(1800, true, GrampulseBoard.Typhoon, called: true);
+        new KairyuShinChecks().GrampulseOpening(1801, true, GrampulseBoard.Typhoon, called: true);
+        new KairyuShinChecks().GrampulseOpening(2000, true, called: true);
+        new KairyuShinChecks().GrampulseUpgrade(2500, true);
+        new KairyuShinChecks().GrampulseUpgrade(2501, false);
+        foreach (int stop in new[] { 72302403, 36361633, 69247929 })
+            new KairyuShinChecks().GrampulseUpgrade(2000, false, stop);
         new KairyuShinChecks().LancerFinish(2900, false);
         new KairyuShinChecks().LancerFinish(2901, true);
         new KairyuShinChecks().LancerFinish(3500, true);
