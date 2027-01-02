@@ -3477,18 +3477,23 @@ namespace WindBot.Game.AI.Decks
                 }
                 var sendOrder = Prefer(cards, min, max, CardId.Hollow, CardId.Garnet, CardId.Lazuli, CardId.Fusion,
                     _CardId.HarpiesFeatherDuster, _CardId.EffectVeiler, _CardId.AshBlossom);
-                // Tract was our only search target. After Engraver has
-                // revived, put the spare copy in the GY and keep Ash live.
-                if (revival && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && sendOrder != null &&
-                    sendOrder[0].Id == CardId.AshBlossomJoyousSpring && Bot.Hand.Contains(sendOrder[0]) &&
-                    !DefaultCheckWhetherCardIsNegated(sendOrder[0]) &&
+                if (revival && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
                     Grave(CardId.Tract) && _uses.Contains(Engraver * 16 + 2) && Field(Crimson) &&
                     Field(CardId.Sprind) && Field(CardId.Crystal) &&
                     !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
                 {
-                    var spare = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
-                        c.Id == Engraver && Bot.Hand.Contains(c));
-                    if (spare != null) return new[] { spare };
+                    var offered = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                        Bot.Hand.Contains(c)).ToList();
+                    // With no preferred send, keep Called for the next interruption.
+                    // Crimson is already on board and Tract was Engraver's only search.
+                    if (sendOrder == null && offered.Any(c => c.Id == CardId.CalledByTheGrave))
+                        return Prefer(offered, min, max, Crimson, Engraver);
+                    if (sendOrder != null && sendOrder[0].Id == CardId.AshBlossomJoyousSpring &&
+                        Bot.Hand.Contains(sendOrder[0]) && !DefaultCheckWhetherCardIsNegated(sendOrder[0]))
+                    {
+                        var spare = offered.FirstOrDefault(c => c.Id == Engraver);
+                        if (spare != null) return new[] { spare };
+                    }
                 }
                 return sendOrder;
             }

@@ -622,6 +622,35 @@ internal static class GemKnightChecks
         }
     }
 
+    private static ClientCard TractRevival(Fixture f, string state)
+    {
+        if (state != "no Tract") f.Add(C.Tract, CardLocation.Grave);
+        // Engraver paid Lurrie earlier and was shuffled back by Sequence.
+        if (state != "unspent")
+        {
+            var smith = f.Add(C.FiendsmithEngraver, CardLocation.Grave);
+            var lurrie = f.Add(C.Lurrie, CardLocation.Grave);
+            f.Link(smith, smith.Id * 16 + 2, false);
+            f.Pay(lurrie, CardLocation.Deck);
+            f.Duel.SolvingChainIndex = 1;
+            Revive(f, smith, 1, CardPosition.FaceUpAttack);
+            f.End(false);
+            f.Pay(smith, CardLocation.Grave);
+            f.Pay(smith, CardLocation.Deck);
+        }
+        if (state == "reset")
+        {
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+        }
+        if (state != "no Crimson") f.Add(C.LacrimaTheCrimsonTears, CardLocation.MonsterZone, 1);
+        if (state != "no Sprind") SmithBody(f, C.Sprind, 6);
+        f.Add(C.FiendsmithsLacrima, CardLocation.Removed);
+        if (state != "no Crystal")
+            f.Add(C.Crystal, CardLocation.MonsterZone, 3).Position = (int)CardPosition.FaceUpDefence;
+        return f.Add(C.Nepyrim, CardLocation.Grave);
+    }
+
     private static void TractKeepAsh()
     {
         foreach (string state in new[] { "stock", "reversed", "Veiler", "Duster", "no spare", "no Tract", "unspent",
@@ -633,31 +662,7 @@ internal static class GemKnightChecks
             var cheaper = f.Hand(state == "Veiler" ? C.EffectVeiler : state == "Duster" ? C.HarpiesFeatherDuster : C.InfiniteImpermanence);
             var spare = f.Hand(C.FiendsmithEngraver);
             if (state == "no spare") f.Pay(spare, CardLocation.Removed);
-            if (state != "no Tract") f.Add(C.Tract, CardLocation.Grave);
-            // Engraver paid Lurrie earlier and was shuffled back by Sequence.
-            if (state != "unspent")
-            {
-                var smith = f.Add(C.FiendsmithEngraver, CardLocation.Grave);
-                var lurrie = f.Add(C.Lurrie, CardLocation.Grave);
-                f.Link(smith, smith.Id * 16 + 2, false);
-                f.Pay(lurrie, CardLocation.Deck);
-                f.Duel.SolvingChainIndex = 1;
-                Revive(f, smith, 1, CardPosition.FaceUpAttack);
-                f.End(false);
-                f.Pay(smith, CardLocation.Grave);
-                f.Pay(smith, CardLocation.Deck);
-            }
-            if (state == "reset")
-            {
-                f.Duel.Turn += 2;
-                f.AI.OnNewTurn();
-            }
-            if (state != "no Crimson") f.Add(C.LacrimaTheCrimsonTears, CardLocation.MonsterZone, 1);
-            if (state != "no Sprind") SmithBody(f, C.Sprind, 6);
-            f.Add(C.FiendsmithsLacrima, CardLocation.Removed);
-            if (state != "no Crystal")
-                f.Add(C.Crystal, CardLocation.MonsterZone, 3).Position = (int)CardPosition.FaceUpDefence;
-            var nep = f.Add(C.Nepyrim, CardLocation.Grave);
+            var nep = TractRevival(f, state);
             int desc = state == "unknown effect" ? -1 : C.Nepyrim * 16 + 2;
             Check(f.AI.OnSelectEffectYn(nep, desc), "Accept Nepyrim after the Crystal send in " + state);
             f.Link(nep, desc, true);
@@ -689,6 +694,65 @@ internal static class GemKnightChecks
             if (selected == spare)
                 Check(f.Bot.Hand.Contains(ash) && f.Bot.Graveyard.Contains(spare) &&
                     f.AI.OnSelectEffectYn(nep, C.Nepyrim * 16), "Keep Ash live and take Nepyrim's search");
+        }
+    }
+
+    private static void TractKeepCalled()
+    {
+        foreach (string state in new[] { "stock", "reversed", "shuffled", "no Engraver", "no spare Crimson",
+            "no spare", "no Called", "Veiler", "Duster", "Ash", "Ash without Engraver", "no Tract", "unspent",
+            "no Crimson", "no Sprind", "no Crystal", "unknown effect", "negated", "reset" })
+        {
+            var f = new Fixture();
+            var nep = TractRevival(f, state);
+            // After Sequence returned Engraver, revived Crimson sent it back to the GY.
+            f.Add(C.FiendsmithEngraver, CardLocation.Grave);
+            var first = f.Hand(state == "no Called" ? C.InfiniteImpermanence : C.CalledByTheGrave);
+            if (state != "no spare" && state != "no spare Crimson") f.Hand(C.LacrimaTheCrimsonTears);
+            if (state != "no spare" && state != "no Engraver" && state != "Ash without Engraver")
+                f.Hand(C.FiendsmithEngraver);
+            if (state == "no Engraver" || state == "no spare Crimson")
+            {
+                f.Hand(C.InfiniteImpermanence);
+                f.Hand(C.InfiniteImpermanence);
+            }
+            if (state == "shuffled")
+            {
+                first.SetId(C.FiendsmithEngraver);
+                f.Bot.Hand[1].SetId(C.CalledByTheGrave);
+                f.Bot.Hand[2].SetId(C.LacrimaTheCrimsonTears);
+                foreach (var card in f.Bot.Hand) Fixture.RefreshStats(card);
+            }
+            ClientCard priority = null;
+            if (state == "Duster") priority = f.Hand(C.HarpiesFeatherDuster);
+            if (state == "Veiler") priority = f.Hand(C.EffectVeiler);
+            if (state == "Ash" || state == "Ash without Engraver") priority = f.Hand(C.AshBlossomJoyousSpring);
+
+            int desc = state == "unknown effect" ? -1 : C.Nepyrim * 16 + 2;
+            Check(f.AI.OnSelectEffectYn(nep, desc), "Accept Nepyrim with a spare Fiendsmith in " + state);
+            f.Link(nep, desc, true);
+            if (state == "negated")
+            {
+                f.End(true);
+                Check(f.Bot.Hand.Count == 3 && f.Bot.Graveyard.Contains(nep) && !f.AI.HaveSelectedCards(),
+                    "A negated revival sends neither Called nor a Fiendsmith");
+                continue;
+            }
+
+            var options = f.Bot.Hand.ToList();
+            if (state == "reversed") options.Reverse();
+            var picked = f.AI.OnSelectCard(options, 1, 1, HintMsg.ToGrave, false).Single();
+            bool crimson = state == "stock" || state == "reversed" || state == "shuffled" || state == "no Engraver";
+            bool engraver = state == "no spare Crimson" || state == "Ash";
+            var expected = crimson ? options.Single(c => c.Id == C.LacrimaTheCrimsonTears) :
+                engraver ? options.Single(c => c.Id == C.FiendsmithEngraver) : priority ?? first;
+            Check(picked == expected && !f.AI.HaveSelectedCards(), "Select the offered Nepyrim send in " + state);
+            f.Pay(picked, CardLocation.Grave);
+            Revive(f, nep, 2, CardPosition.FaceUpAttack);
+            f.End(false);
+            if (crimson || engraver)
+                Check(f.Bot.Graveyard.Contains(picked) && f.Bot.HasInHand(C.CalledByTheGrave) &&
+                    f.AI.OnSelectEffectYn(nep, C.Nepyrim * 16), "Keep Called and take Nepyrim's search in " + state);
         }
     }
 
@@ -7209,7 +7273,8 @@ internal static class GemKnightChecks
             GarnetWithFieldNepyrim, GarnetAfterCompulsory,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
-            TractWithLurrie, EngraverWithLurrie, TractNormal, TractKeepAsh, LittleKnightMirror, QuartzRevival, ZoneAnnouncements, SeraphiniteNormal,
+            TractWithLurrie, EngraverWithLurrie, TractNormal, TractKeepAsh, TractKeepCalled,
+            LittleKnightMirror, QuartzRevival, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
             FiendsmithGuards, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,
             ProtectSequence, ProtectSequenceGuards, ShadowWithoutLight,
