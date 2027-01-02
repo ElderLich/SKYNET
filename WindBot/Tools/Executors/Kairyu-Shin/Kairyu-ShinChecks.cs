@@ -2625,6 +2625,107 @@ internal sealed class KairyuShinChecks
         RankFourOffer(Kragen, reverse, "allow the Kragen attack again on a fresh turn" + label, dragon, giga, battle: true);
     }
 
+    private void SharkRecovery(bool book, bool recover, int life = 2650, int stop = 0)
+    {
+        _duel.Turn = 5;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = life + 1000;
+        enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var blue = Opponent(89631139, 2);
+        blue.IsSpecialSummoned = true;
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        foreach (int i in new[] { 1, 2, 3 })
+            Place(i == 3 ? 24224830 : Imperm, CardLocation.SpellZone, i).Position = (int)CardPosition.FaceDownDefence;
+        var ash = Place(Ash, CardLocation.Hand);
+        var reef = Place(Reef, CardLocation.Hand, 1);
+        var shark = Bot.ExtraDeck.Single(c => c.Id == Shark);
+        Bot.ExtraDeck.Remove(shark);
+        Move(shark, CardLocation.MonsterZone, 1);
+        shark.RawOverlays.Add(43797906);
+        typeof(ClientCard).GetProperty("Rank").SetValue(shark, 3);
+        var giga = Place(Giga, CardLocation.MonsterZone, 2);
+        var dragon = Place(Dragon, CardLocation.MonsterZone, 3);
+        giga.Position = (int)(book ? CardPosition.FaceDownDefence : CardPosition.FaceUpDefence);
+        dragon.Position = (int)CardPosition.FaceUpDefence;
+        foreach (var body in Bot.GetFaceupMonsters())
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(body, body == shark ? 0 : 4);
+            typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + 200);
+            typeof(ClientCard).GetProperty("Defense").SetValue(body, body.Data.Defense + 200);
+        }
+        if (stop == 36361633)
+        {
+            Chain(Card(stop, CardLocation.SpellZone, 1));
+            End();
+        }
+        else if (stop != 0) enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
+        string label = " after " + (book ? "Book of Moon" : "Impermanence") + " at " + life + " LP, stop " + stop;
+        // After the Reef search the face-down Giga does not qualify as a Level 4 material.
+        foreach (var target in new[] { giga, dragon })
+        {
+            var menu = Menu();
+            menu.CanBattlePhase = true;
+            menu.SummonableCards.Add(ash);
+            menu.MonsterSetableCards.Add(ash);
+            menu.SpellSetableCards.Add(reef);
+            Offer(menu, shark, 0, Shark * 16 + 1);
+            Offer(menu, trap, 1, Stealth * 16 + 1);
+            foreach (var body in new[] { shark, giga, dragon }.Where(c => c == shark || c.IsDefense()))
+            {
+                body.ActionIndex[2] = menu.ReposableCards.Count;
+                menu.ReposableCards.Add(body);
+            }
+            foreach (var rank in Bot.ExtraDeck.Where(c => c.Id == Lancer || (giga.IsFaceup() && c.IsCode(Ark, Kragen, Spawn)))
+                .Reverse())
+            {
+                rank.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+                menu.SpecialSummonableCards.Add(rank);
+            }
+            var action = _ai.OnSelectIdleCmd(menu);
+            if (!recover)
+            {
+                Check(action.Action != MainPhaseAction.MainAction.Repos || menu.ReposableCards[action.Index] != giga,
+                    "do not prioritize a nonlethal Giga flip" + label);
+                return;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.Repos && menu.ReposableCards[action.Index] == target,
+                "reposition " + target.Name + " before trading away the lock" + label);
+            int previous = target.Position;
+            target.Position = (int)CardPosition.FaceUpAttack;
+            _ai.OnPosChange(target, previous, target.Position);
+            typeof(ClientCard).GetProperty("Level").SetValue(target, 4);
+            typeof(ClientCard).GetProperty("Attack").SetValue(target, target.Data.Attack + 200);
+        }
+        RankFourOffer(0, false, "preserve both recovered Level 4 attackers" + label, battle: true);
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(giga);
+        battle.AttackableCards.Add(dragon);
+        dragon.ActionIndex[1] = 1;
+        var attack = _ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 1
+            && Pick(HintMsg.AttackTarget, blue) == blue, "lead with Dragon against Blue-Eyes" + label);
+        Bot.BattlingMonster = dragon;
+        enemy.BattlingMonster = blue;
+        _ai.OnAttack();
+        _duel.Phase = DuelPhase.Damage;
+        Chain(trap, Stealth * 16 + 2);
+        _duel.SolvingChainIndex = 1;
+        SendOpponentToGrave(blue);
+        End();
+        Bot.BattlingMonster = enemy.BattlingMonster = null;
+        dragon.Attacked = true;
+        battle.AttackableCards.Remove(dragon);
+        giga.CanDirectAttack = true;
+        _duel.Phase = DuelPhase.BattleStep;
+        Check(giga.Attack >= enemy.LifePoints && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
+            "finish directly with Giga after Stealth destroys Blue-Eyes" + label);
+    }
+
     private void DefensiveChoices()
     {
         Place(Ocean, CardLocation.SpellZone, 5);
@@ -4010,6 +4111,11 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().SharkLock(2650, 96404912);
         new KairyuShinChecks().SharkLock(1600, Imperm, reverse: true);
         new KairyuShinChecks().SharkLock(1600, 94192409);
+        new KairyuShinChecks().SharkRecovery(true, true);
+        new KairyuShinChecks().SharkRecovery(false, true);
+        new KairyuShinChecks().SharkRecovery(true, false, 2651);
+        new KairyuShinChecks().SharkRecovery(true, false, stop: 30606547);
+        new KairyuShinChecks().SharkRecovery(true, false, stop: 36361633);
         foreach (bool reverse in new[] { false, true })
         {
             new KairyuShinChecks().KragenOpening(reverse, false);

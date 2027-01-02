@@ -123,6 +123,8 @@ namespace WindBot.Game.AI.Decks
             // First Penguin can search after a Normal Summon. Only its own Special Summon makes it a Tuner.
             AddExecutor(ExecutorType.Summon, CardId.Penguin, () => TryPlan(() => Bot.GetMonsterCount() == 0));
 
+            AddExecutor(ExecutorType.Repos, CardId.Gagagigo, StealthFinishPosition);
+            AddExecutor(ExecutorType.Repos, CardId.Kairyu, StealthFinishPosition);
             AddExecutor(ExecutorType.SpSummon, CardId.NightmareShark, SummonNightmareShark);
             AddExecutor(ExecutorType.Activate, CardId.NightmareShark, UseNightmareShark);
             AddExecutor(ExecutorType.SpSummon, CardId.Grampulse, SummonGrampulse);
@@ -2692,6 +2694,28 @@ namespace WindBot.Game.AI.Decks
             // The script checks printed Level, including Kairyu-Shin reduced to Level 4 by Ocean.
             return monster.Data != null && monster.Data.Level >= 5 && monster.HasAttribute(CardAttribute.Water)
                 && Bot.HasInSpellZone(CardId.StealthAttack, notDisabled: true, faceUp: true) && HasUmi();
+        }
+
+        private bool StealthFinishPosition()
+        {
+            // Before trading the lock, check whether Dragon can clear the only
+            // blocker with Stealth and leave Giga a decisive direct attack.
+            if (!Card.IsDefense() || !CanPlanBattle() || Enemy.GetMonsterCount() != 1
+                || !Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Normal))
+                || Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor, (int)Floodgate.GravityBind,
+                    (int)Floodgate.LevelLimitAreaB, CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
+                return false;
+            var dragon = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled()
+                && !c.Attacked && StealthBattle(c) && (c.IsAttack() || Duel.MainPhase.ReposableCards.Contains(c)));
+            if (dragon == null || (Card.IsCode(CardId.Kairyu) && Card != dragon))
+                return false;
+            var giga = Card.IsCode(CardId.Gagagigo) ? Card
+                : Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Gagagigo) && WaterAttacker(c));
+            if (giga == null || giga.Attacked || giga.Data == null)
+                return false;
+            // A face-down Giga has not yet received Ocean's WATER bonus.
+            int power = giga.IsFacedown() ? giga.Data.Attack + FieldAttackBonus(CardAttribute.Water) : giga.Attack;
+            return power >= Enemy.LifePoints;
         }
 
         private bool Reposition()
