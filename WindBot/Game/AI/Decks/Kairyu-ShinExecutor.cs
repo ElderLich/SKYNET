@@ -1702,12 +1702,38 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        private bool HoldStealthForBattle()
+        {
+            // Stealth's mandatory destruction loses the damage over the blocker.
+            // Keep the set trap available for defense if the board changes first.
+            if (!Bot.HasInSpellZone(CardId.Ocean, true, true) || !Active(CardId.Kairyu) || Bot.GetMonsterCount() != 2
+                || !Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true)
+                || OpponentAttacking() || DefaultOnBecomeTarget() || ThreatenedBackrow()
+                || _directAttack || _sharkAttackRestricted || _battlePrevented || _noDamageThrough != 0
+                || AttackLocks().Any() || Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor,
+                    (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB }, true, true))
+                return false;
+            var target = LoneNormalAttacker();
+            var pair = Bot.GetFaceupMonsters();
+            if (target == null || pair.Count != 2 || !pair.Any(c => c.IsCode(CardId.Gagagigo))
+                || pair.Any(c => !c.HasAttribute(CardAttribute.Water) || DefaultOnBecomeTarget(c))
+                || pair.Max(c => c.Attack) >= Enemy.LifePoints || pair.Sum(c => c.Attack) - target.Attack < Enemy.LifePoints)
+                return false;
+            if (Duel.Player == 1)
+                return true;
+            if (Duel.Phase >= DuelPhase.Main2 || pair.Any(c => c.Attacked || _summonedThisTurn.Contains(c)))
+                return false;
+            if (Duel.Phase == DuelPhase.Main1 && CurrentTiming == -1 && !AI.SelectingEffectYn)
+                return Duel.MainPhase.CanBattlePhase && pair.All(c => c.IsAttack() || Duel.MainPhase.ReposableCards.Contains(c));
+            return Duel.Phase < DuelPhase.BattleStart || pair.All(c => c.IsAttack());
+        }
+
         private bool UseStealthAttack()
         {
             if (!Ready())
                 return false;
             if (Card.IsFacedown() || Card.Location == CardLocation.Hand)
-                return (!Field(CardId.StealthAttack) && HasUmi()) || (!Field(CardId.Ocean) && CanRestore());
+                return (!Field(CardId.StealthAttack) && HasUmi() && !HoldStealthForBattle()) || (!Field(CardId.Ocean) && CanRestore());
             if (ActivateDescription == Util.GetStringId(CardId.StealthAttack, 2))
                 return true; // Mandatory start-of-Damage-Step destruction.
             if (!HasUmi())
@@ -3165,6 +3191,11 @@ namespace WindBot.Game.AI.Decks
 
         private bool Reposition()
         {
+            // After Stumbling, both current DEF values can be lower than the
+            // blocker even when switching the pair back to attack wins.
+            if (Card.IsDefense() && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
+                && Bot.HasInSpellZone(CardId.StealthAttack) && !Field(CardId.StealthAttack) && HoldStealthForBattle())
+                return true;
             if (Card == _sharkAttacker && Duel.Phase == DuelPhase.Main1)
                 return Card.IsDefense();
             if (Card.IsFaceup() && (StealthBattle(Card) || (Active(CardId.Whale) && HasUmi() && Duel.Phase == DuelPhase.Main1)))

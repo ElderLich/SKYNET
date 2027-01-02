@@ -2459,6 +2459,81 @@ internal sealed class KairyuShinChecks
         }
     }
 
+    private void DelayStealth(int stop, int life, bool hold, int obstacle = 0, bool attacked = false, bool targeted = false)
+    {
+        KragenLockBoard(life, 69247929, 0);
+        var enemy = _duel.Fields[1];
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
+        if (stop == 34646691) dragon.Position = giga.Position = (int)CardPosition.FaceUpDefence;
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        string label = " under " + enemy.SpellZone[0].Name + " at " + life + " LP";
+        if (obstacle == Giga)
+        {
+            Opponent(Giga, 1);
+            label += " with a second blocker";
+        }
+        else if (obstacle != 0)
+        {
+            enemy.SpellZone[1] = Card(obstacle, CardLocation.SpellZone, 1);
+            label += " with " + enemy.SpellZone[1].Name;
+        }
+        _duel.Player = 1;
+        _duel.Turn = 3;
+        _duel.Phase = DuelPhase.Standby;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        int response = _ai.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }, 0);
+        Check(response == (hold ? -1 : 0) && !_ai.HaveSelectedCards(),
+            (hold ? "delay Stealth for battle damage" : "activate Stealth normally") + label);
+        if (!hold) return;
+        if (attacked || targeted)
+        {
+            _duel.Phase = attacked ? DuelPhase.BattleStep : DuelPhase.Main1;
+            _ai.OnNewPhase();
+            if (attacked)
+            {
+                Bot.UnderAttack = true;
+                Bot.BattlingMonster = dragon;
+                enemy.BattlingMonster = enemy.MonsterZone[0];
+                _ai.OnAttack();
+            }
+            else
+                ThreatenBackrow(5318639, Bot.SpellZone[5], 1);
+            Check(_ai.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }, attacked ? 4096 : 0) == 0,
+                (attacked ? "protect the defending Dragon" : "respond when Typhoon targets Ocean") + label);
+            return;
+        }
+        _duel.Phase = DuelPhase.End;
+        _ai.OnNewPhase();
+        Check(!_ai.OnSelectEffectYn(trap, 0), "hold Stealth through the opponent's end phase" + label);
+        _duel.Player = 0;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.Main1;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        for (int i = 0; i <= 2; ++i)
+        {
+            var menu = ReefMenu();
+            Offer(menu, trap, 1);
+            var choice = _ai.OnSelectIdleCmd(menu);
+            if (menu.ReposableCards.Count == 0)
+            {
+                Check(choice.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                    "enter battle with Stealth still set" + label);
+                break;
+            }
+            Check(choice.Action == MainPhaseAction.MainAction.Repos, "recover the original attackers before battle" + label);
+            var body = menu.ReposableCards[choice.Index];
+            int old = body.Position;
+            body.Position = (int)CardPosition.FaceUpAttack;
+            _ai.OnPosChange(body, old, body.Position);
+        }
+        WarwolfBattle(trap, StealthState.Set, stop == 34646691, label, delay: true);
+    }
+
     private void BogTribute(int life, bool interrupted = true, bool called = false, bool main2 = false, bool stopped = false)
     {
         KragenLockBoard(life, 69247929, 0, turn: 4);
@@ -2538,7 +2613,7 @@ internal sealed class KairyuShinChecks
         WarwolfBattle(trap, state, reverse, label);
     }
 
-    private void WarwolfBattle(ClientCard trap, StealthState state, bool reverse, string label)
+    private void WarwolfBattle(ClientCard trap, StealthState state, bool reverse, string label, bool delay = false)
     {
         var enemy = _duel.Fields[1];
         int life = enemy.LifePoints;
@@ -2552,6 +2627,12 @@ internal sealed class KairyuShinChecks
         battle.AttackableCards.Add(reverse ? dragon : giga);
         dragon.ActionIndex[1] = reverse ? 1 : 0;
         giga.ActionIndex[1] = reverse ? 0 : 1;
+        if (delay)
+        {
+            battle.ActivableCards.Add(trap);
+            battle.ActivableDescs.Add(0);
+            battle.ActivableIndexes.Add(0);
+        }
         var attack = _ai.OnSelectBattleCmd(battle);
         bool destroy = state == StealthState.Active;
         var first = destroy ? dragon : giga;
@@ -2560,6 +2641,14 @@ internal sealed class KairyuShinChecks
         Bot.BattlingMonster = first;
         enemy.BattlingMonster = wolf;
         _ai.OnAttack();
+        if (delay)
+        {
+            Check(_ai.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }, 4096) == -1,
+                "hold Stealth through the attack declaration" + label);
+            battle.ActivableCards.Clear();
+            battle.ActivableDescs.Clear();
+            battle.ActivableIndexes.Clear();
+        }
         if (destroy)
         {
             // Both attackers have original Level 5. The mandatory trigger clears Warwolf before damage.
@@ -5716,6 +5805,17 @@ internal sealed class KairyuShinChecks
         }
         foreach (int obstacle in new[] { Whale, SeaII, Penguin, 53239672, 85742772, 30606547, Steelcage })
             new KairyuShinChecks().DelayedReef(2900, 95220856, Stealth, obstacle);
+        foreach (int stop in new[] { 95220856, 34646691 })
+        {
+            new KairyuShinChecks().DelayStealth(stop, 2651, true);
+            new KairyuShinChecks().DelayStealth(stop, 2850, true);
+            new KairyuShinChecks().DelayStealth(stop, 2650, false);
+            new KairyuShinChecks().DelayStealth(stop, 2851, false);
+        }
+        new KairyuShinChecks().DelayStealth(34646691, 2850, true, attacked: true);
+        new KairyuShinChecks().DelayStealth(95220856, 2651, true, targeted: true);
+        foreach (int obstacle in new[] { Giga, 53239672, 85742772, 30606547, Steelcage })
+            new KairyuShinChecks().DelayStealth(95220856, 2850, false, obstacle);
         new KairyuShinChecks().BogTribute(2650);
         new KairyuShinChecks().BogTribute(2650, interrupted: false);
         new KairyuShinChecks().BogTribute(2650, interrupted: false, called: true);
