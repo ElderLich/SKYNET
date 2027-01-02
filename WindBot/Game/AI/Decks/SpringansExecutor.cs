@@ -1226,7 +1226,7 @@ namespace WindBot.Game.AI.Decks
             ClientCard gung = Body(CardId.GungHo);
             return ResolvingMonster(CardId.GungHo, 1) && KittRecovery() && !springUsed
                 && gung != null && gung.OverlayCount == 0
-                && (Body(CardId.Champion).OverlayCount == 0 || WatchRecoveredKitt())
+                && (Body(CardId.Champion).OverlayCount == 0 || WatchRecoveredKitt() || BrothersUnderChampion())
                 && Bot.Hand.Count == 0 && Grave(CardId.SpringKitt)
                 && Grave(KittRevivalTarget()) && (rockeyRecoveryUsed || Searchable(CardId.Fraktall)
                     && !DefaultCheckWhetherCardIdIsNegated(CardId.Broadbull))
@@ -1820,6 +1820,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Champion, ChampionEffect);
             AddExecutor(ExecutorType.SpellSet, CardId.Hammer, SetBeforeBooty);
             AddExecutor(ExecutorType.SpellSet, CardId.Tally, SetBeforeBooty);
+            AddExecutor(ExecutorType.Activate, CardId.Tally, TallyBeforeBooty);
             AddExecutor(ExecutorType.Activate, CardId.Tally, TallyEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, BroadbullAfterTally);
             AddExecutor(ExecutorType.SpSummon, CardId.GungHo, GungHoSummon);
@@ -2541,6 +2542,58 @@ namespace WindBot.Game.AI.Decks
                 && bootyFieldUsed && rockeyRecoveryUsed && CaptainUnderMagia();
         }
 
+        // With no further Tally for Champion to find, use one copy to
+        // search Rockey through removal. The spare can pay for Golgonda.
+        private bool CanSearchRockeyWithTally()
+        {
+            return !normalUsed && !fieldUsed && !bootyFieldUsed && !rockeyRecoveryUsed
+                && !spent.Contains(CardId.Tally) && !spent.Contains(CardId.Brothers)
+                && Grave(CardId.Golgonda) && !Hand(CardId.Golgonda) && Hand(CardId.Booty)
+                && Bot.GetMonsterCount() == 0 && !Bot.Hand.Any(LiveAttachment) && !Grave(CardId.Rockey)
+                && !Bot.HasInDeck(CardId.Tally) && Bot.HasInDeck(CardId.Brothers) && Searchable(CardId.Rockey)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Rockey)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Brothers)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                && Bot.HasInExtra(CardId.Merrymaker) && ProtectMerryFromMagia() && CanSetUpSecondKitt();
+        }
+
+        private bool TallyBeforeBooty()
+        {
+            MainPhase menu = Duel.MainPhase;
+            return menu != null && CurrentTiming == -1 && Duel.CurrentChain.Count == 0 && !AI.SelectingEffectYn
+                && !AI.HaveSelectedCards() && Card.Controller == 0 && Card.Location == CardLocation.Hand
+                && ActivateDescription == Util.GetStringId(CardId.Tally, 0) && menu.ActivableCards.Contains(Card)
+                && Bot.Hand.Any(c => c != Card && c.IsCode(CardId.Tally)) && Bot.IsFieldEmpty()
+                && menu.SpecialSummonableCards.Count == 0 && menu.SummonableCards.Count == 0
+                && Ready() && !DefaultSpellWillBeNegated(Card) && !DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                && Enemy.GetSpells().Any(c => c.IsFacedown()) && OfferedSpell(CardId.Booty, CardLocation.Hand, 0)
+                && CanSearchRockeyWithTally();
+        }
+
+        private bool RockeyAfterTally()
+        {
+            return normalUsed && fieldUsed && bootyFieldUsed && rockeyRecoveryUsed && spent.Contains(CardId.Tally)
+                && Enemy.HintDescriptions.Contains(Util.GetStringId(CardId.Magia, 3));
+        }
+
+        private bool ReviveRockeyWithBrothers()
+        {
+            // Magia stopped Rockey, but Brothers can still revive it
+            // before attaching to Merry. Champion can then supply Kitt.
+            return RockeyAfterTally() && Grave(CardId.Rockey) && !Grave(CardId.SpringKitt)
+                && !spent.Contains(CardId.Brothers) && !DefaultCheckWhetherCardIdIsNegated(CardId.Brothers)
+                && Body(CardId.Merrymaker) != null && Bot.HasInExtra(CardId.Champion)
+                && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2 && CanSetUpSecondKitt();
+        }
+
+        private bool BrothersUnderChampion()
+        {
+            ClientCard champion = Body(CardId.Champion);
+            return champion != null && champion.OverlayCount == 2 && champion.Overlays.Contains(CardId.Merrymaker)
+                && champion.Overlays.Contains(CardId.Brothers) && spent.Contains(CardId.Brothers) && RockeyAfterTally();
+        }
+
         private bool SaveCaptainTrigger()
         {
             // With only Captain, there is no Level 4 partner for Kitt.
@@ -2587,7 +2640,8 @@ namespace WindBot.Game.AI.Decks
             if (Card.IsCode(CardId.Rockey) && (AI.SelectingEffectYn && ActivateDescription < 0 || ActivateDescription == Util.GetStringId(CardId.Rockey, 0)))
                 return Grave(CardId.SpringKitt) || !Field(CardId.Champion) && (Grave(CardId.Golgonda) || Grave(CardId.Brothers) || Grave(CardId.Captain));
             if (Card.IsCode(CardId.Brothers) && (AI.SelectingEffectYn && ActivateDescription < 0 || ActivateDescription == Util.GetStringId(CardId.Brothers, 0)))
-                return !Field(CardId.Merrymaker) || Field(CardId.Champion);
+                return !Field(CardId.Merrymaker) || Field(CardId.Champion)
+                    || Card.Controller == 0 && Card.Location == CardLocation.Grave && ReviveRockeyWithBrothers();
             if (Card.IsCode(CardId.Captain) && ActivateDescription == Util.GetStringId(CardId.Captain, 1))
                 return Duel.Player == 1 && FaceupRemoval();
             if (Card.Location == CardLocation.MonsterZone || Field(CardId.Champion)) return false;
@@ -3152,6 +3206,13 @@ namespace WindBot.Game.AI.Decks
                     return hint == HintMsg.ToGrave ? Prefer(cards, min, max, CardId.Captain, CardId.Rockey, CardId.Brothers)
                         : Prefer(cards, min, max, CardId.Golgonda, CardId.Rockey, CardId.SpringKitt, CardId.Brothers);
                 case CardId.Merrymaker:
+                    if (hint == HintMsg.ToGrave && min == 1 && max == 1 && ResolvingMonster(source, 0)
+                        && ReviveRockeyWithBrothers())
+                    {
+                        ClientCard brothers = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                            && c.IsCode(CardId.Brothers));
+                        if (brothers != null) return new List<ClientCard> { brothers };
+                    }
                     return Prefer(cards, min, max, CardId.Rockey, CardId.Brothers, CardId.Captain, CardId.SpringKitt);
                 case CardId.Rockey:
                 case CardId.Brothers:
@@ -3160,6 +3221,14 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.Destroy) return DestroyTarget(cards, min, max);
                     return Prefer(cards, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Golgonda, CardId.Brothers, CardId.Captain);
                 case CardId.Champion:
+                    if (hint == HintMsg.AddToHand && min == 1 && max == 1 && ResolvingMonster(source, 1)
+                        && BrothersUnderChampion() && Body(CardId.Rockey) != null && LevelFourMaterial(Body(CardId.Rockey))
+                        && CanExtendWithKitt(1) && CanSetUpSecondKitt())
+                    {
+                        ClientCard partner = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                            && c.IsCode(CardId.SpringKitt));
+                        if (partner != null) return new List<ClientCard> { partner };
+                    }
                     if (hint == HintMsg.AddToHand && min == 1 && max == 1 && ResolvingMonster(source, 1)
                         && Bot.Hand.Count == 0 && CaptainUnderMagia() && Bot.HasInDeck(CardId.Rockey) && CanSetUpWatch())
                     {
@@ -3174,6 +3243,17 @@ namespace WindBot.Game.AI.Decks
                             : Prefer(cards, min, max, CardId.Tally, CardId.Regulus, CardId.SpringKitt);
                     return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Golgonda);
                 case CardId.Tally:
+                    ChainInfo tallyLink = Duel.GetCurrentSolvingChainInfo();
+                    if (hint == HintMsg.AddToHand && min == 1 && max == 1 && tallyLink != null
+                        && tallyLink.ActivatePlayer == 0 && tallyLink.IsActivateCode(source)
+                        && tallyLink.ActivateLocation == CardLocation.SpellZone
+                        && tallyLink.ActivateDescription == Util.GetStringId(source, 0)
+                        && !Duel.IsCurrentSolvingChainNegated() && Hand(CardId.Tally) && CanSearchRockeyWithTally())
+                    {
+                        ClientCard search = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                            && c.IsCode(CardId.Rockey));
+                        if (search != null) return new List<ClientCard> { search };
+                    }
                     // Prefer a graveyard copy even on a one-body revival. With
                     // more room keep distinct bodies for Gung-Ho and Merrymaker.
                     if (min >= 1 && cards.All(c => c.Location == CardLocation.Hand || c.Location == CardLocation.Grave))
