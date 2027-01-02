@@ -1882,10 +1882,10 @@ namespace WindBot.Game.AI.Decks
             // Compare ordinary attacks only if every blocker is face-up.
             var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
             bool single = defenders.Count == 1 && Enemy.GetMonsterCount() == 1 && defenders[0].HasType(CardType.Normal);
-            bool locked = single && Active(CardId.Kairyu) && HasUmi();
-            bool barrier = locked && Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true);
+            // These attack restrictions apply with or without the Kairyu-Shin lock.
+            bool barrier = single && Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true);
             bool oneAttack = Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true);
-            if (locked && Enemy.HasInSpellZone((int)Floodgate.GravityBind, true, true))
+            if (single && Enemy.HasInSpellZone((int)Floodgate.GravityBind, true, true))
                 attackers.RemoveAll(c => c.Level >= 4);
             if (!barrier && attackers.Where(c => c.CanDirectAttack).Sum(c => c.Attack) >= Enemy.LifePoints)
                 return true;
@@ -1896,7 +1896,7 @@ namespace WindBot.Game.AI.Decks
                 var lead = StealthAttacker(attackers.Where(c => !c.CanDirectAttack));
                 if (lead == null && barrier)
                     lead = SpiritBarrierLead(attackers, defenders);
-                if (lead == null && (barrier || (locked && oneAttack)))
+                if (lead == null && (barrier || oneAttack))
                 {
                     // Otherwise GameAI leads with the strongest attacker.
                     // Spirit Barrier stops its damage until the monster is gone.

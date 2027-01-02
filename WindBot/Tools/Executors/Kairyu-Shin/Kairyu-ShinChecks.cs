@@ -1739,7 +1739,7 @@ internal sealed class KairyuShinChecks
     }
 
     private void KragenOrArk(int life, int expected, bool reverse = false, bool offerKragen = true, bool swords = false,
-        int blocker = 89631139, bool shrunk = false)
+        int blocker = 89631139, bool shrunk = false, int restriction = 0, bool disabled = false, bool door = false)
     {
         _duel.Turn = 2;
         var enemy = _duel.Fields[1];
@@ -1757,6 +1757,12 @@ internal sealed class KairyuShinChecks
             End();
         }
         if (swords) enemy.SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1);
+        if (restriction != 0)
+        {
+            enemy.SpellZone[0] = Card(restriction, CardLocation.SpellZone, 1);
+            if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(enemy.SpellZone[0], 1);
+        }
+        if (door) enemy.SpellZone[1] = Card(30606547, CardLocation.SpellZone, 1);
         var first = Place(Jelly, CardLocation.MonsterZone);
         var second = Place(Jelly, CardLocation.MonsterZone, 1);
         second.IsSpecialSummoned = true;
@@ -1764,6 +1770,8 @@ internal sealed class KairyuShinChecks
         string label = (expected == 0 ? "keep both Jellyfish for lethal combat" : expected == Kragen ? "choose Kragen" : "keep ARK")
             + " against " + victim.Name + " at " + life + " LP, reversed " + reverse
             + ", Kragen offered " + offerKragen + ", Swords " + swords + (shrunk ? ", Shrink" : "");
+        if (restriction != 0) label += ", " + enemy.SpellZone[0].Name + (disabled ? " disabled" : "");
+        if (door) label += ", The Dark Door";
         RankFourOffer(expected, reverse, label, first, second, battle: true, offerKragen: offerKragen);
         if (expected != 0) return;
         _duel.Phase = DuelPhase.BattleStart;
@@ -1776,11 +1784,13 @@ internal sealed class KairyuShinChecks
         Check(attack.Action == BattlePhaseAction.BattleAction.Attack && Pick(HintMsg.AttackTarget, victim) == victim,
             "attack the lone blocker with one Jellyfish, " + label);
         var attacker = battle.AttackableCards[attack.Index];
-        enemy.LifePoints -= attacker.Attack - victim.Attack;
-        enemy.MonsterZone[0] = null;
-        victim.Location = CardLocation.Grave;
-        enemy.Graveyard.Add(victim);
-        _ai.OnMove(victim, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        if (restriction != 53239672 || disabled) enemy.LifePoints -= attacker.Attack - victim.Attack;
+        if (door)
+        {
+            Check(enemy.LifePoints <= 0, "finish with the one permitted attacker, " + label);
+            return;
+        }
+        SendOpponentToGrave(victim);
         attacker.Attacked = true;
         battle.AttackableCards.Remove(attacker);
         var last = battle.AttackableCards.Single();
@@ -4623,6 +4633,19 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenOrArk(3401, Ark, reverse: true);
         new KairyuShinChecks().KragenOrArk(3400, Ark, offerKragen: false);
         new KairyuShinChecks().KragenOrArk(3400, Ark, swords: true);
+        // Without Kairyu-Shin, the same restrictions still apply to ordinary Jellyfish attacks.
+        foreach (int stop in new[] { 53239672, 85742772 }) // Spirit Barrier, Gravity Bind
+        {
+            new KairyuShinChecks().KragenOrArk(2050, Kragen, blocker: 32274490, restriction: stop);
+            new KairyuShinChecks().KragenOrArk(2050, 0, blocker: 32274490, restriction: stop, disabled: true);
+            new KairyuShinChecks().KragenOrArk(2100, Ark, reverse: true, blocker: 48202661, restriction: stop);
+        }
+        new KairyuShinChecks().KragenOrArk(1400, 0, blocker: 32274490, restriction: 53239672);
+        new KairyuShinChecks().KragenOrArk(1401, Kragen, reverse: true, blocker: 32274490, restriction: 53239672);
+        new KairyuShinChecks().KragenOrArk(1100, 0, blocker: 32274490, door: true);
+        new KairyuShinChecks().KragenOrArk(1101, Kragen, blocker: 32274490, door: true);
+        new KairyuShinChecks().KragenOrArk(1100, Kragen, blocker: 32274490, restriction: 53239672, door: true);
+        new KairyuShinChecks().KragenOrArk(150, Kragen, blocker: 32274490, restriction: 85742772);
         // Against Skull Servant ordinary attacks deal 2500, while Kragen deals just 2050.
         new KairyuShinChecks().KragenOrArk(2500, 0, blocker: 32274490);
         new KairyuShinChecks().KragenOrArk(2051, 0, reverse: true, blocker: 32274490);
