@@ -2698,9 +2698,9 @@ namespace WindBot.Game.AI.Decks
             bool setTrap = _offered == Purification
                 ? _offeredLocation == CardLocation.SpellZone && _offeredDesc == 0
                 : link != null && link.ActivateLocation == CardLocation.SpellZone && link.ActivateDescription == 0;
-            // Murakumo can return only after a successful search. Keep the
-            // attacker if paying it would leave insufficient direct damage.
-            if (!setTrap || Bot.HasInDeck(Habakiri, Futsu, Saji, Aramasa, Kusanagi, Ritual, Prayers, Purification))
+            // Keep Murakumo if paying it would leave insufficient direct
+            // damage. A successful search can bring the tribute back.
+            if (!setTrap || Bot.HasInDeck(Futsu, Saji, Aramasa, Kusanagi, Ritual, Prayers, Purification))
                 return null;
             var boss = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
                 && c.IsCode(Murakumo) && c.IsFaceup() && c.IsAttack() && !c.Attacked && DirectAllowed(c));
@@ -2708,8 +2708,21 @@ namespace WindBot.Game.AI.Decks
                 .Where(c => c != boss && c.IsAttack() && !c.Attacked && DirectAllowed(c))
                 .Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints)
                 return null;
-            return cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
+            var futsu = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
                 && c.IsCode(Futsu) && c.IsFacedown() && c.IsDefense());
+            if (futsu == null || !Bot.HasInDeck(Habakiri))
+                return futsu;
+
+            // Both Rituals can search the last Habakiri. Paying the set
+            // Futsu can add an attacker. Check the slot its tribute frees.
+            if (Bot.GetCardCountInDeck(Habakiri) != 1 || Bot.HasInDeck(Murakumo) || LimitSummons())
+                return null;
+            Position p = Capture(null);
+            if (!p.Rules.Search || p.Rules.Negated.Contains(Futsu) || p.Spent(Use.FutsuReturn)
+                || !p.Field.Any(c => c.Zone == futsu.Sequence && c.Id == Futsu && c.RitualSummoned))
+                return null;
+            Leave(p, futsu.Sequence, true, false);
+            return p.Grave.Contains(Futsu) && p.CanSpecial(Futsu, CardLocation.Grave) ? futsu : null;
         }
 
         private bool UsePurification()

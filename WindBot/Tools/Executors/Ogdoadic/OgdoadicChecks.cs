@@ -2191,14 +2191,14 @@ internal class OgdoadicChecks
         foreach (int id in new[] { Prayers, Saji, Kusanagi, Ritual, 14558127, King, Aramasa, Spider, Nauya,
             Lizardose, 23434538, Ritual, Prayers, 14558127, King, Nunu, Habakiri, Keurse, Masquerena, Nunu, Nauya })
         {
-            if (branch == "ritual" && id == Ritual && f.Bot.Graveyard.Any(c => c.Id == Ritual)) continue;
+            if ((branch == "ritual" || branch == "heldSpell") && id == Ritual && f.Bot.Graveyard.Any(c => c.Id == Ritual)) continue;
             if (Extra.Contains(id)) f.Move(f.Bot.ExtraDeck.First(c => c.Id == id), L.Grave);
             else f.Add(id, L.Grave);
         }
         for (int i = 0; i < 2; ++i) f.Move(f.Add(Daybreak, L.Hand), L.Removed);
         // Resolving Prayers exchanged the Habakiri in hand for the last copy.
-        // Holding it leaves a search and return for the tributed Murakumo.
-        bool held = branch == "held";
+        // Holding it lets a properly summoned Futsu add Habakiri and return.
+        bool held = branch.StartsWith("held");
         var trap = f.Add(Purification, L.SpellZone);
         trap.Sequence = held ? 1 : 2;
         trap.Position = (int)CardPosition.FaceDown;
@@ -2218,11 +2218,22 @@ internal class OgdoadicChecks
         var aron = f.Add(Aron, L.MonsterZone);
         var futsu = f.Add(Futsu, L.MonsterZone);
         var sword = f.Add(NightSword, L.MonsterZone);
-        f.Add(Aramasa, L.MonsterZone);
+        var aramasa = f.Add(Aramasa, L.MonsterZone);
         aron.Position = sword.Position = futsu.Position = (int)CardPosition.FaceDownDefence;
         typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
-        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
-        if (branch == "unavailable") f.Move(futsu, L.Grave);
+        if (branch != "heldNoProof") typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+        if (branch == "heldUsed")
+        {
+            f.Move(futsu, L.Grave);
+            f.Chain(futsu, 1);
+            f.duel.SolvingChainIndex = 1;
+            f.Move(futsu, L.MonsterZone, 2);
+            f.Solve(1);
+            futsu.Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (branch == "heldMaxx") f.Resolve(23434538);
+        if (branch == "heldDroll") f.Resolve(94145021);
+        if (branch == "unavailable" || branch == "heldMissing") f.Move(futsu, L.Grave);
         if (branch == "faceup") futsu.Position = (int)CardPosition.FaceUpDefence;
         if (branch == "blocker") f.Add(18294799, L.MonsterZone, 1);
         if (branch == "backrow")
@@ -2230,7 +2241,7 @@ internal class OgdoadicChecks
             var set = enemy.SpellZone[0] = Card(0, L.SpellZone, 1);
             set.Position = (int)CardPosition.FaceDown;
         }
-        if (branch == "locked")
+        if (branch == "locked" || branch == "heldLocked")
         {
             f.Chain(Card(Knight, L.MonsterZone));
             f.Solve(1);
@@ -2250,21 +2261,83 @@ internal class OgdoadicChecks
             new bool[replies.Count], 0);
         Assert(choice == replies.IndexOf(trap), "answer Rollback with the set Purification" + label);
         trap.Position = (int)CardPosition.FaceUp;
-        if (branch != "early") f.Chain(trap, description: 0);
+        bool early = branch == "early" || branch == "heldEarly";
+        if (!early) f.Chain(trap, description: 0);
         var costs = new List<ClientCard> { boss, aron };
-        if (branch != "unavailable") costs.Add(futsu);
+        if (futsu.Location == L.MonsterZone) costs.Add(futsu);
         if (reverse) costs.Reverse();
         var selected = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Release, false).Single();
-        bool keep = branch == "spent" || branch == "early" || branch == "exact";
-        Assert(selected == (keep ? futsu : boss), "pay with set Futsu only to retain otherwise lost lethal damage" + label);
-        if (branch == "early") f.Chain(trap, description: 0);
+        bool revive = branch == "held" || branch == "heldEarly" || branch == "heldAsh";
+        bool keep = branch == "spent" || branch == "early" || branch == "exact" || revive;
+        Assert(selected == (keep ? futsu : boss), "release set Futsu to preserve the direct attack or enable a second attacker" + label);
+        if (early) f.Chain(trap, description: 0);
+        selected.Position = (int)CardPosition.FaceUp;
         f.Move(selected, L.Grave);
         f.Solve(2);
         f.Solve(1, true);
         f.Move(trap, L.Grave);
-        if (keep)
+        if (keep && !revive)
             Assert(f.Bot.Deck.Count == 10 && boss.Location == L.MonsterZone && !f.ai.HaveSelectedCards(),
                 "keep Murakumo available after the interrupted Battle Start" + label);
+        if (!revive) return;
+        Assert(f.Bot.Deck.Count == 11 && f.Accept(futsu, 1), "activate the tributed Futsu after negating Rollback" + label);
+        f.Chain(futsu, 1);
+        if (branch == "heldAsh")
+        {
+            f.Chain(Card(14558127, L.Hand, 1), description: 0);
+            f.Solve(2);
+            f.Solve(1, true);
+            Assert(futsu.Location == L.Grave && boss.Location == L.MonsterZone && !f.ai.HaveSelectedCards(),
+                "keep Murakumo without assuming a return through Ash");
+            return;
+        }
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Habakiri) == Habakiri, "Futsu searches the last Habakiri" + label);
+        f.Add(Habakiri, L.Hand);
+        Assert(f.ai.OnSelectYesNo(Futsu * 16 + 2), "accept the return in the released slot" + label);
+        var position = f.ai.OnSelectPosition(Futsu, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+        Assert(position == CardPosition.FaceUpAttack && futsu.Attack == 2000, "return Futsu in attack" + label);
+        futsu.Position = (int)position;
+        f.Move(futsu, L.MonsterZone, 2);
+        f.Solve(1);
+        f.duel.Phase = DuelPhase.BattleStep;
+        f.ai.OnNewPhase();
+        boss.CanDirectAttack = futsu.CanDirectAttack = aramasa.CanDirectAttack = true;
+        boss.ActionIndex[1] = 0;
+        futsu.ActionIndex[1] = 1;
+        aramasa.ActionIndex[1] = 2;
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(boss);
+        battle.AttackableCards.Add(futsu);
+        battle.AttackableCards.Add(aramasa);
+        var attack = f.ai.OnSelectBattleCmd(battle);
+        Assert(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0,
+            "lead with Murakumo into the empty field" + label);
+        f.Bot.BattlingMonster = boss;
+        // The hand effect remains unknown until Lady appears on the field.
+        var unknown = enemy.Hand[2];
+        f.Chain(unknown, description: -1);
+        var prayer = f.Bot.SpellZone[2];
+        Assert(f.ai.OnSelectChain(new[] { boss, prayer }, new[] { Murakumo * 16 + 1, Prayers * 16 }, new bool[2], 0) == 0,
+            "answer the opposing hand effect during the attack" + label);
+        f.Chain(boss, 1);
+        enemy.Hand.RemoveAt(0);
+        enemy.Graveyard.Add(Card(2347656, L.Grave, 1));
+        f.Solve(2);
+        enemy.Hand.Remove(unknown);
+        var lady = Card(81497285, L.MonsterZone, 1);
+        f.duel.AddCard(L.MonsterZone, lady, 1, 0, (int)CardPosition.FaceUpDefence, lady.Id);
+        f.Solve(1);
+        Assert(f.ai.OnSelectBattleReplay(), "replay Murakumo against the newly summoned Lady" + label);
+        boss.Attacked = true;
+        f.duel.RemoveCard(L.MonsterZone, lady, 1, 0);
+        f.duel.AddCard(L.Grave, lady, 1, 0, (int)CardPosition.FaceUp, lady.Id);
+        battle.AttackableCards.Remove(boss);
+        futsu.ActionIndex[1] = 0;
+        aramasa.ActionIndex[1] = 1;
+        attack = f.ai.OnSelectBattleCmd(battle);
+        Assert(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0,
+            "use the returned Futsu for the remaining 1400 LP" + label);
     }
 
     private static void BattleOrder()
@@ -5021,6 +5094,16 @@ internal class OgdoadicChecks
             PurificationAfterPrayers("spent", true);
             PurificationAfterPrayers("early", true);
             PurificationAfterPrayers("held", false);
+            PurificationAfterPrayers("held", true);
+            PurificationAfterPrayers("heldEarly", true);
+            PurificationAfterPrayers("heldAsh", false);
+            PurificationAfterPrayers("heldNoProof", true);
+            PurificationAfterPrayers("heldUsed", false);
+            PurificationAfterPrayers("heldMaxx", true);
+            PurificationAfterPrayers("heldDroll", false);
+            PurificationAfterPrayers("heldMissing", true);
+            PurificationAfterPrayers("heldSpell", false);
+            PurificationAfterPrayers("heldLocked", true);
             PurificationAfterPrayers("ritual", true);
             PurificationAfterPrayers("exact", false);
             PurificationAfterPrayers("short", true);
