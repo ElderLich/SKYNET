@@ -134,6 +134,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Grampulse, SummonGrampulse);
             AddExecutor(ExecutorType.Activate, CardId.Grampulse, UseGrampulse);
             AddExecutor(ExecutorType.SpSummon, CardId.Lancer, SummonLancer);
+            AddExecutor(ExecutorType.Activate, CardId.Lancer, UseLancer);
             AddExecutor(ExecutorType.SpSummon, CardId.StealthKragen, KragenBeforeArk);
             // The 101s and Brionac are primarily reveals. Spend spare bodies only for removal.
             AddExecutor(ExecutorType.SpSummon, CardId.Ark, SummonNumber);
@@ -2211,7 +2212,11 @@ namespace WindBot.Game.AI.Decks
             // original attribute bonus before applying Lancer's 500 ATK loss.
             int restored = target.Attack - FieldAttackBonus(CardAttribute.Water)
                 + FieldAttackBonus((CardAttribute)target.Data.Attribute);
-            return power - Math.Max(0, restored - 500) >= Enemy.LifePoints;
+            int damage = power - Math.Max(0, restored - 500);
+            // Destroy the last blocker in battle, then use the transferred
+            // material for Lancer's optional follow-up attack.
+            return damage >= Enemy.LifePoints || (damage > 0 && !target.IsMonsterHasPreventActivationEffectInBattle()
+                && damage + power >= Enemy.LifePoints);
         }
 
         private bool SummonLancer()
@@ -2236,6 +2241,17 @@ namespace WindBot.Game.AI.Decks
             AI.SelectMaterials(material, HintMsg.XyzMaterial);
             AI.SelectCard(discard);
             return true;
+        }
+
+        private bool UseLancer()
+        {
+            // The Battle Start negate has a different description. Only pay
+            // for the follow-up actually offered after clearing the field.
+            return Card.Controller == 0 && Card.Location == CardLocation.MonsterZone && Card.IsFaceup() && Card.IsAttack()
+                && Card.OverlayCount > 0 && Ready() && Duel.Player == 0 && Enemy.GetMonsterCount() == 0
+                && Duel.Phase >= DuelPhase.BattleStart && Duel.Phase <= DuelPhase.Battle
+                && (ActivateDescription == Util.GetStringId(CardId.Lancer, 3) || (AI.SelectingEffectYn && ActivateDescription == -1))
+                && _noDamageThrough == 0 && !_battlePrevented && !AttackLocks().Any();
         }
 
         private List<ClientCard> CoralMaterials(ClientCard anemone)
@@ -2356,20 +2372,27 @@ namespace WindBot.Game.AI.Decks
                     && Card.Attack - enemy.Attack < Enemy.LifePoints));
         }
 
-        private IList<ClientCard> SelectSpiderShark(IList<ClientCard> own, int hint)
+        private IList<ClientCard> SelectBattleDetach(IList<ClientCard> own, int source)
+        {
+            ChainInfo link = RouteLink();
+            if (Duel.SolvingChainIndex != 0 || link == null || link.ActivateLocation != CardLocation.MonsterZone
+                || link.ActivateDescription != Util.GetStringId(source, source == CardId.Lancer ? 3 : 0)
+                || Duel.GetCurrentChainCard() != link.RelatedCard)
+                return null;
+            var cost = own.Where(c => c.Location == CardLocation.Overlay && c.OwnTargets.Contains(link.RelatedCard))
+                .OrderByDescending(c => c.IsCode(CardId.Jellyfish)).FirstOrDefault();
+            return cost != null ? new[] { cost } : null;
+        }
+
+        private IList<ClientCard> SelectSpiderRevival(IList<ClientCard> own)
         {
             ChainInfo link = RouteLink();
             if (Duel.SolvingChainIndex != 0 || link == null || Duel.GetCurrentChainCard() != link.RelatedCard)
                 return null;
-            ClientCard choice = null;
-            if (hint == HintMsg.RemoveXyz && link.ActivateLocation == CardLocation.MonsterZone
-                && link.ActivateDescription == Util.GetStringId(CardId.SpiderShark, 0))
-                choice = own.Where(c => c.Location == CardLocation.Overlay && c.OwnTargets.Contains(link.RelatedCard))
-                    .OrderByDescending(c => c.IsCode(CardId.Jellyfish)).FirstOrDefault();
-            if (hint == HintMsg.SpSummon && link.ActivateLocation == CardLocation.Grave
-                && link.ActivateDescription == Util.GetStringId(CardId.SpiderShark, 1))
-                choice = own.Where(c => c.Location == CardLocation.Grave && c != link.RelatedCard && c.IsMonster())
-                    .OrderByDescending(c => c.Attack).FirstOrDefault();
+            if (link.ActivateLocation != CardLocation.Grave || link.ActivateDescription != Util.GetStringId(CardId.SpiderShark, 1))
+                return null;
+            var choice = own.Where(c => c.Location == CardLocation.Grave && c != link.RelatedCard && c.IsMonster())
+                .OrderByDescending(c => c.Attack).FirstOrDefault();
             return choice != null ? new[] { choice } : null;
         }
 
@@ -2805,8 +2828,10 @@ namespace WindBot.Game.AI.Decks
                     return null;
                 return Prefer(own.Where(c => c.Location == CardLocation.Grave).ToList(), min, max, CardId.Jellyfish, CardId.Kraken);
             }
-            if (source == CardId.SpiderShark && min <= 1)
-                return SelectSpiderShark(own, hint);
+            if ((source == CardId.SpiderShark || source == CardId.Lancer) && hint == HintMsg.RemoveXyz && min <= 1)
+                return SelectBattleDetach(own, source);
+            if (source == CardId.SpiderShark && hint == HintMsg.SpSummon && min <= 1)
+                return SelectSpiderRevival(own);
             if (source == CardId.NightmareShark && min <= 1)
                 return SelectNightmareShark(own, hint);
             if (source == CardId.InfiniteImpermanence && hint == HintMsg.Disable && min <= 1 && Duel.SolvingChainIndex == 0)

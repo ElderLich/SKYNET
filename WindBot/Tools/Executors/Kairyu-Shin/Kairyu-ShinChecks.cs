@@ -3168,7 +3168,7 @@ internal sealed class KairyuShinChecks
     private enum LancerBoard
     {
         Clear, Kraken, Imperm, Swords, Steelcage, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost, NoLancer,
-        Typhoon, TrapOnly, Barrier
+        Typhoon, TrapOnly, Barrier, Wrath
     }
 
     private void KragenLockTransfer(int life, bool trade, bool summon, LancerBoard board = LancerBoard.Clear, bool reverse = false)
@@ -3249,7 +3249,7 @@ internal sealed class KairyuShinChecks
             NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
             Move(shark, CardLocation.Grave);
         }
-        LancerChoice(source, payment, summon, label);
+        LancerChoice(source, payment, summon, label, board == LancerBoard.Wrath);
     }
 
     private ClientCard KragenAgainstWarwolf(ClientCard first, ClientCard second, ClientCard warwolf, LancerBoard board,
@@ -3328,7 +3328,7 @@ internal sealed class KairyuShinChecks
         LancerChoice(gram, Place(24224830, CardLocation.Hand), summon, " at " + life + " LP, stop " + stop);
     }
 
-    private void LancerChoice(ClientCard source, ClientCard payment, bool summon, string label)
+    private void LancerChoice(ClientCard source, ClientCard payment, bool summon, string label, bool wrath = false)
     {
         var enemy = _duel.Fields[1];
         var menu = Menu();
@@ -3391,8 +3391,44 @@ internal sealed class KairyuShinChecks
         if (blocker == null)
             Check(lancer.Attack >= enemy.LifePoints && _ai.OnSelectBattleDirectAttack(), "finish directly with Lancer" + label);
         else
-            Check(Pick(HintMsg.AttackTarget, blocker) == blocker && lancer.Attack - blocker.Attack >= enemy.LifePoints,
-                "finish through the remaining monster without needing a second attack" + label);
+        {
+            Check(Pick(HintMsg.AttackTarget, blocker) == blocker && lancer.Attack > blocker.Attack,
+                "attack the remaining monster" + label);
+            enemy.LifePoints -= lancer.Attack - blocker.Attack;
+            if (enemy.LifePoints > 0) LancerFollowUp(lancer, blocker, wrath, label);
+        }
+    }
+
+    private void LancerFollowUp(ClientCard lancer, ClientCard blocker, bool wrath, string label)
+    {
+        var enemy = _duel.Fields[1];
+        Bot.BattlingMonster = lancer;
+        enemy.BattlingMonster = blocker;
+        _ai.OnAttack();
+        _duel.Phase = DuelPhase.Damage;
+        SendOpponentToGrave(blocker);
+        lancer.Attacked = true;
+        Check(_ai.OnSelectEffectYn(lancer, wrath ? -1 : Lancer * 16 + 3) && !_ai.HaveSelectedCards(),
+            "accept the offered follow-up after destroying the last blocker" + label);
+        Chain(lancer, Lancer * 16 + 3);
+        var materials = lancer.RawOverlays.Select(id => new ClientCard(id, CardLocation.Overlay, -1) { Controller = 0 })
+            .Reverse().ToArray();
+        foreach (var card in materials) card.OwnTargets.Add(lancer);
+        var cost = Pick(HintMsg.RemoveXyz, materials);
+        Check(materials.Contains(cost) && cost.Id == Jelly && !_ai.HaveSelectedCards(),
+            "detach a transferred Jellyfish and retain Kragen" + label);
+        lancer.RawOverlays.Remove(cost.RawId);
+        Move(cost, CardLocation.Grave);
+        if (wrath)
+        {
+            NegateFirstLink(Card(49010598, CardLocation.SpellZone, 1));
+            Check(Bot.Graveyard.Contains(cost) && !_ai.HaveSelectedCards(),
+                "negating the follow-up does not refund its cost" + label);
+            return;
+        }
+        End();
+        Check(lancer.OverlayCount == 2 && lancer.Attack >= enemy.LifePoints && enemy.GetMonsterCount() == 0,
+            "the follow-up has enough direct damage after the detach" + label);
     }
 
     private enum SharkResult { NextTurn, Flip, Leave, Negated }
@@ -5218,9 +5254,14 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().LancerFinish(3500, true, remaining: 32274490);
         new KairyuShinChecks().LancerFinish(2601, true, remaining: 32274490, reverse: true);
         new KairyuShinChecks().LancerFinish(2600, false, remaining: 32274490);
-        new KairyuShinChecks().LancerFinish(3501, false, remaining: 32274490);
+        new KairyuShinChecks().LancerFinish(3501, true, remaining: 32274490);
+        new KairyuShinChecks().LancerFinish(6000, true, remaining: 32274490, reverse: true);
+        new KairyuShinChecks().LancerFinish(6001, false, remaining: 32274490);
+        new KairyuShinChecks().LancerFinish(6000, true, LancerBoard.Wrath, remaining: 32274490);
         new KairyuShinChecks().LancerFinish(3000, true, remaining: 21844576);
-        new KairyuShinChecks().LancerFinish(3001, false, remaining: 21844576);
+        new KairyuShinChecks().LancerFinish(3001, true, remaining: 21844576);
+        new KairyuShinChecks().LancerFinish(5500, true, remaining: 21844576);
+        new KairyuShinChecks().LancerFinish(5501, false, remaining: 21844576);
         foreach (var board in new[] { LancerBoard.Imperm, LancerBoard.Barrier, LancerBoard.Swords, LancerBoard.NoCost })
             new KairyuShinChecks().LancerFinish(3500, false, board, remaining: 32274490);
         new KairyuShinChecks().LancerFinish(2900, false);
