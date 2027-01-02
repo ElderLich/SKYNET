@@ -2800,15 +2800,26 @@ namespace WindBot.Game.AI.Decks
             if (blockers.Count != Enemy.GetMonsterCount() || blockers.Any(c => !c.HasType(CardType.Normal)))
                 return null;
             var locks = AttackLocks().ToList();
-            if (locks.Count == 0 && OrdinaryLethal(blockers))
+            bool oneAttack = Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true);
+            if (locks.Count == 0 && (oneAttack && blockers.Count == 0
+                ? DirectPower() >= Enemy.LifePoints : OrdinaryLethal(blockers)))
                 return null;
             int brionacPower = pair == null ? Card.Attack : Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
             int power = pair == null ? 0 : brionacPower;
-            bool oneAttack = Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true);
+            int strongest = power;
             foreach (var attacker in Bot.GetFaceupMonsters().Where(WaterAttacker))
             {
-                if (pair == null || !pair.Contains(attacker))
-                    power = oneAttack ? Math.Max(power, attacker.Attack) : power + attacker.Attack;
+                if (pair != null && pair.Contains(attacker))
+                    continue;
+                power += attacker.Attack;
+                strongest = Math.Max(strongest, attacker.Attack);
+            }
+            // Leave The Dark Door in place if one hit after removal suffices.
+            // Otherwise pay for every live copy to allow the second attacker.
+            if (oneAttack && strongest < Enemy.LifePoints)
+            {
+                locks.AddRange(Enemy.GetSpells().Where(c => c.IsCode(CardId.TheDarkDoor) && c.IsFaceup() && !c.IsDisabled()));
+                oneAttack = false;
             }
             // Save a discard when Brionac can beat the lone attacker in battle
             // and the remaining damage wins after removing just the attack locks.

@@ -721,7 +721,7 @@ internal sealed class KairyuShinChecks
 
     private void BrionacFinish(int life, bool summon, int blocker = 69247929, bool swords = false,
         bool reverse = false, bool negate = false, bool shortHand = false, bool leaveMonster = false,
-        bool twoLocks = false, int barrier = 0)
+        bool twoLocks = false, int barrier = 0, bool returnBarrier = false)
     {
         _duel.Turn = 2;
         var enemy = _duel.Fields[1];
@@ -756,9 +756,17 @@ internal sealed class KairyuShinChecks
         var brionac = Bot.ExtraDeck.Single(c => c.Id == Brionac);
         var menu = Menu();
         menu.CanBattlePhase = true;
+        if (barrier == 30606547)
+        {
+            var link = Bot.ExtraDeck.Single(c => c.Id == Anemone);
+            link.ActionIndex[1] = 0;
+            menu.SpecialSummonableCards.Add(link);
+        }
+        brionac.ActionIndex[1] = menu.SpecialSummonableCards.Count;
         menu.SpecialSummonableCards.Add(brionac);
         var action = _ai.OnSelectIdleCmd(menu);
-        string label = " against " + string.Join(" and ", targets.Select(c => c.Name)) + " at " + life
+        string label = " against " + string.Join(" and ", targets.Select(c => c.Name))
+            + (barrier != 0 ? " with " + enemy.SpellZone[3].Name : "") + " at " + life
             + " LP, reversed " + reverse + ", costs " + Bot.Hand.Count;
         if (!summon)
         {
@@ -766,7 +774,8 @@ internal sealed class KairyuShinChecks
                 "retain Giga without a new Brionac finish" + label);
             return;
         }
-        Check(action.Action == MainPhaseAction.MainAction.SpSummon, "Synchro Summon Brionac after Ash" + label);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && menu.SpecialSummonableCards[action.Index] == brionac,
+            "Synchro Summon Brionac after Ash" + label);
         MakePenguinSynchro(brionac);
         menu = Menu();
         menu.CanBattlePhase = true;
@@ -782,6 +791,7 @@ internal sealed class KairyuShinChecks
         var offered = targets.ToList();
         if (leaveMonster) targets.RemoveAll(c => c.IsMonster());
         if (barrier != 0) offered.Add(enemy.SpellZone[3]);
+        if (returnBarrier) targets.Add(enemy.SpellZone[3]);
         if (negate) offered.Insert(0, enemy.SpellZone[1]);
         if (reverse) offered.Reverse();
         if (offered.Count > 1 && costs.Count > 1)
@@ -800,16 +810,23 @@ internal sealed class KairyuShinChecks
                 "keep the Brionac cost spent after Impermanence" + label);
             return;
         }
-        if (!leaveMonster) return;
+        if (!leaveMonster && barrier != 30606547) return;
         _duel.SolvingChainIndex = 1;
         foreach (var target in chosen)
         {
-            enemy.SpellZone[target.Sequence] = null;
+            var from = target.Location;
+            if (from == CardLocation.MonsterZone) enemy.MonsterZone[target.Sequence] = null;
+            else enemy.SpellZone[target.Sequence] = null;
             target.Location = CardLocation.Hand;
             enemy.Hand.Add(target);
-            _ai.OnMove(target, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Hand);
+            _ai.OnMove(target, 1, (int)from, 1, (int)CardLocation.Hand);
         }
         End();
+        if (!leaveMonster && returnBarrier)
+        {
+            FinishAttacks(brionac, Bot.MonsterZone[1], label);
+            return;
+        }
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
         var battle = new BattlePhase { CanMainPhaseTwo = true };
@@ -820,9 +837,17 @@ internal sealed class KairyuShinChecks
             body.ActionIndex[1] = battle.AttackableCards.Count;
             battle.AttackableCards.Add(body);
         }
+        if (!leaveMonster) brionac.CanDirectAttack = jelly.CanDirectAttack = true;
         var attack = _ai.OnSelectBattleCmd(battle);
+        if (!leaveMonster)
+        {
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == brionac
+                && brionac.Attack >= life && _ai.OnSelectBattleDirectAttack(),
+                "finish in one direct attack with The Dark Door still active" + label);
+            return;
+        }
         Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == brionac
-            && Pick(HintMsg.AttackTarget, wolf) == wolf, "attack Warwolf after bouncing only Swords" + label);
+            && Pick(HintMsg.AttackTarget, wolf) == wolf, "attack the remaining monster after clearing the restriction" + label);
         Bot.BattlingMonster = brionac;
         enemy.BattlingMonster = wolf;
         _ai.OnAttack();
@@ -5784,6 +5809,20 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().WhiteAuraPierce(2700, false, PierceBoard.Set);
         foreach (int obstacle in new[] { 72302403, 12607053, 30606547, 53239672, 85742772 })
             new KairyuShinChecks().WhiteAuraPierce(2700, false, obstacle: obstacle);
+        new KairyuShinChecks().BrionacFinish(3700, true, barrier: 30606547, returnBarrier: true);
+        new KairyuShinChecks().BrionacFinish(2301, true, barrier: 30606547, returnBarrier: true, reverse: true);
+        new KairyuShinChecks().BrionacFinish(3700, true, barrier: 30606547, returnBarrier: true, negate: true);
+        new KairyuShinChecks().BrionacFinish(3701, false, barrier: 30606547);
+        new KairyuShinChecks().BrionacFinish(2301, false, barrier: 30606547, shortHand: true);
+        new KairyuShinChecks().BrionacFinish(2300, true, barrier: 30606547, shortHand: true);
+        new KairyuShinChecks().BrionacFinish(451, true, barrier: 30606547, reverse: true);
+        new KairyuShinChecks().BrionacFinish(450, false, barrier: 30606547);
+        new KairyuShinChecks().BrionacFinish(2450, false, blocker: 0, barrier: 30606547);
+        new KairyuShinChecks().BrionacFinish(2451, true, blocker: 0, barrier: 30606547, returnBarrier: true);
+        new KairyuShinChecks().BrionacFinish(3700, true, blocker: 0, barrier: 30606547, returnBarrier: true);
+        new KairyuShinChecks().BrionacFinish(3400, true, blocker: 32274490, barrier: 30606547,
+            returnBarrier: true, leaveMonster: true);
+        new KairyuShinChecks().BrionacFinish(3401, true, blocker: 32274490, barrier: 30606547, returnBarrier: true);
         new KairyuShinChecks().BrionacFinish(3700, true);
         new KairyuShinChecks().BrionacFinish(1850, false);
         new KairyuShinChecks().BrionacFinish(1851, true, reverse: true);
