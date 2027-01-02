@@ -2649,6 +2649,122 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum LubellionReply
+    {
+        Paid, Reversed, Unknown, Ash, Field, NoCalled, NoInfinity, DisabledInfinity, NegatedColumn, Missing, Interrupted
+    }
+
+    private static void CalledForLubellion(LubellionReply test)
+    {
+        // The hand ignition sends its own card as cost. The field ignition has the same description.
+        const int lubellion = 32731036;
+        Start(3, Id.CalledByTheGrave, test == LubellionReply.Ash ? Id.AshBlossomJoyousSpring : Id.Core);
+        duel.Player = 1;
+        ClientField enemy = duel.Fields[1];
+        ClientCard infinity = Body(Id.Infinity, 2);
+        if (test != LubellionReply.NoInfinity) infinity.RawOverlays.AddRange(new[] { Id.Nova, Id.Rampage });
+        if (test == LubellionReply.DisabledInfinity) Disable(infinity);
+        ClientCard called = LeaveHand(Id.CalledByTheGrave, CardLocation.SpellZone, 2);
+        called.Position = (int)CardPosition.FaceDownDefence;
+        if (test == LubellionReply.NegatedColumn)
+        {
+            ClientCard trap = Make(Id.InfiniteImpermanence, CardLocation.SpellZone);
+            trap.Controller = 1;
+            trap.Sequence = 2;
+            BeginLink(trap);
+            duel.SolvingChainIndex = 1;
+            ai.OnHintZone(1, 0x400);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+
+        duel.AddCard(CardLocation.Grave, lubellion, 1, -1, (int)CardPosition.FaceUpAttack);
+        ClientCard other = enemy.Graveyard.Single();
+        UpdateStats(other);
+        bool field = test == LubellionReply.Field;
+        CardLocation source = field ? CardLocation.MonsterZone : CardLocation.Hand;
+        duel.AddCard(source, lubellion, 1, 0, (int)CardPosition.FaceUpAttack);
+        ClientCard active = duel.GetCard(1, source, 0);
+        UpdateStats(active);
+        BeginLink(active, test == LubellionReply.Unknown ? -1 : 0);
+        if (!field)
+        {
+            duel.RemoveCard(CardLocation.Hand, active, 1, active.Sequence);
+            duel.AddCard(CardLocation.Grave, active, 1, -1, active.Position, active.RawId);
+            ai.OnMove(active, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+        }
+        bool reverse = test == LubellionReply.Reversed;
+        var offers = new[] { infinity, called }.ToList();
+        if (test == LubellionReply.NoCalled) offers.Remove(called);
+        if (test == LubellionReply.NoInfinity) offers.Remove(infinity);
+        if (test == LubellionReply.Ash) offers.Add(bot.Hand.Single());
+        if (reverse) offers.Reverse();
+        int answer = ai.OnSelectChain(offers, new int[offers.Count], new bool[offers.Count], 0);
+        if (test == LubellionReply.NoInfinity || test == LubellionReply.DisabledInfinity)
+        {
+            Check(answer == -1 && !ai.HaveSelectedCards(), "Do not replace an unavailable Infinity for " + test);
+            return;
+        }
+        bool useCalled = !field && test != LubellionReply.Ash && test != LubellionReply.NoCalled
+            && test != LubellionReply.NegatedColumn;
+        ClientCard expected = useCalled ? called : test == LubellionReply.Ash ? bot.Hand.Single() : infinity;
+        Check(answer >= 0 && offers[answer] == expected && !ai.HaveSelectedCards(),
+            "Answer The Bystial Lubellion with " + expected.Name + " for " + test);
+        if (!useCalled) return;
+
+        called.Position = (int)CardPosition.FaceUpAttack;
+        if (!reverse) BeginLink(called);
+        if (test == LubellionReply.Missing)
+        {
+            Check(ai.OnSelectCard(new[] { other }, 1, 1, HintMsg.Remove, true).Count == 0,
+                "Cancel a stale optional offer that omits the paid Lubellion");
+            FinishChain();
+            return;
+        }
+        var targets = reverse ? new[] { active, other } : new[] { other, active };
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single() == active && !ai.HaveSelectedCards(),
+            "Banish the paid instance instead of the earlier Lubellion for " + test);
+        if (reverse) BeginLink(called);
+        duel.CurrentChainInfo.Last().Targets.Add(active);
+        bool interrupted = test == LubellionReply.Interrupted;
+        if (interrupted)
+        {
+            ClientCard druiswurm = Make(6637331, CardLocation.Hand);
+            druiswurm.Controller = 1;
+            BeginLink(druiswurm);
+            duel.CurrentChainInfo.Last().Targets.Add(active);
+            duel.SolvingChainIndex = 3;
+        }
+        else duel.SolvingChainIndex = 2;
+        duel.RemoveCard(CardLocation.Grave, active, 1, active.Sequence);
+        duel.AddCard(CardLocation.Removed, active, 1, -1, active.Position, active.RawId);
+        ai.OnMove(active, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+        if (interrupted)
+        {
+            ClientCard druiswurm = duel.GetCurrentSolvingChainCard();
+            duel.AddCard(CardLocation.MonsterZone, druiswurm, 1, 3, druiswurm.Position, druiswurm.RawId);
+            ai.OnMove(druiswurm, 1, (int)CardLocation.Hand, 1, (int)CardLocation.MonsterZone);
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+        }
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        if (!interrupted) duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, called, 0, called.Sequence);
+        duel.AddCard(CardLocation.Grave, called, 0, -1, called.Position, called.RawId);
+        ai.OnMove(called, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        Check(enemy.Graveyard.Contains(other) && infinity.OverlayCount == 2 && !ai.HaveSelectedCards()
+            && ai.Executor.OnSelectCard(new[] { other }, 1, 1, HintMsg.Remove, false) == null,
+            "Leave the other Lubellion and both Infinity materials after " + test);
+        duel.AddCard(CardLocation.SpellZone, 1475311, 1, 1, (int)CardPosition.FaceUpAttack); // Allure of Darkness
+        BeginLink(enemy.SpellZone[1]);
+        Check(ai.OnSelectChain(new[] { infinity }, new[] { 0 }, new[] { false }, 0) == 0,
+            "Keep Infinity available for the next opposing effect after " + test);
+        FinishChain();
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -2836,6 +2952,8 @@ internal static class CyberDragonFusionChecks
         }
         foreach (AvariceReply test in Enum.GetValues(typeof(AvariceReply)))
             CalledBeforeInfinity(test);
+        foreach (LubellionReply test in Enum.GetValues(typeof(LubellionReply)))
+            CalledForLubellion(test);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;
