@@ -2667,20 +2667,27 @@ namespace WindBot.Game.AI.Decks
             // the attack. Otherwise Seraphinite can supply the extra Normal.
             if (Enemy.HasInGraveyard(CardId.MindMirrorForce))
             {
-                if (!t.Shield || DefaultCheckWhetherCardIdIsNegated(CardId.Hollow) ||
+                if (!_normalUsed || !t.Shield || DefaultCheckWhetherCardIdIsNegated(CardId.Hollow) ||
                     !t.Original.Any(c => c.CanAttack && c.Id == CardId.Rose)) return false;
             }
-            else if (!_serSpent || _gemOnly || t.Redirect || t.Original.Count != 2 ||
-                !t.Original.Any(c => c.CanAttack && c.Id == CardId.Seraphinite) ||
-                Bot.Graveyard.Any(c => c != Card && c.Id != Lacrima && c.HasRace(CardRace.Fiend) &&
-                    c.HasAttribute(CardAttribute.Light))) return false;
+            else
+            {
+                // With both Normals unused, Nepyrim can instead have revived
+                // itself from the Deck materials and searched Fusion.
+                bool revived = !_normalUsed && !t.Open(CardId.Nepyrim, 2) && !t.Open(CardId.Nepyrim) &&
+                    t.Shield && Hand(CardId.Fusion);
+                if (!revived && !(_normalUsed && _serSpent) || _gemOnly || t.Redirect || t.Original.Count != 2 ||
+                    !t.Original.Any(c => c.CanAttack && c.Id == CardId.Seraphinite) ||
+                    Bot.Graveyard.Any(c => c != Card && c.Id != Lacrima && c.HasRace(CardRace.Fiend) &&
+                        c.HasAttribute(CardAttribute.Light))) return false;
+            }
             int damage = t.Original.Where(c => c.CanAttack).Sum(c => c.Attack);
             return damage < Enemy.LifePoints && damage + Card.Data.Attack >= Enemy.LifePoints;
         }
 
         private bool EngraverRecoveryWindow()
         {
-            return _mirrorRedrawNegated && _normalUsed && !_allNoDirect && CurrentTiming == -1 &&
+            return _mirrorRedrawNegated && !_allNoDirect && CurrentTiming == -1 &&
                 Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0 && Enemy.GetSpells().Any(c => c.IsFacedown()) &&
                 Grave(Lacrima) && !DefaultCheckWhetherCardIdIsNegated(Engraver) &&
                 !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
@@ -2692,7 +2699,7 @@ namespace WindBot.Game.AI.Decks
             // With the Normal Summon spent and our field returned, use the
             // Fairy in hand. Quartz could otherwise recover the very Nepyrim
             // trying to revive itself, leaving no body after its hand payment.
-            if (_dispersionFusion || Bot.GetMonsterCount() != 0 || !EngraverRecoveryWindow() ||
+            if (!_normalUsed || _dispersionFusion || Bot.GetMonsterCount() != 0 || !EngraverRecoveryWindow() ||
                 !Enemy.HasInGraveyard(CardId.MindMirrorForce) || DefaultCheckWhetherCardIdIsNegated(CardId.Hollow) ||
                 !Hand(CardId.Nepyrim) || !Bot.Hand.Any(c => c.IsCode(CardId.EffectVeiler, CardId.InfiniteImpermanence)) ||
                 !Grave(CardId.Fusion) || !Bot.HasInExtra(CardId.Rose) || !Bot.HasInDeck(CardId.Hollow) ||
