@@ -2776,6 +2776,18 @@ namespace WindBot.Game.AI.Decks
                 && Bot.HasInDeck(Ritual, Prayers, Purification, Futsu, Habakiri, Saji, Aramasa, Kusanagi))
                 return true;
 
+            // A set alone is still a poor reason to spend the pair after
+            // a search resolves. Wait for the next public play, including
+            // when Murakumo has already answered Seventh Tachyon.
+            bool search = links.Count > 0 && links[0].ActivatePlayer == 1 && links[0].IsActivateCode(SeventhTachyon)
+                && links[0].ActivateLocation == CardLocation.SpellZone && (links.Count == 1
+                    || links.Count == 2 && links[1].ActivatePlayer == 0 && links[1].IsActivateCode(Murakumo)
+                    && links[1].ActivateLocation == CardLocation.MonsterZone
+                    && links[1].ActivateDescription == Util.GetStringId(Murakumo, 1));
+            if (knight && (links.Count == 0 || search) && Enemy.GetMonsterCount() == 0
+                && !Enemy.GetSpells().Any(c => c.IsFaceup() && !Duel.CurrentChain.Contains(c)))
+                return false;
+
             // Otherwise keep the partner when only a departing Spell is present.
             return Enemy.GetMonsterCount() > 0 || Enemy.GetSpells().Any(c => !Duel.CurrentChain.Contains(c)
                 || !c.IsSpell() || c.HasType(CardType.Continuous | CardType.Field | CardType.Equip | CardType.Pendulum));

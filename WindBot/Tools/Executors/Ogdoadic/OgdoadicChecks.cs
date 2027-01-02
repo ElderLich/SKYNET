@@ -86,11 +86,11 @@ internal class OgdoadicChecks
         return c;
     }
 
-    private void Chain(ClientCard c, int offset = 0)
+    private void Chain(ClientCard c, int offset = 0, int? description = null)
     {
         ai.OnChaining(c, c.Controller);
         duel.CurrentChain.Add(c);
-        duel.CurrentChainInfo.Add(new ChainInfo(c, c.Controller, c.Id * 16 + offset));
+        duel.CurrentChainInfo.Add(new ChainInfo(c, c.Controller, description ?? c.Id * 16 + offset));
         duel.LastChainPlayer = c.Controller;
     }
 
@@ -2612,6 +2612,88 @@ internal class OgdoadicChecks
             "banish the offered opposing monster over spent Ash" + label);
     }
 
+    private static void MasquerenaAgainstSeventh(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 4;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var king = f.Bot.ExtraDeck.First(c => c.Id == King);
+        f.Move(king, L.MonsterZone);
+        king.RawOverlays.Add(Nauya);
+        var ip = f.Bot.ExtraDeck.First(c => c.Id == Masquerena);
+        f.Move(ip, L.MonsterZone, 5);
+        var boss = f.Add(Murakumo, L.Hand);
+        f.Move(boss, L.MonsterZone, 2);
+        var spells = f.duel.Fields[1].SpellZone;
+        for (int i = 1; i <= 2; ++i)
+        {
+            spells[i] = Card(0, L.SpellZone, 1);
+            spells[i].Sequence = i;
+            spells[i].Position = (int)CardPosition.FaceDown;
+        }
+        f.Add(14558127, L.Grave, 1);
+        f.Add(18144506, L.Grave, 1);
+        var seventh = spells[3] = Card(7477101, L.SpellZone, 1);
+        seventh.Sequence = 3;
+        bool direct = branch == "Schwarzschild";
+        if (branch == "monster") f.Add(72656408, L.MonsterZone, 1);
+        if (direct)
+        {
+            spells[3] = null;
+            f.Chain(Card(18294799, L.Hand, 1));
+        }
+        else
+            f.Chain(seventh, description: 0);
+        string label = ", " + branch + ", reversed " + reverse;
+        if (branch == "only")
+        {
+            Assert(f.ai.OnSelectChain(new[] { ip }, new[] { Masquerena * 16 }, new[] { false }) == -1,
+                "hold I:P if only it is offered against the search" + label);
+            return;
+        }
+        var replies = reverse ? new[] { boss, ip } : new[] { ip, boss };
+        int reply = f.ai.OnSelectChain(replies, replies.Select(c => c.Id * 16 + (c == boss ? 1 : 0)).ToArray(), new bool[2]);
+        Assert(reply == Array.IndexOf(replies, boss), "give Murakumo the first response" + label);
+        f.Chain(boss, 1);
+        if (branch == "targeted")
+        {
+            var trap = spells[1];
+            trap.SetId(10045474);
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            f.Chain(trap);
+            f.duel.CurrentChainInfo[2].Targets.Add(ip);
+            f.duel.ChainTargets.Add(ip);
+        }
+        reply = f.ai.OnSelectChain(new[] { ip }, new[] { Masquerena * 16 }, new[] { false });
+        if (branch != "sets")
+        {
+            Assert(reply == 0, "use I:P when a live threat is present" + label);
+            return;
+        }
+        Assert(reply == -1 && !f.ai.HaveSelectedCards(), "hold I:P above Murakumo on Seventh Tachyon" + label);
+        f.Solve(2);
+        f.Solve(1);
+        f.duel.RemoveCard(L.SpellZone, seventh, 1, 3);
+        f.duel.AddCard(L.Grave, seventh, 1, 0, seventh.Position, seventh.Id);
+        Assert(f.ai.OnSelectChain(new[] { ip }, new[] { Masquerena * 16 }, new[] { false }) == -1
+            && !f.ai.HaveSelectedCards(), "keep I:P in the empty chain window after Seventh" + label);
+        // Only the next public activation supplies evidence of a summon.
+        f.Chain(Card(18294799, L.Hand, 1));
+        Assert(f.ai.OnSelectChain(new[] { ip }, new[] { Masquerena * 16 }, new[] { false }) == 0,
+            "answer Schwarzschild after Seventh resolves" + label);
+        f.Chain(ip);
+        f.duel.SolvingChainIndex = 2;
+        var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        var unicorn = f.Bot.ExtraDeck.First(c => c.Id == Unicorn);
+        Assert(f.Pick(HintMsg.SpSummon, reverse ? new[] { sp, unicorn } : new[] { unicorn, sp }) == Knight,
+            "link into S:P above the summon" + label);
+        var offers = reverse ? new[] { boss, king, ip } : new[] { ip, king, boss };
+        var pair = f.ai.OnSelectCard(offers, 2, 2, HintMsg.LinkMaterial, false);
+        Assert(pair.Contains(ip) && pair.Contains(king), "preserve Murakumo for the next turn" + label);
+    }
+
     private static void MasquerenaTiming(bool purification, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -4120,6 +4202,12 @@ internal class OgdoadicChecks
             MasquerenaAfterBattle(false, true);
             MasquerenaAfterBattle(true, false);
             MasquerenaAfterBattle(true, true);
+            MasquerenaAgainstSeventh("sets", false);
+            MasquerenaAgainstSeventh("sets", true);
+            MasquerenaAgainstSeventh("only", false);
+            MasquerenaAgainstSeventh("monster", false);
+            MasquerenaAgainstSeventh("targeted", true);
+            MasquerenaAgainstSeventh("Schwarzschild", true);
             MasquerenaTiming(true, false);
             MasquerenaTiming(true, true);
             MasquerenaTiming(false, false);
