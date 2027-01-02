@@ -3417,6 +3417,93 @@ internal static class CyberDragonFusionChecks
             "Retire the Cyberload material and position choices after resolution for " + test);
     }
 
+    private enum MatrixReply
+    {
+        Paid, Reversed, Unknown, Missing, Banished, Night, OtherTarget, DisabledTitan, Late, Necrovalley,
+        NoCore, HiddenLuminous, NegatedLuminous, NegatedMatrix
+    }
+
+    private static void CalledForMatrix(MatrixReply test)
+    {
+        // Titan must chain directly to the hand effect. Called can take that link before Titan does.
+        const int matrix = 20318029;
+        Start(2, Id.Luminous, test == MatrixReply.NoCore ? Id.Switchyard : Id.Core,
+            Id.HarpiesFeatherDuster, Id.CalledByTheGrave, Id.Cyberload, Id.Night);
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        ClientField enemy = duel.Fields[1];
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonlord, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonTitan, 1, 3, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, Id.UnionCarrier, 1, 6, (int)CardPosition.FaceUpAttack);
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
+        ClientCard titan = enemy.MonsterZone[3];
+        if (test == MatrixReply.Necrovalley)
+            duel.AddCard(CardLocation.SpellZone, 47355498, 1, 5, (int)CardPosition.FaceUpAttack);
+        if (test == MatrixReply.Night)
+            BeginLink(LeaveHand(Id.Night, CardLocation.SpellZone, 2));
+        else
+        {
+            ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone, 2);
+            BeginLink(luminous, Id.Luminous * 16);
+            if (test == MatrixReply.HiddenLuminous)
+            {
+                luminous.Position = (int)CardPosition.FaceDownDefence;
+                Body(Id.Luminous, 4);
+            }
+            if (test == MatrixReply.DisabledTitan) Disable(titan);
+            var targets = new[] { enemy.MonsterZone[1], titan, enemy.MonsterZone[6] };
+            if (test == MatrixReply.Reversed) Array.Reverse(targets);
+            ClientCard target = test == MatrixReply.OtherTarget ? targets[0] : titan;
+            if (test == MatrixReply.Paid || test == MatrixReply.Reversed)
+                Check(ai.OnSelectCard(targets, 1, 1, HintMsg.Disable, false).Single() == titan,
+                    "Disable the offered Titan before Matrix for " + test);
+            duel.CurrentChainInfo.Last().Targets.Add(target);
+        }
+
+        // Snapshot the hand activation before the same physical card moves for cost.
+        foreach (int id in new[] { Id.BatterymanSolar, Id.ThunderDragonFusion, 31786629, Id.ThunderDragonFusion, 76218313 })
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+        if (test != MatrixReply.Paid) duel.AddCard(CardLocation.Grave, matrix, 1, -1, (int)CardPosition.FaceUpAttack);
+        foreach (ClientCard card in enemy.Graveyard) UpdateStats(card);
+        duel.AddCard(CardLocation.Hand, matrix, 1, 0, (int)CardPosition.FaceUpAttack);
+        ClientCard paid = enemy.Hand.Single();
+        UpdateStats(paid);
+        BeginLink(paid, test == MatrixReply.Unknown ? -1 : matrix * 16);
+        CardLocation cost = test == MatrixReply.Banished ? CardLocation.Removed : CardLocation.Grave;
+        duel.RemoveCard(CardLocation.Hand, paid, 1, paid.Sequence);
+        duel.AddCard(cost, paid, 1, -1, paid.Position, paid.RawId);
+        ai.OnMove(paid, 1, (int)CardLocation.Hand, 1, (int)cost);
+        duel.CurrentChainInfo.Last().Targets.Add(enemy.MonsterZone[2]);
+        if (test == MatrixReply.NegatedLuminous) duel.NegatedChainIndexList.Add(1);
+        if (test == MatrixReply.NegatedMatrix) duel.NegatedChainIndexList.Add(2);
+        if (test == MatrixReply.Late) BeginLink(titan, Id.ThunderDragonTitan * 16);
+        ClientCard called = bot.Hand.Single(c => c.Id == Id.CalledByTheGrave);
+        bool respond = test == MatrixReply.Paid || test == MatrixReply.Reversed
+            || test == MatrixReply.Unknown || test == MatrixReply.Missing;
+        Check(ai.OnSelectChain(new[] { called }, new[] { 0 }, new bool[1], 0) == (respond ? 0 : -1)
+            && !ai.HaveSelectedCards(), "Use hand Called only before Titan can chain to Matrix for " + test);
+        if (!respond) return;
+
+        MoveFusionCard(called, CardLocation.SpellZone, 2);
+        if (test != MatrixReply.Reversed) BeginLink(called);
+        var offers = enemy.Graveyard.Where(c => c.IsMonster()).ToList();
+        if (test == MatrixReply.Missing)
+        {
+            offers.Remove(paid);
+            Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, true).Count == 0,
+                "Cancel an optional prompt without the paid Matrix even with another copy present");
+            return;
+        }
+        if (test != MatrixReply.Reversed) offers.Reverse();
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single() == paid && !ai.HaveSelectedCards(),
+            "Banish the paid Matrix with Called for " + test);
+        if (test == MatrixReply.Reversed) BeginLink(called);
+        duel.CurrentChainInfo.Last().Targets.Add(paid);
+        FinishChain();
+        Check(ai.Executor.OnSelectCard(offers, 1, 1, HintMsg.Remove, false) == null,
+            "Do not retain a Matrix target after the chain for " + test);
+    }
+
     private enum LubellionReply
     {
         Paid, Reversed, Unknown, Ash, Field, NoCalled, NoInfinity, DisabledInfinity, NegatedColumn, Missing, Interrupted
@@ -3732,6 +3819,8 @@ internal static class CyberDragonFusionChecks
             InfinityForFusion(test);
         foreach (BattleLoad test in Enum.GetValues(typeof(BattleLoad)))
             CyberloadAtBattleStart(test);
+        foreach (MatrixReply test in Enum.GetValues(typeof(MatrixReply)))
+            CalledForMatrix(test);
         foreach (LubellionReply test in Enum.GetValues(typeof(LubellionReply)))
             CalledForLubellion(test);
         BudgetChecks();

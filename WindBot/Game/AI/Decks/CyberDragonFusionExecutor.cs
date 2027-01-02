@@ -71,6 +71,7 @@ namespace WindBot.Game.AI.Decks
             public const int BystialMagnamhut = 33854624; // Bystial Magnamhut
             public const int BatterymanSolar = 44586426; // Batteryman Solar
             public const int ThunderDragonFusion = 95238394; // Thunder Dragon Fusion
+            public const int ThunderDragonmatrix = 20318029; // Thunder Dragonmatrix
             public const int ThunderDragonTitan = 41685633; // Thunder Dragon Titan
             public const int ThunderDragonlord = 5206415; // Thunder Dragonlord
         }
@@ -303,6 +304,7 @@ namespace WindBot.Game.AI.Decks
                     c.Id == CardId.FinalStrike && c.IsAttack() && c.Attack > 4000));
             AddExecutor(ExecutorType.Activate, CardId.Bond, () => Bot.HasInExtra(CardId.FinalStrike)
                 && Hand(CardId.Limiter) && LiveBattle() && Planned(false));
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, ProtectLuminous);
             AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, CalledBeforeInfinity);
             AddExecutor(ExecutorType.Activate, CardId.Infinity, InfinityEffect);
             AddExecutor(ExecutorType.Activate, CardId.Dawn, () => Ready() && (AI.SelectingEffectYn || Respond()
@@ -1201,14 +1203,15 @@ namespace WindBot.Game.AI.Decks
             // the paid monster or one of Pot's five targets, even for duplicate names.
             ChainInfo source = pendingCalled;
             pendingCalled = null;
+            int index = source != null && source.IsActivateCode(CardId.ThunderDragonmatrix) ? 1 : 0;
             if (source != null && hint == HintMsg.Remove && min == 1 && max == 1 && Duel.SolvingChainIndex == 0
-                && Duel.CurrentChainInfo.FirstOrDefault() == source && (Duel.CurrentChainInfo.Count == 1
-                    || Duel.CurrentChainInfo.Count == 2 && Duel.CurrentChainInfo[1].ActivatePlayer == 0
-                    && Duel.CurrentChainInfo[1].IsActivateCode(CardId.CalledByTheGrave)))
+                && Duel.CurrentChainInfo.ElementAtOrDefault(index) == source && (Duel.CurrentChainInfo.Count == index + 1
+                    || Duel.CurrentChainInfo.Count == index + 2 && Duel.CurrentChainInfo[index + 1].ActivatePlayer == 0
+                    && Duel.CurrentChainInfo[index + 1].IsActivateCode(CardId.CalledByTheGrave)))
             {
-                if (source.IsActivateCode(CardId.TheBystialLubellion))
+                if (source.IsActivateCode(CardId.TheBystialLubellion, CardId.ThunderDragonmatrix))
                 {
-                    if (PaidLubellion(source) && cards.Contains(source.RelatedCard))
+                    if ((index == 1 ? PaidMatrix(source) : PaidLubellion(source)) && cards.Contains(source.RelatedCard))
                         return new List<ClientCard> { source.RelatedCard };
                     if (cancelable) return new List<ClientCard>();
                 }
@@ -2203,6 +2206,41 @@ namespace WindBot.Game.AI.Decks
                 && source.ActivateOriginalCodeRule == CardId.TheBystialLubellion
                 && paid != null && paid.Controller == 1 && paid.Location == CardLocation.Grave
                 && Enemy.Graveyard.Contains(paid) && paid.OriginalCodeRule == source.ActivateOriginalCodeRule;
+        }
+
+        private bool PaidMatrix(ChainInfo source)
+        {
+            ClientCard paid = source.RelatedCard;
+            return source.ActivatePlayer == 1 && source.ActivateLocation == CardLocation.Hand
+                && source.IsActivateCode(CardId.ThunderDragonmatrix)
+                && (source.ActivateDescription == Util.GetStringId(CardId.ThunderDragonmatrix, 0) || source.ActivateDescription == -1)
+                && paid != null && paid.Controller == 1 && paid.Location == CardLocation.Grave
+                && paid.Id == CardId.ThunderDragonmatrix && Enemy.Graveyard.Contains(paid);
+        }
+
+        // Titan can destroy Luminous only if it chains directly to the
+        // hand effect. Banish the paid Matrix before Titan gets that link.
+        private bool ProtectLuminous()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.CurrentChainInfo.Count != 2
+                || Card.Controller != 0 || Card.Location != CardLocation.Hand || ActivateDescription != 0
+                || !Hand(CardId.Core) || DefaultSpellWillBeNegated() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Enemy.HasInSpellZone(new[] { _CardId.ImperialIronWall, (int)Enums.Floodgate.Necrovalley }, true, true)
+                || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)) return false;
+            ChainInfo luminous = Duel.CurrentChainInfo[0], matrix = Duel.CurrentChainInfo[1];
+            if (luminous.ActivatePlayer != 0 || luminous.ActivateLocation != CardLocation.MonsterZone
+                || !luminous.IsActivateCode(CardId.Luminous) || luminous.ActivateDescription != Util.GetStringId(CardId.Luminous, 0)
+                || luminous.RelatedCard == null || !Bot.MonsterZone.Contains(luminous.RelatedCard)
+                || !luminous.RelatedCard.IsFaceup() || DefaultCheckWhetherCardIsNegated(luminous.RelatedCard)
+                || Duel.NegatedChainIndexList.Contains(1)
+                || !luminous.Targets.Any(c => c.Controller == 1 && c.Id == CardId.ThunderDragonTitan
+                    && c.IsFaceup() && Enemy.MonsterZone.Contains(c) && !DefaultCheckWhetherCardIsNegated(c))
+                || !PaidMatrix(matrix) || matrix.RelatedCard != Duel.GetCurrentChainCard()
+                || Duel.NegatedChainIndexList.Contains(2)) return false;
+            if (infiniteImpermanenceNegatedColumns.Count > 0) AI.SelectPlace(SpellZonesOutsideImpermanence());
+            pendingCalled = matrix;
+            return true;
         }
 
         private bool CalledBeforeInfinity()
