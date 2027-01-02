@@ -66,6 +66,7 @@ namespace WindBot.Game.AI.Decks
             public const int Baldrake = 72656408; // Bystial Baldrake
             public const int Released = 38776201; // Sacred Beasts Released
             public const int SeventhTachyon = 7477101; // Seventh Tachyon
+            public const int TachyonSpiral = 71083002; // Tachyon Spiral of Destruction
             public const int Typhon = 93039339; // Super Starslayer TY-PHON - Sky Crisis
         }
 
@@ -3305,13 +3306,17 @@ namespace WindBot.Game.AI.Decks
         private bool UseBao()
         {
             if (Duel.Phase == DuelPhase.Standby) return DefaultCheckWhetherBotCanDraw() && Bot.Deck.Count > 5;
-            // Duster still wipes and Seventh Tachyon still searches after
-            // destruction. Keep Bao for a monster or another live threat.
+            // Destroying the lone spell cannot stop Duster, Seventh Tachyon's
+            // search or Spiral's recovery. Keep Bao for a live threat.
             if (Duel.Player == 1 && Enemy.GetMonsterCount() == 0 && Enemy.GetSpellCount() == 1
                 && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1
                     && link.ActivateLocation == CardLocation.SpellZone && Enemy.GetSpells().Contains(link.RelatedCard)
                     && (link.IsActivateCode(_CardId.HarpiesFeatherDuster)
-                        || link.IsActivateCode(SeventhTachyon) && link.RelatedCard.IsFaceup())))
+                        || link.IsActivateCode(SeventhTachyon) && link.RelatedCard.IsFaceup()
+                        || link.IsActivateCode(TachyonSpiral) && link.RelatedCard.IsFaceup()
+                            && link.ActivateDescription == Util.GetStringId(TachyonSpiral, 1)
+                            && link.Targets.Count == 1 && link.Targets[0].Controller == 1
+                            && link.Targets[0].Location == CardLocation.Grave)))
                 return false;
             if (Bot.Hand.Count == 0) return false;
             return Duel.Player == 0 ? Duel.CurrentChain.Count == 0 && (NeedsLevelFour() || EnemyBoard() || UsefulRitualInGrave())

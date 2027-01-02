@@ -816,6 +816,113 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    // Spiral's recovery only needs its target to remain in the Grave.
+    private static void BaoAgainstSpiral(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        bool original = branch == "Nauya";
+        f.Bot.LifePoints = original ? 6400 : 7200;
+        var bao = f.Bot.ExtraDeck.First(c => c.Id == Bao);
+        f.Move(bao, L.MonsterZone, 1);
+        var aron = f.Add(Aron, L.Grave);
+        f.Move(aron, L.MonsterZone, 2);
+        var aramasa = f.Add(Aramasa, L.Grave);
+        f.Move(aramasa, L.MonsterZone, 3);
+        aramasa.Position = (int)CardPosition.FaceUpDefence;
+        if (original) f.Add(Nauya, L.Hand);
+        var ritual = f.Add(Ritual, L.Hand);
+        var boss = f.Add(Murakumo, L.Hand);
+        var nunu = f.Add(Nunu, L.Hand);
+        f.Add(Saji, L.Grave);
+        var haba = f.Add(Habakiri, L.Grave);
+        if (original) f.Add(24224830, L.Grave);
+        else
+        {
+            var maxx = f.Add(23434538, L.Hand);
+            f.Chain(maxx, description: 0);
+            f.Move(maxx, L.Grave);
+            f.Solve(1);
+        }
+        f.Add(Prayers, L.Grave);
+        var enemy = f.duel.Fields[1];
+        if (original) f.Add(34090915, L.Grave, 1);
+        f.Add(18144506, L.Grave, 1);
+        f.Add(32731036, L.Grave, 1);
+        int mode = branch == "destroy" ? 0 : branch == "revive" ? 2 : 1;
+        var target = f.Add(mode == 2 ? 88177324 : branch == "Cloudragon" ? 72705654 : 8038143, L.Grave, 1);
+        target.Sequence = enemy.Graveyard.IndexOf(target);
+        if (mode == 2) typeof(ClientCard).GetProperty("ProcCompleted").SetValue(target, 1);
+        if (mode == 0)
+        {
+            f.Add(88177324, L.MonsterZone, 1);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(aron, 1);
+        }
+        if (branch == "monster") f.Add(33854624, L.MonsterZone, 1);
+        if (branch == "other set")
+            enemy.SpellZone[0] = new ClientCard(0, L.SpellZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        var spiral = enemy.SpellZone[2] = Card(71083002, L.SpellZone, 1);
+        spiral.Sequence = 2;
+        f.Chain(spiral, mode);
+        if (mode != 0 && branch != "missing target")
+            f.duel.CurrentChainInfo.Last().Targets.Add(target);
+        string label = ", " + branch + ", reversed " + reverse;
+        int choice = f.ai.OnSelectChain(new[] { bao }, new[] { Bao * 16 }, new[] { false });
+        if (!original && branch != "save" && branch != "Cloudragon")
+        {
+            Assert(choice == 0, "keep Bao available against another mode, threat or incomplete target data" + label);
+            return;
+        }
+        Assert(choice == -1 && !f.ai.HaveSelectedCards() && f.Bot.Hand.Count == (original ? 4 : 3),
+            "hold Bao against the lone Tachyon Spiral recovering a card" + label);
+        if (original || branch == "Cloudragon") return;
+        f.duel.SolvingChainIndex = 1;
+        f.duel.RemoveCard(L.Grave, target, 1, target.Sequence);
+        f.duel.AddCard(L.Hand, target, 1, 0, target.Position, target.Id);
+        f.Solve(1);
+        f.duel.RemoveCard(L.SpellZone, spiral, 1, spiral.Sequence);
+        f.duel.AddCard(L.Grave, spiral, 1, 0, spiral.Position, spiral.Id);
+        f.DragonLink(33854624, haba);
+        Assert(f.ai.OnSelectChain(new[] { bao }, new[] { Bao * 16 }, new[] { false }) == -1
+            && !f.ai.HaveSelectedCards(), "wait for Magnamhut to leave the hand" + label);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(haba, L.Removed);
+        var dragon = f.duel.CurrentChainInfo.Last().RelatedCard;
+        f.duel.RemoveCard(L.Hand, dragon, 1, dragon.Sequence);
+        f.duel.AddCard(L.MonsterZone, dragon, 1, 2, dragon.Position, dragon.Id);
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        var draw = f.Add(Nunu, L.Hand);
+        f.Chain(dragon, description: 0);
+        Assert(f.ai.OnSelectChain(new[] { bao }, new[] { Bao * 16 }, new[] { false }) == 0,
+            "use Bao on the field activation before Magnamhut can be tributed" + label);
+        f.Chain(bao);
+        var costs = new[] { ritual, boss, nunu, draw };
+        var options = new[] { Bao * 16 + 2, Bao * 16 + 3 };
+        if (reverse)
+        {
+            Array.Reverse(costs);
+            Array.Reverse(options);
+        }
+        var paid = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Discard, false).Single();
+        Assert(paid == nunu || paid == draw, "discard one offered Nunu and keep Ritual and Murakumo" + label);
+        f.Move(paid, L.Grave);
+        Assert(options[f.ai.OnSelectOption(options)] == Bao * 16 + 2, "choose destruction against Magnamhut" + label);
+        f.duel.SolvingChainIndex = 2;
+        var targets = new[] { dragon, bao, aron, aramasa };
+        if (reverse) Array.Reverse(targets);
+        Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.Destroy, false).Single() == dragon
+            && !f.ai.HaveSelectedCards(), "destroy Magnamhut and keep the three allied monsters" + label);
+        f.duel.RemoveCard(L.MonsterZone, dragon, 1, 2);
+        f.duel.AddCard(L.Grave, dragon, 1, 0, dragon.Position, dragon.Id);
+        f.Solve(2);
+        f.Solve(1);
+    }
+
     private static void Responses()
     {
         var f = new OgdoadicChecks();
@@ -7201,6 +7308,10 @@ internal class OgdoadicChecks
             BaoAgainstSeventh("Murakumo", false);
             BaoAgainstSeventh("Murakumo", true);
             BaoAgainstSeventh("Crow", false);
+            BaoAgainstSpiral("save", false);
+            BaoAgainstSpiral("save", true);
+            foreach (string branch in new[] { "Nauya", "Cloudragon", "destroy", "revive", "monster", "other set", "missing target" })
+                BaoAgainstSpiral(branch, false);
             BaoAgainstDuster("prayers", false);
             BaoAgainstDuster("prayers", true);
             BaoAgainstDuster("alone", false);
