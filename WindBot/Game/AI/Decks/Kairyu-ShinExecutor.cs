@@ -127,6 +127,7 @@ namespace WindBot.Game.AI.Decks
 
             AddExecutor(ExecutorType.Repos, CardId.Gagagigo, StealthFinishPosition);
             AddExecutor(ExecutorType.Repos, CardId.Kairyu, StealthFinishPosition);
+            AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, DusterFinish);
             AddExecutor(ExecutorType.SpSummon, CardId.NightmareShark, SummonNightmareShark);
             AddExecutor(ExecutorType.Activate, CardId.NightmareShark, UseNightmareShark);
             AddExecutor(ExecutorType.SpSummon, CardId.Grampulse, SummonGrampulse);
@@ -1896,6 +1897,27 @@ namespace WindBot.Game.AI.Decks
                 && c.IsCode((int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace, CardId.NightmaresSteelcage));
         }
 
+        private bool DusterFinish()
+        {
+            // The shared handler covers multiple backrow cards. Spend Duster
+            // on a single attack lock before trading away a winning pair.
+            if (Card.Controller != 0 || !Ready() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || !BattleDamageAvailable(Duel.MainPhase, true) || Enemy.GetMonsterCount() != 0
+                || Enemy.GetSpellCount() != 1 || Enemy.LifePoints <= 0)
+                return false;
+            var blocker = Enemy.GetSpells()[0];
+            if (!blocker.IsFaceup() || blocker.IsDisabled())
+                return false;
+            var attacks = DirectAttackers().Select(c => c.Attack).ToList();
+            if (attacks.Sum() < Enemy.LifePoints)
+                return false;
+            if (blocker.IsCode((int)Floodgate.GravityBind, CardId.TheDarkDoor))
+                return DirectPower() < Enemy.LifePoints;
+            if (blocker.IsCode((int)Floodgate.MessengerofPeace))
+                return attacks.Where(power => power < 1500).Sum() < Enemy.LifePoints;
+            return AttackLocks().Any();
+        }
+
         private bool BattleDamageAvailable(MainPhase menu, bool returningLocks = false, int chainLength = 0)
         {
             // Mega's direct attacks still require permission to attack and deal damage,
@@ -2120,11 +2142,16 @@ namespace WindBot.Game.AI.Decks
             return GrampulseFinish(DirectPower(Card), true);
         }
 
+        private IEnumerable<ClientCard> DirectAttackers()
+        {
+            return Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0
+                && (!c.IsCode(CardId.Grampulse) || c.OverlayCount > 0 || c.IsDisabled()));
+        }
+
         private int DirectPower(ClientCard excluded = null)
         {
             bool levelLock = Enemy.HasInSpellZone(new[] { (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB }, true, true);
-            var attacks = Bot.GetFaceupMonsters().Where(c => c != excluded && c.IsAttack() && !c.Attacked && c.Attack > 0
-                && (!levelLock || c.Level < 4) && (!c.IsCode(CardId.Grampulse) || c.OverlayCount > 0 || c.IsDisabled()))
+            var attacks = DirectAttackers().Where(c => c != excluded && (!levelLock || c.Level < 4))
                 .Select(c => c.Attack).DefaultIfEmpty(0);
             return Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true) ? attacks.Max() : attacks.Sum();
         }

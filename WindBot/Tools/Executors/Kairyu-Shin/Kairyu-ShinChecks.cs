@@ -2572,6 +2572,65 @@ internal sealed class KairyuShinChecks
             "overlay both offered Level 3 WATER monsters under Ocean" + label);
     }
 
+    private enum DusterBoard { Ocean, JellyPair, Set, Disabled, Roar, TwoCards, Monster }
+
+    private void DusterFinish(int life, int stop, bool spend, DusterBoard board = DusterBoard.Ocean)
+    {
+        var menu = SharkMenu(life);
+        var enemy = _duel.Fields[1];
+        var jelly = Place(Jelly, CardLocation.MonsterZone);
+        bool pair = board == DusterBoard.JellyPair;
+        var ally = Place(pair ? Jelly : 43797906, CardLocation.MonsterZone, 1);
+        ally.IsSpecialSummoned = true;
+        if (pair)
+            Move(Bot.SpellZone[5], CardLocation.Grave);
+        else
+        {
+            Place(Ocean, CardLocation.Grave);
+            foreach (var body in new[] { jelly, ally })
+            {
+                typeof(ClientCard).GetProperty("Level").SetValue(body, 3);
+                typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + 200);
+            }
+            foreach (var card in Bot.ExtraDeck.Where(c => c.IsCode(Grampulse, Shark)))
+            {
+                card.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+                menu.SpecialSummonableCards.Add(card);
+            }
+        }
+        var duster = Place(18144506, CardLocation.Hand);
+        Offer(menu, duster, 4);
+        var blocker = board == DusterBoard.Set ? new ClientCard(0, CardLocation.SpellZone, 0,
+            (int)CardPosition.FaceDownDefence) { Controller = 1 } : Card(stop, CardLocation.SpellZone, 1);
+        enemy.SpellZone[0] = blocker;
+        if (board == DusterBoard.Disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(blocker, 1);
+        if (board == DusterBoard.Monster) Opponent(69247929, 0);
+        if (board == DusterBoard.TwoCards)
+            enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        if (board == DusterBoard.Roar)
+        {
+            Chain(Card(36361633, CardLocation.SpellZone, 1));
+            End();
+        }
+        string label = " against " + (blocker.Name ?? "a set card") + " at " + life + " LP, " + board;
+        var action = _ai.OnSelectIdleCmd(menu);
+        bool activate = action.Action == MainPhaseAction.MainAction.Activate && action.Index == 4;
+        Check(activate == spend, (spend ? "clear the back row with Duster" : "hold Duster") + label);
+        if (!spend || board == DusterBoard.TwoCards) return;
+        Check(!_ai.HaveSelectedCards(), "Duster has no targeting prompt" + label);
+        Move(duster, CardLocation.SpellZone);
+        Chain(duster);
+        _duel.SolvingChainIndex = 1;
+        enemy.SpellZone[0] = null;
+        blocker.Location = CardLocation.Grave;
+        enemy.Graveyard.Add(blocker);
+        _ai.OnMove(blocker, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+        End();
+        Move(duster, CardLocation.Grave);
+        FinishAttacks(jelly, ally, label);
+    }
+
     private enum GrampulseBoard
     {
         Swords, Messenger, Steelcage, Clear, TwoLocks, Monster, Roar, SharkOath, Imperm, Typhoon, NoLancer, SummonLimit
@@ -4913,6 +4972,18 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().GrampulseOpening(2000, true);
         new KairyuShinChecks().GrampulseOpening(2000, true, reverse: true);
         new KairyuShinChecks().GrampulseOpening(2001, false);
+        foreach (int stop in new[] { 72302403, Steelcage, 44656491, 30606547 })
+            new KairyuShinChecks().DusterFinish(3700, stop, true);
+        new KairyuShinChecks().DusterFinish(3701, 72302403, false);
+        new KairyuShinChecks().DusterFinish(3700, 85742772, false); // Level 3 under Ocean
+        new KairyuShinChecks().DusterFinish(2800, 85742772, true, DusterBoard.JellyPair);
+        new KairyuShinChecks().DusterFinish(2800, 44656491, false, DusterBoard.JellyPair);
+        new KairyuShinChecks().DusterFinish(2100, 30606547, false);
+        new KairyuShinChecks().DusterFinish(2101, 30606547, true);
+        new KairyuShinChecks().DusterFinish(3700, 53239672, false);
+        new KairyuShinChecks().DusterFinish(3701, 72302403, true, DusterBoard.TwoCards);
+        foreach (var board in new[] { DusterBoard.Set, DusterBoard.Disabled, DusterBoard.Roar, DusterBoard.Monster })
+            new KairyuShinChecks().DusterFinish(3700, 72302403, false, board);
         new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Messenger);
         new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Steelcage);
         new KairyuShinChecks().GrampulseOpening(2700, true, GrampulseBoard.Steelcage, reverse: true, called: true);
