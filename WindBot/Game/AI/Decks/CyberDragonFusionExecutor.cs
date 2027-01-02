@@ -1445,9 +1445,28 @@ namespace WindBot.Game.AI.Decks
                 && UseMaterials(CardId.Core);
         }
 
+        // After battle, keep Infinity and use Knight as Link material for
+        // S:P. If Colossus is protected, banishing Fusion denies its search.
+        private bool LittleBesideInfinity()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main2 && Bot.GetMonsterCount() == 3
+                && Monster(CardId.Knight) && Monster(CardId.Dragon)
+                && Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Infinity && c.OverlayCount > 0
+                    && !DefaultCheckWhetherCardIsNegated(c))
+                && Enemy.GetMonsterCount() == 1 && Enemy.GetSpellCount() == 0
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == _CardId.ThunderDragonColossus
+                    && !DefaultCheckWhetherCardIsNegated(c))
+                && Enemy.HasInGraveyard(CardId.ThunderDragonFusion)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Little)
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Duel.Fields.Any(f => f.HasInSpellZone(new[] { _CardId.SkillDrain, _CardId.ImperialIronWall,
+                    (int)Enums.Floodgate.Necrovalley }, true, true));
+        }
+
         private bool SalvagePair()
         {
-            if (!Util.IsTurn1OrMain2() || machineOnly || extraMachineOnly || Bot.GetMonsterCount() != 2) return false;
+            if (!Util.IsTurn1OrMain2() || machineOnly || extraMachineOnly
+                || Bot.GetMonsterCount() != 2 && !LittleBesideInfinity()) return false;
             var pair = Bot.GetFaceupMonsters().Where(c => c.HasType(CardType.Effect)
                 && c.IsCode(CardId.Core, CardId.Luminous, CardId.Dragon, CardId.Chimera, CardId.Wurm,
                     CardId.Nachster, CardId.Knight, CardId.Herz, CardId.Convex, CardId.Disablaster)).ToList();

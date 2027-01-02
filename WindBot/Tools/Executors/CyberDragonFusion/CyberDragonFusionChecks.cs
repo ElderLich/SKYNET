@@ -3794,6 +3794,121 @@ internal static class CyberDragonFusionChecks
             "Defeat Carrier with boosted Chimera");
     }
 
+    private enum RealmLittle
+    {
+        Native, Reversed, Ash, DragonStarter, MainOne, NoOffer, NoFusion, Disabled, Wall, Lancea, NoDragon, Negated
+    }
+
+    private static void LittleAfterInfinity(RealmLittle test)
+    {
+        // RealmL 122 and RealmD 119. Knight and the original Dragon have attacked.
+        bool reverse = test == RealmLittle.Reversed;
+        bool dragonStarter = test == RealmLittle.DragonStarter;
+        int body = test == RealmLittle.NoDragon ? Id.Core : Id.Dragon;
+        int detached = dragonStarter ? Id.Dragon : Id.Wurm;
+        Start(2, body, Id.Realm, Id.Chimera, Id.Night, Id.HarpiesFeatherDuster, Id.Cyberload, detached);
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        LeaveHand(Id.Chimera, CardLocation.Grave);
+        LeaveHand(detached, CardLocation.Grave);
+        LeaveHand(Id.Night, CardLocation.SpellZone, 1);
+        LeaveHand(Id.Realm, CardLocation.SpellZone, 2);
+        LeaveHand(Id.Cyberload, CardLocation.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+        ClientCard dragon = LeaveHand(body, CardLocation.MonsterZone, 1);
+        ClientCard infinity = bot.ExtraDeck.Single(c => c.Id == Id.Infinity);
+        ClientCard knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        MoveFusionCard(infinity, CardLocation.MonsterZone, 2);
+        MoveFusionCard(knight, CardLocation.MonsterZone, 6);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Id.Nova));
+        foreach (int id in new[] { dragonStarter ? Id.Wurm : 66664204, Id.Nova, Id.ThunderDragonlord })
+            infinity.RawOverlays.Add(id);
+        UpdateStats(dragon, dragon.Data.Attack + 500);
+        UpdateStats(infinity, 3200);
+        UpdateStats(knight, 1000);
+
+        ClientField enemy = duel.Fields[1];
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard colossus = enemy.MonsterZone[2];
+        UpdateStats(colossus, 2100);
+        if (test == RealmLittle.Disabled) Disable(colossus);
+        foreach (int id in new[] { 31786629, Id.ThunderDragonFusion, 76218313, Id.AshBlossomJoyousSpring, Id.UnionCarrier })
+        {
+            if (id == Id.ThunderDragonFusion && test == RealmLittle.NoFusion
+                || id == Id.AshBlossomJoyousSpring && !dragonStarter && test != RealmLittle.Ash) continue;
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.Graveyard.Last());
+        }
+        if (test == RealmLittle.Wall) duel.AddCard(CardLocation.SpellZone, 30459350, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (test == RealmLittle.Lancea)
+        {
+            duel.AddCard(CardLocation.Grave, 34267821, 1, -1, (int)CardPosition.FaceUpAttack);
+            BeginLink(enemy.Graveyard.Last(), 34267821 * 16 + 1);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        bool before = test == RealmLittle.MainOne;
+        if (!before)
+        {
+            enemy.LifePoints = 5900;
+            dragon.Attacked = infinity.Attacked = knight.Attacked = true;
+            duel.Phase = DuelPhase.Main2;
+            ai.OnNewPhase();
+        }
+        int[] links = { Id.Camellia, Id.Genius, Id.Knuckle, Id.Little };
+        if (reverse) Array.Reverse(links);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = before };
+        OfferExtra(menu, links.Where(id => id != Id.Little || test != RealmLittle.NoOffer).ToArray());
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(knight);
+        menu.ActivableDescs.Add(Id.Knight * 16 + 1);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (test == RealmLittle.Lancea)
+        {
+            Check(move.Action == Action.ToEndPhase && !ai.HaveSelectedCards(), "Keep the Dragon while Lancea prevents banishing");
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            move = ai.OnSelectIdleCmd(menu);
+        }
+        else if (test != RealmLittle.Native && !reverse && !dragonStarter && test != RealmLittle.Ash && test != RealmLittle.Negated)
+        {
+            Check(move.Action == (before ? Action.ToBattlePhase : Action.ToEndPhase) && !ai.HaveSelectedCards(),
+                "Preserve the Infinity board for " + test);
+            return;
+        }
+
+        Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Little,
+            "Use S:P after battle without spending Infinity for " + test);
+        // The second 533 offers only Knight after choosing Dragon from all three.
+        var bodies = reverse ? new[] { knight, infinity, dragon } : new[] { dragon, infinity, knight };
+        Check(ai.OnSelectCard(bodies, 1, 1, HintMsg.LinkMaterial, false).Single() == dragon
+            && ai.OnSelectCard(new[] { knight }, 1, 1, HintMsg.LinkMaterial, true).Single() == knight,
+            "Use Dragon and Knight on separate Link prompts for " + test);
+        ai.CleanSelectMaterials();
+        MoveFusionCard(dragon, CardLocation.Grave);
+        MoveFusionCard(knight, CardLocation.Grave);
+        ClientCard little = bot.ExtraDeck.Single(c => c.Id == Id.Little);
+        MoveFusionCard(little, CardLocation.MonsterZone, 6);
+        UpdateStats(little, 2100);
+        Check(ai.OnSelectEffectYn(little, reverse ? Id.Little * 16 : -1), "Accept the S:P banish after battle for " + test);
+        BeginLink(little, Id.Little * 16);
+        // Dragonlord protection omits Colossus from the combined field and grave offer.
+        var targets = new[] { infinity, little, bot.SpellZone[1], bot.SpellZone[2], bot.SpellZone[3] }
+            .Concat(bot.Graveyard.Reverse()).Concat(enemy.Graveyard.Reverse()).ToList();
+        if (reverse) targets.Reverse();
+        ClientCard chosen = ai.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single();
+        Check(chosen == enemy.Graveyard.Single(c => c.Id == Id.ThunderDragonFusion) && !ai.HaveSelectedCards(),
+            "Banish the offered grave Fusion instead of Infinity for " + test);
+        duel.CurrentChainInfo.Single().Targets.Add(chosen);
+        Check(ai.OnSelectChain(new[] { infinity }, new[] { 0 }, new bool[1], 0) == -1 && !ai.HaveSelectedCards(),
+            "Keep Infinity's negate after targeting Fusion for " + test);
+        duel.SolvingChainIndex = 1;
+        if (test == RealmLittle.Negated) duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(!ai.HaveSelectedCards(), "Leave no stale S:P selection for " + test);
+    }
+
     private enum RealmCost
     {
         Native, Reversed, DragonStarter, ExistingTarget, HandDragon, NoDragon, NoNova, Necrovalley, Banished
@@ -4897,6 +5012,7 @@ internal static class CyberDragonFusionChecks
         foreach (RealmPair test in Enum.GetValues(typeof(RealmPair))) RealmNovaBeforeKnight(test);
         foreach (RealmNight test in Enum.GetValues(typeof(RealmNight))) NightAfterInfinity(test);
         foreach (CoreNight test in Enum.GetValues(typeof(CoreNight))) NightWithChimera(test);
+        foreach (RealmLittle test in Enum.GetValues(typeof(RealmLittle))) LittleAfterInfinity(test);
         foreach (RealmCost test in Enum.GetValues(typeof(RealmCost))) RealmWurmCost(test);
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
