@@ -2547,12 +2547,17 @@ namespace WindBot.Game.AI.Decks
             var fortress = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.Fortress));
             if (!FortressFinish(fortress, burn))
                 return false;
-            // Spend the Dragon/Giga lock only after Dragon has used its search.
             // Kragen must clear the sole monster before a direct transfer can win.
             if (Card.IsCode(CardId.StealthKragen))
-                return Card.Location == CardLocation.Extra && Enemy.GetMonsterCount() == 1
-                    && Bot.GetMonsterCount() == 2 && Bot.HasInSpellZone(CardId.Ocean, true, true)
-                    && (_used & Use.Kairyu) != 0 && Active(CardId.Kairyu) && Field(CardId.Gagagigo);
+            {
+                if (Card.Location != CardLocation.Extra || Enemy.GetMonsterCount() != 1 || Bot.GetMonsterCount() != 2)
+                    return false;
+                // Spend the Dragon/Giga lock only after Dragon has used its search.
+                if (Bot.HasInSpellZone(CardId.Ocean, true, true))
+                    return (_used & Use.Kairyu) != 0 && Active(CardId.Kairyu) && Field(CardId.Gagagigo);
+                // Without Ocean, Jellyfish can bring out its own Level 4 partner.
+                return (_used & Use.Jellyfish) != 0 && Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.Jellyfish)) == 2;
+            }
             if (Card.Location == CardLocation.Extra)
                 return Bot.GetMonsterCount() == 2;
             // Even the last detach is safe if a transfer is still offered.

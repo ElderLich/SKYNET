@@ -2510,54 +2510,40 @@ internal sealed class KairyuShinChecks
         RankFourOffer(Kragen, true, "preserve a live Jellyfish under Sea Stealth II after losing the lock", spare, kraken);
     }
 
-    private void KragenWithSeaII(int life, bool trade, bool reverse = false, int stop = 0, bool offer = true)
+    private void JellyfishKragen(int life, int choice, bool reverse = false, int stop = 0, bool offer = true,
+        bool blueEyes = false, LancerBoard board = LancerBoard.Clear)
     {
         _duel.Turn = 2;
         var enemy = _duel.Fields[1];
         Bot.LifePoints = enemy.LifePoints = life;
         _ai.OnNewTurn();
         _ai.OnNewPhase();
-        var wolf = Opponent(69247929, 2);
+        var victim = Opponent(blueEyes ? 89631139 : 69247929, 2);
+        victim.IsSpecialSummoned = blueEyes;
         if (stop != 0) enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
-        Place(SeaII, CardLocation.SpellZone);
+        if (board == LancerBoard.NoFortress) Bot.ExtraDeck.Remove(Bot.ExtraDeck.SingleOrDefault(c => c.Id == Fortress));
+        if (!blueEyes) Place(SeaII, CardLocation.SpellZone);
         var first = Place(Jelly, CardLocation.MonsterZone, 2);
         var second = Place(Jelly, CardLocation.Hand);
-        Place(Jelly, CardLocation.Hand);
-        Place(Ash, CardLocation.Hand, 1);
+        Place(Jelly, CardLocation.Hand, 1);
         Place(Ash, CardLocation.Hand, 2);
+        Place(Ash, CardLocation.Hand, 3);
+        if (blueEyes) Place(Ash, CardLocation.Hand, 4);
         Chain(first, Jelly * 16);
         Place(Ocean, CardLocation.Grave);
         _duel.SolvingChainIndex = 1;
         Move(second, CardLocation.MonsterZone, 1);
         second.IsSpecialSummoned = true;
         End();
-        string label = " with Sea Stealth II at " + life + " LP, stop " + stop + ", offered " + offer;
-        RankFourOffer(trade ? Kragen : 0, reverse, (trade ? "spend two live Jellyfish for a finish" : "retain live Jellyfish")
+        string label = " against " + victim.Name + " at " + life + " LP, stop " + stop + ", offered " + offer
+            + ", " + board + ", reversed " + reverse;
+        int rank = choice == Fortress ? Kragen : choice;
+        RankFourOffer(rank, reverse, (rank == 0 ? "retain live Jellyfish" : "choose " + NamedCard.Get(rank).Name)
             + label, first, second, battle: true, offerKragen: offer);
-        if (!trade) return;
-        Move(first, CardLocation.Overlay);
-        Move(second, CardLocation.Overlay);
-        var source = FieldExtra(Kragen);
-        source.RawOverlays.Add(first.RawId);
-        source.RawOverlays.Add(second.RawId);
-        typeof(ClientCard).GetProperty("Attribute").SetValue(wolf, (int)CardAttribute.Water);
-        Check(_ai.OnSelectChain(new[] { source }, new[] { Kragen * 16 }, new[] { false }) == 0,
-            "use Kragen after the Jellyfish overlay" + label);
-        Chain(source, Kragen * 16);
-        _duel.SolvingChainIndex = 1;
-        Check(Pick(HintMsg.Destroy, wolf) == wolf, "destroy Warwolf with no Ocean ATK boost" + label);
-        SendOpponentToGrave(wolf);
-        enemy.LifePoints -= wolf.Attack / 2;
-        End();
+        if (rank != Kragen) return;
+        var source = KragenAgainstNormal(first, second, victim, board, label, reverse);
         if (enemy.LifePoints <= 0) return;
-        _duel.Phase = DuelPhase.BattleStart;
-        _ai.OnNewPhase();
-        var battle = new BattlePhase { CanMainPhaseTwo = true };
-        source.CanDirectAttack = true;
-        battle.AttackableCards.Add(source);
-        Check(stop == 0 && source.Attack >= enemy.LifePoints
-            && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
-            "finish directly with Kragen after the 1000 burn" + label);
+        FortressAfterKragen(source, choice == Fortress, board, life, label);
     }
 
     private void KragenLockBoard(int life, int blocker, int field, int turn = 2)
@@ -5372,8 +5358,7 @@ internal sealed class KairyuShinChecks
         var giga = Bot.MonsterZone[1];
         for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
         Place(81275309, CardLocation.Hand, 3);
-        var fortress = Bot.ExtraDeck.SingleOrDefault(c => c.Id == Fortress);
-        if (board == LancerBoard.NoFortress) Bot.ExtraDeck.Remove(fortress);
+        if (board == LancerBoard.NoFortress) Bot.ExtraDeck.Remove(Bot.ExtraDeck.SingleOrDefault(c => c.Id == Fortress));
         if (board == LancerBoard.Swords) enemy.SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1);
         Chain(dragon);
         var ash = Card(Ash, CardLocation.Grave, 1);
@@ -5383,10 +5368,18 @@ internal sealed class KairyuShinChecks
         RankFourOffer(trade ? Kragen : 0, reverse, (trade ? "take Kragen without a discard" : "keep Dragon and Giga")
             + label, dragon, giga, battle: true);
         if (!trade) return;
-        var source = KragenAgainstWarwolf(dragon, giga, enemy.MonsterZone[0], board, label, reverse);
+        var source = KragenAgainstNormal(dragon, giga, enemy.MonsterZone[0], board, label, reverse);
+        FortressAfterKragen(source, transfer, board, life, label);
+    }
+
+    private void FortressAfterKragen(ClientCard source, bool transfer, LancerBoard board, int life, string label)
+    {
+        var enemy = _duel.Fields[1];
+        var fortress = Bot.ExtraDeck.SingleOrDefault(c => c.Id == Fortress);
+        var hand = Bot.Hand.ToArray();
         var menu = Menu();
         menu.CanBattlePhase = true;
-        if (board != LancerBoard.MissingTransfer)
+        if (fortress != null && board != LancerBoard.MissingTransfer)
         {
             fortress.ActionIndex[1] = 0;
             menu.SpecialSummonableCards.Add(fortress);
@@ -5406,8 +5399,8 @@ internal sealed class KairyuShinChecks
                 "select Fortress over Rank 4 Kragen" + label);
             Check(Pick(HintMsg.XyzMaterial, source) == source, "transfer the offered Kragen" + label);
             _ai.CleanSelectMaterials();
-            Check(!_ai.HaveSelectedCards() && Bot.Hand.Count == 4 && Bot.Hand.All(c => c.IsMonster()),
-                "keep all four monsters in hand through the transfer" + label);
+            Check(!_ai.HaveSelectedCards() && Bot.Hand.SequenceEqual(hand) && Bot.Hand.All(c => c.IsMonster()),
+                "keep every monster in hand through the transfer" + label);
             Move(source, CardLocation.Overlay);
             FieldExtra(Fortress);
             fortress.RawOverlays.AddRange(source.RawOverlays);
@@ -5459,7 +5452,7 @@ internal sealed class KairyuShinChecks
         RankFourOffer(trade ? Kragen : 0, reverse, (trade ? "take Kragen" : "keep the active lock") + label,
             dragon, giga, battle: true);
         if (!trade) return;
-        var source = KragenAgainstWarwolf(dragon, giga, enemy.MonsterZone[0], board, label);
+        var source = KragenAgainstNormal(dragon, giga, enemy.MonsterZone[0], board, label);
         LancerChoice(source, payment, summon, label);
     }
 
@@ -5489,7 +5482,7 @@ internal sealed class KairyuShinChecks
             enemy.SpellZone[0] = Card(53239672, CardLocation.SpellZone, 1);
         if (board == LancerBoard.BarrierDoor) enemy.SpellZone[1] = Card(30606547, CardLocation.SpellZone, 1);
         RankFourOffer(Kragen, reverse, "start with Kragen against Warwolf" + label, first, second, battle: true);
-        var source = KragenAgainstWarwolf(first, second, warwolf, board, label, reverse);
+        var source = KragenAgainstNormal(first, second, warwolf, board, label, reverse);
         if (enemy.LifePoints <= 0)
         {
             Check(!summon && Bot.Hand.Contains(payment) && !_ai.HaveSelectedCards(), "burn alone finishes" + label);
@@ -5514,7 +5507,7 @@ internal sealed class KairyuShinChecks
         LancerChoice(source, payment, summon, label, board == LancerBoard.Wrath);
     }
 
-    private ClientCard KragenAgainstWarwolf(ClientCard first, ClientCard second, ClientCard warwolf, LancerBoard board,
+    private ClientCard KragenAgainstNormal(ClientCard first, ClientCard second, ClientCard blocker, LancerBoard board,
         string label, bool reverse = false)
     {
         var enemy = _duel.Fields[1];
@@ -5533,7 +5526,7 @@ internal sealed class KairyuShinChecks
         if (ocean != null)
         {
             typeof(ClientCard).GetProperty("Attack").SetValue(source, 2100);
-            typeof(ClientCard).GetProperty("Attack").SetValue(warwolf, 2200);
+            typeof(ClientCard).GetProperty("Attack").SetValue(blocker, blocker.Data.Attack + 200);
         }
         Check(_ai.OnSelectChain(new[] { source }, new[] { Kragen * 16 }, new[] { false }) == 0,
             "accept Kragen's destruction before considering a transfer" + label);
@@ -5544,7 +5537,7 @@ internal sealed class KairyuShinChecks
             typeof(ClientCard).GetProperty("Disabled").SetValue(source, 1);
             foreach (var victim in victims)
                 typeof(ClientCard).GetProperty("Attribute").SetValue(victim, victim.Data.Attribute);
-            typeof(ClientCard).GetProperty("Attack").SetValue(warwolf, warwolf.Data.Attack);
+            typeof(ClientCard).GetProperty("Attack").SetValue(blocker, blocker.Data.Attack);
         }
         else
         {
@@ -5555,13 +5548,13 @@ internal sealed class KairyuShinChecks
                 _duel.SolvingChainIndex = 2;
                 Move(ocean, CardLocation.Grave);
                 typeof(ClientCard).GetProperty("Attack").SetValue(source, source.Data.Attack);
-                typeof(ClientCard).GetProperty("Attack").SetValue(warwolf, warwolf.Data.Attack);
+                typeof(ClientCard).GetProperty("Attack").SetValue(blocker, blocker.Data.Attack);
                 _ai.OnChainSolved(2);
             }
             _duel.SolvingChainIndex = 1;
-            Check(Pick(HintMsg.Destroy, victims) == warwolf, "destroy Warwolf on resolution" + label);
-            enemy.LifePoints -= warwolf.Attack / 2;
-            SendOpponentToGrave(warwolf);
+            Check(Pick(HintMsg.Destroy, victims) == blocker, "destroy " + blocker.Name + " on resolution" + label);
+            enemy.LifePoints -= blocker.Attack / 2;
+            SendOpponentToGrave(blocker);
             End();
         }
         return source;
@@ -7786,12 +7779,26 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().KrakenLockFinish(4250, false, window);
         new KairyuShinChecks().KragenLock(true);
         new KairyuShinChecks().KragenLock(false);
-        new KairyuShinChecks().KragenWithSeaII(2900, true);
-        new KairyuShinChecks().KragenWithSeaII(2900, true, reverse: true);
-        new KairyuShinChecks().KragenWithSeaII(2901, false);
-        new KairyuShinChecks().KragenWithSeaII(1000, true, stop: 72302403);
-        new KairyuShinChecks().KragenWithSeaII(1001, false, stop: 72302403);
-        new KairyuShinChecks().KragenWithSeaII(2900, false, offer: false);
+        new KairyuShinChecks().JellyfishKragen(2900, Kragen);
+        new KairyuShinChecks().JellyfishKragen(2900, Kragen, reverse: true);
+        new KairyuShinChecks().JellyfishKragen(2901, 0, board: LancerBoard.NoFortress);
+        new KairyuShinChecks().JellyfishKragen(1000, Kragen, stop: 72302403);
+        new KairyuShinChecks().JellyfishKragen(1001, 0, stop: 72302403);
+        new KairyuShinChecks().JellyfishKragen(2900, 0, offer: false);
+        if (Extra.Contains(Fortress))
+        {
+            new KairyuShinChecks().JellyfishKragen(3500, Fortress);
+            new KairyuShinChecks().JellyfishKragen(2901, Fortress, reverse: true);
+            new KairyuShinChecks().JellyfishKragen(3501, 0);
+            new KairyuShinChecks().JellyfishKragen(3500, Kragen, board: LancerBoard.Imperm);
+            new KairyuShinChecks().JellyfishKragen(3500, Kragen, board: LancerBoard.MissingTransfer);
+            new KairyuShinChecks().JellyfishKragen(3500, 0, stop: 95220856);
+            new KairyuShinChecks().JellyfishKragen(2100, Ark, blueEyes: true);
+            new KairyuShinChecks().JellyfishKragen(3400, Kragen, blueEyes: true);
+            new KairyuShinChecks().JellyfishKragen(4000, Fortress, reverse: true, blueEyes: true);
+            new KairyuShinChecks().JellyfishKragen(4001, Ark, blueEyes: true);
+            new KairyuShinChecks().JellyfishKragen(4000, Ark, blueEyes: true, board: LancerBoard.NoFortress);
+        }
         // Normal combat deals 2850. Kragen deals 2100 + half of 2200.
         new KairyuShinChecks().KeepGiga(7000, true);
         new KairyuShinChecks().KeepGiga(5951, true, KrakenRoute.LastOcean);
