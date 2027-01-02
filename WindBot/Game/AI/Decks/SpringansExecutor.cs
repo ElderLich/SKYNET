@@ -122,7 +122,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard exposedSifr;
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bootyFieldUsed, bearLock, hammerLock, bearUsed, springUsed, rockeyRecoveryUsed;
-        private bool kittLinkUsed;
+        private bool kittLinkUsed, tallyStopped;
         private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed, enemyUltimateSpiritUsed;
         private bool enemyQixingMonsterUsed, enemyQixingSpellUsed, magiaAnsweredField;
         private int summons;
@@ -989,7 +989,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             normalUsed = fieldUsed = bootyFieldUsed = bearLock = hammerLock = bearUsed = springUsed = payingTally = false;
-            rockeyRecoveryUsed = kittLinkUsed = false;
+            rockeyRecoveryUsed = kittLinkUsed = tallyStopped = false;
             enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = enemyUltimateSpiritUsed = false;
             enemyQixingMonsterUsed = enemyQixingSpellUsed = magiaAnsweredField = false;
             summons = 0;
@@ -1130,6 +1130,16 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            // A negated Tally can skip OnChainSolved after the detach.
+            // Match the affected link, not the last card in the chain.
+            foreach (int index in Duel.NegatedChainIndexList)
+            {
+                if (index <= 0 || index > Duel.CurrentChainInfo.Count) continue;
+                ChainInfo stopped = Duel.CurrentChainInfo[index - 1];
+                if (stopped.ActivatePlayer == 0 && stopped.IsActivateCode(CardId.Tally)
+                    && stopped.ActivateLocation == CardLocation.SpellZone
+                    && stopped.ActivateDescription == Util.GetStringId(CardId.Tally, 0)) tallyStopped = true;
+            }
             // Magia can negate the activation before the attachment resolves.
             // Count the attempted effect while all activation links remain.
             ChainInfo previous = null;
@@ -3085,6 +3095,29 @@ namespace WindBot.Game.AI.Decks
                 && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia);
         }
 
+        // Tally lost its search and revival. Kitt can still join Bearbrumm
+        // for Elf and put both materials in the grave for Hammer.
+        private bool KittAfterStoppedTally()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (!tallyStopped || Duel.Turn != 1 || Duel.Player != 0 || Duel.Phase != DuelPhase.Main1
+                || menu == null || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn
+                || AI.HaveSelectedCards() || Card.Controller != 0 || !menu.ActivableCards.Contains(Card)
+                || ActivateDescription != Util.GetStringId(CardId.SpringKitt, 0) || spent.Contains(CardId.SpringKitt)
+                || !normalUsed || bearLock || hammerLock || disconnected.IsCancellationRequested
+                || Bot.GetMonsterCount() != 2 || !Field(CardId.Champion) || Bot.Hand.Count < 2
+                || Hand(CardId.Regulus) || Hand(CardId.Hammer) || !Searchable(CardId.Hammer)
+                || !Grave(CardId.Tally) || !Grave(CardId.Merrymaker) || !Grave(CardId.Rockey)
+                || !Bot.HasInExtra(CardId.Elf) || !Bot.HasInExtra(CardId.Shuraig) || Bot.Graveyard.Count(IsTri) < 2
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Bearbrumm)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+            ClientCard bear = Body(CardId.Bearbrumm);
+            return bear != null && bear.LinkCount == 2 && Bot.SpellZone.Take(5).Any(c => c == null)
+                && (Util.GetBotAvailZonesFromExtraDeck(bear, CardType.Link) & Zones.ExtraMonsterZones) != 0;
+        }
+
         private bool SpringKittEffect()
         {
             if (!Ready()) return false;
@@ -3096,6 +3129,7 @@ namespace WindBot.Game.AI.Decks
                 return Field(CardId.GungHo) || !Field(CardId.Merrymaker) && !Field(CardId.Champion)
                     || !springUsed && HasBrothersUnderBull() && Hand(CardId.Ratpier) && Grave(CardId.Fraktall) && !GraveLocked();
             if (Card.Location != CardLocation.Hand || Field(CardId.SpringKitt)) return false;
+            if (KittAfterStoppedTally()) return true;
             if (ActivateDescription == Util.GetStringId(CardId.SpringKitt, 0) && Field(CardId.Fraktall)
                 && Field(CardId.Ferrijit) && PaidForFerrijit() && Bot.HasInExtra(CardId.Broadbull)) return true;
             // Champion may have removed Spirit Dragon since Tally resolved.

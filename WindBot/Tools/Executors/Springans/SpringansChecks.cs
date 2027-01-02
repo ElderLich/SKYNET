@@ -4910,6 +4910,154 @@ internal static class SpringansChecks
             "Use Drident and Tiger for Zexal after Ferrijit");
     }
 
+    private static void KittAfterBelle(string scenario)
+    {
+        bool reverse = scenario == "reversed";
+        bool ordinary = scenario == "resolved";
+        int spare = scenario == "Regulus" ? Id.Regulus : scenario == "Hammer" ? Id.Hammer : Id.AshBlossomJoyousSpring;
+        Start(1, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring, Id.AshBlossomJoyousSpring, Id.SpringKitt, spare,
+            Id.Barrage, Id.Fraktall, Id.Kitt, Id.Nervall, Id.Tally, Id.Rockey, Id.Fraktall, Id.Ratpier);
+        ClientCard imperm = bot.Hand.First(c => c.Id == Id.InfiniteImpermanence);
+        ClientCard spring = bot.Hand.First(c => c.Id == Id.SpringKitt);
+        duel.LastSummonPlayer = 0;
+        if (scenario != "normal free") ai.OnSummoning();
+        LeaveHand(Id.Barrage, CardLocation.Grave);
+        ExtraGrave(Id.Drident);
+        LeaveHand(Id.Fraktall, CardLocation.Grave);
+        LeaveHand(Id.Kitt, CardLocation.Grave);
+        LeaveHand(Id.Nervall, CardLocation.Grave);
+        ExtraGrave(Id.Shuraig);
+        ExtraGrave(Id.Ferrijit);
+        ClientCard bear = bot.ExtraDeck.First(c => c.Id == Id.Bearbrumm);
+        BullSummon(bear, 5);
+        ClientCard merry = bot.ExtraDeck.First(c => c.Id == Id.Merrymaker);
+        BullSummon(merry, 3);
+        ClientCard champion = bot.ExtraDeck.Single(c => c.Id == Id.Champion);
+        BullSummon(champion, 3, merry);
+        ClientCard rockey = LeaveHand(Id.Rockey, CardLocation.Overlay);
+        ClientCard fraktall = LeaveHand(Id.Fraktall, CardLocation.Overlay);
+        LeaveHand(Id.Ratpier, CardLocation.Overlay);
+        champion.RawOverlays.Clear();
+        champion.RawOverlays.AddRange(new[] { Id.Fraktall, Id.Ratpier, Id.Rockey, Id.Merrymaker });
+        ClientCard tally = LeaveHand(Id.Tally, CardLocation.SpellZone, 2);
+        BeginLink(tally, Id.Tally * 16);
+        if (scenario == "stock" || reverse || ordinary)
+        {
+            var offered = champion.Overlays.Select(id => Make(id, CardLocation.Overlay)).ToList();
+            if (reverse) offered.Reverse();
+            Check(ai.OnSelectYesNo(Id.Tally * 16 + 1), "Accept Tally's detach before the response, " + scenario);
+            var paid = ai.OnSelectCard(offered, 1, 3, HintMsg.RemoveXyz, false);
+            Check(paid.Count == 3 && paid.Distinct().Count() == 3 && paid.All(c => offered.Contains(c) && c.Id != Id.Ratpier),
+                "Detach Fraktall, Rockey and Merry before the response, " + scenario);
+        }
+        foreach (ClientCard card in new[] { fraktall, rockey, merry })
+        {
+            champion.RawOverlays.Remove(card.Id);
+            duel.AddCard(CardLocation.Grave, card, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, card.Id);
+            ai.OnMove(card, 0, (int)CardLocation.Overlay, 0, (int)CardLocation.Grave);
+        }
+        if (ordinary)
+        {
+            duel.SolvingChainIndex = 1;
+            ClientCard found = BullPick(reverse, HintMsg.AddToHand, DeckCard(Id.Brothers), DeckCard(Id.Rockey),
+                DeckCard(Id.SpringKitt), DeckCard(Id.Captain));
+            Check(found.Id == Id.Brothers, "Keep the Brothers search when Tally resolves");
+            duel.AddCard(CardLocation.Hand, found, 0, bot.Hand.Count, found.Position, found.Id);
+            ai.OnMove(found, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            Check(ai.OnSelectYesNo(Id.Tally * 16 + 2), "Take the paid Tally revival when unopposed");
+            var trio = ai.OnSelectCard(new[] { spring, found, merry, rockey }, 3, 3, 0, false);
+            Check(trio.Contains(spring) && trio.Contains(merry) && trio.Contains(rockey), "Keep Brothers in hand");
+            return;
+        }
+        ClientCard belle = Make(73642296, CardLocation.Grave);
+        belle.Controller = 1;
+        duel.Fields[1].Graveyard.Add(belle);
+        BeginLink(belle);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(scenario == "other link" ? 2 : 1);
+        ai.OnChainSolved(2);
+        // Negated activation skips OnChainSolved for Tally.
+        duel.RemoveCard(CardLocation.SpellZone, tally, 0, 2);
+        duel.AddCard(CardLocation.Grave, tally, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, tally.Id);
+        ai.OnMove(tally, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        FinishChain();
+        if (scenario == "no Elf") ExtraGrave(Id.Elf);
+        if (scenario == "no Shuraig") ExtraGrave(Id.Shuraig);
+        if (scenario == "no Hammer") bot.SetInitialDeck(deck.Cards.Where(c => c.Id != Id.Hammer));
+        if (scenario == "no fuel")
+            foreach (ClientCard card in bot.Graveyard.Where(c => !c.IsCode(Id.Rockey, Id.Merrymaker, Id.Tally)).ToArray())
+                bot.Graveyard.Remove(card);
+        if (scenario == "no Rockey") bot.Graveyard.Remove(rockey);
+        if (scenario == "no Merry") bot.Graveyard.Remove(merry);
+        if (scenario == "reset")
+        {
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+        }
+        MainPhase menu = Menu();
+        menu.SpellSetableCards.Add(imperm);
+        if (!reverse) OfferEffect(menu, bear, Id.Bearbrumm * 16);
+        if (scenario != "unoffered") OfferEffect(menu, spring, Id.SpringKitt * 16);
+        if (reverse) OfferEffect(menu, bear, Id.Bearbrumm * 16);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool tryKitt = scenario == "stock" || reverse || scenario == "Ash on Bear";
+        bool use = move.Action == Action.Activate && menu.ActivableCards[move.Index] == spring;
+        Check(use == tryKitt && !ai.HaveSelectedCards(), "Use Springans Kitt to reach Elf after Belle stopped Tally, " + scenario);
+        if (!use) return;
+        ResolveSetup(spring, 0);
+        LeaveHand(Id.SpringKitt, CardLocation.MonsterZone, 1);
+        menu = BullMenu(reverse, Id.Elf, Id.Bearbrumm);
+        menu.SpellSetableCards.Add(imperm);
+        OfferEffect(menu, bear, Id.Bearbrumm * 16);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Elf,
+            "Link Bearbrumm and Springans Kitt for Elf");
+        ClientCard elf = menu.SpecialSummonableCards[move.Index];
+        ClientCard first = BullPick(reverse, HintMsg.LinkMaterial, spring, bear);
+        ClientCard other = first == spring ? bear : spring;
+        Check((first == spring || first == bear) && BullPick(reverse, HintMsg.LinkMaterial, other) == other,
+            "Use both offered materials and leave Champion");
+        ai.CleanSelectMaterials();
+        foreach (ClientCard material in new[] { spring, bear })
+        {
+            duel.RemoveCard(CardLocation.MonsterZone, material, 0, material.Sequence);
+            duel.AddCard(CardLocation.Grave, material, 0, bot.Graveyard.Count, material.Position, material.Id);
+            ai.OnMove(material, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        }
+        BullSummon(elf, 5);
+        var triggers = reverse ? new[] { bear, spring } : new[] { spring, bear };
+        int index = ai.OnSelectChain(triggers, triggers.Select(c => c.Id * 16 + 1).ToArray(), new bool[2], 128);
+        Check(index == (reverse ? 0 : 1), "Trigger Bearbrumm ahead of Springans Kitt");
+        if (scenario == "Ash on Bear")
+        {
+            NegateWithAsh(bear, Id.Bearbrumm * 16 + 1);
+            menu = Menu();
+            menu.SpellSetableCards.Add(imperm);
+            OfferEffect(menu, elf, -1);
+            move = ai.OnSelectIdleCmd(menu);
+            Check(!ai.HaveSelectedCards() && (move.Action != Action.SetSpell || menu.SpellSetableCards[move.Index] == imperm),
+                "No pending Hammer choice after Ash stops Bearbrumm");
+            return;
+        }
+        BeginLink(bear, Id.Bearbrumm * 16 + 1);
+        Check(!ChainOffer(spring, 1), "Keep the graveyard for Hammer");
+        duel.SolvingChainIndex = 1;
+        ClientCard hammer = BullPick(reverse, HintMsg.AddToHand, DeckCard(Id.Hammer), DeckCard(Id.Hammer));
+        duel.AddCard(CardLocation.Hand, hammer, 0, bot.Hand.Count, (int)CardPosition.FaceUpAttack, hammer.Id);
+        ai.OnMove(hammer, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        Check(BullPick(reverse, HintMsg.ToDeck, bot.Hand.ToArray()) == imperm, "Retain the searched Hammer");
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.Deck);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        menu.SpellSetableCards.Add(hammer);
+        OfferEffect(menu, elf, -1);
+        OfferEffect(menu, hammer, Id.Hammer * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SetSpell, "Set Hammer for the opponent's turn");
+    }
+
     private static void ReturnCaptain(string scenario)
     {
         // Bearbrumm added Hammer. Regulus can pay itself on the next turn,
@@ -7105,6 +7253,9 @@ internal static class SpringansChecks
         deck = Deck.Load(args[1]);
         Check(DecksManager.HasDeck("Springans") && deck != null && deck.Cards.Count == 40
             && deck.ExtraCards.Count == 15, "Springans registration and 40/15 list");
+        foreach (string scenario in new[] { "stock", "reversed", "resolved", "Ash on Bear", "other link", "normal free",
+            "no Elf", "no Shuraig", "no Hammer", "no fuel", "no Rockey", "no Merry", "Regulus", "Hammer", "unoffered", "reset" })
+            KittAfterBelle(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "Rockey", "unequipped", "other target",
             "stale", "disabled", "Macro Cosmos", "no material", "lost equip", "lost Tenki" })
             ReturnCaptain(scenario);
