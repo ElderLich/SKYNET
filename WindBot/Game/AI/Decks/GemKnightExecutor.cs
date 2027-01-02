@@ -74,7 +74,7 @@ namespace WindBot.Game.AI.Decks
         }
 
         private bool _dispersionSearch, _failedSearch;
-        private ClientCard _mirrorDispersion;
+        private ClientCard _mirrorDispersion, _impermFusion;
         private int _mirrorPairFusion;
         private bool _mirrorSpellNegated, _mirrorRedrawNegated, _crimsonDispersionNegated;
         private ClientCard _mirrorMasterMaterial;
@@ -138,6 +138,7 @@ namespace WindBot.Game.AI.Decks
             });
             AddExecutor(ExecutorType.Activate, CardId.Dispersion, DispersionBeforeMirror);
             AddExecutor(ExecutorType.Summon, SummonBeforeMirror);
+            AddExecutor(ExecutorType.Activate, CardId.Fusion, FusionBeforeMirror);
             AddExecutor(ExecutorType.Activate, Engraver, EngraverBeforeMirror);
             AddExecutor(ExecutorType.GoToBattlePhase, () => { Decide(); return _stop; });
             AddExecutor(ExecutorType.SpellSet, () => _stop && Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence));
@@ -205,7 +206,7 @@ namespace WindBot.Game.AI.Decks
             _menu = null;
             _chosen = _committed = null;
             _quartz = _copy = _sentForCopy = _tractLurrie = null;
-            _mirrorDispersion = null;
+            _mirrorDispersion = _impermFusion = null;
             _mirrorPairFusion = 0;
             _mirrorSpellNegated = _mirrorRedrawNegated = _crimsonDispersionNegated = false;
             _mirrorMasterMaterial = null;
@@ -244,7 +245,7 @@ namespace WindBot.Game.AI.Decks
                         _crimsonDispersionNegated = true;
                 }
             }
-            _mirrorDispersion = null;
+            _mirrorDispersion = _impermFusion = null;
             _mirrorPairFusion = 0;
             _mirrorMasterMaterial = null;
             _mirrorDeckPicks = 0;
@@ -257,8 +258,9 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
-            if (player == 0 && location == CardLocation.SpellZone && _mirrorDispersion != null &&
-                _mirrorRedrawNegated && _normalUsed && (cardId == 0 || cardId == CardId.Dispersion))
+            if (player == 0 && location == CardLocation.SpellZone && _mirrorRedrawNegated && _normalUsed &&
+                (_mirrorDispersion != null && (cardId == 0 || cardId == CardId.Dispersion) ||
+                _impermFusion != null && (cardId == 0 || cardId == CardId.Fusion)))
             {
                 int safe = available;
                 foreach (int column in infiniteImpermanenceNegatedColumns) safe &= ~(1 << column);
@@ -2733,25 +2735,59 @@ namespace WindBot.Game.AI.Decks
 
         private static readonly int[] DeckKnights = { CardId.Hollow, CardId.Garnet, CardId.Quartz, CardId.Nepyrim };
 
-        // A disabled Shadow can still attack. Consume the searching Nepyrim
-        // for Master so the four other monsters can strike below its ATK.
-        private bool MasterAfterImperm(ClientCard nepyrim)
+        // A disabled Shadow can still attack. Consume the searching Normal
+        // Summon for a Fusion stronger than all four other attackers.
+        private bool FinishAfterImperm(ClientCard material, int fusion)
         {
             if (!_mirrorRedrawNegated || _mirrorSpellNegated || _dispersionFusion ||
-                !Grave(CardId.Fusion) || Bot.GetCardCountInDeck(CardId.Hollow) < 2 ||
-                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck) ||
-                nepyrim == null || nepyrim.Data == null || nepyrim.CurrentCode != CardId.Nepyrim ||
-                DefaultCheckWhetherCardIsNegated(nepyrim)) return false;
-            var master = Bot.ExtraDeck.FirstOrDefault(c => c.Id == CardId.Master);
+                material == null || material.Data == null || material.CurrentCode != material.Id ||
+                DefaultCheckWhetherCardIsNegated(material)) return false;
+            var target = Bot.ExtraDeck.FirstOrDefault(c => c.Id == fusion);
             var bodies = Bot.GetFaceupMonsters();
-            if (master == null || master.Data == null || bodies.Any(c => c.Attack >= master.Data.Attack) ||
+            if (target == null || target.Data == null || bodies.Any(c => c.Attack >= target.Data.Attack) ||
                 !bodies.Any(c => c.Id == CardId.Shadow && c.IsDisabled() && c.IsAttack() && !c.Attacked &&
                     DirectAllowed(c))) return false;
             int highest;
             int damage = MirrorDamage(out highest);
-            return damage > 0 && damage + (_normalUsed ? 0 : nepyrim.Data.Attack) < Enemy.LifePoints &&
-                bodies.Where(c => c != nepyrim && c.IsAttack() && !c.Attacked && DirectAllowed(c))
+            return damage > 0 && damage + (_normalUsed ? 0 : material.Data.Attack) < Enemy.LifePoints &&
+                bodies.Where(c => c != material && c.IsAttack() && !c.Attacked && DirectAllowed(c))
                     .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints;
+        }
+
+        private bool MasterAfterImperm(ClientCard nepyrim)
+        {
+            return Grave(CardId.Fusion) && Bot.GetCardCountInDeck(CardId.Hollow) >= 2 &&
+                !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck) &&
+                FinishAfterImperm(nepyrim, CardId.Master);
+        }
+
+        private bool RecoverForArmadillo()
+        {
+            var menu = Duel.MainPhase;
+            var table = ReadTable();
+            return (_normalUsed || table.Space > 0) && !Hand(CardId.Fusion) &&
+                (Grave(CardId.Seraphinite) || Grave(CardId.Nepyrim)) &&
+                !table.NoBanish && !GraveRecoveryBlocked() &&
+                menu.ActivableCards.Where((c, i) => c.Id == CardId.Fusion && Bot.Graveyard.Contains(c) &&
+                    menu.ActivableDescs[i] == Util.GetStringId(CardId.Fusion, 1) && CanKeepSpell(c)).Any();
+        }
+
+        private bool FusionBeforeMirror()
+        {
+            if (!_normalUsed || !MirrorMainPhase() || CurrentTiming != -1 || !_uses.Contains(CardId.Armadillo * 16) ||
+                !Hand(CardId.Nepyrim) || !CanKeepSpell(Card) || !Duel.MainPhase.ActivableCards.Where((c, i) =>
+                    c == Card && Duel.MainPhase.ActivableDescs[i] == ActivateDescription).Any()) return false;
+            var rock = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Armadillo);
+            if (!FinishAfterImperm(rock, CardId.Zirconia)) return false;
+            if (Bot.Graveyard.Contains(Card) && ActivateDescription == Util.GetStringId(CardId.Fusion, 1) &&
+                RecoverForArmadillo())
+            {
+                AI.SelectCard(CardId.Seraphinite, CardId.Nepyrim);
+                return true;
+            }
+            if (!Bot.Hand.Contains(Card) || ActivateDescription != Util.GetStringId(CardId.Fusion, 0)) return false;
+            _impermFusion = Card;
+            return true;
         }
 
         // A higher-ATK Fusion lets every current attacker swing before Mirror
@@ -3023,6 +3059,10 @@ namespace WindBot.Game.AI.Decks
                 int damage = MirrorDamage(out highest);
                 var normal = CoveringNormal(damage, highest);
                 if (normal != null) return Card == normal;
+                if (Card.Id == CardId.Armadillo && Card.Location == CardLocation.Hand && Bot.Hand.Contains(Card) &&
+                    menu.SummonableCards.Contains(Card) && !_uses.Contains(CardId.Armadillo * 16) &&
+                    Searchable(CardId.Nepyrim) && RecoverForArmadillo() &&
+                    FinishAfterImperm(Card, CardId.Zirconia)) return true;
                 if (Card.Id == CardId.Nepyrim && Card.Location == CardLocation.Hand && Bot.Hand.Contains(Card) &&
                     menu.SummonableCards.Contains(Card) && !_uses.Contains(CardId.Nepyrim * 16) &&
                     Searchable(CardId.Dispersion) && !DefaultCheckWhetherCardIdIsNegated(CardId.Dispersion) &&
@@ -3111,6 +3151,31 @@ namespace WindBot.Game.AI.Decks
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
+            if (source == CardId.Fusion && _impermFusion != null)
+            {
+                var current = Duel.GetCurrentSolvingChainInfo();
+                if (current != null && current.ActivatePlayer == 0 && current.ActivateLocation == CardLocation.SpellZone &&
+                    current.RelatedCard == _impermFusion && !Duel.IsCurrentSolvingChainNegated())
+                {
+                    if (hint == HintMsg.SpSummon && min == 1 && max == 1)
+                    {
+                        var target = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra &&
+                            c.Id == CardId.Zirconia && Bot.ExtraDeck.Contains(c));
+                        if (target == null || !Hand(CardId.Nepyrim) ||
+                            !Bot.GetFaceupMonsters().Any(c => c.CurrentCode == CardId.Armadillo)) return null;
+                        _zirconia = current;
+                        return new[] { target };
+                    }
+                    if (hint == HintMsg.FusionMaterial && current == _zirconia)
+                    {
+                        var rock = cards.FirstOrDefault(c => c.CurrentCode == CardId.Armadillo && c.IsFaceup() &&
+                            c.Location == CardLocation.MonsterZone && Bot.MonsterZone.Contains(c));
+                        var fairy = cards.FirstOrDefault(c => c.Id == CardId.Nepyrim &&
+                            c.Location == CardLocation.Hand && Bot.Hand.Contains(c));
+                        return Prefer(new[] { rock, fairy }, min, max, CardId.Armadillo, CardId.Nepyrim);
+                    }
+                }
+            }
             if (source == CardId.Dispersion)
             {
                 if (hint == HintMsg.SpSummon) _mode = 1;
