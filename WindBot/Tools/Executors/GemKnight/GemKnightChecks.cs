@@ -468,6 +468,160 @@ internal static class GemKnightChecks
             "Keep the Engraver search live with Lurrie in hand");
     }
 
+    private static void TractNormal()
+    {
+        foreach (string state in new[] { "stock", "reversed", "Engraver opener", "both drawn", "no link", "no offer",
+            "no Sprind", "negated Lurrie", "negated Requiem", "negated send", "negated Engraver" })
+        {
+            var f = new Fixture();
+            UnknownHand(f);
+            bool both = state == "both drawn";
+            bool opener = state == "Engraver opener";
+            bool reverse = state == "reversed";
+            var tract = f.Hand(C.Tract);
+            var lurrie = f.Hand(C.Lurrie);
+            f.Add(C.FiendsmithEngraver, opener ? CardLocation.Grave : CardLocation.Hand);
+            f.Hand(both ? C.FiendsmithEngraver : opener ? C.AshBlossomJoyousSpring : C.EffectVeiler);
+            if (opener) f.Hand(C.InfiniteImpermanence);
+            f.Hand(C.CalledByTheGrave);
+
+            // Tract resolves after either opening. With both Engravers drawn, pay one to keep Lurrie.
+            Check(f.Select(Activate(tract, C.Tract * 16)) == tract, "Use Tract with a drawn Lurrie in " + state);
+            f.Pay(tract, CardLocation.SpellZone);
+            f.Bot.SpellZone[tract.Sequence = 2] = tract;
+            f.Link(tract, C.Tract * 16, true);
+            var search = new[] { C.LacrimaTheCrimsonTears, C.FiendsmithEngraver }
+                .SelectMany(id => Enumerable.Range(0, f.Bot.GetCardCountInDeck(id)).Select(i => Card(id, CardLocation.Deck, 0))).ToList();
+            if (reverse) search.Reverse();
+            var chosen = f.AI.OnSelectCard(search, 1, 1, HintMsg.AddToHand, false).Single();
+            Check(search.Contains(chosen) && chosen.Id == C.LacrimaTheCrimsonTears, "Add Crimson alongside Lurrie");
+            var held = f.Hand(chosen.Id);
+            f.AI.OnMove(held, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            var hand = f.Bot.Hand.ToList();
+            if (reverse) hand.Reverse();
+            var discard = f.AI.OnSelectCard(hand, 1, 1, HintMsg.Discard, false).Single();
+            Check(hand.Contains(discard) && (both ? discard.Id == C.FiendsmithEngraver : discard == lurrie),
+                "Choose the Tract discard from the offered hand in " + state);
+            f.Pay(discard, CardLocation.Grave);
+            f.End(false);
+            f.Pay(tract, CardLocation.Grave);
+            if (both)
+            {
+                var summon = Activate(tract, C.Tract * 16 + 1);
+                summon.SummonableCards.Add(held);
+                summon.SummonableCards.Add(lurrie);
+                lurrie.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+                Check(f.Select(summon) == lurrie, "With no Deck Engraver, keep the Lurrie Normal Summon");
+                f.Pay(lurrie, CardLocation.MonsterZone);
+                f.Bot.MonsterZone[lurrie.Sequence = 2] = lurrie;
+                f.Duel.LastSummonPlayer = 0;
+                f.AI.OnSummoning();
+            }
+            else
+            {
+                f.Link(lurrie, C.Lurrie * 16, true);
+                if (state != "negated Lurrie") Revive(f, lurrie, 2, CardPosition.FaceUpAttack);
+                f.End(state == "negated Lurrie");
+            }
+
+            if (state == "no link") f.Add(C.FiendsmithsRequiem, CardLocation.Removed);
+            if (state == "no Sprind") f.Add(C.Sprind, CardLocation.Removed);
+            bool link = state != "no link" && state != "no offer" && state != "negated Lurrie";
+            var menu = Activate(tract, C.Tract * 16 + 1);
+            if (!both)
+            {
+                var monsters = f.Bot.Hand.Where(c => c.IsMonster() && (c.Level < 5 || f.Bot.GetMonsterCount() > 0));
+                foreach (var card in reverse ? monsters.Reverse() : monsters) menu.SummonableCards.Add(card);
+                foreach (var card in menu.SummonableCards)
+                    card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = menu.SummonableCards.IndexOf(card);
+            }
+            var action = f.Select(menu, link ? new[] { C.FiendsmithsRequiem } : new int[0]);
+            bool use = link && state != "no Sprind";
+            Check(action == (use ? f.Extra(C.FiendsmithsRequiem) : held),
+                "Evaluate Requiem before Normal Crimson after Tract in " + state);
+            if (!use)
+            {
+                Check(!f.AI.HaveSelectedCards(), "Declining Requiem leaves no material selection");
+                continue;
+            }
+            Check(f.AI.OnSelectCard(new[] { lurrie }, 1, 1, HintMsg.LinkMaterial, true).Single() == lurrie,
+                "Pay only the offered Lurrie for Requiem");
+            f.AI.CleanSelectMaterials();
+            f.Pay(lurrie, CardLocation.Grave);
+            var req = SmithBody(f, C.FiendsmithsRequiem, 6);
+            Check(f.AI.OnSelectChain(new[] { req }, new[] { req.Id * 16 }, new[] { false }, 128) == 0,
+                "Use Requiem on summon after Tract");
+            f.Link(req, req.Id * 16, false);
+            f.Pay(req, CardLocation.Grave);
+            if (state == "negated Requiem")
+            {
+                f.End(true);
+                var recovery = Activate(tract, C.Tract * 16 + 1);
+                recovery.SummonableCards.Add(held);
+                held.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 0;
+                Check(f.Bot.Graveyard.Contains(req) && f.Select(recovery) == held, "Use the saved Normal after the tribute is negated");
+                continue;
+            }
+            f.Duel.SolvingChainIndex = 1;
+            var target = Card(held.Id, CardLocation.Deck, 0);
+            var offers = new[] { target, held }.ToList();
+            if (!both) offers.Insert(1, Card(C.FiendsmithEngraver, CardLocation.Deck, 0));
+            offers.AddRange(f.Bot.Hand.Where(c => c.Id == C.FiendsmithEngraver));
+            if (reverse) offers.Reverse();
+            var pick = f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
+            Check(offers.Contains(pick) && pick.Id == held.Id, "Summon an offered Crimson after Tract");
+            if (pick == held) f.Pay(held, CardLocation.MonsterZone);
+            var crimson = pick == held ? held : f.Add(held.Id, CardLocation.MonsterZone, 2);
+            f.Bot.MonsterZone[crimson.Sequence = 2] = crimson;
+            if (pick == target) f.AI.OnMove(crimson, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+            f.End(false);
+            if (!both)
+            {
+                Check(f.AI.OnSelectEffectYn(crimson, crimson.Id * 16), "Use Crimson's send after Requiem");
+                f.Link(crimson, crimson.Id * 16, true);
+                if (state == "negated send")
+                {
+                    f.End(true);
+                    Check(!f.Bot.HasInGraveyard(C.FiendsmithEngraver) && f.Bot.HasInDeck(C.FiendsmithEngraver), "Keep Engraver in Deck on negation");
+                    continue;
+                }
+                var targetSmith = Card(C.FiendsmithEngraver, CardLocation.Deck, 0);
+                Check(f.AI.OnSelectCard(new[] { targetSmith }, 1, 1, HintMsg.ToGrave, false).Single() == targetSmith,
+                    "Send the remaining Deck Engraver");
+                var sent = f.Add(C.FiendsmithEngraver, CardLocation.Grave);
+                f.AI.OnMove(sent, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+                f.End(false);
+            }
+            var revive = Activate(tract, C.Tract * 16 + 1);
+            Fixture.Offer(revive, req, req.Id * 16 + 1);
+            foreach (var smith in f.Bot.Graveyard.Where(c => c.Id == C.FiendsmithEngraver))
+                Fixture.Offer(revive, smith, C.FiendsmithEngraver * 16 + 2);
+            var chosenSmith = f.Select(revive);
+            Check(chosenSmith != null && chosenSmith.Id == C.FiendsmithEngraver && f.Bot.Graveyard.Contains(chosenSmith),
+                "Take a live grave Engraver after Tract");
+            f.Link(chosenSmith, C.FiendsmithEngraver * 16 + 2, false);
+            var costs = f.Bot.Graveyard.Where(c => c == lurrie || c == req || c.Id == C.FiendsmithEngraver && c != chosenSmith).Reverse().ToArray();
+            Check(f.AI.OnSelectCard(costs, 1, 1, HintMsg.ToDeck, false).Single() == lurrie && !f.AI.HaveSelectedCards(),
+                "Return Lurrie and keep Requiem for Sequence");
+            f.Pay(lurrie, CardLocation.Deck);
+            if (state != "negated Engraver")
+            {
+                f.Duel.SolvingChainIndex = 1;
+                Revive(f, chosenSmith, 1, CardPosition.FaceUpAttack);
+            }
+            f.End(state == "negated Engraver");
+            Check(Slots(f, "Normals") == (both ? 0 : 1), "Account for the remaining Normal Summon after Tract in " + state);
+            if (both)
+            {
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                Check(Slots(f, "Normals") == 1 && !f.AI.HaveSelectedCards(), "Restore the Normal Summon on a new turn");
+            }
+            if (state == "negated Engraver")
+                Check(f.Bot.Graveyard.Contains(chosenSmith) && f.Bot.HasInDeck(C.Lurrie), "The Lurrie cost stays paid");
+        }
+    }
+
     private static object ObserveTable(Fixture f)
     {
         return typeof(GemKnightExecutor).GetMethod("ReadTable",
@@ -6620,7 +6774,7 @@ internal static class GemKnightChecks
             GarnetWithFieldNepyrim, GarnetAfterCompulsory,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
-            TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
+            TractWithLurrie, EngraverWithLurrie, TractNormal, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
             FiendsmithGuards, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,
             ProtectSequence, ProtectSequenceGuards, ShadowWithoutLight,

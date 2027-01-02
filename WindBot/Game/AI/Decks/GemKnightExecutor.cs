@@ -1181,6 +1181,20 @@ namespace WindBot.Game.AI.Decks
             return risk;
         }
 
+        // After Tract, Lurrie alone can make Requiem. Normal Summoning
+        // Crimson first leaves an extra body blocking Hollowcore later
+        // and spends the summon needed for Nepyrim after Quartz.
+        private static bool PreserveTractNormal(Table t, Offers menu)
+        {
+            return t.Normals > 0 && t.Field.Count == 1 && t.Grave.Contains(CardId.Tract) &&
+                t.CanLink && !t.Redirect && !t.DeckLock && t.Open(Requiem) && t.Open(Engraver, 2) &&
+                (t.Grave.Contains(Engraver) || t.Open(Crimson) && t.Deck.Contains(Engraver)) &&
+                t.Extra.Contains(Sequence) && t.Extra.Contains(Lacrima) && t.Extra.Contains(CardId.Sprind) &&
+                t.Deck.Contains(CardId.Crystal) && t.Original.Any(c => c.Id == CardId.Lurrie &&
+                    (c.Race & (int)CardRace.Fiend) != 0 && (c.Attribute & (int)CardAttribute.Light) != 0) &&
+                menu.Accepts(new Move(Requiem, CardId.Lurrie)) && t.Zone(true, false, CardId.Lurrie) >= 0;
+        }
+
         private static Table Search(Table table, Offers menu, Budget budget)
         {
             var beam = new List<Table> { table };
@@ -1196,6 +1210,8 @@ namespace WindBot.Game.AI.Decks
                     {
                         if (budget.Full) break;
                         if (d == 0 && !menu.Accepts(a)) continue;
+                        if (d == 0 && a.Kind == ExecutorType.Summon && a.Id == Crimson &&
+                            PreserveTractNormal(t, menu)) continue;
                         if (a.Kind == ExecutorType.SpSummon && t.Zone(true, false, a.Pair) < 0) continue;
                         var n = Advance(t, a, false);
                         budget.Nodes++;
