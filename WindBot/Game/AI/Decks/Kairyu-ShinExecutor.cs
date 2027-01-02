@@ -1866,6 +1866,15 @@ namespace WindBot.Game.AI.Decks
             var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
             if (attackers.Where(c => c.CanDirectAttack).Sum(c => c.Attack) >= Enemy.LifePoints)
                 return true;
+            if (defenders.Count == 1 && Enemy.GetMonsterCount() == 1 && defenders[0].HasType(CardType.Normal))
+            {
+                // Stealth destroys the lone blocker before damage calculation.
+                // The opening attacker spends its attack even against a weaker monster.
+                var lead = StealthAttacker(attackers.Where(c => !c.CanDirectAttack));
+                if (lead != null)
+                    return !Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true)
+                        && attackers.Where(c => c != lead).Sum(c => c.Attack) >= Enemy.LifePoints;
+            }
             return defenders.Count == Enemy.GetMonsterCount() && !defenders.Any(c => c.IsMonsterInvincible() || c.IsMonsterDangerous())
                 && BattleDamageEstimate(attackers, defenders) >= Enemy.LifePoints;
         }
@@ -2669,8 +2678,11 @@ namespace WindBot.Game.AI.Decks
                 return null;
             var direct = attackers.Where(c => c.CanDirectAttack && c.HasAttribute(CardAttribute.Water))
                 .OrderByDescending(c => c.Attack).FirstOrDefault();
-            if (direct != null)
-                return direct;
+            return direct ?? StealthAttacker(attackers);
+        }
+
+        private ClientCard StealthAttacker(IEnumerable<ClientCard> attackers)
+        {
             // Break the largest wall at the start of damage so weaker attackers
             // can still connect. Prefer the lowest-power eligible attacker.
             return attackers.Where(StealthBattle).OrderBy(c => c.Attack).FirstOrDefault();

@@ -1758,9 +1758,9 @@ internal sealed class KairyuShinChecks
         RankFourOffer(Kragen, true, "preserve a live Jellyfish under Sea Stealth II after losing the lock", spare, kraken);
     }
 
-    private void KragenLockBoard(int life, int blocker, int field)
+    private void KragenLockBoard(int life, int blocker, int field, int turn = 2)
     {
-        _duel.Turn = 2;
+        _duel.Turn = turn;
         _duel.Player = 0;
         var enemy = _duel.Fields[1];
         Bot.LifePoints = enemy.LifePoints = life;
@@ -1822,6 +1822,63 @@ internal sealed class KairyuShinChecks
         RankFourOffer(trade ? Kragen : 0, reverse,
             (trade ? "trade Kairyu-Shin and Giga for a lethal Kragen" : "preserve the Kairyu-Shin lock") + label,
             dragon, giga, battle: true);
+    }
+
+    private enum StealthState { Active, Set, Disabled, Removed }
+
+    private void KragenStealth(int life, bool trade, StealthState state = StealthState.Active, bool reverse = false)
+    {
+        KragenLockBoard(life, 69247929, 0, turn: 3);
+        var enemy = _duel.Fields[1];
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        var wolf = enemy.MonsterZone[0];
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        if (state == StealthState.Set) trap.Position = (int)CardPosition.FaceDownDefence;
+        if (state == StealthState.Disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(trap, 1);
+        if (state == StealthState.Removed) Move(trap, CardLocation.Removed);
+        string label = " through Warwolf at " + life + " LP, Sea Stealth Attack " + state + ", reversed " + reverse;
+        RankFourOffer(trade ? Kragen : 0, reverse, (trade ? "take Kragen over mandatory destruction" : "keep the lock")
+            + label, dragon, giga, battle: true);
+        if (trade) return;
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(reverse ? giga : dragon);
+        battle.AttackableCards.Add(reverse ? dragon : giga);
+        dragon.ActionIndex[1] = reverse ? 1 : 0;
+        giga.ActionIndex[1] = reverse ? 0 : 1;
+        var attack = _ai.OnSelectBattleCmd(battle);
+        bool destroy = state == StealthState.Active;
+        var first = destroy ? dragon : giga;
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == first.ActionIndex[1]
+            && Pick(HintMsg.AttackTarget, wolf) == wolf, "lead with " + first.Name + label);
+        Bot.BattlingMonster = first;
+        enemy.BattlingMonster = wolf;
+        _ai.OnAttack();
+        if (destroy)
+        {
+            // Both attackers have original Level 5. The mandatory trigger clears Warwolf before damage.
+            _duel.Phase = DuelPhase.Damage;
+            Chain(trap, Stealth * 16 + 2);
+            _duel.SolvingChainIndex = 1;
+            SendOpponentToGrave(wolf);
+            End();
+        }
+        else
+        {
+            enemy.LifePoints -= first.Attack - wolf.Attack;
+            SendOpponentToGrave(wolf);
+        }
+        Bot.BattlingMonster = enemy.BattlingMonster = null;
+        first.Attacked = true;
+        _duel.Phase = DuelPhase.BattleStep;
+        battle.AttackableCards.Remove(first);
+        var last = battle.AttackableCards.Single();
+        last.CanDirectAttack = true;
+        last.ActionIndex[1] = 0;
+        Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && life - enemy.LifePoints + last.Attack == (destroy ? 2650 : 2850), "take the remaining direct attack" + label);
     }
 
     private enum BurnWindow { Swords, Waboku, Roar, Main2, Drain, Barrier, NegatedBarrier, Peace, OneDraw, TwoMonsters }
@@ -3747,6 +3804,13 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenLockFinish(3951, false, field: Umiiruka);
         new KairyuShinChecks().KragenLockFinish(3875, true, blocker: 49003308, field: Umiiruka);
         new KairyuShinChecks().KragenLockFinish(3876, false, blocker: 49003308, field: Umiiruka);
+        new KairyuShinChecks().KragenStealth(2850, true);
+        new KairyuShinChecks().KragenStealth(2651, true, reverse: true);
+        new KairyuShinChecks().KragenStealth(2650, false);
+        new KairyuShinChecks().KragenStealth(3201, false, reverse: true);
+        new KairyuShinChecks().KragenStealth(2850, false, StealthState.Set);
+        new KairyuShinChecks().KragenStealth(2850, false, StealthState.Disabled, reverse: true);
+        new KairyuShinChecks().KragenStealth(2850, false, StealthState.Removed);
         // A 1500 ATK Blue-Eyes reduced by Shrink supplies only 750 burn.
         new KairyuShinChecks().KragenOrArk(2650, Kragen, shrunk: true);
         new KairyuShinChecks().KragenOrArk(2651, Ark, shrunk: true);
