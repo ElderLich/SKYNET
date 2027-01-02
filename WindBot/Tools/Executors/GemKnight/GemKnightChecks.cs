@@ -1826,6 +1826,12 @@ internal static class GemKnightChecks
             "lost offer", "Imperm", "Crow", "Iron Wall", "reset", "7400", "7401", "8150", "8151");
     }
 
+    private static void ShadowReviveQuartz()
+    {
+        ShadowFollowUp(0, C.Quartz, "stock", "reversed", "Garnet", "no public Mirror", "no Lacrima",
+            "no normal", "lost offer", "reset", "7000", "7001", "8950", "8951");
+    }
+
     private static void ShadowDusterFairies()
     {
         ShadowFollowUp(C.HarpiesFeatherDuster, C.Quartz, "stock", "reversed", "cleared",
@@ -1837,7 +1843,7 @@ internal static class GemKnightChecks
     private static void ShadowFollowUp(int spellId, int route, params string[] states)
     {
         bool plain = spellId != C.HarpiesFeatherDuster;
-        bool revive = route == C.Hollow;
+        bool revive = spellId == 0;
         bool master = plain && !revive && route != C.Armadillo;
         bool fairy = route == C.Quartz || route == C.Nepyrim;
         bool dusterFairy = !plain && fairy;
@@ -1902,7 +1908,9 @@ internal static class GemKnightChecks
             f.AI.OnNewPhase();
             Check(f.AI.OnSelectEffectYn(shadow, -1), "Accept the A Bao draw with possible follow-up in " + state);
             f.Link(shadow, C.Shadow * 16 + 1, true);
-            var draws = revive ? new[] { C.InfiniteImpermanence, C.InfiniteImpermanence, C.AshBlossomJoyousSpring, C.Hollow, C.Hollow } :
+            var draws = revive && route == C.Quartz ?
+                new[] { C.InfiniteImpermanence, state == "Garnet" ? C.Garnet : C.AshBlossomJoyousSpring, C.Hollow, C.Hollow, C.Quartz } :
+                revive ? new[] { C.InfiniteImpermanence, C.InfiniteImpermanence, C.AshBlossomJoyousSpring, C.Hollow, C.Hollow } :
                 fairy ? new[] { C.Hollow, state == "both Fairies" ? C.Quartz : C.Hollow, C.Fusion, C.Dispersion, route } :
                 new[] { master ? C.InfiniteImpermanence : C.Armadillo,
                     limited ? C.EffectVeiler : C.Hollow, limited ? C.MaxxC : C.Hollow, C.Fusion, C.Dispersion };
@@ -1915,6 +1923,8 @@ internal static class GemKnightChecks
             if (revive)
             {
                 ShadowReviveTurn(f, shadow, fusion, state);
+                if (route == C.Quartz && (state == "stock" || state == "8950"))
+                    ShadowFollowBattle(f, f.Bot.MonsterZone[2], caesar, lacrima, engraver);
                 continue;
             }
             int attacker = state == "Armadillo" ? C.Armadillo : route;
@@ -2055,13 +2065,15 @@ internal static class GemKnightChecks
         bool reverse = state == "reversed";
         var offers = f.Bot.Hand.ToArray();
         if (reverse) Array.Reverse(offers);
-        var garnet = offers.Single(c => c.Id == C.Garnet);
+        var normal = offers.FirstOrDefault(c => c.Id == C.Garnet) ?? offers.Single(c => c.Id == C.Quartz);
+        bool quartz = normal.Id == C.Quartz;
         var returned = f.AI.OnSelectCard(offers, 5, 5, HintMsg.ToDeck, false);
         bool line = state != "no public Mirror" && state != "Iron Wall" &&
-            f.Enemy.LifePoints > 7400 && f.Enemy.LifePoints <= 8150;
+            state != "no Lacrima" && f.Enemy.LifePoints > (quartz ? 7000 : 7400) &&
+            f.Enemy.LifePoints <= (quartz ? 8950 : 8150);
         Check(returned.Count == 5 && returned.Distinct().Count() == 5 && returned.All(c => offers.Contains(c)) &&
-            returned.Contains(garnet) != line && returned.Count(c => c.Id == C.Hollow) == (line ? 1 : 0),
-            "Keep Garnet with one Hollowcore for A Bao before Mirror in " + state);
+            returned.Contains(normal) != line && returned.Count(c => c.Id == C.Hollow) == (line ? 1 : 0),
+            "Keep " + normal.Name + " with one Hollowcore for A Bao before Mirror in " + state);
         foreach (var card in returned.ToArray()) f.Pay(card, CardLocation.Deck);
         f.End(false);
         f.Duel.Phase = DuelPhase.Main1;
@@ -2076,7 +2088,7 @@ internal static class GemKnightChecks
         {
             Fixture.RefreshStats(card);
             if (card.Id == C.Hollow) Fixture.Offer(before, card, C.Hollow * 16);
-            if (card == garnet && state == "no normal") continue;
+            if (card == normal && state == "no normal") continue;
             card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = before.SummonableCards.Count;
             before.SummonableCards.Add(card);
         }
@@ -2088,15 +2100,15 @@ internal static class GemKnightChecks
                 "Keep the original battle when the revival line is unavailable in " + state);
             return;
         }
-        Check(choice.Action == MainPhaseAction.MainAction.Summon && before.SummonableCards[choice.Index] == garnet &&
-            !f.AI.HaveSelectedCards(), "Normal Summon Garnet before offering the discard in " + state);
-        f.Pay(garnet, CardLocation.MonsterZone);
-        f.Bot.MonsterZone[garnet.Sequence = 2] = garnet;
+        Check(choice.Action == MainPhaseAction.MainAction.Summon && before.SummonableCards[choice.Index] == normal &&
+            !f.AI.HaveSelectedCards(), "Normal Summon " + normal.Name + " before offering the discard in " + state);
+        f.Pay(normal, CardLocation.MonsterZone);
+        f.Bot.MonsterZone[normal.Sequence = 2] = normal;
         f.Duel.LastSummonPlayer = 0;
-        f.Duel.SummoningCards.Add(garnet);
+        f.Duel.SummoningCards.Add(normal);
         f.AI.OnSummoning();
         f.Duel.SummoningCards.Clear();
-        f.Duel.LastSummonedCards.Add(garnet);
+        f.Duel.LastSummonedCards.Add(normal);
         if (state == "reset")
         {
             f.Duel.Turn += 2;
@@ -2125,7 +2137,7 @@ internal static class GemKnightChecks
         // Stock offers a fresh chain at summon success. Other clients can ask at idle.
         bool accepted = chain ? f.AI.OnSelectChain(new[] { shadow }, new[] { desc }, new[] { false }, 64) == 0 :
             f.Select(after) == shadow;
-        Check(accepted && !f.AI.HaveSelectedCards(), "Use the current A Bao offer after Garnet in " + state);
+        Check(accepted && !f.AI.HaveSelectedCards(), "Use the current A Bao offer after " + normal.Name + " in " + state);
         if (!reverse) f.Link(shadow, desc, false);
         Check(f.AI.OnSelectCard(f.Bot.Hand.ToArray(), 1, 1, HintMsg.Discard, false).Single() == hollow,
             "Discard the remaining Hollowcore in " + state);
@@ -2185,8 +2197,8 @@ internal static class GemKnightChecks
         var battle = f.Duel.MainPhase = Activate(fusion, C.Fusion * 16 + 1);
         battle.CanBattlePhase = battle.CanEndPhase = true;
         Check(f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase &&
-            f.Bot.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack < 2800).Sum(c => c.Attack) == 8150,
-            "Enter battle with 8150 damage before Caesar attacks in " + state);
+            f.Bot.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack < 2800).Sum(c => c.Attack) == 6250 + normal.Attack,
+            "Enter battle with " + (6250 + normal.Attack) + " damage before Caesar attacks in " + state);
     }
 
     private static void ShadowPlainFusion(Fixture f, ClientCard spell, ClientCard normal, string state)
@@ -2274,7 +2286,10 @@ internal static class GemKnightChecks
         f.AI.OnNewPhase();
         var battle = f.Duel.BattlePhase;
         battle.CanMainPhaseTwo = true;
-        for (int i = 0; i < 4; ++i)
+        bool revived = f.Bot.MonsterZone[4].Id == C.Hollow;
+        int expected = f.Enemy.LifePoints - 4300 - normal.Attack - (revived ? 1950 : 0);
+        int safe = revived ? 4 : 3;
+        for (int i = 0; i <= safe; ++i)
         {
             battle.AttackableCards.Clear();
             foreach (var card in f.Bot.GetFaceupMonsters().Where(c => !c.Attacked))
@@ -2285,14 +2300,14 @@ internal static class GemKnightChecks
             var action = f.AI.OnSelectBattleCmd(battle);
             Check(action.Action == BattlePhaseAction.BattleAction.Attack, "Continue to the next direct attack");
             var attacker = battle.AttackableCards[action.Index];
-            Check((attacker.Attack == 2800) == (i == 3), "Attack below the maximum ATK before exposing the board");
-            if (i == 3) break;
+            Check((attacker.Attack == 2800) == (i == safe), "Attack below the maximum ATK before exposing the board");
+            if (i == safe) break;
             attacker.Attacked = true;
             f.Enemy.LifePoints -= attacker.Attack;
         }
-        Check(normal.Attacked && f.Enemy.LifePoints == 2200 - normal.Attack,
-            "Leave " + (2200 - normal.Attack) + " LP before Mind Mirror Force can stop an attack");
-        var mirror = f.Enemy.SpellZone[2];
+        Check(normal.Attacked && f.Enemy.LifePoints == expected,
+            "Leave " + (expected) + " LP before Mind Mirror Force can stop an attack");
+        var mirror = f.Enemy.SpellZone[revived ? 1 : 2];
         mirror.SetId(66247039);
         mirror.Position = (int)CardPosition.FaceUpAttack;
         f.Link(mirror, mirror.Id * 16, true);
@@ -2302,7 +2317,7 @@ internal static class GemKnightChecks
         f.Pay(lacrima, CardLocation.Grave);
         f.Pay(engraver, CardLocation.Grave);
         f.End(false);
-        f.Enemy.SpellZone[2] = null;
+        f.Enemy.SpellZone[mirror.Sequence] = null;
         mirror.Location = CardLocation.Grave;
         f.Enemy.Graveyard.Add(mirror);
         int burn = C.FiendsmithsLacrima * 16 + 1;
@@ -4525,7 +4540,7 @@ internal static class GemKnightChecks
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
-            ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies,
+            ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
         })

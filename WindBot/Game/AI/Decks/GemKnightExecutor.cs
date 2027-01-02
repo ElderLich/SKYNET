@@ -2015,7 +2015,7 @@ namespace WindBot.Game.AI.Decks
             // Its candidate and description supersede the earlier idle menu.
             if (_normalUsed && Bot.Hand.Count == 1 && MirrorMainPhase() &&
                 ActivateDescription == Util.GetStringId(CardId.Shadow, 0) &&
-                MirrorRevival(Card, Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Garnet), Bot.Hand[0]))
+                MirrorRevival(Card, RevivalAttacker(Bot.GetFaceupMonsters()), Bot.Hand[0]))
             {
                 _mirrorShadow = Card;
                 _mirrorHollow = Bot.Hand[0];
@@ -2481,14 +2481,19 @@ namespace WindBot.Game.AI.Decks
                 !_lifetime.IsCancellationRequested;
         }
 
+        private static ClientCard RevivalAttacker(IEnumerable<ClientCard> cards)
+        {
+            return cards.FirstOrDefault(c => c.Id == CardId.Garnet) ?? cards.FirstOrDefault(c => c.Id == CardId.Quartz);
+        }
+
         // Trade a tied highest attacker for one that can strike before Caesar.
-        // Only spend Shadow if Garnet plus Lacrima still falls short.
-        private bool MirrorRevival(ClientCard shadow, ClientCard garnet, ClientCard hollow)
+        // Only spend Shadow if the normal summon plus Lacrima falls short.
+        private bool MirrorRevival(ClientCard shadow, ClientCard normal, ClientCard hollow)
         {
             if (shadow == null || shadow.Id != CardId.Shadow || !Bot.MonsterZone.Take(5).Contains(shadow) ||
                 !shadow.IsFaceup() || !shadow.IsAttack() || shadow.Attacked || !DirectAllowed(shadow) ||
                 DefaultCheckWhetherCardIsNegated(shadow) || _uses.Contains(CardId.Shadow * 16) ||
-                garnet == null || garnet.Id != CardId.Garnet || garnet.Data == null ||
+                normal == null || !normal.IsCode(CardId.Garnet, CardId.Quartz) || normal.Data == null ||
                 hollow == null || hollow.Id != CardId.Hollow || hollow.Data == null || !Bot.Hand.Contains(hollow) ||
                 DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand) || !CanReviveWithShadow(shadow))
                 return false;
@@ -2497,16 +2502,19 @@ namespace WindBot.Game.AI.Decks
             if (damage == 0 || shadow.Attack != highest || hollow.Data.Attack >= highest) return false;
             if (_normalUsed)
             {
-                if (garnet.Location != CardLocation.MonsterZone || !garnet.IsAttack() || garnet.Attacked ||
-                    !DirectAllowed(garnet) || garnet.Attack >= highest) return false;
+                if (normal.Location != CardLocation.MonsterZone || !normal.IsAttack() || normal.Attacked ||
+                    !DirectAllowed(normal) || normal.Attack >= highest) return false;
             }
             else
             {
-                if (!Bot.Hand.Contains(garnet) || garnet.Data.Attack >= highest ||
+                if (!Bot.Hand.Contains(normal) || normal.Data.Attack >= highest ||
                     !Bot.MonsterZone.Take(5).Any(c => c == null)) return false;
-                damage += garnet.Data.Attack;
+                damage += normal.Data.Attack;
             }
-            return damage < Enemy.LifePoints && damage - 1200 + hollow.Data.Attack >= Enemy.LifePoints;
+            // Garnet keeps the direct finish. Quartz can leave the last
+            // damage to Lacrima if Mirror stops Caesar and releases it.
+            int finish = damage + hollow.Data.Attack - (normal.Id == CardId.Garnet ? 1200 : 0);
+            return damage < Enemy.LifePoints && finish >= Enemy.LifePoints;
         }
 
         private static readonly int[] DeckKnights = { CardId.Hollow, CardId.Garnet, CardId.Quartz, CardId.Nepyrim };
@@ -2591,7 +2599,8 @@ namespace WindBot.Game.AI.Decks
         private bool SummonBeforeMirror()
         {
             var menu = Duel.MainPhase;
-            if (Card.Id == CardId.Garnet && !_normalUsed && Bot.Hand.Count == 2 && Hand(CardId.Hollow) && MirrorMainPhase())
+            if (Card.IsCode(CardId.Garnet, CardId.Quartz) && !_normalUsed && Bot.Hand.Count == 2 &&
+                Hand(CardId.Hollow) && MirrorMainPhase())
             {
                 var shadow = menu.ActivableCards.Where((c, i) => c.Id == CardId.Shadow &&
                     menu.ActivableDescs[i] == Util.GetStringId(CardId.Shadow, 0)).FirstOrDefault();
@@ -2650,10 +2659,10 @@ namespace WindBot.Game.AI.Decks
                     if (spell == null && cards.Count == min + 2 && cards.Count == Bot.Hand.Count &&
                         cards.Distinct().Count() == cards.Count)
                     {
-                        var garnet = cards.FirstOrDefault(c => c.Id == CardId.Garnet);
+                        var normal = RevivalAttacker(cards);
                         var hollow = cards.FirstOrDefault(c => c.Id == CardId.Hollow);
-                        if (MirrorRevival(link.RelatedCard, garnet, hollow))
-                            return cards.Where(c => c != garnet && c != hollow).ToList();
+                        if (MirrorRevival(link.RelatedCard, normal, hollow))
+                            return cards.Where(c => c != normal && c != hollow).ToList();
                     }
                     var material = CanKeepSpell(spell) ? MirrorMaterial(cards) : null;
                     if (material != null)
