@@ -360,6 +360,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Regulus, RegulusEffect);
             AddExecutor(ExecutorType.Activate, CardId.Bond, PowerBondEffect);
             AddExecutor(ExecutorType.Activate, CardId.Rampage, RampageEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Cyberload, CyberloadForLittle);
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, FuseBeforeTitan);
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, DefendWithRampage);
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, () => Monster(CardId.Core) && Monster(CardId.Rampage)
@@ -398,6 +399,7 @@ namespace WindBot.Game.AI.Decks
             // S:P plus Regulus gives a second interruption when both links
             // are legal. Keep Knight for Machine locks and single bodies.
             AddExecutor(ExecutorType.SpSummon, CardId.Knight, KnightForLittle);
+            AddExecutor(ExecutorType.SpSummon, CardId.Little, LittleAfterRampage);
             AddExecutor(ExecutorType.SpSummon, CardId.Little, SalvagePair);
             AddExecutor(ExecutorType.SpSummon, CardId.Knight, PrepareRegulus);
             AddExecutor(ExecutorType.Summon, CardId.Convex, () => Bot.GetMonsterCount() == 0 && !Hand(CardId.Core));
@@ -1489,6 +1491,43 @@ namespace WindBot.Game.AI.Decks
                 && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
                 && !Duel.Fields.Any(f => f.HasInSpellZone(new[] { _CardId.SkillDrain, _CardId.ImperialIronWall,
                     (int)Enums.Floodgate.Necrovalley }, true, true));
+        }
+
+        // After battle, remove Colossus without linking off Dawn or Regulus.
+        // Recheck the board on each idle offer, including after the mill.
+        private bool CanLinkBesideDawn()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main2 && Duel.MainPhase != null
+                && CurrentTiming == -1 && Duel.CurrentChain.Count == 0 && !machineOnly && !extraMachineOnly
+                && Monster(CardId.Knight) && Monster(CardId.Dawn) && Monster(CardId.Regulus) && Monster(CardId.Eternity)
+                && Enemy.GetMonsterCount() == 1 && Enemy.GetSpellCount() == 0
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == _CardId.ThunderDragonColossus
+                    && !DefaultCheckWhetherCardIsNegated(c) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget())
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Little)
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Bot.HasInSpellZone(new[] { _CardId.SkillDrain, _CardId.ImperialIronWall }, true, true);
+        }
+
+        private bool CyberloadForLittle()
+        {
+            // Turn two banished names into the second Link material. This
+            // also frees a back-row slot for the offered Impermanence.
+            if (Card.Location != CardLocation.SpellZone || !Card.IsFacedown() || !CanLinkBesideDawn()
+                || Bot.GetMonsterCount() != 4 || !Bot.HasInExtra(CardId.Rampage)
+                || !Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == CardId.Little)
+                || Bot.GetSpellCountWithoutField() != 4
+                || !Duel.MainPhase.SpellSetableCards.Any(c => c.Id == CardId.InfiniteImpermanence)
+                || DefaultSpellWillBeNegated() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            return Bot.Banished.Count(c => c.IsFaceup() && c.IsMonster() && c.HasSetcode(0x1093)) == 2
+                && Bot.MonsterZone.Take(5).Any(c => c == null);
+        }
+
+        private bool LittleAfterRampage()
+        {
+            if (Bot.GetMonsterCount() != 5 || !Monster(CardId.Rampage) || !CanLinkBesideDawn()) return false;
+            var pair = Bot.GetFaceupMonsters().Where(c => c.IsCode(CardId.Knight, CardId.Rampage)).ToList();
+            return Util.GetBotAvailZonesFromExtraDeck(pair, CardType.Link) != 0
+                && UseMaterials(CardId.Knight, CardId.Rampage);
         }
 
         private bool SalvagePair()

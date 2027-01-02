@@ -3909,6 +3909,179 @@ internal static class CyberDragonFusionChecks
         Check(!ai.HaveSelectedCards(), "Leave no stale S:P selection for " + test);
     }
 
+    private enum LinkLoad
+    {
+        Dust, Reversed, MainOne, NoLink, NoLoad, NoZone, Disabled, Column, Hidden, Backrow,
+        Negated, NoFreshLink, MissingTarget, Lancea
+    }
+
+    private static MainPhase LinkLoadMenu(ClientCard knight, ClientCard called, ClientCard spell, bool reverse, bool little)
+    {
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = duel.Phase == DuelPhase.Main1 };
+        var links = new[] { Id.Spectra, Id.Camellia, Id.Genius, Id.Knuckle, Id.Little };
+        if (reverse) Array.Reverse(links);
+        OfferExtra(menu, links.Where(id => id != Id.Little || little).ToArray());
+        foreach (ClientCard card in bot.Hand.Where(c => c.IsSpell() || c.IsTrap()))
+        {
+            card.ActionIndex[(int)Action.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+        }
+        foreach (ClientCard card in (reverse ? new[] { spell, called, knight } : new[] { knight, called, spell }))
+        {
+            if (card == null) continue;
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(card == knight ? Id.Knight * 16 + 1 : 0);
+        }
+        return menu;
+    }
+
+    private static void CyberloadForLittle(LinkLoad test)
+    {
+        // MDMDust and MDM2D 195. Both attackers have failed to remove Colossus.
+        bool reverse = test == LinkLoad.Reversed;
+        Start(3, Id.Luminous, test == LinkLoad.Dust ? Id.HarpiesFeatherDuster : Id.EffectVeiler, Id.InfiniteImpermanence,
+            Id.Cyberload, Id.CalledByTheGrave, Id.Chimera, Id.Future, Id.Regulus, Id.Dragon, Id.Realm, Id.Core, Id.Bond,
+            Id.Nachster, Id.AshBlossomJoyousSpring, Id.Wurm, Id.Herz, Id.Night, Id.Dragon);
+        foreach (int id in new[] { Id.Dragon, Id.Realm, Id.Core, Id.Bond }) LeaveHand(id, CardLocation.Grave);
+        MoveFusionCard(bot.ExtraDeck.First(c => c.Id == Id.Rampage), CardLocation.Grave);
+        foreach (int id in new[] { Id.Nachster, Id.AshBlossomJoyousSpring, Id.Wurm }) LeaveHand(id, CardLocation.Grave);
+        foreach (int id in new[] { Id.Infinity, Id.Nova }) MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == id), CardLocation.Grave);
+        ClientCard herz = LeaveHand(Id.Herz, CardLocation.Removed);
+        if (test == LinkLoad.Hidden) herz.Position = (int)CardPosition.FaceDownDefence;
+        LeaveHand(Id.Night, CardLocation.Removed);
+        ClientCard dragon = LeaveHand(Id.Dragon, CardLocation.Removed);
+        ClientCard regulus = LeaveHand(Id.Regulus, CardLocation.MonsterZone, 0);
+        LeaveHand(Id.Chimera, CardLocation.SpellZone, 1).SetEquipTarget(regulus);
+        LeaveHand(Id.Future, CardLocation.SpellZone, 2);
+        ClientCard load = LeaveHand(Id.Cyberload, CardLocation.SpellZone, reverse ? 3 : 0);
+        ClientCard called = LeaveHand(Id.CalledByTheGrave, CardLocation.SpellZone, reverse ? 0 : 3);
+        load.Position = called.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        ClientCard rampage = bot.ExtraDeck.Single(c => c.Id == Id.Rampage);
+        MoveFusionCard(knight, CardLocation.MonsterZone, 6);
+        MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Eternity), CardLocation.MonsterZone, 1);
+        MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Dawn), CardLocation.MonsterZone, 3);
+        bot.MonsterZone[3].Position = (int)CardPosition.FaceUpDefence;
+        if (test == LinkLoad.NoZone)
+        {
+            LeaveHand(Id.Luminous, CardLocation.MonsterZone, 2);
+            LeaveHand(Id.EffectVeiler, CardLocation.MonsterZone, 4);
+        }
+        bot.LifePoints = 5800;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 7600;
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard colossus = enemy.MonsterZone[2];
+        UpdateStats(colossus);
+        if (test == LinkLoad.Disabled) Disable(colossus);
+        if (test == LinkLoad.Backrow) duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        foreach (int id in new[] { Id.ThunderDragonlord, 6637331 })
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+        foreach (int id in new[] { Id.BatterymanSolar, Id.BatterymanSolar, 31786629 })
+            duel.AddCard(CardLocation.Removed, id, 1, -1, (int)CardPosition.FaceUpAttack);
+        if (test != LinkLoad.MainOne)
+        {
+            duel.Phase = DuelPhase.Main2;
+            regulus.Attacked = bot.MonsterZone[1].Attacked = true;
+            ai.OnNewPhase();
+        }
+        if (test == LinkLoad.Column || test == LinkLoad.Lancea)
+        {
+            bool trap = test == LinkLoad.Column;
+            ClientCard block = Make(trap ? Id.InfiniteImpermanence : 34267821, trap ? CardLocation.SpellZone : CardLocation.Grave);
+            block.Controller = 1;
+            block.Sequence = 4;
+            BeginLink(block, trap ? 0 : 34267821 * 16 + 1);
+            duel.SolvingChainIndex = 1;
+            if (trap) ai.OnHintZone(1, 0x100 << block.Sequence);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        MainPhase menu = LinkLoadMenu(knight, called, test == LinkLoad.NoLoad ? null : load, reverse, test != LinkLoad.NoLink);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (test != LinkLoad.Dust && !reverse && test != LinkLoad.Negated && test != LinkLoad.NoFreshLink && test != LinkLoad.MissingTarget)
+        {
+            Check(move.Action == (test == LinkLoad.MainOne ? Action.ToBattlePhase : Action.ToEndPhase) && !ai.HaveSelectedCards(),
+                "Preserve the current field without a safe Cyberload line for " + test);
+            return;
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == load && !ai.HaveSelectedCards(),
+            "Use set Cyberload after battle to make S:P beside the three defenders for " + test);
+        load.Position = (int)CardPosition.FaceUpAttack;
+        BeginLink(load);
+        duel.SolvingChainIndex = 1;
+        if (test == LinkLoad.Negated) duel.NegatedChainIndexList.Add(1);
+        else
+        {
+            Check(ai.OnSelectCard(new[] { rampage }, 1, 1, HintMsg.SpSummon, false).Single() == rampage,
+                "Use the last offered Rampage for " + test);
+            var pair = reverse ? new[] { herz, dragon } : new[] { dragon, herz };
+            ClientCard first = ai.OnSelectCard(pair, 1, 1, HintMsg.FusionMaterial, false).Single();
+            ClientCard second = pair.Single(c => c != first);
+            Check(ai.OnSelectCard(new[] { second }, 1, 1, HintMsg.FusionMaterial, false).Single() == second
+                && !ai.HaveSelectedCards(), "Return both banished Dragons without a field cost for " + test);
+            MoveFusionCard(first, CardLocation.Deck);
+            MoveFusionCard(second, CardLocation.Deck);
+            MoveFusionCard(rampage, CardLocation.MonsterZone, 2);
+        }
+        ai.OnChainSolved(1);
+        FinishChain();
+        MoveFusionCard(load, CardLocation.Grave);
+        if (test == LinkLoad.Negated)
+        {
+            menu = LinkLoadMenu(knight, called, null, reverse, true);
+            Check(ai.OnSelectIdleCmd(menu).Action != Action.SpSummon && !ai.HaveSelectedCards(),
+                "Do not link away a defender after a negated Cyberload");
+            return;
+        }
+
+        menu = LinkLoadMenu(knight, called, rampage, reverse, true);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == rampage,
+            "Mill before linking off Rampage for " + test);
+        BeginLink(rampage);
+        duel.SolvingChainIndex = 1;
+        var mills = new[] { Id.Herz, Id.Nachster, Id.Core, Id.Dragon, Id.Luminous }.Select(id => Make(id, CardLocation.Deck)).ToList();
+        if (reverse) mills.Reverse();
+        var sent = ai.OnSelectCard(mills, 1, 2, HintMsg.ToGrave, false);
+        Check(sent.Count == 2 && sent.All(mills.Contains) && sent.Any(c => c.Id == Id.Luminous) && sent.Any(c => c.Id == Id.Nachster),
+            "Send the offered Luminous and Nachster for " + test);
+        foreach (ClientCard card in sent) MoveFusionCard(card, CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = LinkLoadMenu(knight, called, null, reverse, test != LinkLoad.NoFreshLink);
+        move = ai.OnSelectIdleCmd(menu);
+        if (test == LinkLoad.NoFreshLink)
+        {
+            Check(move.Action != Action.SpSummon && !ai.HaveSelectedCards(), "Wait for a fresh S:P offer after Rampage");
+            return;
+        }
+        Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Little,
+            "Use the new S:P offer after Rampage for " + test);
+        var bodies = bot.GetFaceupMonsters().ToList();
+        if (reverse) bodies.Reverse();
+        Check(ai.OnSelectCard(bodies, 1, 1, HintMsg.LinkMaterial, true).Single() == knight && bodies.Remove(knight)
+            && ai.OnSelectCard(bodies, 1, 1, HintMsg.LinkMaterial, true).Single() == rampage,
+            "Use Knight and Rampage on distinct Link prompts for " + test);
+        ai.CleanSelectMaterials();
+        MoveFusionCard(rampage, CardLocation.Grave);
+        MoveFusionCard(knight, CardLocation.Grave);
+        ClientCard little = bot.ExtraDeck.Single(c => c.Id == Id.Little);
+        MoveFusionCard(little, CardLocation.MonsterZone, 6);
+        Check(ai.OnSelectEffectYn(little, reverse ? Id.Little * 16 : -1), "Accept the S:P banish for " + test);
+        BeginLink(little, Id.Little * 16);
+        // GameBehavior auto-cancels field-first 575 without consuming S:P's selector. The combined 503 follows.
+        var targets = bot.GetFaceupMonsters().Concat(bot.GetSpells()).Concat(bot.Graveyard.Reverse()).ToList();
+        if (test != LinkLoad.MissingTarget) targets.Add(colossus);
+        targets.AddRange(enemy.Graveyard.Reverse());
+        if (reverse) targets.Reverse();
+        ClientCard chosen = ai.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single();
+        Check((test == LinkLoad.MissingTarget ? enemy.Graveyard.Contains(chosen) : chosen == colossus)
+            && !ai.HaveSelectedCards(), "Banish the offered Colossus or opposing fallback for " + test);
+        FinishChain();
+    }
+
     private enum RevMill
     {
         Native, Reversed, Successful, NoCore, AnotherDragon, DisabledNight, ActiveLord, MissingCarrier, NoBattle, Negated, Reset
@@ -5840,6 +6013,7 @@ internal static class CyberDragonFusionChecks
         foreach (RealmNight test in Enum.GetValues(typeof(RealmNight))) NightAfterInfinity(test);
         foreach (CoreNight test in Enum.GetValues(typeof(CoreNight))) NightWithChimera(test);
         foreach (RealmLittle test in Enum.GetValues(typeof(RealmLittle))) LittleAfterInfinity(test);
+        foreach (LinkLoad test in Enum.GetValues(typeof(LinkLoad))) CyberloadForLittle(test);
         foreach (RevMill test in Enum.GetValues(typeof(RevMill))) RevAfterStoppedMill(test);
         foreach (HoldRev test in Enum.GetValues(typeof(HoldRev))) KeepRevForChimera(test);
         foreach (ThunderReply test in Enum.GetValues(typeof(ThunderReply))) CalledForThunderDragon(test);
