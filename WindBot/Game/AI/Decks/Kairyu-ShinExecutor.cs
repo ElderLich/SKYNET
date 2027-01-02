@@ -2761,6 +2761,28 @@ namespace WindBot.Game.AI.Decks
                     : card.Data != null && card.Data.Attribute == (int)CardAttribute.Water);
         }
 
+        private bool WhiteAuraDoubleAttack()
+        {
+            // White Aura attacks twice only against monsters. Keep both
+            // targets when the extra hit wins and a direct attack would not.
+            if (!WaterAttacker(Card) || !BattleDamageAvailable(Duel.MainPhase) || _directAttack || HasUmi()
+                || Enemy.GetMonsterCount() != 2 || SpiritStopsDirect()
+                || Enemy.HasInSpellZone(new[] { (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB,
+                    CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
+                return false;
+            var blockers = Enemy.GetFaceupMonsters();
+            if (blockers.Count != 2 || blockers.Any(c => !c.HasType(CardType.Normal) || !c.IsAttack()
+                || c.Attack < 0 || c.Attack >= Card.Attack || c.IsMonsterDangerous() || c.IsMonsterInvincible()))
+                return false;
+            // GameAI leads with the strongest attacker while defenders remain.
+            var allies = DirectAttackers().Where(c => c != Card).ToList();
+            if (allies.Any(c => !WaterAttacker(c) || c.Attack >= Card.Attack))
+                return false;
+            int follow = Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true) ? 0 : allies.Sum(c => c.Attack);
+            return Card.Attack + follow < Enemy.LifePoints
+                && blockers.Sum(c => Card.Attack - c.Attack) + follow >= Enemy.LifePoints;
+        }
+
         private bool UseWhiteAuraWhale()
         {
             if (Card.Controller != 0 || !Ready() || Duel.SolvingChainIndex != 0)
@@ -2771,7 +2793,7 @@ namespace WindBot.Game.AI.Decks
                     && !NecrovalleyActive() && Bot.Graveyard.Any(c => WhiteAuraCost(c, Card));
             return Card.Location == CardLocation.MonsterZone && Card.IsFaceup()
                 && (confirm || ActivateDescription == Util.GetStringId(Card.Id, 0))
-                && Enemy.GetFaceupMonsters().Any(WhiteAuraVictim);
+                && Enemy.GetFaceupMonsters().Any(WhiteAuraVictim) && !WhiteAuraDoubleAttack();
         }
 
         protected override IEnumerable<ClientCard> GetBrionacCosts()

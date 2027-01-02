@@ -639,6 +639,83 @@ internal sealed class KairyuShinChecks
             && _ai.OnSelectBattleDirectAttack(), "finish 4200 with one direct attack each from White Aura Whale and Jellyfish");
     }
 
+    private void WhiteAuraDouble(int life, bool wipe, int second = 32274490, int obstacle = 0, bool reverse = false)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Opponent(32274490, 0);
+        var other = Opponent(second, 1);
+        other.IsSpecialSummoned = second == 89631139;
+        PenguinMaterials(false);
+        if (obstacle == 12607053)
+        {
+            Chain(Card(obstacle, CardLocation.SpellZone, 1));
+            End();
+        }
+        else if (obstacle != 0)
+            enemy.SpellZone[0] = Card(obstacle, CardLocation.SpellZone, 1);
+        string label = " against Skull Servant and " + other.Name + " at " + life + " LP, reversed " + reverse;
+        if (obstacle != 0) label += " with " + NamedCard.Get(obstacle).Name;
+        var white = Bot.ExtraDeck.Single(c => c.Id == WhiteAuraWhale);
+        var jelly = Bot.MonsterZone[1];
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.SpecialSummonableCards.Add(white);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SpSummon,
+            "summon White Aura Whale after Ash" + label);
+        MakePenguinSynchro(white);
+        bool accept = reverse ? _ai.OnSelectEffectYn(white, -1) :
+            _ai.OnSelectChain(new[] { white }, new[] { WhiteAuraWhale * 16 }, new[] { false }) == 0;
+        Check(accept == wipe && !_ai.HaveSelectedCards(),
+            (wipe ? "keep the destruction effect" : "leave both monsters for White Aura") + label);
+        if (wipe) return;
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        foreach (var attacker in reverse ? new[] { white, jelly } : new[] { jelly, white })
+        {
+            attacker.ActionIndex[1] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(attacker);
+        }
+        for (int strike = 1; strike <= 2; ++strike)
+        {
+            var attack = _ai.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == white,
+                "attack with White Aura on strike " + strike + label);
+            var targets = enemy.GetFaceupMonsters().ToArray();
+            if (reverse) Array.Reverse(targets);
+            var target = Pick(HintMsg.AttackTarget, targets);
+            Check(targets.Contains(target) && target.IsAttack() && white.Attack > target.Attack,
+                "attack the offered " + target.Name + label);
+            Bot.BattlingMonster = white;
+            enemy.BattlingMonster = target;
+            _ai.OnAttack();
+            enemy.LifePoints -= white.Attack - target.Attack;
+            SendOpponentToGrave(target);
+            Bot.BattlingMonster = enemy.BattlingMonster = null;
+            _duel.Phase = DuelPhase.BattleStep;
+            if (strike == 1 && obstacle == 30606547)
+            {
+                // The Dark Door permits another attack by the same field instance.
+                battle.AttackableCards.Remove(jelly);
+                white.ActionIndex[1] = 0;
+            }
+        }
+        Check(enemy.GetMonsterCount() == 0 && enemy.LifePoints == life - 2 * white.Attack + 300 + other.Attack,
+            "apply only the two monster hits" + label);
+        if (enemy.LifePoints <= 0) return;
+        battle.AttackableCards.Remove(white);
+        white.Attacked = true;
+        jelly.CanDirectAttack = true;
+        jelly.ActionIndex[1] = 0;
+        Check(battle.AttackableCards.Single() == jelly && jelly.Attack >= enemy.LifePoints
+            && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && _ai.OnSelectBattleDirectAttack(), "finish with Jellyfish's direct hit" + label);
+    }
+
     private enum PierceBoard { Giga, Pair, Mixed, Set }
 
     private void WhiteAuraPierce(int life, bool summon, PierceBoard board = PierceBoard.Giga, int obstacle = 0,
@@ -5801,6 +5878,17 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PenguinSynchro(false, warwolfLife: 4200);
         new KairyuShinChecks().PenguinSynchro(false, warwolfLife: 4201);
         new KairyuShinChecks().PenguinSynchro(false, warwolfLife: 1950);
+        new KairyuShinChecks().WhiteAuraDouble(6400, false);
+        new KairyuShinChecks().WhiteAuraDouble(4200, true);
+        new KairyuShinChecks().WhiteAuraDouble(4201, false, reverse: true);
+        new KairyuShinChecks().WhiteAuraDouble(6401, true, reverse: true);
+        new KairyuShinChecks().WhiteAuraDouble(5700, false, second: 21844576, reverse: true);
+        new KairyuShinChecks().WhiteAuraDouble(5701, true, second: 21844576);
+        new KairyuShinChecks().WhiteAuraDouble(5000, false, obstacle: 30606547);
+        new KairyuShinChecks().WhiteAuraDouble(5001, true, obstacle: 30606547);
+        new KairyuShinChecks().WhiteAuraDouble(6400, true, second: 89631139);
+        foreach (int obstacle in new[] { 53239672, 85742772, 95220856, 12607053, Steelcage })
+            new KairyuShinChecks().WhiteAuraDouble(6400, true, obstacle: obstacle);
         new KairyuShinChecks().WhiteAuraPierce(2700, true);
         new KairyuShinChecks().WhiteAuraPierce(1400, false);
         new KairyuShinChecks().WhiteAuraPierce(1401, true, reverse: true);
