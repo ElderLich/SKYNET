@@ -1906,6 +1906,8 @@ namespace WindBot.Game.AI.Decks
             if (AI.Game != null && AI.Game.Connection != null)
                 AI.Game.Connection.Disconnected += error => disconnected.Cancel();
             AddExecutor(ExecutorType.GoToBattlePhase, CanClose);
+            AddExecutor(ExecutorType.Activate, CardId.SpringKitt, SpringKittForBattle);
+            AddExecutor(ExecutorType.Activate, CardId.Fraktall, FraktallForBattle);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, OpeningImpermanence);
             AddExecutor(ExecutorType.Summon, CardId.Rockey, () => RockeyFinishes(Card.Attack));
             AddExecutor(ExecutorType.Activate, CardId.Watch, WatchFinish);
@@ -3229,6 +3231,16 @@ namespace WindBot.Game.AI.Decks
                 && (Util.GetBotAvailZonesFromExtraDeck(bear, CardType.Link) & Zones.ExtraMonsterZones) != 0;
         }
 
+        private bool SpringKittForBattle()
+        {
+            return Card.Location == CardLocation.Hand && !Field(CardId.SpringKitt) && Ready()
+                && ActivateDescription == Util.GetStringId(CardId.SpringKitt, 0) && !spent.Contains(CardId.SpringKitt)
+                && CurrentTiming == -1 && Duel.CurrentChain.Count == 0 && !AI.SelectingEffectYn && !AI.HaveSelectedCards()
+                && Card.Controller == 0 && Bot.Hand.Contains(Card) && FinishWithShuraig(Card.Attack)
+                && Duel.MainPhase.ActivableCards.Contains(Card) && Bot.MonsterZone.Take(5).Any(c => c == null)
+                && !DefaultCheckWhetherNumber41IsActive();
+        }
+
         private bool SpringKittEffect()
         {
             if (!Ready()) return false;
@@ -3240,11 +3252,6 @@ namespace WindBot.Game.AI.Decks
                 return Field(CardId.GungHo) || !Field(CardId.Merrymaker) && !Field(CardId.Champion)
                     || !springUsed && HasBrothersUnderBull() && Hand(CardId.Ratpier) && Grave(CardId.Fraktall) && !GraveLocked();
             if (Card.Location != CardLocation.Hand || Field(CardId.SpringKitt)) return false;
-            if (ActivateDescription == Util.GetStringId(CardId.SpringKitt, 0) && !spent.Contains(CardId.SpringKitt)
-                && CurrentTiming == -1 && Duel.CurrentChain.Count == 0 && !AI.SelectingEffectYn && !AI.HaveSelectedCards()
-                && Card.Controller == 0 && Bot.Hand.Contains(Card) && FinishWithShuraig(Card.Attack)
-                && Duel.MainPhase.ActivableCards.Contains(Card) && Bot.MonsterZone.Take(5).Any(c => c == null)
-                && !DefaultCheckWhetherNumber41IsActive()) return true;
             if (KittAfterStoppedTally()) return true;
             if (ActivateDescription == Util.GetStringId(CardId.SpringKitt, 0) && Field(CardId.Fraktall)
                 && Field(CardId.Ferrijit) && PaidForFerrijit() && Bot.HasInExtra(CardId.Broadbull)) return true;
@@ -3280,6 +3287,7 @@ namespace WindBot.Game.AI.Decks
         private bool FraktallForBattle()
         {
             if (fraktallLinkUsed || Card.Location != CardLocation.MonsterZone || Card.Controller != 0
+                || ActivateDescription != Util.GetStringId(CardId.Fraktall, 1) || !Ready()
                 || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || AI.HaveSelectedCards()
                 || Card != Body(CardId.Fraktall) || Body(CardId.Shuraig) == null
                 || Field(CardId.Ferrijit) || Field(CardId.Champion) || GraveLocked() || !CanBanishOnEmptyField()
@@ -3303,11 +3311,7 @@ namespace WindBot.Game.AI.Decks
                     && !Field(CardId.Fraktall) && (TriFuel() > 0 || Hand(CardId.Nervall) || Hand(CardId.Kitt)));
                 return Card.IsCode(CardId.Fraktall) && Planned(Bot.HasInDeck(CardId.Kitt, CardId.Nervall) && !Field(CardId.Bearbrumm));
             }
-            if (Card.IsCode(CardId.Fraktall))
-            {
-                if (ActivateDescription != Util.GetStringId(CardId.Fraktall, 1)) return false;
-                if (FraktallForBattle()) return true;
-            }
+            if (Card.IsCode(CardId.Fraktall) && ActivateDescription != Util.GetStringId(CardId.Fraktall, 1)) return false;
             if (Card.IsCode(CardId.Kitt) && Card.Location == CardLocation.MonsterZone
                 && ActivateDescription == Util.GetStringId(CardId.Kitt, 0) && CurrentTiming == -1
                 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && Duel.CurrentChain.Count == 0

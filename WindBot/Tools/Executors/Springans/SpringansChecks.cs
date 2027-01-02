@@ -2562,9 +2562,9 @@ internal static class SpringansChecks
         ClientCard fraktall = ShuraigBoard(scenario, true);
         ClientCard spring = bot.Hand.Single(c => c.Id == Id.SpringKitt);
         MainPhase menu = ShuraigMenu(scenario, fraktall, spring);
-        bool attempt = scenario == "stock" || scenario == "reversed" || scenario == "exact" || scenario == "one more"
+        bool attempt = scenario == "stock" || scenario == "reversed" || scenario == "timeout" || scenario == "exact" || scenario == "one more"
             || scenario == "lost Tenki" || scenario == "both arrows" || scenario == "negated";
-        MainPhaseAction move = attempt || scenario == "lethal" ? ai.OnSelectIdleCmd(menu) : WithoutPlanner(menu);
+        MainPhaseAction move = scenario == "timeout" || !attempt && scenario != "lethal" ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
         bool use = move.Action == Action.Activate && menu.ActivableCards[move.Index] == spring;
         Check(use == attempt && !ai.HaveSelectedCards(), "Use hand Springans Kitt before banishing with Fraktall, " + scenario);
         if (scenario == "lethal") Check(move.Action == Action.ToBattlePhase, "Take 6400 without using Kitt");
@@ -2594,7 +2594,8 @@ internal static class SpringansChecks
         ai.OnChainSolved(1);
         FinishChain();
         menu = ShuraigMenu(scenario, fraktall, null);
-        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && bot.Banished.Count == 3
+        move = scenario == "timeout" ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.ToBattlePhase && bot.Banished.Count == 3
             && bot.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => c.Attack) == (scenario == "lost Tenki" ? 8000 : 8100),
             "Preserve both graveyard costs and finish with Springans Kitt, " + scenario);
     }
@@ -2620,8 +2621,8 @@ internal static class SpringansChecks
             menu.ActivableCards.RemoveAt(2);
             menu.ActivableDescs.RemoveAt(2);
         }
-        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
-        bool attempt = scenario == "stock" || reverse || scenario == "exact" || scenario == "one more"
+        MainPhaseAction move = scenario == "timeout" ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+        bool attempt = scenario == "stock" || reverse || scenario == "timeout" || scenario == "exact" || scenario == "one more"
             || scenario == "lost Tenki" || scenario == "Elf arrow" || scenario == "Shuraig arrow"
             || scenario == "sent first" || scenario == "negated";
         bool activate = move.Action == Action.Activate && menu.ActivableCards[move.Index] == fraktall;
@@ -2673,7 +2674,8 @@ internal static class SpringansChecks
         menu = Menu();
         OfferEffect(menu, fraktall, Id.Fraktall * 16);
         OfferHandEffect(menu, Id.Tenki);
-        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && bot.MonsterZone[3] == fraktall
+        move = scenario == "timeout" ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.ToBattlePhase && bot.MonsterZone[3] == fraktall
             && bot.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => c.Attack) == (scenario == "lost Tenki" ? 8000 : 8100),
             "Keep Fraktall and Shuraig to attack alongside Bearbrumm, " + scenario);
     }
@@ -7947,11 +7949,11 @@ internal static class SpringansChecks
         deck = Deck.Load(args[1]);
         Check(DecksManager.HasDeck("Springans") && deck != null && deck.Cards.Count == 40
             && deck.ExtraCards.Count == 15, "Springans registration and 40/15 list");
-        foreach (string scenario in new[] { "stock", "reversed", "exact", "short", "lethal", "one more", "lost Tenki",
+        foreach (string scenario in new[] { "timeout", "stock", "reversed", "exact", "short", "lethal", "one more", "lost Tenki",
             "short without Tenki", "defense", "spent", "no battle", "full", "both arrows", "hidden", "blocked",
             "unoffered", "wrong effect", "negated" })
             KittWithShuraig(scenario);
-        foreach (string scenario in new[] { "stock", "reversed", "exact", "short", "lethal", "one more", "lost Tenki",
+        foreach (string scenario in new[] { "timeout", "stock", "reversed", "exact", "short", "lethal", "one more", "lost Tenki",
             "short without Tenki", "defense", "spent", "no battle", "Elf arrow", "Shuraig arrow", "both arrows",
             "hidden", "blocked", "send only", "no Bearbrumm", "one cost", "disabled", "Lancea", "grave lock",
             "sent first", "negated" })
