@@ -6610,6 +6610,125 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    // Ash stops Nunu's hand effect before any Reptile is milled. Zohah
+    // recovers by sending Aron, and the same Nunu returns under its lock.
+    private static void AronAfterAsh(string branch, bool futsu, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7800;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 5700;
+        var magnamhut = enemy.MonsterZone[2] = Card(33854624, L.MonsterZone, 1);
+        magnamhut.Sequence = 2;
+        for (int i = 1; i <= 2; i++)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        var trap = f.Add(Purification, L.Grave);
+        f.Add(24224830, L.Grave);
+        if (!futsu) f.Add(24224830, L.Grave);
+        var sword = f.Add(NightSword, L.Grave);
+        var fallen = f.Bot.ExtraDeck.First(c => c.Id == King);
+        f.Move(fallen, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(fallen, 1);
+        var zohah = f.Add(Zohah, L.Grave);
+        var aron = f.Add(Aron, L.Hand);
+        var partner = futsu ? f.Add(Futsu, L.Hand) : null;
+        var nunu = f.Add(Nunu, L.Hand);
+        string label = ", " + branch + ", Futsu " + futsu + ", reversed " + reverse;
+        f.Chain(nunu);
+        f.Move(nunu, L.Grave);
+        var ash = Card(14558127, L.Hand, 1);
+        f.Chain(ash);
+        f.duel.AddCard(L.Grave, ash, 1, 0, (int)CardPosition.FaceUp, ash.Id);
+        f.ai.OnMove(ash, 1, (int)L.Hand, 1, (int)L.Grave);
+        f.Solve(2);
+        f.Solve(1, true);
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, zohah, 0, Zohah * 16 + 1);
+        Offer(menu, nunu, 1, Nunu * 16 + 1);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 0, "recover Zohah after Ash stopped Nunu" + label);
+        f.Chain(zohah, 1);
+        var payments = futsu ? new[] { aron, partner } : new[] { aron };
+        if (reverse) Array.Reverse(payments);
+        Assert(f.Pick(HintMsg.ToGrave, payments) == Aron, "pay Aron before reviving Nunu" + label);
+        f.Move(aron, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(zohah, L.Hand);
+        f.Solve(1);
+        f.Chain(nunu, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(nunu, L.MonsterZone, 2);
+        nunu.Position = (int)CardPosition.FaceUpDefence;
+        f.Solve(1);
+        var offers = new[] { trap };
+        var effects = new[] { Purification * 16 + 1 };
+        Assert(f.ai.OnSelectChain(offers, effects, new[] { false }, 32896) == -1 && !f.ai.HaveSelectedCards(),
+            "hold Purification on an empty chain" + label);
+        if (branch == "no fodder") enemy.MonsterZone[2] = null;
+        if (branch == "no Zohah") f.Move(zohah, L.Removed);
+        if (branch == "normal spent")
+        {
+            f.duel.LastSummonPlayer = 0;
+            f.ai.OnSummoning();
+        }
+        f.DragonLink(branch == "Druiswurm" ? 6637331 : 72656408, branch == "other" ? fallen : aron);
+        if (branch == "negated") f.duel.NegatedChainIndexList.Add(1);
+        int reply = f.ai.OnSelectChain(offers, effects, new[] { false }, 0);
+        if (branch != "save" && branch != "Belle")
+        {
+            Assert(reply == -1 && !f.ai.HaveSelectedCards(), "keep Nunu without a live Baldrake rescue" + label);
+            return;
+        }
+        Assert(reply == 0 && !f.ai.HaveSelectedCards(), "save Aron from hand Baldrake after Ash stopped Nunu" + label);
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        var targets = new[] { aron, fallen, sword };
+        if (reverse) Array.Reverse(targets);
+        Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == aron
+            && f.Bot.Banished.Contains(trap) && f.Bot.GetMonsters().Single() == nunu,
+            "banish Purification and target Aron over the fallen King and Night Sword" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(aron);
+        if (branch == "Belle")
+        {
+            f.Chain(Card(73642296, L.Hand, 1));
+            f.Solve(3);
+            f.Solve(2, true);
+            f.duel.SolvingChainIndex = 1;
+            f.Move(aron, L.Removed);
+            f.Solve(1);
+            Assert(f.Bot.Banished.Contains(trap) && f.Bot.GetMonsters().Single() == nunu && !f.ai.HaveSelectedCards(),
+                "no Nunu release when Belle stops the revival" + label);
+            return;
+        }
+        f.duel.SolvingChainIndex = 2;
+        f.Move(aron, L.MonsterZone, 1);
+        Assert(f.Pick(HintMsg.Release, nunu) == Nunu && !f.ai.HaveSelectedCards(),
+            "release the self-revived Nunu after Aron arrives" + label);
+        f.Move(nunu, L.Removed);
+        f.Solve(2);
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        menu.SummonableCards.Add(zohah);
+        menu.MonsterSetableCards.Add(zohah);
+        Assert(f.Bot.Banished.Contains(nunu) && f.ai.Executor.OnSelectBattleDirectAttack(aron, true)
+            && f.ai.OnSelectIdleCmd(menu).Action == A.Summon,
+            "normal summon Zohah beside Aron with no Purification direct attack lock" + label);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        f.Move(zohah, L.MonsterZone, 2);
+    }
+
     private static void KingAgainstFieldBaldrake(string branch, bool reverse)
     {
         const int baldrake = 72656408;
@@ -7727,6 +7846,12 @@ internal class OgdoadicChecks
             foreach (string branch in new[] { "short", "empty grave", "blocker", "missing boss", "restricted",
                 "locked", "closed", "negated", "reset" })
                 BattleAfterBaldrake(branch, false);
+            AronAfterAsh("save", true, false);
+            AronAfterAsh("save", true, true);
+            AronAfterAsh("save", false, false);
+            AronAfterAsh("save", false, true);
+            foreach (string branch in new[] { "other", "Druiswurm", "negated", "no fodder", "no Zohah", "normal spent", "Belle" })
+                AronAfterAsh(branch, false, false);
             KingAgainstFieldBaldrake("recover", false);
             KingAgainstFieldBaldrake("recover", true);
             foreach (string branch in new[] { "three names", "no Nauya", "no Lily", "extra body", "Droll", "Maxx",

@@ -3003,6 +3003,18 @@ namespace WindBot.Game.AI.Decks
                     return (_used & Use.GetSpell) == 0 && !p.Rules.Drain && !LimitSummons()
                         && !DefaultCheckWhetherCardIdIsNegated(Nauya) && CanSearch()
                         && Bot.HasInDeck(Lily, Daybreak) && Bot.GetFaceupMonsters().Any(SpentKing);
+                // Baldrake can tribute the other LIGHT/DARK to banish
+                // the next King. Deny its summon and keep the Normal
+                // Summon for the recovered Zohah beside Aron.
+                if (rescue.IsCode(Aron) && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
+                    && ActivateDescription == Util.GetStringId(Purification, 1)
+                    && Duel.CurrentChainInfo.Count == 1 && Duel.CurrentChainInfo[0].IsActivateCode(Baldrake)
+                    && Duel.CurrentChainInfo[0].ActivateLocation == CardLocation.Hand && !_bystialRemovalUsed
+                    && !_normalUsed && p.Spent(Use.Recover) && p.Hand.Contains(Zohah)
+                    && p.Field.Count == 1 && p.Field[0].Code == Nunu && p.Field[0].FaceUp && p.Field[0].Lock
+                    && !p.Rules.Maxx && !p.Rules.Winda && !p.Rules.Drain && !DefaultCheckWhetherCardIdIsNegated(Baldrake)
+                    && Enemy.GetFaceupMonsters().Any(c => c.HasAttribute(CardAttribute.Light | CardAttribute.Dark)))
+                    return true;
                 if (spare || rescue.IsCode(Aron) && Field(Nauya) && Used(Nauya, CardLocation.MonsterZone))
                     return true;
                 // With no opposing discard, leave the certain negate to Murakumo.
@@ -3686,6 +3698,8 @@ namespace WindBot.Game.AI.Decks
                                 // Zohah stays expendable even after its hand exchange was used.
                                 var spare = Prefer(cards, min, max, Token, King, Saji, Aramasa, NightSword, Zohah);
                                 if (spare != null) return spare;
+                                if (cards.Count == 1 && cards[0].IsCode(Nunu) && _immobile.Contains(cards[0]))
+                                    return new[] { cards[0] };
                                 ClientCard kusanagi = cards.FirstOrDefault(CanReleaseKusanagi);
                                 if (kusanagi != null) return new[] { kusanagi };
                             }
