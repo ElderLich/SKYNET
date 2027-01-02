@@ -4862,7 +4862,7 @@ internal sealed class KairyuShinChecks
     private enum GrampulseRetry { TurnFour, Dragon, Flipped, Set, Gravity, Roar, TwoLocks, Messenger }
 
     private void GrampulseLastMaterial(GrampulseRetry state, bool clear, int life = 2000,
-        bool retry = false, bool darkDoor = false)
+        bool retry = false, bool darkDoor = false, bool wolf = false, bool wrath = false)
     {
         bool early = state == GrampulseRetry.TurnFour;
         bool flipped = state == GrampulseRetry.Flipped || state == GrampulseRetry.Set;
@@ -4891,6 +4891,7 @@ internal sealed class KairyuShinChecks
         if (state == GrampulseRetry.Gravity || state == GrampulseRetry.TwoLocks)
             enemy.SpellZone[0] = Card(state == GrampulseRetry.Gravity ? 85742772 : 44656491, CardLocation.SpellZone, 1);
         if (darkDoor) enemy.SpellZone[0] = Card(30606547, CardLocation.SpellZone, 1);
+        if (wolf) Opponent(69247929, 0);
         if (state == GrampulseRetry.Roar)
         {
             Chain(Card(36361633, CardLocation.SpellZone, 1));
@@ -4928,13 +4929,13 @@ internal sealed class KairyuShinChecks
         menu.ReposableCards.Add(gram);
         Offer(menu, gram, 0, Grampulse * 16);
         if (flipped) Offer(menu, penguin, 1, Penguin * 16 + 1);
-        string label = " at " + life + " LP, " + state + ", Dark Door " + darkDoor;
+        string label = " at " + life + " LP, " + state + ", Dark Door " + darkDoor + ", Wolf " + wolf;
         var action = _ai.OnSelectIdleCmd(menu);
         bool activate = action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0;
         if (!clear)
         {
             Check(!activate && gram.OverlayCount == 1, "keep Grampulse's last material without a winning ally" + label);
-            if (retry && !flipped)
+            if (retry && !flipped && !wolf)
                 Check(action.Action == MainPhaseAction.MainAction.Repos && menu.ReposableCards[action.Index] == penguin,
                     "flip Penguin before spending the last material" + label);
             return;
@@ -4956,7 +4957,11 @@ internal sealed class KairyuShinChecks
         if (retry)
         {
             bool upgrade = life > (darkDoor ? 2200 : 2500);
-            LancerChoice(gram, Bot.Hand.Single(c => c.Id == Stealth), upgrade, label);
+            LancerChoice(gram, Bot.Hand.Single(c => c.Id == Stealth), upgrade, label, wrath);
+            if (wolf)
+                Check(enemy.LifePoints == life - 1200 && Bot.Graveyard.Any(c => c.Id == Grampulse)
+                    && Bot.Graveyard.Contains(warrior) && Bot.Graveyard.Any(c => c.Id == Stealth),
+                    "pay Warrior, transfer Grampulse, discard Stealth and detach Grampulse after 1200 damage" + label);
             if (upgrade) return;
         }
         _duel.Phase = DuelPhase.BattleStart;
@@ -5748,7 +5753,10 @@ internal sealed class KairyuShinChecks
         if (source.IsCode(Grampulse) && source.OverlayCount == 0)
         {
             menu.ReposableCards.Add(source);
-            Offer(menu, Bot.MonsterZone[1], 0, Penguin * 16 + 1);
+            if (Bot.MonsterZone[1].IsFacedown())
+                menu.ReposableCards.Add(Bot.MonsterZone[1]);
+            else
+                Offer(menu, Bot.MonsterZone[1], 0, Penguin * 16 + 1);
         }
         if (payment != null)
         {
@@ -7779,6 +7787,11 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Flipped, false, 2701, retry: true);
         new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Flipped, true, 2500, retry: true, darkDoor: true);
         new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Set, false, 2700);
+        // Retry through the remaining attacker after Impermanence stopped the first removal.
+        new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Dragon, true, 3900, retry: true, wolf: true);
+        new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Dragon, true, 3900, retry: true, wolf: true, wrath: true);
+        new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Dragon, false, 3901, retry: true, wolf: true);
+        new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Set, false, 3900, wolf: true);
         new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Typhoon, called: true);
         new KairyuShinChecks().GrampulseOpening(1800, true, GrampulseBoard.Typhoon, called: true);
         new KairyuShinChecks().GrampulseOpening(1801, true, GrampulseBoard.Typhoon, called: true);

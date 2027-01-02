@@ -2503,7 +2503,7 @@ namespace WindBot.Game.AI.Decks
             // whether Dragon still needs the transfer after the last detach.
             if (Card.OverlayCount == 1)
             {
-                if (!Active(CardId.Kairyu) || Bot.GetMonsters().Any(c => c.IsFacedown()))
+                if (!Active(CardId.Kairyu) || (blocker == null && Bot.GetMonsters().Any(c => c.IsFacedown())))
                     return false;
             }
             else if (Bot.GetMonsterCount() != 1)
@@ -2530,6 +2530,14 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Enemy.GetMonsterCount() == 0)
                 return power >= Enemy.LifePoints || (considerLancer && LancerAfterRemoval()) || FortressAfterRemoval();
+            // With the final detach Grampulse loses its attack. Only count
+            // Lancer's own attacks through a single visible blocker.
+            if (Card.Location == CardLocation.MonsterZone && Card.OverlayCount == 1)
+            {
+                var blocker = LoneNormalAttacker(allowSpirit: true);
+                return blocker != null && considerLancer && !Bot.HasInSpellZone(CardId.StealthAttack, true, true)
+                    && LancerAfterRemoval(blocker: blocker);
+            }
             // Keep Grampulse's last material when it wins the battle. Otherwise
             // compare Fortress's single attack and Lancer's paid follow-up.
             if (Card.Location == CardLocation.Extra ? Bot.GetMonsterCount() != 2 : Bot.GetMonsterCount() != 1 || Card.OverlayCount < 2)
@@ -2688,6 +2696,10 @@ namespace WindBot.Game.AI.Decks
                 return Bot.GetMonsterCount() == 2 && Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.KragenSpawn)
                     && c.Rank == 4 && c.OverlayCount > 0 && WaterAttacker(c) && !c.IsDisabled()
                     && !Duel.MainPhase.ActivableCards.Contains(c)) == 2 && !OrdinaryLethal(Enemy.GetFaceupMonsters());
+            // The empty Xyz monster itself pays for Lancer's second attack.
+            if (material.IsCode(CardId.Grampulse) && material.OverlayCount == 0 && !material.IsDisabled())
+                return Active(CardId.Kairyu) && !Bot.HasInSpellZone(CardId.StealthAttack, true, true)
+                    && (SpiritStopsDirect() || DirectPower(material) - target.Attack < Enemy.LifePoints);
             // Keep a winning attacker or a pending removal.
             if (Bot.GetMonsterCount() != 1 || !WaterAttacker(material) || Duel.MainPhase.ActivableCards.Contains(material)
                 || (!SpiritStopsDirect() && material.Attack - target.Attack >= Enemy.LifePoints))
