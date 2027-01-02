@@ -1677,21 +1677,31 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        // Saving Night for Chimera costs a second attack when Colossus
-        // blocks the search and Knight needs the boost to clear Carrier.
+        // While Colossus blocks Power Bond, use Night if it lets us clear
+        // Carrier and keep both Link materials, or frees Infinity to attack.
         private bool NightForCarrier()
         {
             if (Duel.MainPhase == null || !LiveBattle() || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
                 || Card.Controller != 0 || Card.Location != CardLocation.Hand || Field(CardId.Night)
-                || !Grave(CardId.Chimera) || Monster(CardId.Chimera) || usedChimera
+                || usedChimera
                 || DefaultSpellWillBeNegated() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
                 || !Enemy.GetFaceupMonsters().Any(c => c.Id == _CardId.ThunderDragonColossus
                     && !DefaultCheckWhetherCardIsNegated(c))) return false;
             var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked).ToList();
             var knight = attackers.FirstOrDefault(c => c.Id == CardId.Knight);
-            return knight != null && attackers.Any(c => c.Id == CardId.Infinity)
-                && Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.UnionCarrier && c.IsAttack()
-                    && c.Attack >= knight.Attack && c.Attack - 500 < knight.Attack + 500);
+            if (knight == null) return false;
+
+            int power = knight.Attack;
+            if (Monster(CardId.Chimera))
+            {
+                var chimera = attackers.FirstOrDefault(c => c.Id == CardId.Chimera);
+                if (chimera == null || Bot.GetMonsterCount() != 2) return false;
+                power = Math.Max(power, chimera.Attack);
+            }
+            else if (!Grave(CardId.Chimera) || !attackers.Any(c => c.Id == CardId.Infinity)) return false;
+
+            return Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.UnionCarrier && c.IsAttack()
+                && c.Attack >= power && c.Attack - 500 < power + 500);
         }
 
         private bool NightEffect()

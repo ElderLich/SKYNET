@@ -3693,6 +3693,107 @@ internal static class CyberDragonFusionChecks
         }
     }
 
+    private enum CoreNight
+    {
+        Native, Reversed, TiedNow, AlreadyWins, JustEnough, TiedAfter, Missing, LiveBond, NoBattle, Order, UsedChimera, Negated
+    }
+
+    private static void NightWithChimera(CoreNight test)
+    {
+        // RealmCore 54 offers hand Night and Knight. Colossus prevents the discard for Bond.
+        Start(2, Id.Core, Id.Realm, Id.Chimera, Id.Night, Id.HarpiesFeatherDuster, Id.Cyberload);
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        LeaveHand(Id.Core, CardLocation.Grave);
+        LeaveHand(Id.Realm, CardLocation.SpellZone, 2);
+        ClientCard chimera = LeaveHand(Id.Chimera, CardLocation.MonsterZone, 1);
+        ClientCard knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        MoveFusionCard(knight, CardLocation.MonsterZone, 6);
+        ClientCard night = bot.Hand.Single(c => c.Id == Id.Night);
+        if (test == CoreNight.UsedChimera)
+        {
+            BeginLink(chimera, Id.Chimera * 16);
+            LeaveHand(Id.Cyberload, CardLocation.Grave);
+            duel.SolvingChainIndex = 1;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        else LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+
+        ClientField enemy = duel.Fields[1];
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonlord, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        if (test != CoreNight.Missing)
+            duel.AddCard(CardLocation.MonsterZone, Id.UnionCarrier, 1, 6, (int)CardPosition.FaceUpAttack);
+        ClientCard lord = enemy.MonsterZone[1];
+        ClientCard colossus = enemy.MonsterZone[2];
+        ClientCard carrier = enemy.MonsterZone[6];
+        UpdateStats(lord);
+        UpdateStats(colossus);
+        if (test == CoreNight.LiveBond) Disable(colossus);
+        if (carrier != null) UpdateStats(carrier, test == CoreNight.TiedNow ? 800 : test == CoreNight.AlreadyWins ? 799
+            : test == CoreNight.JustEnough ? 1799 : test == CoreNight.TiedAfter ? 1800 : 1000);
+        if (test == CoreNight.Order) duel.AddCard(CardLocation.SpellZone, 61740673, 1, 0, (int)CardPosition.FaceUpAttack);
+
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = test != CoreNight.NoBattle };
+        int[] extra = { Id.Camellia, Id.Genius, Id.Knuckle, Id.Little };
+        if (test == CoreNight.Reversed) Array.Reverse(extra);
+        OfferExtra(menu, extra);
+        menu.SpellSetableCards.Add(night);
+        if (test != CoreNight.Reversed) OfferHandEffect(menu, Id.Night);
+        if (test == CoreNight.LiveBond)
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(chimera);
+            menu.ActivableDescs.Add(Id.Chimera * 16);
+        }
+        menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+        menu.ActivableCards.Add(knight);
+        menu.ActivableDescs.Add(Id.Knight * 16 + 1);
+        if (test == CoreNight.Reversed) OfferHandEffect(menu, Id.Night);
+        bool use = test == CoreNight.Native || test == CoreNight.Reversed || test == CoreNight.TiedNow
+            || test == CoreNight.JustEnough || test == CoreNight.Negated;
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (test == CoreNight.LiveBond)
+        {
+            Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == chimera,
+                "Preserve the live Chimera search with Colossus disabled");
+            BeginLink(chimera, Id.Chimera * 16);
+            Check(ai.OnSelectCard(new[] { night }, 1, 1, HintMsg.Discard, false).Single() == night
+                && !ai.HaveSelectedCards(), "Pay Night for the offered Power Bond search");
+            FinishChain();
+            return;
+        }
+        Check((move.Action == Action.Activate && menu.ActivableCards[move.Index] == night) == use && !ai.HaveSelectedCards(),
+            "Use Night before battle while Colossus blocks Chimera for " + test);
+        if (test != CoreNight.Native && test != CoreNight.Negated) return;
+
+        BeginLink(LeaveHand(Id.Night, CardLocation.SpellZone, 3));
+        duel.SolvingChainIndex = 1;
+        if (test == CoreNight.Negated) duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        if (test == CoreNight.Negated)
+        {
+            MoveFusionCard(night, CardLocation.Grave);
+            var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+            battle.AttackableCards.Add(chimera);
+            battle.AttackableCards.Add(knight);
+            Check(ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+                "Keep both unboosted bodies after Night is negated");
+            return;
+        }
+        UpdateStats(chimera, 1300);
+        UpdateStats(knight, 1000);
+        UpdateStats(lord, 2500);
+        UpdateStats(colossus, 2100);
+        UpdateStats(carrier, 500);
+        AttackOffer(new[] { knight, chimera }, new[] { lord, colossus, carrier }, carrier,
+            "Defeat Carrier with boosted Chimera");
+    }
+
     private enum RealmCost
     {
         Native, Reversed, DragonStarter, ExistingTarget, HandDragon, NoDragon, NoNova, Necrovalley, Banished
@@ -4795,6 +4896,7 @@ internal static class CyberDragonFusionChecks
         foreach (LittleRemoval test in Enum.GetValues(typeof(LittleRemoval))) LittleAfterKnight(test);
         foreach (RealmPair test in Enum.GetValues(typeof(RealmPair))) RealmNovaBeforeKnight(test);
         foreach (RealmNight test in Enum.GetValues(typeof(RealmNight))) NightAfterInfinity(test);
+        foreach (CoreNight test in Enum.GetValues(typeof(CoreNight))) NightWithChimera(test);
         foreach (RealmCost test in Enum.GetValues(typeof(RealmCost))) RealmWurmCost(test);
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
