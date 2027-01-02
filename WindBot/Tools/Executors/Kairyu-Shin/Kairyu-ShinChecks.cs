@@ -3484,10 +3484,17 @@ internal sealed class KairyuShinChecks
     }
 
     private void RestrictedShark(int stop, int life, int winner, bool hasGiga = false, bool freshGiga = false,
-        bool disabled = false, bool onField = false)
+        bool disabled = false, bool onField = false, bool krakenDraw = false)
     {
         var menu = SharkMenu(life);
         var enemy = _duel.Fields[1];
+        ClientCard kraken = null;
+        if (krakenDraw)
+        {
+            for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+            enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        }
         if (hasGiga)
         {
             _duel.Turn = 4;
@@ -3571,6 +3578,7 @@ internal sealed class KairyuShinChecks
             _duel.Turn += 2;
             _ai.OnNewTurn();
             _ai.OnNewPhase();
+            if (krakenDraw) kraken = Place(Kraken, CardLocation.Hand, 3);
             if (stumble)
             {
                 menu = Menu();
@@ -3584,6 +3592,7 @@ internal sealed class KairyuShinChecks
             }
             menu = Menu();
             menu.CanBattlePhase = true;
+            if (krakenDraw) Offer(menu, kraken, 0, Kraken * 16);
             Offer(menu, shark, 1, Shark * 16 + 1);
             action = _ai.OnSelectIdleCmd(menu);
             winner = Shark;
@@ -3598,6 +3607,11 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.Faceup, Bot.GetFaceupMonsters().AsEnumerable().Reverse().ToArray()) == target && !_ai.HaveSelectedCards(),
             "choose the attack-ready " + target.Name + label);
         _duel.CurrentChainInfo[0].Targets.Add(target);
+        if (krakenDraw)
+        {
+            KrakenAfterShark(shark, jelly, warrior, kraken, label);
+            return;
+        }
         End();
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
@@ -3608,6 +3622,71 @@ internal sealed class KairyuShinChecks
         Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
             && _ai.OnSelectBattleDirectAttack() && target.Attack >= enemy.LifePoints,
             "take the single permitted direct attack" + label);
+    }
+
+    private void KrakenAfterShark(ClientCard shark, ClientCard jelly, ClientCard warrior, ClientCard kraken, string label)
+    {
+        var enemy = _duel.Fields[1];
+        var wolf = enemy.MonsterZone[0];
+        ThreatenBackrow(Imperm, shark, 1);
+        Check(!KrakenChain(kraken) && !_ai.HaveSelectedCards(),
+            "decline Kraken when Impermanence targets Shark and no ally can return to hand" + label);
+        _duel.SolvingChainIndex = 2;
+        typeof(ClientCard).GetProperty("Disabled").SetValue(shark, 1);
+        _duel.NegatedChainIndexList.Add(1);
+        _ai.OnChainSolved(2);
+        End();
+        _duel.ChainTargets.Clear();
+        enemy.SpellZone[1] = null;
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.ReposableCards.Add(shark);
+        Offer(menu, kraken, 0, Kraken * 16);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+            "keep the disabled Shark for battle instead of returning it to the Extra Deck" + label);
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(shark);
+        Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && Pick(HintMsg.AttackTarget, wolf) == wolf && shark.Attack - wolf.Attack == 200,
+            "attack Warwolf for 200 without a direct grant" + label);
+        Check(Bot.Hand.Contains(kraken) && Bot.Graveyard.Contains(jelly) && shark.RawOverlays.Single() == warrior.RawId,
+            "retain Kraken and Warrior with Jellyfish spent" + label);
+        SendOpponentToGrave(wolf);
+        enemy.LifePoints -= 200;
+        _duel.Turn += 2;
+        _duel.Phase = DuelPhase.Main1;
+        typeof(ClientCard).GetProperty("Disabled").SetValue(shark, 0);
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Opponent(69247929, 0);
+        Offer(menu, shark, 1, Shark * 16 + 1);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "retry Shark with its last material on the next turn against another blocker" + label);
+        Chain(shark, Shark * 16 + 1);
+        Check(Pick(HintMsg.RemoveXyz, warrior) == warrior && Pick(HintMsg.Faceup, shark) == shark,
+            "use the remaining Warrior and target Shark" + label);
+    }
+
+    private void KrakenSpareWarrior(bool reverse)
+    {
+        SharkMenu(2200);
+        var wolf = Opponent(69247929, 0);
+        var shark = FieldExtra(Shark);
+        typeof(ClientCard).GetProperty("Attack").SetValue(shark, 2200);
+        var spare = Place(43797906, CardLocation.MonsterZone, 1);
+        var kraken = Place(Kraken, CardLocation.Hand);
+        Chain(shark, Shark * 16 + 1);
+        _duel.CurrentChainInfo[0].Targets.Add(shark);
+        ThreatenBackrow(Imperm, shark, 1);
+        Check(KrakenChain(kraken), "allow Kraken with a spare Warrior beside Shark, reversed " + reverse);
+        Chain(kraken, Kraken * 16);
+        var offers = reverse ? new[] { spare, shark } : new[] { shark, spare };
+        Check(Pick(HintMsg.ReturnToHand, offers) == spare && Pick(HintMsg.Destroy, wolf) == wolf && !_ai.HaveSelectedCards(),
+            "return Warrior to remove Warwolf while keeping the targeted Shark, reversed " + reverse);
     }
 
     private enum SharkBarrier { None, Active, Disabled, AtSummon, OnGrant }
@@ -6361,12 +6440,15 @@ internal sealed class KairyuShinChecks
         foreach (int stop in new[] { 95220856, 34646691 })
         {
             new KairyuShinChecks().RestrictedShark(stop, 2200, 0);
+            new KairyuShinChecks().RestrictedShark(stop, 2200, 0, krakenDraw: true);
             new KairyuShinChecks().RestrictedShark(stop, 2200, Shark, disabled: true);
             new KairyuShinChecks().RestrictedShark(stop, 2650, Giga, hasGiga: true);
             new KairyuShinChecks().RestrictedShark(stop, 2650, 0, hasGiga: true, freshGiga: true, onField: true);
             new KairyuShinChecks().RestrictedShark(stop, 2651, 0, hasGiga: true, onField: true);
         }
         new KairyuShinChecks().RestrictedShark(85742772, 2200, Shark, hasGiga: true);
+        new KairyuShinChecks().KrakenSpareWarrior(false);
+        new KairyuShinChecks().KrakenSpareWarrior(true);
         new KairyuShinChecks().RestrictedShark(85742772, 2201, 0, hasGiga: true, onField: true);
         new KairyuShinChecks().SharkOpening(2200, true);
         new KairyuShinChecks().SharkOpening(2200, true, reverse: true);

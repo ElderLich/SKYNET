@@ -1979,6 +1979,19 @@ namespace WindBot.Game.AI.Decks
                 && power + jelly.Attack + giga.Attack >= Enemy.LifePoints;
         }
 
+        private bool KeepSharkForBattle(ClientCard monster)
+        {
+            // Imperm stops the grant, not Shark's own attack. Returning Shark
+            // to the Extra Deck would also fail Kraken's return-to-hand check.
+            if (!monster.IsCode(CardId.NightmareShark) || !SharkAttacker(monster))
+                return false;
+            if (_sharkAttackRestricted)
+                return monster.IsDisabled();
+            return Duel.CurrentChainInfo.Any(link => SharkAttackEffect(link) && link.RelatedCard == monster
+                && link.Targets.Contains(monster)) && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1
+                && link.IsActivateCode(CardId.InfiniteImpermanence) && link.Targets.Contains(monster));
+        }
+
         private bool UseKraken()
         {
             if (!Ready())
@@ -1986,7 +1999,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.MonsterZone)
                 return Duel.Player == 1 && Enemy.BattlingMonster != null;
             return HasUmi() && Enemy.GetMonsterCount() > 0 && !PreserveWhaleAttack() && Bot.GetFaceupMonsters().Any(c =>
-                c.HasAttribute(CardAttribute.Water) && !c.IsCode(CardId.Kraken) && (DefaultOnBecomeTarget(c)
+                c.HasAttribute(CardAttribute.Water) && !c.IsCode(CardId.Kraken) && !KeepSharkForBattle(c) && (DefaultOnBecomeTarget(c)
                     || c == _temporaryMonster || c.IsCode(CardId.Penguin, CardId.Atlantis, CardId.Gagagigo) || c.IsDisabled()));
         }
 
@@ -3216,6 +3229,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Kraken && hint == HintMsg.ReturnToHand)
             {
+                if (own.Count > 1)
+                    own.RemoveAll(KeepSharkForBattle);
                 var dragon = KrakenFinishReturn(own);
                 if (dragon != null)
                     return new[] { dragon };
