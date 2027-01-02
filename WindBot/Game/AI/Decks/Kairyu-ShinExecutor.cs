@@ -51,6 +51,7 @@ namespace WindBot.Game.AI.Decks
             public const int Lancer = 1269512; // Full Armored Utopic Ray Lancer
             public const int WhiteAuraWhale = 5614808; // White Aura Whale
             public const int CoralAnemone = 79130389; // Marincess Coral Anemone
+            public const int SpiderShark = 37279508; // Number 37: Hope Woven Dragon Spider Shark
 
             // Other card references
             public const int Umi = 22702055; // Umi
@@ -149,6 +150,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Brionac, UseBrionac);
             AddExecutor(ExecutorType.SpSummon, CardId.CoralAnemone, SummonCoralAnemone);
             AddExecutor(ExecutorType.Activate, CardId.CoralAnemone, UseCoralAnemone);
+            AddExecutor(ExecutorType.SpSummon, CardId.SpiderShark, SummonSpiderShark);
+            AddExecutor(ExecutorType.Activate, CardId.SpiderShark, UseSpiderShark);
             AddExecutor(ExecutorType.Repos, Reposition);
             AddExecutor(ExecutorType.SpellSet, CardId.StealthAttack, () => !Bot.HasInSpellZone(CardId.StealthAttack) && DefaultSpellSet());
             // Reef can pay with Sea Stealth II and immediately free a backrow slot.
@@ -358,7 +361,7 @@ namespace WindBot.Game.AI.Decks
                 Logger.WriteErrorLine("[Kairyu-Shin] Model card definitions differ from the loaded database.");
             if (!MainCounts.All(entry => Bot.GetCardCountInDeck(entry.Key)
                 + known.Count(c => c.Id == entry.Key) == entry.Value)
-                || Bot.ExtraDeck.Count != 11 || !Bot.HasInExtra(CardId.CoralAnemone)
+                || Bot.ExtraDeck.Count != 12 || !Bot.HasInExtra(CardId.CoralAnemone) || !Bot.HasInExtra(CardId.SpiderShark)
                 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.WhiteAuraWhale)
                 || !Bot.HasInExtra(CardId.NightmareShark) || !Bot.HasInExtra(CardId.Grampulse)
                 || !Bot.HasInExtra(CardId.Ark) || !Bot.HasInExtra(CardId.DarkArk) || !Bot.HasInExtra(CardId.Lancer)
@@ -2239,10 +2242,11 @@ namespace WindBot.Game.AI.Decks
             return target != null && power + target.Data.Attack + bonus >= Enemy.LifePoints ? pair : null;
         }
 
-        private bool CoralFinishOffered()
+        private bool BattleFinishOffered()
         {
-            var anemone = Duel.MainPhase.SpecialSummonableCards.FirstOrDefault(c => c.IsCode(CardId.CoralAnemone));
-            return CoralMaterials(anemone) != null;
+            var offers = Duel.MainPhase.SpecialSummonableCards;
+            return CoralMaterials(offers.FirstOrDefault(c => c.IsCode(CardId.CoralAnemone))) != null
+                || SpiderMaterials(offers.FirstOrDefault(c => c.IsCode(CardId.SpiderShark))) != null;
         }
 
         private bool SummonCoralAnemone()
@@ -2268,6 +2272,71 @@ namespace WindBot.Game.AI.Decks
                 && Bot.Graveyard.Any(c => c.IsCode(CardId.Jellyfish, CardId.Kraken));
         }
 
+        private List<ClientCard> SpiderMaterials(ClientCard shark)
+        {
+            if (shark == null || shark.Controller != 0 || shark.Location != CardLocation.Extra || shark.Data == null
+                || !ExtraAllowed(shark) || DefaultCheckWhetherCardIsNegated(shark) || !CanPlanBattle()
+                || Bot.GetMonsterCount() != 2 || Enemy.GetMonsterCount() != 1 || KeepRankFourAttackers()
+                || SpiritStopsDirect() || (Active(CardId.Kairyu) && HasUmi()) || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, CardId.VengefulBogSpirit, CardId.Stumbling,
+                    (int)Floodgate.Lose1Turn }, true, true))
+                return null;
+            var target = Enemy.GetFaceupMonsters().FirstOrDefault();
+            if (target == null || !target.IsAttack() || !target.HasType(CardType.Normal) || target.Attack < 0
+                || target.IsMonsterInvincible() || target.IsMonsterDangerous() || target.IsMonsterHasPreventActivationEffectInBattle())
+                return null;
+            // Declare a safe attack even if the trigger is stopped. The reduction
+            // applies to the defender and cannot take its ATK below zero.
+            int power = shark.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            if (power <= target.Attack || power - Math.Max(0, target.Attack - 1000) < Enemy.LifePoints)
+                return null;
+            var spare = Bot.GetFaceupMonsters().Where(c => c.HasAttribute(CardAttribute.Water)
+                && !c.IsCode(CardId.Kairyu) && Spare(c)).ToList();
+            return Util.GetXyzMaterials(spare, 4, 2).FirstOrDefault();
+        }
+
+        private bool SummonSpiderShark()
+        {
+            var pair = SpiderMaterials(Card);
+            if (pair == null)
+                return false;
+            AI.SelectMaterials(pair, HintMsg.XyzMaterial);
+            return true;
+        }
+
+        private bool UseSpiderShark()
+        {
+            if (Card.Controller != 0 || !Ready())
+                return false;
+            bool confirm = AI.SelectingEffectYn && ActivateDescription == -1;
+            if (Card.Location == CardLocation.Grave)
+                return (confirm || ActivateDescription == Util.GetStringId(CardId.SpiderShark, 1)) && !NecrovalleyActive()
+                    && Bot.GetGraveyardMonsters().Any(c => c != Card && c.IsCanRevive());
+            var enemy = Enemy.BattlingMonster;
+            return Card.Location == CardLocation.MonsterZone && Card.IsFaceup() && Card.OverlayCount > 0
+                && (confirm || ActivateDescription == Util.GetStringId(CardId.SpiderShark, 0))
+                && enemy != null && enemy.IsFaceup() && enemy.IsAttack() && enemy.Attack > 0
+                && (Duel.Player == 1 || (Bot.BattlingMonster == Card && !SpiritStopsDirect()
+                    && Card.Attack - enemy.Attack < Enemy.LifePoints));
+        }
+
+        private IList<ClientCard> SelectSpiderShark(IList<ClientCard> own, int hint)
+        {
+            ChainInfo link = RouteLink();
+            if (Duel.SolvingChainIndex != 0 || link == null || Duel.GetCurrentChainCard() != link.RelatedCard)
+                return null;
+            ClientCard choice = null;
+            if (hint == HintMsg.RemoveXyz && link.ActivateLocation == CardLocation.MonsterZone
+                && link.ActivateDescription == Util.GetStringId(CardId.SpiderShark, 0))
+                choice = own.Where(c => c.Location == CardLocation.Overlay && c.OwnTargets.Contains(link.RelatedCard))
+                    .OrderByDescending(c => c.IsCode(CardId.Jellyfish)).FirstOrDefault();
+            if (hint == HintMsg.SpSummon && link.ActivateLocation == CardLocation.Grave
+                && link.ActivateDescription == Util.GetStringId(CardId.SpiderShark, 1))
+                choice = own.Where(c => c.Location == CardLocation.Grave && c != link.RelatedCard && c.IsMonster())
+                    .OrderByDescending(c => c.Attack).FirstOrDefault();
+            return choice != null ? new[] { choice } : null;
+        }
+
         private List<ClientCard> NumberMaterials(bool dark)
         {
             if (!Enemy.GetFaceupMonsters().Any(c => c.IsSpecialSummoned && (dark || c.IsAttack())
@@ -2287,7 +2356,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             var materials = NumberMaterials(Card.IsCode(CardId.DarkArk));
             if (materials == null || (Card.IsCode(CardId.Ark) && Card.Data != null
-                && Card.Data.Attack + FieldAttackBonus(CardAttribute.Water) < Enemy.LifePoints && CoralFinishOffered()))
+                && Card.Data.Attack + FieldAttackBonus(CardAttribute.Water) < Enemy.LifePoints && BattleFinishOffered()))
                 return false;
             AI.SelectMaterials(materials);
             return true;
@@ -2341,7 +2410,7 @@ namespace WindBot.Game.AI.Decks
             // Kragen neutralizes the lock even if the Dragon stays on the field.
             bool locked = Active(CardId.Kairyu) && HasUmi();
             bool finish = KragenFinish();
-            if (!finish && (locked || CoralFinishOffered()))
+            if (!finish && (locked || BattleFinishOffered()))
                 return false;
             // Sea Stealth II keeps Jellyfish live at Level 4. Spend its negate
             // only for a finish, after exhausting ordinary spare materials.
@@ -2700,6 +2769,8 @@ namespace WindBot.Game.AI.Decks
                     return null;
                 return Prefer(own.Where(c => c.Location == CardLocation.Grave).ToList(), min, max, CardId.Jellyfish, CardId.Kraken);
             }
+            if (source == CardId.SpiderShark && min <= 1)
+                return SelectSpiderShark(own, hint);
             if (source == CardId.NightmareShark && min <= 1)
                 return SelectNightmareShark(own, hint);
             if (source == CardId.InfiniteImpermanence && hint == HintMsg.Disable && min <= 1 && Duel.SolvingChainIndex == 0)
@@ -3071,8 +3142,8 @@ namespace WindBot.Game.AI.Decks
             if ((cardId == CardId.Jellyfish || cardId == CardId.Kraken) && CoralRevival(Duel.GetCurrentSolvingChainInfo())
                 && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
-            if ((cardId == CardId.NightmareShark || cardId == CardId.Grampulse || cardId == CardId.Lancer || cardId == CardId.WhiteAuraWhale)
-                && positions.Contains(CardPosition.FaceUpAttack))
+            if ((cardId == CardId.NightmareShark || cardId == CardId.Grampulse || cardId == CardId.Lancer
+                || cardId == CardId.WhiteAuraWhale || cardId == CardId.SpiderShark) && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
             if (positions.Contains(CardPosition.FaceUpDefence) && (cardId == CardId.Penguin ||
                 ((cardId == CardId.Jellyfish || cardId == CardId.Raiho || cardId == CardId.Kraken) && (Duel.Player == 1 || Duel.Turn == 1))))

@@ -20,7 +20,7 @@ internal sealed class KairyuShinChecks
     private const int Penguin = 12975671, Sonar = 22819092, Tachyon = 7477101, Kraken = 69436288;
     private const int Ark = 48739166, DarkArk = 12744567, Brionac = 50321796;
     private const int Kragen = 67557908, Spawn = 94942656, Shark = 31320433, WhiteAuraWhale = 5614808;
-    private const int Grampulse = 85252081, Lancer = 1269512, Anemone = 79130389;
+    private const int Grampulse = 85252081, Lancer = 1269512, Anemone = 79130389, Spider = 37279508;
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
@@ -2923,6 +2923,106 @@ internal sealed class KairyuShinChecks
         }
     }
 
+    private void SpiderFinish(int life, int expected, bool reverse = false, int stop = 0, bool negate = false,
+        bool offered = true, bool payment = false, int blocker = 21844576)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.Grave);
+        var first = Place(Jelly, CardLocation.MonsterZone, 2);
+        var second = Place(Jelly, CardLocation.MonsterZone, 1);
+        second.IsSpecialSummoned = true;
+        if (payment) Place(24224830, CardLocation.Hand);
+        if (stop != 0) enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
+        var victim = Opponent(blocker, 0);
+        if (stop == 3136426) // Level Limit - Area B
+        {
+            first.Position = second.Position = (int)CardPosition.FaceUpDefence;
+            if (victim.Level >= 4) victim.Position = (int)CardPosition.FaceUpDefence;
+        }
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        var offers = Bot.ExtraDeck.Where(c => c.IsCode(Kragen, Spawn, Ark, Anemone) || (offered && c.Id == Spider)).ToList();
+        if (reverse) offers.Reverse();
+        foreach (var card in offers)
+        {
+            card.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        string label = " against " + victim.Name + " at " + life + " LP, reversed " + reverse + ", stop " + stop
+            + ", offered " + offered + ", Called " + payment + ", Imperm " + negate;
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (expected == 0)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "keep the Jellyfish pair" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && offers[action.Index].Id == expected,
+            "choose " + NamedCard.Get(expected).Name + label);
+        if (expected != Spider) return;
+        var pair = reverse ? new[] { second, first } : new[] { first, second };
+        var chosen = _ai.OnSelectCard(pair, 2, 2, HintMsg.XyzMaterial, false);
+        Check(chosen.Count == 2 && pair.All(chosen.Contains), "use both WATER materials" + label);
+        _ai.CleanSelectMaterials();
+        foreach (var card in pair) Move(card, CardLocation.Overlay);
+        var spider = FieldExtra(Spider);
+        typeof(ClientCard).GetProperty("Level").SetValue(spider, 0);
+        typeof(ClientCard).GetProperty("Rank").SetValue(spider, 4);
+        foreach (var card in pair)
+        {
+            spider.RawOverlays.Add(card.RawId);
+            card.OwnTargets.Add(spider);
+        }
+        Check(_ai.OnSelectPosition(Spider, new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack })
+            == CardPosition.FaceUpAttack, "summon Spider Shark in attack" + label);
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        spider.ActionIndex[1] = 0;
+        battle.AttackableCards.Add(spider);
+        Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && Pick(HintMsg.AttackTarget, victim) == victim, "attack the lone normal monster" + label);
+        Bot.BattlingMonster = spider;
+        enemy.BattlingMonster = victim;
+        _ai.OnAttack();
+        Check(_ai.OnSelectEffectYn(spider, reverse ? -1 : Spider * 16), "use the attack declaration trigger" + label);
+        Chain(spider, Spider * 16);
+        var cost = Pick(HintMsg.RemoveXyz, pair);
+        Check(pair.Contains(cost) && !_ai.HaveSelectedCards(), "detach one offered material without targeting" + label);
+        spider.RawOverlays.Remove(cost.RawId);
+        Move(cost, CardLocation.Grave);
+        if (negate)
+        {
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+            Check(spider.OverlayCount == 1 && Bot.Graveyard.Contains(cost) && !_ai.HaveSelectedCards(),
+                "negation leaves Spider Shark's cost spent" + label);
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        typeof(ClientCard).GetProperty("Attack").SetValue(victim, Math.Max(0, victim.Attack - 1000));
+        End();
+        Check(spider.Attack - victim.Attack >= life, "finish after the ATK reduction" + label);
+    }
+
+    private void SpiderRevival()
+    {
+        var spider = FieldExtra(Spider);
+        var jelly = Place(Jelly, CardLocation.Grave);
+        var giga = Place(Giga, CardLocation.Grave);
+        Move(spider, CardLocation.Grave);
+        Check(_ai.OnSelectEffectYn(spider, Spider * 16 + 1), "use destroyed Spider Shark's recovery");
+        Chain(spider, Spider * 16 + 1);
+        Check(Pick(HintMsg.SpSummon, jelly, giga) == giga && !_ai.HaveSelectedCards(),
+            "target the stronger offered ally when Spider Shark is destroyed");
+        _duel.SolvingChainIndex = 1;
+        Check(_ai.Executor.OnSelectCard(new[] { jelly }, 1, 1, HintMsg.SpSummon, false) == null,
+            "do not retarget a lost Spider Shark revival on resolution");
+    }
+
     private void AnemoneThrough(int life, int blocker, int expected, bool reverse = false, bool payment = false,
         int stop = 0, bool offered = true, bool negate = false)
     {
@@ -4892,7 +4992,7 @@ internal sealed class KairyuShinChecks
         }
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null)
             && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id)
-                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale, Grampulse, Lancer, Anemone }
+                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale, Grampulse, Lancer, Anemone, Spider }
                     .OrderBy(id => id)),
             "deck entries in configured Standard database");
         new KairyuShinChecks().PenguinSonar(7000);
@@ -5030,6 +5130,22 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().GrampulseUpgrade(2501, false);
         foreach (int stop in new[] { 72302403, 36361633, 69247929 })
             new KairyuShinChecks().GrampulseUpgrade(2000, false, stop);
+        // Avian takes 1800 from ordinary combat, 2400 from Kragen or Anemone, 2600 from Spider Shark.
+        new KairyuShinChecks().SpiderFinish(2600, Spider);
+        new KairyuShinChecks().SpiderFinish(2401, Spider, reverse: true);
+        new KairyuShinChecks().SpiderFinish(1800, 0);
+        new KairyuShinChecks().SpiderFinish(2400, Kragen);
+        new KairyuShinChecks().SpiderFinish(2601, Kragen);
+        new KairyuShinChecks().SpiderFinish(2600, Kragen, offered: false);
+        new KairyuShinChecks().SpiderFinish(2600, Kragen, payment: true);
+        new KairyuShinChecks().SpiderFinish(2600, Kragen, blocker: 69247929);
+        new KairyuShinChecks().SpiderFinish(2600, Spider, negate: true);
+        new KairyuShinChecks().SpiderFinish(2600, 0, stop: SkillDrain);
+        foreach (int stop in new[] { 85742772, 30606547, 3136426 })
+            new KairyuShinChecks().SpiderFinish(2600, Spider, stop: stop);
+        foreach (int stop in new[] { 53239672, 72302403, Steelcage })
+            new KairyuShinChecks().SpiderFinish(2600, Kragen, stop: stop);
+        new KairyuShinChecks().SpiderRevival();
         // Anemone clears the blocker first, leaving the revived Jellyfish to attack directly.
         new KairyuShinChecks().AnemoneThrough(3100, 32274490, Anemone);
         new KairyuShinChecks().AnemoneThrough(2501, 32274490, Anemone, reverse: true);
