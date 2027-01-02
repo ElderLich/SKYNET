@@ -1942,6 +1942,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Drident, Promote);
             AddExecutor(ExecutorType.Activate, CardId.Drident, ZooEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, () => !HoldDrident() && UseBody(CardId.Drident));
+            AddExecutor(ExecutorType.SpSummon, CardId.Tigermortar, ReplaceDrident);
+            AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, ReplaceDrident);
             AddExecutor(ExecutorType.Activate, CardId.Broadbull, PreferredBroadbullEffect);
             AddExecutor(ExecutorType.Activate, CardId.Broadbull, ZooEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Tigermortar, () => (Field(CardId.Broadbull)
@@ -2596,6 +2598,26 @@ namespace WindBot.Game.AI.Decks
         private IList<ClientCard> DestroyTarget(IList<ClientCard> cards, int min, int max)
         {
             return Threat(cards.Where(CanDestroyEnemy).ToList(), min, max) ?? Threat(cards, min, max);
+        }
+
+        // A destroyed Drident can still summon Ratpier. If one more
+        // remains, use Tigermortar's inherited summon before Broadbull
+        // takes the last Ratpier for its search.
+        private bool ReplaceDrident()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
+                || Duel.CurrentChain.Count != 0 || !normalUsed || bearLock || hammerLock || disconnected.IsCancellationRequested
+                || !Enemy.IsFieldEmpty() || !Grave(CardId.Drident) || !Field(CardId.Ratpier) || Hand(CardId.Ratpier)
+                || !Bot.DeckTrackingActive || !Bot.HasInExtra(CardId.Broadbull) || !Searchable(CardId.Fraktall)
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || DefaultCheckWhetherCardIdIsNegated(CardId.Broadbull)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+            bool tiger = Card.IsCode(CardId.Tigermortar);
+            if (Bot.GetCardCountInDeck(CardId.Ratpier) != (tiger ? 1 : 0)
+                || Bot.Graveyard.Count(c => c.IsCode(CardId.Ratpier)) != (tiger ? 1 : 2)
+                || tiger && DefaultCheckWhetherCardIdIsNegated(CardId.Tigermortar)) return false;
+            if (Bot.GetMonsterCount() != 1 && (tiger || !Field(CardId.Tigermortar) || Bot.GetMonsterCount() != 2)) return false;
+            return UseBody(CardId.Ratpier);
         }
 
         private bool PreferredBroadbullEffect()

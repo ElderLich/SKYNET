@@ -3192,6 +3192,165 @@ internal static class SpringansChecks
             .Id == Id.Bearbrumm, "Take an offered Bearbrumm without paying four for Shuraig");
     }
 
+    private static ClientCard RatpierAfterOgre(bool remaining, bool reverse)
+    {
+        // The first Ratpier or Barrage was stopped on turn one. Tenki
+        // found a fresh Ratpier after Regulus answered the set trap.
+        var cards = new List<int> { Id.AshBlossomJoyousSpring, Id.AshBlossomJoyousSpring,
+            Id.InfiniteImpermanence, Id.InfiniteImpermanence, Id.Tenki, Id.Barrage, Id.Ratpier };
+        if (!remaining) cards.AddRange(new[] { Id.Tenki, Id.Ratpier });
+        Start(3, cards.ToArray());
+        if (!remaining) LeaveHand(Id.Ratpier, CardLocation.Grave);
+        LeaveHand(Id.Barrage, CardLocation.Grave);
+        LeaveHand(Id.AshBlossomJoyousSpring, CardLocation.Grave);
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.Grave);
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone, remaining ? 1 : 3).Position = (int)CardPosition.FaceDownDefence;
+        if (!remaining) LeaveHand(Id.Tenki, CardLocation.SpellZone, 2);
+        ResolveSetup(LeaveHand(Id.Tenki, CardLocation.SpellZone, remaining ? 2 : 1), 0);
+        ClientCard normal = LeaveHand(Id.Ratpier, CardLocation.MonsterZone, 3);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        ClientCard drident = bot.ExtraDeck.Single(c => c.Id == Id.Drident);
+        BullSummon(drident, 3, normal);
+        BeginLink(drident, Id.Ratpier * 16 + 1);
+        BullDetach(drident, normal);
+        ClientCard response = Make(0, CardLocation.Hand);
+        response.Controller = 1;
+        BeginLink(response, -1);
+        duel.AddCard(CardLocation.Grave, 59438930, 1, 0, (int)CardPosition.FaceUpAttack);
+        duel.SolvingChainIndex = 2;
+        duel.RemoveCard(CardLocation.MonsterZone, drident, 0, 3);
+        duel.AddCard(CardLocation.Grave, drident, 0, bot.Graveyard.Count, drident.Position, drident.Id);
+        ai.OnMove(drident, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ClientCard rat = SummonNextRatpier(reverse, 3);
+        ai.OnChainSolved(1);
+        FinishChain();
+        return rat;
+    }
+
+    private static ClientCard SummonNextRatpier(bool reverse, int slot)
+    {
+        int count = bot.GetCardCountInDeck(Id.Ratpier);
+        ClientCard rat = BullPick(reverse, HintMsg.SpSummon, Enumerable.Range(0, count).Select(i => DeckCard(Id.Ratpier)).ToArray());
+        var left = deck.Cards.ToList();
+        foreach (ClientCard used in bot.Hand.Concat(bot.GetSpells()).Concat(bot.Graveyard).Concat(new[] { rat }))
+        {
+            NamedCard copy = left.FirstOrDefault(c => c.Id == used.Id);
+            if (copy != null) left.Remove(copy);
+        }
+        bot.SetInitialDeck(left);
+        duel.AddCard(CardLocation.MonsterZone, rat, 0, slot, (int)CardPosition.FaceUpDefence, rat.Id);
+        ai.OnMove(rat, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        typeof(ClientCard).GetProperty("Attack").SetValue(rat, 100 * bot.GetSpells().Count(c => c.Id == Id.Tenki), null);
+        return rat;
+    }
+
+    private static void ReplaceDrident(string scenario)
+    {
+        bool reverse = scenario == "reversed" || scenario == "reverse Tiger";
+        bool tiger = scenario == "Tiger" || scenario == "reverse Tiger" || scenario == "stopped Tiger";
+        bool more = tiger || scenario == "missing Tiger" || scenario == "Rat in hand";
+        ClientCard rat = RatpierAfterOgre(more, reverse);
+        Check(bot.GetCardCountInDeck(Id.Ratpier) == (more ? 1 : 0)
+            && bot.Graveyard.Count(c => c.Id == Id.Ratpier) == (more ? 1 : 2), "Track the paid Ratpier before replacing Drident");
+        if (scenario == "Rat in hand")
+        {
+            bot.SetInitialDeck(deck.Cards.Where(c => c.Id != Id.Ratpier));
+            bot.Hand.Add(Make(Id.Ratpier, CardLocation.Hand));
+        }
+        if (scenario == "enemy") Opponent(Id.BlueEyes, 0);
+        if (scenario == "no Drident") bot.Graveyard.Remove(bot.Graveyard.Single(c => c.Id == Id.Drident));
+        if (scenario == "no Fraktall") bot.SetInitialDeck(deck.Cards.Where(c => c.Id != Id.Fraktall && c.Id != Id.Ratpier));
+        if (scenario == "Maxx C") ResolveSetup(new ClientCard(23434538, CardLocation.Grave, 0, 1) { Controller = 1 }, 0);
+        if (scenario == "Droll") ResolveSetup(new ClientCard(94145021, CardLocation.Grave, 0, 1) { Controller = 1 }, 0);
+        if (scenario == "other body") Body(Id.Kitt, 0);
+        if (scenario == "reset")
+        {
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        MainPhase menu = scenario == "unoffered" ? BullMenu(reverse, Id.Tigermortar)
+            : scenario == "missing Tiger" ? BullMenu(reverse, Id.Broadbull)
+            : BullMenu(reverse, Id.Broadbull, Id.Tigermortar);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool attempt = scenario == "stock" || reverse || tiger || scenario == "stopped Bull";
+        bool rank = move.Action == Action.SpSummon;
+        Check(rank == attempt && (!rank || menu.SpecialSummonableCards[move.Index].Id == (tiger ? Id.Tigermortar : Id.Broadbull)),
+            "Rank the Ratpier summoned by the destroyed Drident, " + scenario);
+        if (!rank) return;
+
+        if (tiger)
+        {
+            ClientCard host = menu.SpecialSummonableCards[move.Index];
+            Check(BullPick(reverse, HintMsg.XyzMaterial, rat) == rat, "Use the replacement Ratpier under Tigermortar");
+            BullSummon(host, 3, rat);
+            menu = BullMenu(reverse, Id.Broadbull);
+            if (reverse) OfferEffect(menu, host, Id.Tigermortar * 16 + 1);
+            OfferEffect(menu, host, Id.Ratpier * 16 + 1);
+            if (!reverse) OfferEffect(menu, host, Id.Tigermortar * 16 + 1);
+            move = ai.OnSelectIdleCmd(menu);
+            Check(move.Action == Action.Activate && menu.ActivableDescs[move.Index] == Id.Ratpier * 16 + 1,
+                "Use the new inherited effect before Tigermortar's attachment");
+            BeginLink(host, Id.Ratpier * 16 + 1);
+            Check(BullPick(reverse, HintMsg.RemoveXyz, rat) == rat, "Detach the second Ratpier");
+            BullDetach(host, rat);
+            if (scenario == "stopped Tiger")
+            {
+                duel.NegatedChainIndexList.Add(1);
+                duel.SolvingChainIndex = 1;
+                ai.OnChainSolved(1);
+                FinishChain();
+                Check(bot.HasInDeck(Id.Ratpier) && bot.Graveyard.Contains(rat) && !ai.HaveSelectedCards(),
+                    "No extra Ratpier after the stopped inherited summon");
+                return;
+            }
+            duel.SolvingChainIndex = 1;
+            rat = SummonNextRatpier(reverse, 1);
+            ai.OnChainSolved(1);
+            FinishChain();
+            menu = BullMenu(reverse, Id.Twins, Id.Ferrijit, Id.Broadbull);
+            move = ai.OnSelectIdleCmd(menu);
+            Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index].Id == Id.Broadbull,
+                "Rank the last Ratpier with Tigermortar still on the field");
+        }
+
+        ClientCard bull = menu.SpecialSummonableCards[move.Index];
+        ClientCard[] offered = tiger ? new[] { rat, bot.MonsterZone[3] } : new[] { rat };
+        Check(BullPick(reverse, HintMsg.XyzMaterial, offered) == rat, "Keep Tigermortar out of the Broadbull stack");
+        BullSummon(bull, rat.Sequence, rat);
+        menu = tiger ? BullMenu(reverse, Id.Zexal, Id.Twins, Id.Ferrijit) : BullMenu(reverse, Id.Tigermortar);
+        OfferEffect(menu, bull, Id.Broadbull * 16 + 1);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == bull, "Use Broadbull before linking");
+        BeginLink(bull, Id.Broadbull * 16 + 1);
+        Check(BullPick(reverse, HintMsg.RemoveXyz, rat) == rat, "Pay Broadbull's sole material");
+        BullDetach(bull, rat);
+        duel.SolvingChainIndex = 1;
+        if (scenario == "stopped Bull")
+        {
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(1);
+            FinishChain();
+            Check(bot.Graveyard.Contains(rat) && !bot.HasInHand(Id.Fraktall) && !ai.HaveSelectedCards(),
+                "Keep the cost spent after the interrupted search");
+            return;
+        }
+        ClientCard found = BullPick(reverse, HintMsg.AddToHand, DeckCard(Id.Fraktall), DeckCard(Id.Fraktall), DeckCard(Id.Fraktall));
+        Check(found.Id == Id.Fraktall && !ai.HaveSelectedCards(), "Search Fraktall before continuing");
+        duel.AddCard(CardLocation.Hand, found, 0, bot.Hand.Count, found.Position, found.Id);
+        ai.OnMove(found, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = tiger ? BullMenu(reverse, Id.Zexal, Id.Twins, Id.Ferrijit) : BullMenu(reverse, Id.Tigermortar);
+        OfferEffect(menu, found, Id.Fraktall * 16);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == found,
+            "Use the searched Fraktall before committing the surviving ranks");
+    }
+
     private static void DirectLethal()
     {
         Start(3, Id.Fraktall, Id.Watch, Id.Booty);
@@ -7974,6 +8133,10 @@ internal static class SpringansChecks
             ImpermanenceBeforeRegulus(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "spent", "disabled", "Lancea", "no link", "one cost", "wrong effect" })
             KittAfterRegulus(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "Tiger", "reverse Tiger", "stopped Bull", "stopped Tiger",
+            "no Drident", "no Fraktall", "Maxx C", "Droll", "other body", "reset", "unoffered",
+            "missing Tiger", "Rat in hand", "enemy" })
+            ReplaceDrident(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "resolved", "Ash on Bear", "other link", "normal free",
             "no Elf", "no Shuraig", "no Hammer", "no fuel", "no Rockey", "no Merry", "Regulus", "Hammer", "unoffered", "reset" })
             KittAfterBelle(scenario);
