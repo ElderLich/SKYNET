@@ -3090,6 +3090,26 @@ namespace WindBot.Game.AI.Decks
                 && Bot.HasInExtra(CardId.GungHo) && Bot.MonsterZone.Take(5).Count(c => c == null) >= freeZones;
         }
 
+        // The first Kitt has already revived Fraktall. Revive that copy
+        // with Tally for Gung-Ho and keep the searched copy for Elf.
+        private bool KeepKittForElf()
+        {
+            if (!springUsed || !bearUsed || !spent.Contains(CardId.Kitt) || !CanExtendWithKitt(4)
+                || spent.Contains(CardId.GungHo) || Hand(CardId.SpringKitt) || Hand(CardId.Regulus)
+                || !Grave(CardId.SpringKitt) || !Grave(CardId.Merrymaker) || !Grave(CardId.Rockey)
+                || !Grave(CardId.Fraktall) || cheatedHost || GraveLocked() || SingleSummonsOnly()
+                || Bot.Hand.Count == 0 || !Bot.HasInExtra(CardId.Elf) || !Bot.HasInExtra(CardId.Shuraig)
+                || !Searchable(CardId.Hammer) || !Bot.HasInDeck(CardId.Regulus)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Bearbrumm)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                || disconnected.IsCancellationRequested) return false;
+            ClientCard champion = Body(CardId.Champion);
+            ClientCard bear = Body(CardId.Bearbrumm);
+            return champion.OverlayCount == 1 && champion.Overlays.Contains(CardId.Fraktall)
+                && bear != null && bear.LinkCount == 2
+                && (Util.GetBotAvailZonesFromExtraDeck(bear, CardType.Link) & Zones.ExtraMonsterZones) != 0;
+        }
+
         private ClientCard RecoverKittFromTally(IList<ClientCard> cards)
         {
             // With the normal summon spent, summoning Kitt would leave
@@ -3682,7 +3702,7 @@ namespace WindBot.Game.AI.Decks
                         && !Duel.IsCurrentSolvingChainNegated())
                     {
                         int target = Hand(CardId.Tally) && CanSearchRockeyWithTally() ? CardId.Rockey
-                            : TallyAfterBooty() ? CardId.Brothers : 0;
+                            : TallyAfterBooty() ? CardId.Brothers : KeepKittForElf() ? CardId.SpringKitt : 0;
                         ClientCard search = target == 0 ? null : cards.FirstOrDefault(c => c.Controller == 0
                             && c.Location == CardLocation.Deck && c.IsCode(target));
                         if (search != null) return new List<ClientCard> { search };

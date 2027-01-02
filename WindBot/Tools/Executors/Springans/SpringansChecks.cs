@@ -2821,6 +2821,76 @@ internal static class SpringansChecks
             "Use both Fraktalls and preserve Bearbrumm");
     }
 
+    private static void SecondKittAfterOgre(string scenario)
+    {
+        bool reverse = scenario == "reversed";
+        Start(1, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.Kitt, Id.Kitt, Id.Nervall,
+            Id.SpringKitt, Id.Fraktall, Id.Fraktall, Id.Rockey, Id.Tally);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        ResolveSetup(Make(Id.Nervall, CardLocation.Grave), 1);
+        LeaveHand(Id.Nervall, CardLocation.Removed);
+        ClientCard bear = bot.ExtraDeck.First(c => c.Id == Id.Bearbrumm);
+        BullSummon(bear, 5);
+        ResolveSetup(bear, 0);
+        ClientCard kitt = LeaveHand(Id.Kitt, CardLocation.Grave);
+        LeaveHand(Id.Kitt, CardLocation.Grave);
+        ResolveSetup(kitt, 1);
+        ClientCard spring = LeaveHand(Id.SpringKitt, CardLocation.Grave);
+        ResolveSetup(spring, 1);
+        ClientCard first = LeaveHand(Id.Fraktall, CardLocation.MonsterZone, 3);
+        ClientCard other = LeaveHand(Id.Fraktall, CardLocation.MonsterZone, 1);
+        ResolveSetup(other, 1);
+        ClientCard merry = bot.ExtraDeck.First(c => c.Id == Id.Merrymaker);
+        BullSummon(merry, 3, first, other);
+        ClientCard rockey = LeaveHand(Id.Rockey, CardLocation.Overlay);
+        merry.RawOverlays.Add(rockey.Id);
+        ClientCard champion = bot.ExtraDeck.Single(c => c.Id == Id.Champion);
+        BullSummon(champion, 3, merry);
+        if (scenario == "spent hand") ResolveSetup(Make(Id.SpringKitt, CardLocation.Hand), 0);
+        if (scenario == "reset")
+        {
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        ClientCard tally = LeaveHand(Id.Tally, CardLocation.SpellZone, 2);
+        BeginLink(tally, Id.Tally * 16);
+        if (scenario == "stock" || reverse)
+        {
+            var offered = new[] { first, other, rockey, merry };
+            if (reverse) Array.Reverse(offered);
+            Check(ai.OnSelectYesNo(Id.Tally * 16 + 1), "Fund Tally with the restored pair under Champion");
+            var paid = ai.OnSelectCard(offered, 1, 3, HintMsg.RemoveXyz, false);
+            Check(paid.Count == 3 && paid.Contains(rockey) && paid.Contains(merry) && paid.Any(c => c.Id == Id.Fraktall),
+                "Detach Rockey, Merrymaker and one Fraktall");
+        }
+        foreach (ClientCard cost in new[] { first, rockey, merry }) BullDetach(champion, cost);
+        if (scenario == "Crow") BanishWithCrow(merry);
+        if (scenario == "no Elf") ExtraGrave(Id.Elf);
+        if (scenario == "no Gung-Ho") ExtraGrave(Id.GungHo);
+        if (scenario == "no Hammer") bot.SetInitialDeck(deck.Cards.Where(c => c.Id != Id.Hammer));
+        if (scenario == "negated") duel.NegatedChainIndexList.Add(1);
+        duel.SolvingChainIndex = scenario == "not resolving" ? 0 : 1;
+        ClientCard second = DeckCard(Id.SpringKitt);
+        ClientCard brothers = DeckCard(Id.Brothers);
+        var choices = new[] { brothers, DeckCard(Id.Rockey), second, DeckCard(Id.Captain) };
+        if (scenario == "unoffered") choices = choices.Where(c => c != second).ToArray();
+        ClientCard pick = BullPick(reverse, HintMsg.AddToHand, choices);
+        bool extend = scenario == "stock" || reverse;
+        Check(pick == (extend ? second : brothers) && !ai.HaveSelectedCards(),
+            "Use Tally to find the second Springans Kitt for Elf after Ogre, " + scenario);
+        if (!extend) return;
+        duel.AddCard(CardLocation.Hand, second, 0, bot.Hand.Count, second.Position, second.Id);
+        ai.OnMove(second, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        Check(ai.OnSelectYesNo(Id.Tally * 16 + 2), "Take Tally's paid three-body revival");
+        var bodies = new[] { second, merry, rockey, spring };
+        if (reverse) Array.Reverse(bodies);
+        var revived = ai.OnSelectCard(bodies, 3, 3, 0, false);
+        Check(revived.Count == 3 && revived.Contains(merry) && revived.Contains(rockey) && revived.Contains(spring),
+            "Revive the graveyard copy and keep the searched Kitt in hand");
+    }
+
     private static void DirectLethal()
     {
         Start(3, Id.Fraktall, Id.Watch, Id.Booty);
@@ -7591,6 +7661,9 @@ internal static class SpringansChecks
             "one Kitt", "face down", "no grave Fraktall", "no Springans Kitt", "no Merry", "used Kitt", "used Springans Kitt",
             "used Bearbrumm", "grave lock", "Maxx C", "unoffered", "wrong effect", "reset" })
             BearbrummAfterOgre(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "unoffered", "Crow", "no Elf", "no Gung-Ho", "no Hammer",
+            "spent hand", "negated", "not resolving", "reset" })
+            SecondKittAfterOgre(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "resolved", "Ash on Bear", "other link", "normal free",
             "no Elf", "no Shuraig", "no Hammer", "no fuel", "no Rockey", "no Merry", "Regulus", "Hammer", "unoffered", "reset" })
             KittAfterBelle(scenario);
