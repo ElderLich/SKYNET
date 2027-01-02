@@ -4091,6 +4091,93 @@ internal static class CyberDragonFusionChecks
             carrier, "Defeat Carrier with the revived Core for " + test);
     }
 
+    private enum HoldRev
+    {
+        Native, Reversed, Three, Two, BackupSpell, BackupTrap, NoCore, NoFusion, DisabledNight,
+        NoCyberload, NoRampage, DisabledInfinity, Backrow, Interrupted
+    }
+
+    private static void KeepRevForChimera(HoldRev test)
+    {
+        // RevD 139. Preserve the only discard while Infinity can stop the field Fusion
+        // and set Cyberload can use Nachster and Herz in the next Battle Phase.
+        int target = test == HoldRev.NoCore ? Id.Dragon : Id.Core;
+        var cards = new[] { Id.Rev, Id.Cyberload, Id.Night, Id.Nachster, Id.Herz, target, Id.HarpiesFeatherDuster }.ToList();
+        if (test == HoldRev.BackupSpell) cards.Add(Id.Repair);
+        if (test == HoldRev.BackupTrap) cards.Add(Id.InfiniteImpermanence);
+        Start(2, cards.ToArray());
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 5800;
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        ClientCard grave = LeaveHand(target, CardLocation.Grave);
+        MoveFusionCard(bot.ExtraDeck.First(c => c.Id == Id.Rampage), CardLocation.Grave);
+        if (test == HoldRev.NoRampage)
+            MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Rampage), CardLocation.Removed);
+        ClientCard cyberload = LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1);
+        cyberload.Position = (int)CardPosition.FaceDownDefence;
+        if (test == HoldRev.NoCyberload) MoveFusionCard(cyberload, CardLocation.Grave);
+        ClientCard night = LeaveHand(Id.Night, CardLocation.SpellZone, 2);
+        if (test == HoldRev.DisabledNight) Disable(night);
+        int boost = night.IsDisabled() ? 0 : 500;
+        UpdateStats(LeaveHand(Id.Nachster, CardLocation.MonsterZone, 1), 200 + boost);
+        UpdateStats(LeaveHand(Id.Herz, CardLocation.MonsterZone, 3), 100 + boost);
+        ClientCard infinity = bot.ExtraDeck.Single(c => c.Id == Id.Infinity);
+        MoveFusionCard(infinity, CardLocation.MonsterZone, 2);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Id.Nova));
+        infinity.RawOverlays.AddRange(new[] { 66664204, Id.Nova, Id.ThunderDragonlord });
+        UpdateStats(infinity, 2700 + boost);
+        if (test == HoldRev.DisabledInfinity) Disable(infinity);
+        if (test == HoldRev.Backrow)
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+
+        if (test != HoldRev.NoFusion)
+            duel.AddCard(CardLocation.Grave, Id.ThunderDragonFusion, 1, -1, (int)CardPosition.FaceUpAttack);
+        foreach (int id in new[] { 76218313, 15291624, Id.UnionCarrier })
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+        // Colossus in the graveyard counts. Neither the Fusion Spell nor hidden cards count.
+        if (test != HoldRev.Three && test != HoldRev.Two)
+            foreach (int id in new[] { 29596581, Id.BatterymanSolar, 56713174, 6637331 })
+                duel.AddCard(CardLocation.Removed, id, 1, -1, (int)CardPosition.FaceUpAttack);
+        foreach (int id in new[] { Id.BatterymanSolar, 31786629 })
+            duel.AddCard(CardLocation.Removed, id, 1, -1, (int)CardPosition.FaceUpAttack);
+        if (test == HoldRev.Two)
+            duel.AddCard(CardLocation.Removed, 0, 1, -1, (int)CardPosition.FaceDownDefence);
+        else duel.AddCard(CardLocation.Removed, 31786629, 1, -1, (int)CardPosition.FaceUpAttack);
+        foreach (ClientCard card in enemy.Graveyard.Concat(enemy.Banished).Where(c => c.Id != 0)) UpdateStats(card);
+
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        int[] links = { Id.Camellia, Id.Genius, Id.Knuckle, Id.Knight };
+        bool reverse = test == HoldRev.Reversed;
+        if (reverse) Array.Reverse(links);
+        OfferExtra(menu, links);
+        foreach (ClientCard card in bot.Hand)
+        {
+            card.ActionIndex[(int)Action.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+        }
+        if (test == HoldRev.BackupSpell) OfferHandEffect(menu, Id.Repair);
+        OfferHandEffect(menu, Id.Rev);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (test == HoldRev.Native || reverse || test == HoldRev.Three || test == HoldRev.Interrupted)
+        {
+            Check(move.Action == Action.ToEndPhase && bot.HasInHand(Id.Rev) && !ai.HaveSelectedCards(),
+                "Keep Revsystem as Chimera's only discard against Thunder Dragon Fusion for " + test);
+            if (test != HoldRev.Interrupted) return;
+            // Re-evaluate the same offer after a disruption removes the set Fusion.
+            MoveFusionCard(cyberload, CardLocation.Removed);
+            move = ai.OnSelectIdleCmd(menu);
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Rev && !ai.HaveSelectedCards(),
+            "Use the offered Revsystem when the reserve is unnecessary for " + test);
+        BeginLink(LeaveHand(Id.Rev, CardLocation.SpellZone, 3));
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { grave }, 1, 1, HintMsg.SpSummon, false).Single() == grave && !ai.HaveSelectedCards(),
+            "Use the available grave Dragon for " + test);
+        FinishChain();
+    }
+
     private enum RealmCost
     {
         Native, Reversed, DragonStarter, ExistingTarget, HandDragon, NoDragon, NoNova, Necrovalley, Banished
@@ -5196,6 +5283,7 @@ internal static class CyberDragonFusionChecks
         foreach (CoreNight test in Enum.GetValues(typeof(CoreNight))) NightWithChimera(test);
         foreach (RealmLittle test in Enum.GetValues(typeof(RealmLittle))) LittleAfterInfinity(test);
         foreach (RevMill test in Enum.GetValues(typeof(RevMill))) RevAfterStoppedMill(test);
+        foreach (HoldRev test in Enum.GetValues(typeof(HoldRev))) KeepRevForChimera(test);
         foreach (RealmCost test in Enum.GetValues(typeof(RealmCost))) RealmWurmCost(test);
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo

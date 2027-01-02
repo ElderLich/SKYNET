@@ -365,7 +365,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, () => Monster(CardId.Core) && Monster(CardId.Rampage)
                 && Bot.GetFaceupMonsters().Count(c => c.Id == CardId.Rampage) == 1 && Util.IsTurn1OrMain2());
             AddExecutor(ExecutorType.Activate, CardId.Rev, () => !Monster(CardId.Nova)
-                && (!Monster(CardId.Rampage) || ReviveCoreForBattle()));
+                && (Monster(CardId.Rampage) ? ReviveCoreForBattle() : !SaveRevForChimera()));
             AddExecutor(ExecutorType.Activate, CardId.Repair, () => Monster(CardId.Rampage) && Searchable(CardId.Disablaster));
             AddExecutor(ExecutorType.SpSummon, CardId.Disablaster, () => Monster(CardId.Rampage) && !Monster(CardId.Genius));
             AddExecutor(ExecutorType.Summon, CardId.Dragon, TributeDragon);
@@ -2590,22 +2590,43 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(c => c.Attack).FirstOrDefault();
         }
 
+        private bool CyberloadRecovery()
+        {
+            return Monster(CardId.Nachster) && Monster(CardId.Herz) && Bot.HasInExtra(CardId.Rampage)
+                && Bot.HasInSpellZone(CardId.Night, true, true)
+                && Bot.GetSpells().Any(c => c.Id == CardId.Cyberload && c.IsFacedown()
+                    && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c))
+                && Enemy.Graveyard.Concat(Enemy.Banished.Where(c => c.IsFaceup()))
+                    .Count(c => c.IsMonster() && c.HasSetcode(0x11c)) >= 3;
+        }
+
+        // Reviving Core after battle spends Chimera's only discard and
+        // removes the graveyard resource that makes Cyberload recoverable.
+        private bool SaveRevForChimera()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main2 || CurrentTiming != -1
+                || Duel.CurrentChain.Count != 0 || Card.Controller != 0 || Card.Location != CardLocation.Hand
+                || Bot.Hand.Any(c => c != Card && (c.IsSpell() || c.IsTrap() || c.CurrentCode == CardId.Dragon))
+                || Bot.GetMonsterCount() != 3 || EnemyBoard() || !Enemy.HasInGraveyard(CardId.ThunderDragonFusion)
+                || !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Infinity && c.OverlayCount > 0
+                    && !DefaultCheckWhetherCardIsNegated(c))
+                || !Bot.HasInDeck(CardId.Realm) || !Bot.HasInDeck(CardId.Chimera) || !Bot.HasInDeck(CardId.Bond)
+                || !CyberloadRecovery()) return false;
+            return Grave(CardId.Core) && !Bot.Graveyard.Any(c => c.Id != CardId.Core && c.IsCanRevive()
+                && (c.CurrentCode == CardId.Dragon || c.Id == CardId.Wurm && !c.IsDisabled()));
+        }
+
         // With Cyberload and a discard for Chimera, even a banished Core can
         // contribute to recovery. Save Infinity for the Fusion itself while
         // three public Thunder Dragons can still make Titan.
         private bool SaveInfinityForFusion()
         {
             if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Duel.CurrentChainInfo.Count != 1
-                || !Monster(CardId.Nachster) || !Monster(CardId.Herz) || !Bot.HasInExtra(CardId.Rampage)
-                || !Bot.HasInSpellZone(CardId.Night, true, true) || !Bot.Hand.Any(c => c.IsSpell() || c.IsTrap())
-                || !Bot.GetSpells().Any(c => c.Id == CardId.Cyberload && c.IsFacedown()
-                    && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c))) return false;
+                || !Bot.Hand.Any(c => c.IsSpell() || c.IsTrap()) || !CyberloadRecovery()) return false;
             ChainInfo link = Duel.CurrentChainInfo[0];
             ClientCard source = link.RelatedCard;
             if (link.ActivatePlayer != 1 || source == null || source != Duel.GetCurrentChainCard()
-                || Duel.NegatedChainIndexList.Contains(1)
-                || Enemy.Graveyard.Concat(Enemy.Banished.Where(c => c.IsFaceup()))
-                    .Count(c => c.IsMonster() && c.HasSetcode(0x11c)) < 3) return false;
+                || Duel.NegatedChainIndexList.Contains(1)) return false;
 
             bool coreRemoved = Bot.Banished.Any(c => c.Id == CardId.Core && c.IsFaceup());
             if (link.IsActivateCode(CardId.ThunderDragonFusion))
