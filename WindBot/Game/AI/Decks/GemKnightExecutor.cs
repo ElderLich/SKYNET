@@ -2774,18 +2774,25 @@ namespace WindBot.Game.AI.Decks
         private bool EngraverAfterRedraw()
         {
             if (!_dispersionFusion || !MirrorMainPhase() || !EngraverRecoveryWindow() ||
-                ActivateDescription != Util.GetStringId(Engraver, 2) || !Duel.MainPhase.ActivableCards.Contains(Card) ||
-                !Bot.Graveyard.Contains(Card) || Card.IsDisabled() || Card.Data == null) return false;
+                ActivateDescription != Util.GetStringId(Engraver, 2) || !Bot.Graveyard.Contains(Card) ||
+                Card.IsDisabled() || Card.Data == null || !Duel.MainPhase.ActivableCards.Where((c, i) => c == Card &&
+                    Duel.MainPhase.ActivableDescs[i] == ActivateDescription).Any()) return false;
             var t = ReadTable();
             if (t.Space == 0 || !t.Open(Engraver, 2) ||
                 !t.Original.Any(c => c.CanAttack && c.Id == CardId.Nepyrim)) return false;
 
-            // Against a known Mirror, Lady and Hollowcore still have to cover
-            // the attack. Otherwise Seraphinite can supply the extra Normal.
             if (Enemy.HasInGraveyard(CardId.MindMirrorForce))
             {
+                int fusion = _mirrorRedrawNegated ? CardId.Rose : CardId.Seraphinite;
                 if (!_normalUsed || !t.Shield || DefaultCheckWhetherCardIdIsNegated(CardId.Hollow) ||
-                    !t.Original.Any(c => c.CanAttack && c.Id == CardId.Rose)) return false;
+                    !t.Original.Any(c => c.CanAttack && c.Id == fusion)) return false;
+
+                // After Shadow revived the first Nepyrim, Dispersion can
+                // supply a second. Keep Mirror below its five-card threshold.
+                if (!_mirrorRedrawNegated && (_gemOnly || t.Redirect || t.Open(CardId.Shadow, 1) ||
+                    t.Open(CardId.Shadow) || t.Open(CardId.Nepyrim, 2) || t.Original.Count != 3 ||
+                    t.Original.Count(c => c.CanAttack && c.Id == CardId.Nepyrim) != 2 ||
+                    Bot.GetSpells().Any(c => c.IsFaceup()))) return false;
             }
             else
             {
@@ -2793,7 +2800,7 @@ namespace WindBot.Game.AI.Decks
                 // itself from the Deck materials and searched Fusion.
                 bool revived = !_normalUsed && !t.Open(CardId.Nepyrim, 2) && !t.Open(CardId.Nepyrim) &&
                     t.Shield && Hand(CardId.Fusion);
-                if (!revived && !(_normalUsed && _serSpent) || _gemOnly || t.Redirect || t.Original.Count != 2 ||
+                if (!_mirrorRedrawNegated || !revived && !(_normalUsed && _serSpent) || _gemOnly || t.Redirect || t.Original.Count != 2 ||
                     !t.Original.Any(c => c.CanAttack && c.Id == CardId.Seraphinite) ||
                     Bot.Graveyard.Any(c => c != Card && c.Id != Lacrima && c.HasRace(CardRace.Fiend) &&
                         c.HasAttribute(CardAttribute.Light))) return false;
@@ -2804,7 +2811,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool EngraverRecoveryWindow()
         {
-            return _mirrorRedrawNegated && !_allNoDirect && CurrentTiming == -1 &&
+            return !_allNoDirect && CurrentTiming == -1 &&
                 Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0 && Enemy.GetSpells().Any(c => c.IsFacedown()) &&
                 Grave(Lacrima) && !DefaultCheckWhetherCardIdIsNegated(Engraver) && !GraveRecoveryBlocked();
         }
@@ -2820,7 +2827,8 @@ namespace WindBot.Game.AI.Decks
             // With the Normal Summon spent and our field returned, use the
             // Fairy in hand. Quartz could otherwise recover the very Nepyrim
             // trying to revive itself, leaving no body after its hand payment.
-            if (!_normalUsed || _dispersionFusion || Bot.GetMonsterCount() != 0 || !EngraverRecoveryWindow() ||
+            if (!_mirrorRedrawNegated || !_normalUsed || _dispersionFusion || Bot.GetMonsterCount() != 0 ||
+                !EngraverRecoveryWindow() ||
                 !Enemy.HasInGraveyard(CardId.MindMirrorForce) || DefaultCheckWhetherCardIdIsNegated(CardId.Hollow) ||
                 !Hand(CardId.Nepyrim) || !Bot.Hand.Any(c => c.IsCode(CardId.EffectVeiler, CardId.InfiniteImpermanence)) ||
                 !Grave(CardId.Fusion) || !Bot.HasInExtra(CardId.Rose) || !Bot.HasInDeck(CardId.Hollow) ||
