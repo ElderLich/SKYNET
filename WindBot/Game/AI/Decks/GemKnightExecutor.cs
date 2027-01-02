@@ -74,7 +74,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool _dispersionSearch, _failedSearch;
         private ClientCard _mirrorDispersion;
-        private bool _mirrorSeraphinite;
+        private int _mirrorPairFusion;
         private bool _mirrorSpellNegated, _mirrorRedrawNegated;
         private ClientCard _mirrorMasterHand;
         private int _mirrorDeckPicks;
@@ -204,7 +204,7 @@ namespace WindBot.Game.AI.Decks
             _chosen = _committed = null;
             _quartz = _copy = _sentForCopy = _tractLurrie = null;
             _mirrorDispersion = null;
-            _mirrorSeraphinite = false;
+            _mirrorPairFusion = 0;
             _mirrorSpellNegated = _mirrorRedrawNegated = false;
             _mirrorMasterHand = null;
             _mirrorDeckPicks = 0;
@@ -239,7 +239,7 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             _mirrorDispersion = null;
-            _mirrorSeraphinite = false;
+            _mirrorPairFusion = 0;
             _mirrorMasterHand = null;
             _mirrorDeckPicks = 0;
             _mirrorShadow = _mirrorDiscard = _mirrorTarget = null;
@@ -1830,8 +1830,14 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Hand)
                 return !Field(Sequence) && !Hand(CardId.Tract) && !Hand(CardId.Armadillo) && !Hand(CardId.Nepyrim) && !Hand(CardId.Dispersion)
                     && Searchable(CardId.Tract) && Live(CardId.Lurrie);
-            if (Card.Location != CardLocation.Grave || Field(Engraver) || !Field(Crimson)) return false;
-            if (!Grave(Moon) && !Grave(CardId.Lurrie) && !Grave(Crimson)) return false;
+            if (Card.Location != CardLocation.Grave || Field(Engraver)) return false;
+            if (EngraverAfterRedraw())
+            {
+                AI.SelectCard(Bot.Graveyard.First(c => c.Id == Lacrima));
+                AI.SelectPosition(CardPosition.FaceUpAttack);
+                return true;
+            }
+            if (!Field(Crimson) || !Grave(Moon) && !Grave(CardId.Lurrie) && !Grave(Crimson)) return false;
             AI.SelectCard(Moon, CardId.Lurrie, Crimson);
             return true;
         }
@@ -2648,6 +2654,49 @@ namespace WindBot.Game.AI.Decks
                 damage - 1200 + seraphinite.Data.Attack >= Enemy.LifePoints;
         }
 
+        private bool EngraverAfterRedraw()
+        {
+            // Recheck the two attackers and Hollowcore after Nepyrim resolves.
+            // Lacrima pays for the last attack without spending a Knight.
+            if (!_dispersionFusion || !MirrorMainPhase() || !RoseRecoveryWindow() ||
+                ActivateDescription != Util.GetStringId(Engraver, 2) || !Duel.MainPhase.ActivableCards.Contains(Card) ||
+                !Bot.Graveyard.Contains(Card) || Card.IsDisabled() || Card.Data == null) return false;
+            var t = ReadTable();
+            if (t.Space == 0 || !t.Shield || !t.Open(Engraver, 2) ||
+                !t.Original.Any(c => c.CanAttack && c.Id == CardId.Rose) ||
+                !t.Original.Any(c => c.CanAttack && c.Id == CardId.Nepyrim)) return false;
+            int damage = t.Original.Where(c => c.CanAttack).Sum(c => c.Attack);
+            return damage < Enemy.LifePoints && damage + Card.Data.Attack >= Enemy.LifePoints;
+        }
+
+        private bool RoseRecoveryWindow()
+        {
+            return _mirrorRedrawNegated && _normalUsed && !_allNoDirect && CurrentTiming == -1 &&
+                Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0 && Enemy.HasInGraveyard(CardId.MindMirrorForce) &&
+                Enemy.GetSpells().Any(c => c.IsFacedown()) && Grave(Lacrima) &&
+                !DefaultCheckWhetherCardIdIsNegated(Engraver) && !DefaultCheckWhetherCardIdIsNegated(CardId.Hollow) &&
+                !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                    c.IsCode(CardId.Necrovalley, CardId.SoulDrain, CardId.VanitysEmptiness));
+        }
+
+        private bool RoseAfterRedraw()
+        {
+            // With the Normal Summon spent and our field returned, use the
+            // Fairy in hand. Quartz could otherwise recover the very Nepyrim
+            // trying to revive itself, leaving no body after its hand payment.
+            if (_dispersionFusion || Bot.GetMonsterCount() != 0 || !RoseRecoveryWindow() ||
+                !Hand(CardId.Nepyrim) || !Bot.Hand.Any(c => c.IsCode(CardId.EffectVeiler, CardId.InfiniteImpermanence)) ||
+                !Grave(CardId.Fusion) || !Bot.HasInExtra(CardId.Rose) || !Bot.HasInDeck(CardId.Hollow) ||
+                !Duel.MainPhase.ActivableCards.Where((c, i) => c.Id == Engraver && Bot.Graveyard.Contains(c) &&
+                    Duel.MainPhase.ActivableDescs[i] == Util.GetStringId(Engraver, 2)).Any()) return false;
+            var t = ReadTable();
+            if (t.Space < 3 || t.NoBanish || t.Redirect || t.RedirectSpells || t.Grave.Count(Knight) < 2 ||
+                !t.Open(CardId.Nepyrim, 2) || !t.Open(Engraver, 2) || !t.Open(CardId.Hollow, 1) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Nepyrim)) return false;
+            var bodies = new[] { CardId.Rose, CardId.Nepyrim, Engraver }.Select(YGOSharp.OCGWrapper.NamedCard.Get).ToList();
+            return bodies.All(c => c != null) && bodies.Sum(c => c.Attack) >= Enemy.LifePoints;
+        }
+
         private bool DispersionBeforeMirror()
         {
             var menu = Duel.MainPhase;
@@ -2656,9 +2705,14 @@ namespace WindBot.Game.AI.Decks
                 Card.Location != CardLocation.Hand || !Bot.Hand.Contains(Card) || !menu.ActivableCards.Contains(Card) ||
                 ActivateDescription != Util.GetStringId(CardId.Dispersion, 0) || Hand(CardId.HarpiesFeatherDuster) ||
                 !CanKeepSpell(Card)) return false;
-            bool pair = MirrorMaterial(menu.SummonableCards) == null;
-            if (pair && !SeraphiniteAfterRedraw()) return false;
-            _mirrorSeraphinite = pair;
+            int pair = 0;
+            if (MirrorMaterial(menu.SummonableCards) == null)
+            {
+                if (SeraphiniteAfterRedraw()) pair = CardId.Seraphinite;
+                else if (RoseAfterRedraw()) pair = CardId.Rose;
+                else return false;
+            }
+            _mirrorPairFusion = pair;
             _mode = 1;
             _mirrorDispersion = Card;
             return true;
@@ -2670,14 +2724,15 @@ namespace WindBot.Game.AI.Decks
             if (link == null || link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.SpellZone ||
                 !link.IsActivateCode(CardId.Dispersion) || link.RelatedCard != _mirrorDispersion ||
                 Duel.IsCurrentSolvingChainNegated()) return null;
-            if (_mirrorSeraphinite)
+            if (_mirrorPairFusion != 0)
             {
+                bool handFairy = _mirrorPairFusion == CardId.Rose;
                 if (hint == HintMsg.SpSummon && min == 1 && max == 1)
                 {
                     var target = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra &&
-                        c.Id == CardId.Seraphinite);
-                    if (target == null || !Grave(CardId.Fusion) || !Bot.HasInDeck(CardId.Nepyrim) ||
-                        !Bot.HasInDeck(CardId.Hollow)) return null;
+                        c.Id == _mirrorPairFusion);
+                    if (target == null || !Grave(CardId.Fusion) || !Bot.HasInDeck(CardId.Hollow) ||
+                        !(handFairy ? Hand(CardId.Nepyrim) : Bot.HasInDeck(CardId.Nepyrim))) return null;
                     _fusion = link;
                     _firstMaterial = 0;
                     AI.SelectPosition(CardPosition.FaceUpAttack);
@@ -2688,7 +2743,9 @@ namespace WindBot.Game.AI.Decks
                 int count = Math.Max(1, min);
                 if (count > max || count + _mirrorDeckPicks > 2) return null;
                 var picks = new[] { CardId.Nepyrim, CardId.Hollow }.Where(id => id != _firstMaterial)
-                    .Select(id => cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck && c.Id == id))
+                    .Select(id => cards.FirstOrDefault(c => c.Controller == 0 && c.Id == id &&
+                        (handFairy && id == CardId.Nepyrim ? c.Location == CardLocation.Hand && Bot.Hand.Contains(c) :
+                            c.Location == CardLocation.Deck)))
                     .Where(c => c != null).Take(count).ToList();
                 if (picks.Count != count) return null;
                 _firstMaterial = picks[0].Id;
