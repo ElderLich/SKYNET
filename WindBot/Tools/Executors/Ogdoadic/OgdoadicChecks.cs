@@ -1818,6 +1818,106 @@ internal class OgdoadicChecks
             && !f.ai.HaveSelectedCards(), "battle over setting only for safe monster damage at " + life + " LP, " + branch);
     }
 
+    private static void DirectAfterWipe(string branch, int life, bool battle)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 6800;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = life;
+        for (int i = 1; i <= 3; ++i)
+        {
+            enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            enemy.SpellZone[i].Sequence = i;
+            enemy.SpellZone[i].Position = (int)CardPosition.FaceDown;
+        }
+        var dragon = f.Add(18294799, L.MonsterZone, 1);
+        var boss = f.Add(Murakumo, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        ClientCard futsu = null;
+        if (branch == "partner")
+        {
+            futsu = f.Add(Futsu, L.Grave);
+            typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+            f.Chain(Card(Prayers, L.SpellZone));
+            f.duel.SolvingChainIndex = 1;
+            f.Move(futsu, L.MonsterZone, 2);
+            f.Solve(1);
+        }
+        else if (branch == "observed")
+            futsu = f.Add(Futsu, L.MonsterZone);
+        if (branch == "prayers" || branch == "previous")
+            f.Chain(Card(Prayers, L.SpellZone));
+        else
+            f.Chain(boss, 2);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(boss, L.MonsterZone, 1);
+        f.Solve(1);
+        f.Chain(boss);
+        f.duel.SolvingChainIndex = 1;
+        f.duel.RemoveCard(L.MonsterZone, dragon, 1, dragon.Sequence);
+        f.duel.AddCard(L.Grave, dragon, 1, 0, dragon.Position, dragon.Id);
+        f.Solve(1);
+        if (branch == "locked" || branch == "negated" || branch == "expired")
+        {
+            var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+            f.Move(sp, L.MonsterZone, 5);
+            f.Chain(sp);
+            f.Solve(1, branch == "negated");
+        }
+        if (branch == "previous" || branch == "expired")
+        {
+            f.duel.Turn = 7;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+        }
+        string label = ", " + branch + ", " + life + " LP";
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        if (branch == "observed")
+        {
+            var nunu = f.Add(Nunu, L.Hand);
+            f.Add(Aron, L.Hand);
+            var prayers = f.Add(Prayers, L.Hand);
+            var nauya = f.Add(Nauya, L.Hand);
+            Offer(menu, nauya, 12, Nauya * 16);
+            Offer(menu, nunu, 13, Nunu * 16);
+            Offer(menu, prayers, 14, Prayers * 16);
+        }
+        else
+        {
+            var trap = f.Add(Purification, L.Hand);
+            trap.ActionIndex[4] = 7;
+            menu.SpellSetableCards.Add(trap);
+        }
+        // Direct-attack permission arrives with the Battle command.
+        Assert(!boss.CanDirectAttack && f.ai.Executor.OnSelectBattleDirectAttack(boss, true)
+            == (branch != "prayers" && branch != "previous" && branch != "locked"), "respect direct restrictions before battle" + label);
+        if (branch == "partner")
+            Assert(!f.ai.Executor.OnSelectBattleDirectAttack(futsu, true), "Prayers restricts only the revived Futsu");
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert((battle ? action.Action == A.ToBattlePhase : action.Action == A.SetSpell && action.Index == 7)
+            && !f.ai.HaveSelectedCards(), "take direct Murakumo lethal before extending after the wipe" + label);
+        if (!battle) return;
+        f.duel.Phase = DuelPhase.BattleStep;
+        f.ai.OnNewPhase();
+        var attacks = new BattlePhase { CanMainPhaseTwo = true };
+        if (branch == "observed")
+        {
+            futsu.CanDirectAttack = true;
+            futsu.ActionIndex[1] = 2;
+            attacks.AttackableCards.Add(futsu);
+        }
+        boss.CanDirectAttack = true;
+        boss.ActionIndex[1] = 4;
+        attacks.AttackableCards.Add(boss);
+        var attack = f.ai.OnSelectBattleCmd(attacks);
+        Assert(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 4,
+            "use the offered direct attack with Murakumo" + label);
+    }
+
     private static void BattleOrder()
     {
         var f = new OgdoadicChecks();
@@ -4195,6 +4295,15 @@ internal class OgdoadicChecks
             BattleBeforeSetting(1200, false, "defending");
             BattleBeforeSetting(3201, false, "empty");
             BattleBeforeSetting(1200, false, "unavailable");
+            DirectAfterWipe("observed", 1700, true);
+            DirectAfterWipe("open", 3200, true);
+            DirectAfterWipe("open", 3201, false);
+            DirectAfterWipe("prayers", 3200, false);
+            DirectAfterWipe("partner", 3200, true);
+            DirectAfterWipe("locked", 3200, false);
+            DirectAfterWipe("negated", 3200, true);
+            DirectAfterWipe("previous", 3200, false);
+            DirectAfterWipe("expired", 3200, true);
             BattleOrder();
             DamageTarget(600, true, false, false, false);
             DamageTarget(700, true, false, false, false);

@@ -3398,6 +3398,8 @@ namespace WindBot.Game.AI.Decks
             var boss = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(Murakumo) && c.IsAttack() && !c.Attacked);
             if (boss == null)
                 return false;
+            if (Enemy.GetMonsterCount() == 0)
+                return DirectAllowed(boss) && boss.Attack >= Enemy.LifePoints;
             foreach (var target in Enemy.GetFaceupMonsters())
             {
                 if (!target.IsAttack() || target.Id <= 0 || target.Attack < 0 || boss.Attack - target.Attack < Enemy.LifePoints)
