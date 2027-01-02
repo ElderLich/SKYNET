@@ -2543,7 +2543,16 @@ namespace WindBot.Game.AI.Decks
             {
                 ClientCard target = Util.GetBestEnemyCard();
                 if (target == null || !Util.IsTurn1OrMain2()) return false;
-                AI.SelectCard(target);
+                // The preferred monster may be protected. Rank alternatives in
+                // the same selector so the combined field/GY offer cannot send
+                // S:P itself away while the opponent's Fusion is available.
+                var targets = new List<ClientCard> { target };
+                targets.AddRange(Enemy.GetMonsters());
+                targets.AddRange(Enemy.GetSpells());
+                targets.AddRange(Enemy.Graveyard.OrderByDescending(c => c.Id == CardId.ThunderDragonFusion)
+                    .ThenByDescending(c => c.IsSpell() || c.IsTrap()));
+                targets.AddRange(Bot.Graveyard.Where(c => c.IsCode(CardId.HarpiesFeatherDuster, CardId.InfiniteImpermanence)));
+                AI.SelectCard(targets);
                 return true;
             }
             if (!Respond() || !Enemy.GetFaceupMonsters().Any()) return false;

@@ -3487,6 +3487,62 @@ internal static class CyberDragonFusionChecks
         Check(!ai.HaveSelectedCards() && !ai.HaveSelectedPosition(), "Leave no stale Nova selections for " + test);
     }
 
+    private enum LittleRemoval
+    {
+        Native, Reversed, Colossus, NoFusion, MissingFusion, Blocked
+    }
+
+    private static void LittleAfterKnight(LittleRemoval test)
+    {
+        Start(2, Id.HarpiesFeatherDuster, Id.Core, Id.Luminous, Id.Cyberload, Id.Night);
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 7500;
+        ClientCard duster = LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        ClientCard core = LeaveHand(Id.Core, CardLocation.Grave);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.Grave);
+        ClientCard knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        MoveFusionCard(knight, CardLocation.Grave);
+        ClientCard cyberload = LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1);
+        cyberload.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard night = LeaveHand(Id.Night, CardLocation.SpellZone, 2);
+        ClientCard little = bot.ExtraDeck.Single(c => c.Id == Id.Little);
+        MoveFusionCard(little, CardLocation.MonsterZone, 6);
+        UpdateStats(little, 2100);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard colossus = enemy.MonsterZone[2];
+        UpdateStats(colossus, 2100);
+        foreach (int id in new[] { 31786629, 31786629, Id.BatterymanSolar, Id.ThunderDragonFusion,
+            76218313, Id.AshBlossomJoyousSpring, Id.ThunderDragonlord, Id.UnionCarrier })
+        {
+            if (test == LittleRemoval.NoFusion && id == Id.ThunderDragonFusion) continue;
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.Graveyard.Last());
+        }
+        int desc = Id.Little * 16;
+        Check(ai.OnSelectEffectYn(little, test == LittleRemoval.Reversed ? desc : -1),
+            "Use the S:P summon trigger after Knight for " + test);
+        BeginLink(little, desc);
+        // GameBehavior automatically cancels field-first 575 without consuming a selector.
+        var targets = new[] { little, cyberload, night, knight, luminous, core, duster }.ToList();
+        if (test == LittleRemoval.Colossus) targets.Add(colossus);
+        if (test != LittleRemoval.Blocked)
+            targets.AddRange(enemy.Graveyard.Reverse().Where(c => test != LittleRemoval.MissingFusion
+                || c.Id == Id.UnionCarrier));
+        if (test == LittleRemoval.Reversed || test == LittleRemoval.Colossus) targets.Reverse();
+        ClientCard chosen = ai.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single();
+        bool correct = test == LittleRemoval.Colossus ? chosen == colossus
+            : test == LittleRemoval.Blocked ? chosen == duster
+            : test == LittleRemoval.NoFusion || test == LittleRemoval.MissingFusion ? enemy.Graveyard.Contains(chosen)
+            : chosen == enemy.Graveyard.Single(c => c.Id == Id.ThunderDragonFusion);
+        Check(correct && targets.Contains(chosen) && !ai.HaveSelectedCards(),
+            "Use the offered S:P target without banishing our field for " + test);
+        duel.CurrentChainInfo.Single().Targets.Add(chosen);
+        FinishChain();
+        Check(!ai.HaveSelectedCards(), "Leave no S:P target after the chain for " + test);
+    }
+
     private static void NovaHerzPosition()
     {
         Start(2, Id.Switchyard, Id.CalledByTheGrave, Id.Cyberload, Id.HarpiesFeatherDuster, Id.Core, Id.Herz, Id.Nachster);
@@ -4499,6 +4555,7 @@ internal static class CyberDragonFusionChecks
         foreach (NovaDisable test in Enum.GetValues(typeof(NovaDisable))) ImpermanenceForNova(test);
         foreach (NovaRevival test in Enum.GetValues(typeof(NovaRevival))) NachsterForNova(test);
         foreach (NovaBoost test in Enum.GetValues(typeof(NovaBoost))) RevivedNovaBoost(test);
+        foreach (LittleRemoval test in Enum.GetValues(typeof(LittleRemoval))) LittleAfterKnight(test);
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
         HerzMain2(47084486, false, true); // Vanity's Fiend
