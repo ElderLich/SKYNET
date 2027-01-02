@@ -2464,6 +2464,106 @@ internal class OgdoadicChecks
         }
     }
 
+    private static void FreePrayersAfterAron(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.Chain(Card(Habakiri, L.Hand));
+        f.Solve(1);
+        f.duel.Turn = 6;
+        f.duel.Phase = branch == "main" ? DuelPhase.Main1 : DuelPhase.Main2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = branch == "unsafe" ? 800 : branch == "exact" ? 801 : 7200;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 200;
+        for (int i = 0; i < 2; ++i)
+        {
+            f.Add(0, L.Hand, 1);
+            enemy.Banished.Add(Card(6351147, L.Removed, 1));
+            f.Move(f.Add(Daybreak, L.Hand), L.Removed);
+        }
+        f.Add(30748475, L.Grave, 1);
+        f.Add(2347656, L.Grave, 1);
+        var lady = Card(81497285, L.MonsterZone, 1);
+        f.duel.AddCard(L.MonsterZone, lady, 1, 4, (int)CardPosition.FaceUpDefence, lady.Id);
+        foreach (int id in new[] { Habakiri, Habakiri, Nunu, Zohah, 14558127 }) f.Add(id, L.Hand);
+        foreach (int id in new[] { Prayers, Saji, Kusanagi, Ritual, 14558127, King, Aramasa, Spider, Nauya,
+            Lizardose, 23434538, Ritual, Prayers, 14558127, King, Nunu, Habakiri, Masquerena, Nunu, Nauya, Purification })
+        {
+            if (branch == "search" && id == Saji || branch == "trap" && id == Purification) continue;
+            if (Extra.Contains(id)) f.Move(f.Bot.ExtraDeck.First(c => c.Id == id), L.Grave);
+            else f.Add(id, L.Grave);
+        }
+        var prayer = f.Bot.SpellZone[2] = f.Add(Prayers, L.SpellZone);
+        prayer.Sequence = 2;
+        prayer.Position = (int)CardPosition.FaceDown;
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        f.Add(Keurse, L.MonsterZone);
+        var futsu = f.Add(Futsu, L.MonsterZone);
+        var sword = f.Add(NightSword, L.MonsterZone);
+        f.Add(Aramasa, L.MonsterZone);
+        var aron = f.Add(Aron, L.Grave);
+        futsu.Position = sword.Position = (int)CardPosition.FaceDownDefence;
+        if (branch != "improper") typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(f.Bot.Graveyard.First(c => c.Id == Habakiri), 1);
+        f.Chain(aron);
+        f.Move(futsu, L.Grave);
+        f.Move(sword, L.Grave);
+        futsu.Position = sword.Position = (int)CardPosition.FaceUp;
+        f.duel.SolvingChainIndex = 1;
+        f.Move(aron, L.MonsterZone, 2);
+        f.Solve(1);
+        f.duel.LastSummonedCards.Add(aron);
+        if (branch == "full") f.Move(f.Bot.Hand.First(c => c.Id == Nunu), L.MonsterZone, 3);
+        if (branch == "lock") enemy.SpellZone[5] = Card(47355498, L.SpellZone, 1);
+        string label = ", " + branch + ", reversed " + reverse;
+        int choice = f.ai.OnSelectChain(new[] { prayer }, new[] { Prayers * 16 }, new[] { false }, 32896);
+        if (branch == "unsafe" || branch == "full" || branch == "improper" || branch == "lock")
+        {
+            Assert(choice == -1 && !f.ai.HaveSelectedCards(), "skip Prayers without a legal affordable ritual revival" + label);
+            return;
+        }
+        Assert(choice == 0, "activate set Prayers after Aron's revival" + label);
+        prayer.Position = (int)CardPosition.FaceUp;
+        if (branch != "early") f.Chain(prayer);
+        bool pay = f.ai.OnSelectYesNo(Prayers * 16 + 1);
+        if (branch == "search" || branch == "trap" || branch == "main")
+        {
+            Assert(pay, "keep the existing Prayers tribute outside the exhausted Main 2 search" + label);
+            var costs = f.Bot.Hand.Where(c => c.Id != 14558127).Concat(f.Bot.GetFaceupMonsters()).ToList();
+            if (reverse) costs.Reverse();
+            Assert(f.ai.OnSelectCard(costs, 1, 1, HintMsg.Release, false).Single().Id == Habakiri,
+                "pay with an offered spent Habakiri" + label);
+            return;
+        }
+        Assert(!pay && !f.ai.HaveSelectedCards(), "revive Futsu without spending a hand Habakiri" + label);
+        if (branch == "early") f.Chain(prayer);
+        if (branch == "negated")
+        {
+            f.Solve(1, true);
+            Assert(futsu.Location == L.Grave && !f.ai.HaveSelectedCards(), "negation leaves no queued Prayers target");
+            return;
+        }
+        Assert(f.Bot.Deck.Count == 10 && !f.Bot.HasInDeck(Habakiri, Futsu, Murakumo, Aramasa, Saji, Kusanagi,
+            Prayers, Ritual, Purification), "neither Prayers nor a Habakiri tribute can search" + label);
+        // No search or optional damage prompt. The summon prompt follows damage.
+        f.duel.SolvingChainIndex = 1;
+        f.Bot.LifePoints -= 800;
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 4), "take the revival after paying 800 once" + label);
+        var offers = new[] { Futsu, Habakiri, Aramasa, Kusanagi, Saji }
+            .Select(id => f.Bot.Graveyard.First(c => c.Id == id)).ToList();
+        if (reverse) offers.Reverse();
+        Assert(f.ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == futsu,
+            "revive the properly summoned Futsu from the offered grave cards" + label);
+        futsu.Position = (int)CardPosition.FaceUpAttack;
+        f.Move(futsu, L.MonsterZone, 3);
+        f.Solve(1);
+        f.Move(prayer, L.Grave);
+        Assert(f.Bot.Hand.Count(c => c.Id == Habakiri) == 2 && !f.ai.HaveSelectedCards()
+            && !f.ai.Executor.OnSelectBattleDirectAttack(futsu, true) && f.ai.Executor.OnSelectBattleDirectAttack(boss, true),
+            "keep both Habakiri and restrict only the revived Futsu" + label);
+    }
+
     private static void PaidPrayers(int life)
     {
         var f = new OgdoadicChecks();
@@ -4932,6 +5032,18 @@ internal class OgdoadicChecks
             PurificationAfterPrayers("backrow", true);
             PurificationAfterPrayers("opponent", true);
             PurificationAfterPrayers("main", false);
+            FreePrayersAfterAron("revive", false);
+            FreePrayersAfterAron("revive", true);
+            FreePrayersAfterAron("early", false);
+            FreePrayersAfterAron("exact", true);
+            FreePrayersAfterAron("negated", false);
+            FreePrayersAfterAron("search", false);
+            FreePrayersAfterAron("trap", true);
+            FreePrayersAfterAron("main", false);
+            FreePrayersAfterAron("unsafe", false);
+            FreePrayersAfterAron("full", false);
+            FreePrayersAfterAron("improper", false);
+            FreePrayersAfterAron("lock", false);
             BattleOrder();
             DamageTarget(600, true, false, false, false);
             DamageTarget(700, true, false, false, false);

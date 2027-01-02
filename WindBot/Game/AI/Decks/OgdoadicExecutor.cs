@@ -2592,6 +2592,22 @@ namespace WindBot.Game.AI.Decks
             return CanPayPrayers(true);
         }
 
+        private bool CanReviveFutsuWithoutTribute()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main2 || Duel.SolvingChainIndex != 0
+                || !_habakiriUsed || !Hand(Habakiri) || Bot.LifePoints <= 800 || LimitSummons()
+                || !Bot.DeckTrackingActive || Bot.HasInDeck(Mitsurugi) || Bot.HasInDeck(Ritual, Prayers, Purification))
+                return false;
+            ChainInfo link = RouteLink();
+            bool opening = Duel.CurrentChainInfo.Count == 0
+                ? _offered == Prayers && _offeredLocation == CardLocation.SpellZone && _offeredDesc == Util.GetStringId(Prayers, 0)
+                : Duel.CurrentChainInfo.Count == 1 && link != null && link.IsActivateCode(Prayers)
+                    && link.ActivateLocation == CardLocation.SpellZone && link.ActivateDescription == Util.GetStringId(Prayers, 0);
+            if (!opening) return false;
+            Position p = Capture(null);
+            return p.Grave.Contains(Futsu) && p.CanSpecial(Futsu, CardLocation.Grave);
+        }
+
         private bool CanPayPrayers(bool requireRitual = false)
         {
             if (Bot.LifePoints <= 800 || LimitSummons())
@@ -3415,6 +3431,9 @@ namespace WindBot.Game.AI.Decks
             }
             Step day = Pending(Daybreak);
             if (desc == 210 && day != null && day.Tokens > 0 && _tokenCount++ >= day.Tokens)
+                return false;
+            // With no search left, the revival alone needs no tribute.
+            if (desc == Util.GetStringId(Prayers, 1) && CanReviveFutsuWithoutTribute())
                 return false;
             if (desc == Util.GetStringId(CardId.Prayers, 1))
                 return Hand(CardId.Habakiri) && _habakiriUsed || Duel.Player == 1 && Field(CardId.Murakumo) && CanSearch()
