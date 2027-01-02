@@ -2637,6 +2637,130 @@ internal class OgdoadicChecks
             "keep both Habakiri and restrict only the revived Futsu" + label);
     }
 
+    private static void LilyAfterAron(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        if (branch != "reveal")
+        {
+            f.Chain(Card(Habakiri, L.Hand));
+            f.Solve(1);
+        }
+        f.duel.Turn = 6;
+        f.duel.Phase = branch == "main" ? DuelPhase.Main1 : DuelPhase.Main2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 6400;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 200;
+        for (int i = 0; i < 2; ++i)
+        {
+            f.Add(0, L.Hand, 1);
+            enemy.Banished.Add(Card(6351147, L.Removed, 1));
+            f.Move(f.Add(Daybreak, L.Hand), L.Removed);
+        }
+        enemy.Banished.Add(Card(81497285, L.Removed, 1));
+        f.Add(30748475, L.Grave, 1);
+        f.Add(2347656, L.Grave, 1);
+        f.Add(Habakiri, L.Hand);
+        f.Add(Habakiri, L.Hand);
+        var lily = f.Add(Lily, L.Hand);
+        f.Add(Zohah, L.Hand);
+        f.Add(14558127, L.Hand);
+        foreach (int id in new[] { Prayers, Saji, Kusanagi, Ritual, 14558127, King, Aramasa, Spider, Nauya, Lizardose,
+            23434538, Ritual, Prayers, 14558127, King, Habakiri, Masquerena, Nunu, Purification, Prayers,
+            Nauya, Keurse, King, Aramasa, Nauya, NightSword })
+        {
+            if (id == Ritual && branch == "live" && f.Bot.Graveyard.Any(c => c.Id == Ritual)) continue;
+            if (Extra.Contains(id)) f.Move(f.Bot.ExtraDeck.First(c => c.Id == id), L.Grave);
+            else f.Add(id, L.Grave);
+        }
+        var saji = f.Bot.Graveyard.First(c => c.Id == Saji);
+        var kusa = f.Bot.Graveyard.First(c => c.Id == Kusanagi);
+        foreach (var card in f.Bot.Graveyard.Where(c => c.IsCode(Habakiri, King, Lizardose)))
+            typeof(ClientCard).GetProperty("ProcCompleted").SetValue(card, 1);
+        f.Add(Murakumo, L.MonsterZone);
+        f.Add(Futsu, L.MonsterZone);
+        f.Add(Aron, L.MonsterZone);
+        f.Move(f.Bot.ExtraDeck.First(c => c.Id == Knight), L.MonsterZone, 5);
+        var nunu = f.Add(Nunu, L.Grave);
+        f.Chain(nunu, 1);
+        f.duel.SolvingChainIndex = 1;
+        nunu.Position = (int)CardPosition.FaceUpDefence;
+        f.Move(nunu, L.MonsterZone, 4);
+        f.Solve(1);
+        if (branch == "spent")
+        {
+            f.Chain(kusa);
+            f.Solve(1, true);
+        }
+        if (branch == "held") f.Move(f.Bot.Graveyard.First(c => c.Id == Ritual), L.Hand);
+        if (branch == "droll") f.Resolve(94145021);
+        string label = ", " + branch + ", reversed " + reverse;
+        if (branch == "plan")
+        {
+            var menu = f.Menu();
+            foreach (int id in new[] { 8602351, Lizardose })
+            {
+                var extra = f.Bot.ExtraDeck.First(c => c.Id == id);
+                extra.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+                menu.SpecialSummonableCards.Add(extra);
+            }
+            menu.SpellSetableCards.Add(lily);
+            Offer(menu, lily, 0);
+            var action = f.ai.OnSelectIdleCmd(menu);
+            Assert(action.Action == A.Activate && action.Index == 0, "activate Lily after Aron's two releases" + label);
+        }
+        f.Move(lily, L.SpellZone, 2);
+        f.Chain(lily, description: 0);
+        if (branch == "absent")
+        {
+            f.Chain(Card(24508238, L.Hand, 1));
+            f.duel.SolvingChainIndex = 2;
+            f.Move(kusa, L.Removed);
+            f.Solve(2);
+        }
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.ToGrave, Nunu) == Nunu, "mill the only offered Reptile" + label);
+        f.Add(Nunu, L.Grave);
+        Assert(f.ai.OnSelectYesNo(Lily * 16), "accept the five-name revival" + label);
+        var offers = f.Bot.Graveyard.Reverse().Where(c => c.HasRace(CardRace.Reptile)).ToList();
+        if (branch == "plan")
+            Assert(f.Bot.Deck.Count == 8 && offers.Count == 16 && offers[14] == kusa && offers[15] == saji,
+                "match the observed Lily revival candidates" + label);
+        if (reverse) offers.Reverse();
+        var chosen = f.ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
+        bool retrieve = branch == "plan" || branch == "fallback" || branch == "droll" || branch == "crow";
+        int expected = retrieve ? Kusanagi : branch == "reveal" ? Aramasa : Saji;
+        Assert(chosen.Id == expected, "revive Kusanagi over Saji only for a live grave recovery" + label);
+        if (!retrieve) return;
+        f.Move(chosen, L.MonsterZone, 3);
+        f.Solve(1);
+        f.Move(lily, L.Grave);
+        Assert(f.Accept(kusa), "activate the recovered Kusanagi on summon" + label);
+        f.Chain(kusa);
+        var targets = f.Bot.Graveyard.Reverse().Where(c => c.IsCode(Prayers, Saji, Ritual, Aramasa, Habakiri, Purification)).ToList();
+        if (reverse) targets.Reverse();
+        var spell = f.ai.OnSelectCard(targets, 1, 1, HintMsg.AddToHand, false).Single();
+        Assert(spell.Id == Ritual, "target an offered Ritual in the graveyard" + label);
+        f.duel.CurrentChainInfo[0].Targets.Add(spell);
+        f.duel.ChainTargets.Add(spell);
+        if (branch == "crow")
+        {
+            f.Chain(Card(24508238, L.Hand, 1));
+            f.duel.SolvingChainIndex = 2;
+            f.Move(spell, L.Removed);
+            f.Solve(2);
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = 1;
+            f.Move(spell, L.Hand);
+        }
+        f.Solve(1);
+        Assert(f.Bot.Hand.Contains(spell) == (branch != "crow") && !f.ai.HaveSelectedCards(),
+            "honor the actual Ritual recovery after the response window" + label);
+    }
+
     private static void PaidPrayers(int life)
     {
         var f = new OgdoadicChecks();
@@ -5127,6 +5251,17 @@ internal class OgdoadicChecks
             FreePrayersAfterAron("full", false);
             FreePrayersAfterAron("improper", false);
             FreePrayersAfterAron("lock", false);
+            LilyAfterAron("plan", false);
+            LilyAfterAron("plan", true);
+            LilyAfterAron("fallback", false);
+            LilyAfterAron("droll", true);
+            LilyAfterAron("crow", false);
+            LilyAfterAron("absent", true);
+            LilyAfterAron("live", false);
+            LilyAfterAron("spent", true);
+            LilyAfterAron("held", false);
+            LilyAfterAron("reveal", true);
+            LilyAfterAron("main", false);
             BattleOrder();
             DamageTarget(600, true, false, false, false);
             DamageTarget(700, true, false, false, false);

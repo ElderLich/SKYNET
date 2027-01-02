@@ -259,7 +259,7 @@ namespace WindBot.Game.AI.Decks
         {
             public bool Search, Draw, NoDeck, Banish, BanishSpell, Drain, NoSpecial, DarkOnly, LightOnly, NoGrave, Winda;
             public bool NoRemove, Maxx, Fuwalos, Purulia, Battle, MonsterNegate, SpellNegate, NeedsLink, OneAtOnce;
-            public bool NoGraveSummon, EnemyCanDraw, FaceUpBackrow;
+            public bool NoGraveSummon, EnemyCanDraw, FaceUpBackrow, Main2;
             public int CalledHandTrap;
             public int WeakestVisibleAttack = int.MaxValue;
             public int Meowls, EnemyLife, EnemyPower, EnemyBackrow, EnemyArrows, FreeExtra, OpposingGY;
@@ -459,6 +459,7 @@ namespace WindBot.Game.AI.Decks
                 FaceUpBackrow = Enemy.GetSpells().Any(c => c.IsFaceup()),
                 OpposingGY = Enemy.GetMonstersInMainZone().Count == 5 ? 0 : Enemy.Graveyard.Count(c => c.IsMonster() && c.IsCanRevive()),
                 Battle = menu != null && menu.CanBattlePhase && Duel.Phase == DuelPhase.Main1,
+                Main2 = Duel.Player == 0 && Duel.Phase == DuelPhase.Main2,
                 NeedsLink = Duel.IsNewRule,
                 FreeExtra = (Enemy.MonsterZone[6] == null ? 32 : 0) | (Enemy.MonsterZone[5] == null ? 64 : 0),
                 EnemyArrows = enemy.Where(c => c.Sequence >= 5).Aggregate(0, (mask, c) => mask | (c.GetLinkedZones() >> 16))
@@ -663,6 +664,17 @@ namespace WindBot.Game.AI.Decks
             return new Step(id, p.Set.Contains(id) ? CardLocation.SpellZone : CardLocation.Hand);
         }
 
+        private static bool RecoverRitualWithLily(Position p)
+        {
+            // Saji cannot search an empty Spell/Trap pool. Kusanagi can
+            // recover Ritual from the grave even under a deck search lock.
+            return p.Root && p.Rules.Main2 && p.Spent(Use.Reveal) && !p.Spent(Use.Retrieve)
+                && !p.Rules.Drain && !p.Rules.Negated.Contains(Kusanagi)
+                && !p.Deck.Any(i => i == Ritual || i == Prayers || i == Purification)
+                && !p.Available(Ritual) && p.Grave.Contains(Ritual)
+                && p.Grave.Contains(Saji) && p.Grave.Contains(Kusanagi) && p.CanSpecial(Kusanagi, CardLocation.Grave);
+        }
+
         private static IEnumerable<Step> Mills(Position p)
         {
             if (p.Rules.Banish)
@@ -726,6 +738,8 @@ namespace WindBot.Game.AI.Decks
                     {
                         m.Target = new[] { Murakumo, Futsu, !p.Spent(Use.Reveal) ? Aramasa : Saji, Keurse, Nauya, Aron, Nunu, Zohah }
                             .FirstOrDefault(i => (p.Grave.Contains(i) || i == id) && p.CanSpecial(i, CardLocation.Grave));
+                        if (m.Target == Saji && RecoverRitualWithLily(p))
+                            m.Target = Kusanagi;
                         m.TargetFrom = CardLocation.Grave;
                     }
                     yield return m;
@@ -2459,6 +2473,9 @@ namespace WindBot.Game.AI.Decks
                 result = own.FirstOrDefault(c => c.Id == m.Mill && c.Location == CardLocation.Deck);
             if (resolving && hint == HintMsg.AddToHand && m.Add != 0)
                 result = own.FirstOrDefault(c => c.Id == m.Add && c.Location == CardLocation.Deck);
+            // Recheck the recovery and both legal alternatives after Lily's send.
+            if (source == Lily && hint == HintMsg.SpSummon && m.Target == Kusanagi)
+                return null;
             if ((resolving || source == Purification) && hint == HintMsg.SpSummon && m.Target != 0)
                 result = own.FirstOrDefault(c => c.Id == m.Target && c.Location == m.TargetFrom);
             if (!resolving && source == Lizardose && hint == HintMsg.Target && cards.All(c => c.Controller == 0))
@@ -3186,8 +3203,17 @@ namespace WindBot.Game.AI.Decks
                         return Prefer(cards, min, max, CardId.NightSword, CardId.Aramasa, CardId.Saji, CardId.Aron, CardId.Nauya);
                     }
                     if (hint == HintMsg.SpSummon)
-                        return Prefer(cards, min, max, CardId.Murakumo, CardId.Futsu, !_habakiriUsed ? CardId.Aramasa : CardId.Saji,
+                    {
+                        int mikoto = !_habakiriUsed ? Aramasa : Saji;
+                        if (min == 1 && max == 1 && Duel.SolvingChainIndex > 0 && !Duel.IsCurrentSolvingChainNegated()
+                            && Bot.DeckTrackingActive && !Bot.HasInSpellZone(Ritual)
+                            && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(Saji))
+                            && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsCode(Kusanagi))
+                            && RecoverRitualWithLily(Capture(null)))
+                            mikoto = Kusanagi;
+                        return Prefer(cards, min, max, CardId.Murakumo, CardId.Futsu, mikoto,
                             CardId.Keurse, CardId.Nauya, CardId.Aron, CardId.Nunu, CardId.Zohah);
+                    }
                     break;
                 case CardId.King:
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, KingSearch(), CardId.Aron, CardId.Aramasa, CardId.Nauya, CardId.Nunu, CardId.Habakiri);
