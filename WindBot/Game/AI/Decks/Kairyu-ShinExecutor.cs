@@ -1803,26 +1803,43 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanPlanBattle()
+        {
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
+                && Duel.CurrentChain.Count == 0 && !_battlePrevented && !_directAttack && _sharkAttacker == null
+                && Enemy.GetMonsterCount() > 0 && Enemy.LifePoints > 0 && !DefaultCheckWhetherNumber41IsActive()
+                && !Enemy.HasInSpellZone(new[] { (int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace }, true, true);
+        }
+
+        private bool OrdinaryLethal(IList<ClientCard> defenders)
+        {
+            // Preserve a winning battle line before spending extra materials.
+            // Compare ordinary attacks only if every blocker is face-up.
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
+            if (attackers.Where(c => c.CanDirectAttack).Sum(c => c.Attack) >= Enemy.LifePoints)
+                return true;
+            return defenders.Count == Enemy.GetMonsterCount() && !defenders.Any(c => c.IsMonsterInvincible() || c.IsMonsterDangerous())
+                && BattleDamageEstimate(attackers, defenders) >= Enemy.LifePoints;
+        }
+
+        private bool KeepRankFourAttackers()
+        {
+            if (Enemy.GetMonsterCount() != 1 || !CanPlanBattle())
+                return false;
+            var defenders = Enemy.GetFaceupMonsters();
+            return defenders.Count == 1 && defenders[0].HasType(CardType.Normal) && OrdinaryLethal(defenders);
+        }
+
         private bool NeedDirectAttack()
         {
-            if (Card.Controller != 0 || Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase
-                || Duel.CurrentChain.Count != 0 || _battlePrevented || _directAttack || _sharkAttacker != null
-                || Enemy.GetMonsterCount() == 0 || Enemy.LifePoints <= 0 || !Ready()
-                || DefaultCheckWhetherNumber41IsActive() || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
-                || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, (int)Floodgate.SwordsofRevealingLight,
-                    (int)Floodgate.MessengerofPeace }, true, true))
+            if (Card.Controller != 0 || !CanPlanBattle() || !Ready()
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true))
                 return false;
             var defenders = Enemy.GetFaceupMonsters();
             if (defenders.Any(c => !c.IsDisabled() && (c.IsCode((int)Floodgate.MajestysFiend)
                 || (Disruption(c) >= 3 && !_spentNegates.Contains(c.Id)))))
                 return false;
-            // Preserve a winning battle line before spending extra materials.
-            // Compare ordinary attacks only if every blocker is face-up.
-            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
-            if (attackers.Where(c => c.CanDirectAttack).Sum(c => c.Attack) >= Enemy.LifePoints)
-                return false;
-            return defenders.Count != Enemy.GetMonsterCount() || defenders.Any(c => c.IsMonsterInvincible() || c.IsMonsterDangerous())
-                || BattleDamageEstimate(attackers, defenders) < Enemy.LifePoints;
+            return !OrdinaryLethal(defenders);
         }
 
         private static bool WaterAttacker(ClientCard card)
@@ -1900,7 +1917,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool SummonNumber()
         {
-            if (!ExtraAllowed())
+            if (!ExtraAllowed() || (Card.IsCode(CardId.Ark) && KeepRankFourAttackers()))
                 return false;
             var materials = NumberMaterials(Card.IsCode(CardId.DarkArk));
             if (materials == null)
@@ -1939,7 +1956,7 @@ namespace WindBot.Game.AI.Decks
         private bool SummonKragen()
         {
             if (Card.Location != CardLocation.Extra || !ExtraAllowed() || !Ready()
-                || DefaultCheckWhetherNumber41IsActive()
+                || DefaultCheckWhetherNumber41IsActive() || KeepRankFourAttackers()
                 || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
                 || !Enemy.GetFaceupMonsters().Any(c => !CanSurviveDestruction(c)))
                 return false;

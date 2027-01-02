@@ -1453,24 +1453,49 @@ internal sealed class KairyuShinChecks
             + ", reversed " + reverse, first, second);
     }
 
-    private void KragenOrArk(int life, int expected, bool reverse = false, bool offerKragen = true, bool swords = false)
+    private void KragenOrArk(int life, int expected, bool reverse = false, bool offerKragen = true, bool swords = false,
+        int blocker = 89631139)
     {
         _duel.Turn = 2;
         var enemy = _duel.Fields[1];
         Bot.LifePoints = enemy.LifePoints = life;
         _ai.OnNewTurn();
         _ai.OnNewPhase();
-        // Ancient Rules summons Blue-Eyes in Attack Position. Jellyfish sends Ocean for the second copy.
-        Opponent(89631139, 0).IsSpecialSummoned = true;
+        // Ancient Rules summons Blue-Eyes or Aitsu. Skull Servant is Normal Summoned.
+        var victim = Opponent(blocker, 0);
+        victim.IsSpecialSummoned = blocker != 32274490;
         if (swords) enemy.SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1);
         var first = Place(Jelly, CardLocation.MonsterZone);
         var second = Place(Jelly, CardLocation.MonsterZone, 1);
         second.IsSpecialSummoned = true;
         Place(Ocean, CardLocation.Grave);
-        string label = (expected == Kragen ? "prefer lethal Kragen over ARK" : "keep ARK")
-            + " against Special Summoned Blue-Eyes at " + life + " LP, reversed " + reverse
+        string label = (expected == 0 ? "keep both Jellyfish for lethal combat" : expected == Kragen ? "choose Kragen" : "keep ARK")
+            + " against " + victim.Name + " at " + life + " LP, reversed " + reverse
             + ", Kragen offered " + offerKragen + ", Swords " + swords;
         RankFourOffer(expected, reverse, label, first, second, battle: true, offerKragen: offerKragen);
+        if (expected != 0) return;
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(first);
+        battle.AttackableCards.Add(second);
+        second.ActionIndex[1] = 1;
+        var attack = _ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && Pick(HintMsg.AttackTarget, victim) == victim,
+            "attack the lone blocker with one Jellyfish, " + label);
+        var attacker = battle.AttackableCards[attack.Index];
+        enemy.LifePoints -= attacker.Attack - victim.Attack;
+        enemy.MonsterZone[0] = null;
+        victim.Location = CardLocation.Grave;
+        enemy.Graveyard.Add(victim);
+        _ai.OnMove(victim, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        attacker.Attacked = true;
+        battle.AttackableCards.Remove(attacker);
+        var last = battle.AttackableCards.Single();
+        last.ActionIndex[1] = 0;
+        last.CanDirectAttack = true;
+        Check(last.Attack >= enemy.LifePoints && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && _ai.OnSelectBattleDirectAttack(), "finish with the other Jellyfish, " + label);
     }
 
     private void KragenLock(bool ocean)
@@ -3184,6 +3209,16 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenOrArk(3401, Ark, reverse: true);
         new KairyuShinChecks().KragenOrArk(3400, Ark, offerKragen: false);
         new KairyuShinChecks().KragenOrArk(3400, Ark, swords: true);
+        // Against Skull Servant ordinary attacks deal 2500, while Kragen deals just 2050.
+        new KairyuShinChecks().KragenOrArk(2500, 0, blocker: 32274490);
+        new KairyuShinChecks().KragenOrArk(2051, 0, reverse: true, blocker: 32274490);
+        new KairyuShinChecks().KragenOrArk(2501, Kragen, blocker: 32274490);
+        new KairyuShinChecks().KragenOrArk(2500, Kragen, swords: true, blocker: 32274490);
+        // Against Aitsu the same attackers deal 2700, while ARK deals just 2100.
+        new KairyuShinChecks().KragenOrArk(2700, 0, reverse: true, blocker: 48202661);
+        new KairyuShinChecks().KragenOrArk(2101, 0, blocker: 48202661);
+        new KairyuShinChecks().KragenOrArk(2701, Ark, blocker: 48202661);
+        new KairyuShinChecks().KragenOrArk(2700, Ark, swords: true, blocker: 48202661);
         new KairyuShinChecks().KragenLock(true);
         new KairyuShinChecks().KragenLock(false);
         // Normal combat deals 2850. Kragen deals 2100 + half of 2200.
