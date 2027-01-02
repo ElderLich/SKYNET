@@ -2469,7 +2469,8 @@ internal sealed class KairyuShinChecks
 
     private enum GrampulseRetry { TurnFour, Dragon, Flipped, Set, Gravity, Roar, TwoLocks, Messenger }
 
-    private void GrampulseLastMaterial(GrampulseRetry state, bool clear, int life = 2000)
+    private void GrampulseLastMaterial(GrampulseRetry state, bool clear, int life = 2000,
+        bool retry = false, bool darkDoor = false)
     {
         bool early = state == GrampulseRetry.TurnFour;
         bool flipped = state == GrampulseRetry.Flipped || state == GrampulseRetry.Set;
@@ -2497,6 +2498,7 @@ internal sealed class KairyuShinChecks
         enemy.SpellZone[2] = stop;
         if (state == GrampulseRetry.Gravity || state == GrampulseRetry.TwoLocks)
             enemy.SpellZone[0] = Card(state == GrampulseRetry.Gravity ? 85742772 : 44656491, CardLocation.SpellZone, 1);
+        if (darkDoor) enemy.SpellZone[0] = Card(30606547, CardLocation.SpellZone, 1);
         if (state == GrampulseRetry.Roar)
         {
             Chain(Card(36361633, CardLocation.SpellZone, 1));
@@ -2507,7 +2509,8 @@ internal sealed class KairyuShinChecks
         else typeof(ClientCard).GetProperty("Attack").SetValue(penguin, 300);
         Place(Ash, CardLocation.Grave);
         Place(Ash, CardLocation.Hand);
-        Place(Ash, CardLocation.Hand, 1);
+        if (retry) Place(24224830, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        else Place(Ash, CardLocation.Hand, 1);
         var dragon = Place(Dragon, early ? CardLocation.Hand : CardLocation.MonsterZone, early ? 2 : 3);
         typeof(ClientCard).GetProperty("Level").SetValue(dragon, 4);
         var menu = Menu();
@@ -2516,7 +2519,7 @@ internal sealed class KairyuShinChecks
         {
             typeof(ClientCard).GetProperty("Attack").SetValue(dragon, 2200);
             Place(Penguin, CardLocation.Hand, 2);
-            var trap = Place(Stealth, CardLocation.Hand, 3);
+            var trap = Place(Stealth, CardLocation.Hand, retry ? 1 : 3);
             if (state == GrampulseRetry.Set)
             {
                 Move(trap, CardLocation.SpellZone);
@@ -2533,12 +2536,15 @@ internal sealed class KairyuShinChecks
         menu.ReposableCards.Add(gram);
         Offer(menu, gram, 0, Grampulse * 16);
         if (flipped) Offer(menu, penguin, 1, Penguin * 16 + 1);
-        string label = " at " + life + " LP, " + state;
+        string label = " at " + life + " LP, " + state + ", Dark Door " + darkDoor;
         var action = _ai.OnSelectIdleCmd(menu);
         bool activate = action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0;
         if (!clear)
         {
             Check(!activate && gram.OverlayCount == 1, "keep Grampulse's last material without a winning ally" + label);
+            if (retry && !flipped)
+                Check(action.Action == MainPhaseAction.MainAction.Repos && menu.ReposableCards[action.Index] == penguin,
+                    "flip Penguin before spending the last material" + label);
             return;
         }
         Check(activate, "clear the attack restriction for Dragon after Impermanence" + label);
@@ -2546,7 +2552,7 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.RemoveXyz, warrior) == warrior, "detach the final Warrior from Grampulse" + label);
         gram.RawOverlays.Clear();
         Move(warrior, CardLocation.Grave);
-        var targets = new[] { ocean, Bot.SpellZone[0], stop }.Where(c => c != null).ToArray();
+        var targets = new[] { ocean, Bot.SpellZone[0], enemy.SpellZone[0], stop }.Where(c => c != null).ToArray();
         Check(Pick(HintMsg.Destroy, targets) == stop && !_ai.HaveSelectedCards(), "target only the opposing lock" + label);
         _duel.CurrentChainInfo[0].Targets.Add(stop);
         _duel.SolvingChainIndex = 1;
@@ -2555,6 +2561,12 @@ internal sealed class KairyuShinChecks
         enemy.Graveyard.Add(stop);
         _ai.OnMove(stop, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
         End();
+        if (retry)
+        {
+            bool upgrade = life > (darkDoor ? 2200 : 2500);
+            LancerChoice(gram, Bot.Hand.Single(c => c.Id == Stealth), upgrade, label);
+            if (upgrade) return;
+        }
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
         var battle = new BattlePhase { CanMainPhaseTwo = true };
@@ -2567,8 +2579,21 @@ internal sealed class KairyuShinChecks
         dragon.CanDirectAttack = true;
         battle.AttackableCards.Add(dragon);
         var attack = _ai.OnSelectBattleCmd(battle);
-        Check(gram.OverlayCount == 0 && attack.Action == BattlePhaseAction.BattleAction.Attack
-            && battle.AttackableCards[attack.Index] == dragon, "finish with Dragon while Grampulse cannot attack" + label);
+        Check(gram.OverlayCount == 0 && attack.Action == BattlePhaseAction.BattleAction.Attack,
+            "attack with an available ally while Grampulse cannot attack" + label);
+        var lead = battle.AttackableCards[attack.Index];
+        if (life > lead.Attack)
+        {
+            enemy.LifePoints -= lead.Attack;
+            lead.Attacked = true;
+            battle.AttackableCards.Remove(lead);
+            _duel.Phase = DuelPhase.BattleStep;
+            var last = battle.AttackableCards.Single();
+            last.ActionIndex[1] = 0;
+            Check(flipped && !darkDoor && enemy.LifePoints <= last.Attack
+                && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
+                "combine both direct attacks without discarding Stealth" + label);
+        }
     }
 
     private enum LancerBoard { Clear, Kraken, Imperm, Swords, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost }
@@ -2669,6 +2694,12 @@ internal sealed class KairyuShinChecks
         var menu = Menu();
         menu.CanBattlePhase = true;
         var lancer = Bot.ExtraDeck.Single(c => c.Id == Lancer);
+        int overlays = source.OverlayCount + 1;
+        if (source.IsCode(Grampulse) && source.OverlayCount == 0)
+        {
+            menu.ReposableCards.Add(source);
+            Offer(menu, Bot.MonsterZone[1], 0, Penguin * 16 + 1);
+        }
         if (payment != null)
         {
             menu.SpecialSummonableCards.Add(lancer);
@@ -2683,10 +2714,10 @@ internal sealed class KairyuShinChecks
             return;
         }
         Check(action.Action == MainPhaseAction.MainAction.SpSummon && menu.SpecialSummonableCards[action.Index] == lancer,
-            "select Lancer before setting Called by the Grave" + label);
+            "select Lancer before setting " + payment.Name + label);
         // GameBehavior suppresses cancellation on the first select_unselect pick.
         Check(Pick(HintMsg.XyzMaterial, source) == source && Pick(HintMsg.Discard, payment) == payment,
-            "overlay " + source.Name + " and discard Called by the Grave" + label);
+            "overlay " + source.Name + " and discard " + payment.Name + label);
         _ai.CleanSelectMaterials();
         Check(!_ai.HaveSelectedCards(), "no extra choice queued at Lancer's summon" + label);
         Move(payment, CardLocation.Grave);
@@ -2700,10 +2731,15 @@ internal sealed class KairyuShinChecks
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
         var battle = new BattlePhase { CanMainPhaseTwo = true };
-        lancer.CanDirectAttack = true;
-        battle.AttackableCards.Add(lancer);
-        Check(lancer.OverlayCount == (source.Id == Grampulse ? 2 : 3) && lancer.Attack >= enemy.LifePoints
-            && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
+        foreach (var attacker in Bot.GetFaceupMonsters().Where(c => c.IsAttack()))
+        {
+            attacker.CanDirectAttack = true;
+            attacker.ActionIndex[1] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(attacker);
+        }
+        var attack = _ai.OnSelectBattleCmd(battle);
+        Check(lancer.OverlayCount == overlays && lancer.Attack >= enemy.LifePoints
+            && attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == lancer,
             "attack directly with Lancer after the transfer" + label);
     }
 
@@ -4414,6 +4450,12 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().GrampulseLastMaterial(state, true);
         new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Dragon, true, 2200);
         new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Dragon, false, 2201);
+        new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Dragon, false, 2700, retry: true);
+        foreach (int life in new[] { 2000, 2200, 2201, 2500, 2501, 2700 })
+            new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Flipped, true, life, retry: true);
+        new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Flipped, false, 2701, retry: true);
+        new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Flipped, true, 2500, retry: true, darkDoor: true);
+        new KairyuShinChecks().GrampulseLastMaterial(GrampulseRetry.Set, false, 2700);
         new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Typhoon, called: true);
         new KairyuShinChecks().GrampulseOpening(1800, true, GrampulseBoard.Typhoon, called: true);
         new KairyuShinChecks().GrampulseOpening(1801, true, GrampulseBoard.Typhoon, called: true);

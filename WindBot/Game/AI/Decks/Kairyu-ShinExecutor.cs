@@ -2027,7 +2027,16 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.Extra)
                 return Bot.GetMonsterCount() == 2;
-            return Bot.GetMonsterCount() == 1 && Card.Rank == 3 && !Card.IsMonsterNotBeXyzMaterial()
+            // On a later turn, let a face-down ally flip before deciding
+            // whether Dragon still needs the transfer after the last detach.
+            if (Card.OverlayCount == 1)
+            {
+                if (!Active(CardId.Kairyu) || Bot.GetMonsters().Any(c => c.IsFacedown()))
+                    return false;
+            }
+            else if (Bot.GetMonsterCount() != 1)
+                return false;
+            return Card.Rank == 3 && !Card.IsMonsterNotBeXyzMaterial()
                 && Duel.MainPhase.SpecialSummonableCards.Contains(lancer);
         }
 
@@ -2059,12 +2068,18 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.OverlayCount >= 2)
                 return WaterAttacker(Card) && GrampulseFinish(Card.Attack, true);
-            // After a negated first attempt, detaching the last material stops
-            // Grampulse from attacking. A different monster must finish alone.
+            // A final detach stops Grampulse from attacking. Check the allies
+            // first, then consider a legal transfer onto the empty Xyz monster.
+            return GrampulseFinish(DirectPower(Card), true);
+        }
+
+        private int DirectPower(ClientCard excluded = null)
+        {
             bool levelLock = Enemy.HasInSpellZone(new[] { (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB }, true, true);
-            int power = Bot.GetFaceupMonsters().Where(c => c != Card && WaterAttacker(c) && (!levelLock || c.Level < 4))
-                .Select(c => c.Attack).DefaultIfEmpty(0).Max();
-            return GrampulseFinish(power);
+            var attacks = Bot.GetFaceupMonsters().Where(c => c != excluded && c.IsAttack() && !c.Attacked && c.Attack > 0
+                && (!levelLock || c.Level < 4) && (!c.IsCode(CardId.Grampulse) || c.OverlayCount > 0 || c.IsDisabled()))
+                .Select(c => c.Attack).DefaultIfEmpty(0);
+            return Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true) ? attacks.Max() : attacks.Sum();
         }
 
         private IList<ClientCard> SelectGrampulse(IList<ClientCard> cards, int hint)
@@ -2097,8 +2112,7 @@ namespace WindBot.Game.AI.Decks
                 || (c.IsCode(CardId.Grampulse) && c.Rank == 3)) && c.HasType(CardType.Xyz)
                 && c.Rank > 0 && c.Rank <= 4 && !c.IsMonsterNotBeXyzMaterial());
             if (material == null || Util.GetBotAvailZonesFromExtraDeck(material, CardType.Xyz) == 0
-                || faceup.Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0
-                    && (!c.IsCode(CardId.Grampulse) || c.OverlayCount > 0 || c.IsDisabled())).Sum(c => c.Attack) >= Enemy.LifePoints
+                || DirectPower() >= Enemy.LifePoints
                 || Util.GetXyzMaterials(faceup, 4, 3).Any())
                 return false;
             var discard = LancerDiscard();
