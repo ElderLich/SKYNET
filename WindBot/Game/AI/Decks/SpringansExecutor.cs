@@ -1612,6 +1612,8 @@ namespace WindBot.Game.AI.Decks
                 ? DefaultCheckWhetherBotCanSearch() : RemovalAvailable(CardId.Champion)));
             AddExecutor(ExecutorType.Activate, CardId.Elf, ElfRevival);
 
+            AddExecutor(ExecutorType.Activate, CardId.Fraktall, FraktallBeforeTenki);
+
             // Ratpier confers a separate ignition effect on each Beast-Warrior
             // Xyz host. A native Drident pop must not consume the first Rat.
             AddExecutor(ExecutorType.Activate, CardId.Tenki, () => Ready() && Planned(DefaultCheckWhetherBotCanSearch()));
@@ -1729,6 +1731,19 @@ namespace WindBot.Game.AI.Decks
                     && OpensGolgonda(c) && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c));
         }
 
+        private bool FraktallBeforeTenki()
+        {
+            // Tenki would put a card on the field before Impermanence
+            // could answer Sifr. Lead with the hand effect instead.
+            MainPhase menu = Duel.MainPhase;
+            return menu != null && Duel.Player == 0 && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
+                && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && !AI.SelectingEffectYn && !AI.HaveSelectedCards() && !disconnected.IsCancellationRequested
+                && Card.Location == CardLocation.Hand && ActivateDescription == Util.GetStringId(CardId.Fraktall, 0)
+                && Ready() && Bot.IsFieldEmpty() && !bearLock && !hammerLock && menu.ActivableCards.Contains(Card)
+                && OfferedSpell(CardId.Tenki, CardLocation.Hand, 0) && CanAnswerSifr(menu) && CanLeadFraktall(menu);
+        }
+
         private bool PreferFraktallFirst(MainPhase menu)
         {
             if (Type != ExecutorType.Activate || Card.Location != CardLocation.Hand
@@ -1740,7 +1755,11 @@ namespace WindBot.Game.AI.Decks
                 && CanBanishOnEmptyField() && OpensGolgonda(Card) && !DefaultSpellWillBeNegated(Card)
                 && !DefaultCheckWhetherSpellActivateWillBeNegated(Card)
                 && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Chengying) && !DefaultCheckWhetherCardIsNegated(c));
-            if (!chengying && !CanAnswerSifr(menu)) return false;
+            return (chengying || CanAnswerSifr(menu)) && CanLeadFraktall(menu);
+        }
+
+        private bool CanLeadFraktall(MainPhase menu)
+        {
             if (spent.Contains(CardId.Fraktall) || spent.Contains(CardId.Nervall)
                 || !Bot.HasInDeck(CardId.Nervall) || DefaultCheckWhetherCardIdIsNegated(CardId.Nervall)
                 || Bot.HasInDeck(CardId.Kitt) && (spent.Contains(CardId.Kitt) || DefaultCheckWhetherCardIdIsNegated(CardId.Kitt))

@@ -1598,10 +1598,34 @@ internal static class SpringansChecks
         foreach (ClientCard card in reverse ? bot.Hand.Reverse() : bot.Hand)
         {
             if (card.IsCode(Id.Fraktall)) OfferEffect(menu, card, Id.Fraktall * 16);
-            if (card.IsCode(Id.Golgonda, Id.Booty, Id.Watch, Id.Barrage)
+            if (card.IsCode(Id.Golgonda, Id.Booty, Id.Watch, Id.Barrage, Id.Tenki)
                 || trapOffered && card.IsCode(Id.InfiniteImpermanence)) OfferEffect(menu, card, 0);
         }
         return menu;
+    }
+
+    private static void FraktallBeforeTenki(string scenario)
+    {
+        Start(2, Id.Golgonda, Id.Booty, Id.Fraktall, Id.Tenki, Id.Brothers, Id.InfiniteImpermanence);
+        Opponent(Id.BlueEyes, 0, true);
+        ClientCard sifr = Opponent(Id.Sifr, 1);
+        Opponent(Id.Tyrant, 2);
+        Opponent(Id.UltimateSpirit, 3, true);
+        Opponent(Id.Magia, 4);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        duel.AddCard(CardLocation.SpellZone, Id.TrueLight, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 4, (int)CardPosition.FaceDownDefence);
+        if (scenario == "spent") ResolveSetup(sifr, 0);
+        if (scenario == "no field")
+        {
+            LeaveHand(Id.Golgonda, CardLocation.Grave);
+            LeaveHand(Id.Booty, CardLocation.Grave);
+        }
+        bool protect = scenario == "stock" || scenario == "reversed";
+        MainPhase menu = FraktallOpeningMenu(scenario == "reversed", scenario != "no trap offer");
+        MainPhaseAction move = scenario == "stock" ? ai.OnSelectIdleCmd(menu) : WithoutPlanner(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == (protect ? Id.Fraktall : Id.Tenki)
+            && !ai.HaveSelectedCards(), "Keep Impermanence available before Tenki only for a live Sifr line, " + scenario);
     }
 
     private static void SifrOpening(string scenario)
@@ -5106,6 +5130,8 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "absent", "disabled", "spent", "no trap", "unoffered", "no discard",
             "no field", "no Fraktall", "admitted", "Watch", "Barrage", "reversed", "reset", "other copy" })
             SifrOpening(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "spent", "no trap offer", "no field" })
+            FraktallBeforeTenki(scenario);
         foreach (string scenario in new[] { "no removal", "sole", "stock", "reversed", "no trap", "unknown", "spent", "no Tyrant" })
             GolgondaAfterZexal(scenario);
         foreach (string scenario in new[] { "draw", "reversed", "paid", "Sage", "link", "Maiden", "Bingo", "our draw", "tag", "reset" })
