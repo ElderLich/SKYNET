@@ -5777,6 +5777,84 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void TractRedrawImperm()
+    {
+        foreach (string state in new[] { "stock", "reversed", "other column", "covered left", "covered right",
+            "wrong target", "no target", "extra target", "other link", "unknown effect", "missing trap",
+            "last set", "blocker", "7700", "7701", "reset" })
+        {
+            var f = TractRedrawBoard(state);
+            var shadow = f.Bot.MonsterZone[1];
+            int slot = state == "reversed" || state == "covered right" || state == "reset" ? 1 : 3;
+            if (state == "other column" || state == "covered left" || state == "covered right")
+                f.Add(C.CalledByTheGrave, CardLocation.SpellZone, state == "other column" ? slot : 4 - slot)
+                    .Position = (int)CardPosition.FaceDownDefence;
+            if (state == "last set")
+            {
+                for (int i = 0; i < 3; i++) f.Enemy.SpellZone[i] = null;
+            }
+            else
+            {
+                var fifth = f.Enemy.SpellZone[4] = Card(0, CardLocation.SpellZone, 1);
+                fifth.Sequence = 4;
+                fifth.Position = (int)CardPosition.FaceDownDefence;
+            }
+            f.Link(shadow, shadow.Id * 16 + 1, false);
+            var trap = f.Enemy.SpellZone[slot];
+            trap.SetId(C.InfiniteImpermanence);
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(trap, state == "unknown effect" ? -1 : 0, false);
+            var reply = f.Duel.CurrentChainInfo[1];
+            if (state != "no target")
+            {
+                var target = state == "wrong target" ? f.Bot.MonsterZone[2] : shadow;
+                f.Duel.ChainTargets.Add(target);
+                f.Duel.CurrentChainInfo[state == "other link" ? 0 : 1].Targets.Add(target);
+                if (state == "extra target") reply.Targets.Add(f.Bot.MonsterZone[4]);
+            }
+            if (state == "missing trap") f.Enemy.SpellZone[slot] = null;
+            var offers = f.Bot.Graveyard.Where(c => c.Id == C.Hollow).ToList();
+            if (state == "reversed") offers.Reverse();
+            int negate = C.Hollow * 16 + 1;
+            int choice = f.AI.OnSelectChain(offers, new[] { negate, negate }, new[] { false, false }, 0);
+            bool save = state == "stock" || state == "reversed" || state == "7700" || state == "other column" || state == "reset";
+            if (!save)
+            {
+                Check(choice >= 0 && choice < offers.Count && Read<int>(f, "_pending") == C.Hollow,
+                    "Retain the Hollowcore response to Impermanence in " + state);
+                continue;
+            }
+
+            Check(choice == -1 && Read<int>(f, "_pending") == 0 && !f.AI.HaveSelectedCards(),
+                "Preserve Hollowcore when Impermanence only stops Shadow's redraw in " + state);
+            f.Duel.SolvingChainIndex = 2;
+            typeof(ClientCard).GetProperty("Disabled").SetValue(shadow, 1, null);
+            f.AI.OnHintZone(1, 0x100 << slot);
+            f.AI.OnChainSolved(2);
+            f.End(true, 1);
+            f.Duel.ChainTargets.Clear(); // End of this chain, as in GameBehavior.
+            f.Enemy.SpellZone[slot] = null;
+            trap.Location = CardLocation.Grave;
+            f.Enemy.Graveyard.Add(trap);
+            Check(shadow.IsDisabled() && shadow.Attack == 2800 && f.Bot.Hand.Count == 3 &&
+                offers.All(f.Bot.Graveyard.Contains) && !f.AI.HaveSelectedCards(),
+                "Keep Shadow's attack and both Hollowcores after Impermanence in " + state);
+            if (state == "stock" || state == "reversed")
+            {
+                Check(f.AI.OnSelectPlace(C.Fusion, 1, 0xa00u) == (slot == 1 ? 0x200u : 0x800u),
+                    "Respect the mirrored Impermanence column after declining Hollowcore");
+                TractRedrawBattle(f, state == "reversed");
+            }
+            if (state == "reset")
+            {
+                f.Duel.Turn += 2;
+                f.AI.OnNewTurn();
+                f.AI.OnNewPhase();
+                Check(f.AI.OnSelectPlace(0, 1, 0x1800u) == 0x800u, "Clear the mirrored column on a new turn");
+            }
+        }
+    }
+
     private static void TractRedrawBattle(Fixture f, bool reverse)
     {
         f.Duel.Phase = DuelPhase.Main1;
@@ -8218,7 +8296,7 @@ internal static class GemKnightChecks
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract, ColdTractDiscard, ColdTractSearch,
-            TractRedrawHollow, ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
+            TractRedrawHollow, TractRedrawImperm, ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
             ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, SpentMaxxAfterImperm, MoonAfterSolemn, Main2ImpermColumns,
             SmithAfterImperm, MoonPartners, TwinNepyrim, ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion, CrimsonRedrawAfterIllusion,

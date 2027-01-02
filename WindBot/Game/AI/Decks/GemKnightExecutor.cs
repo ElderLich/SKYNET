@@ -2206,8 +2206,8 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        // Ash only stops the hand exchange. With lethal already visible, keep
-        // Hollowcore for a response to an attack through unknown backrow.
+        // A stopped redraw still leaves Shadow's attack. Keep Hollowcore
+        // for battle unless Impermanence also threatens our backrow.
         private bool SaveHollowForBattle()
         {
             if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Standby ||
@@ -2215,11 +2215,21 @@ namespace WindBot.Game.AI.Decks
                 Enemy.LifePoints <= 0 || !Enemy.GetSpells().Any(c => c.IsFacedown()) ||
                 Bot.GetSpells().Any(c => c.IsFaceup())) return false;
             var draw = Duel.CurrentChainInfo[0];
-            var ash = Duel.CurrentChainInfo[1];
+            var reply = Duel.CurrentChainInfo[1];
             if (draw.ActivatePlayer != 0 || !draw.IsActivateCode(CardId.Shadow) ||
                 draw.ActivateLocation != CardLocation.MonsterZone || draw.ActivateDescription != Util.GetStringId(CardId.Shadow, 1) ||
-                ash.ActivatePlayer != 1 || !ash.IsActivateCode(CardId.AshBlossomJoyousSpring) ||
-                ash.ActivateLocation != CardLocation.Hand || ash.RelatedCard != Duel.GetCurrentChainCard()) return false;
+                reply.ActivatePlayer != 1 || reply.RelatedCard == null || reply.RelatedCard != Duel.GetCurrentChainCard())
+                return false;
+            if (reply.IsActivateCode(CardId.InfiniteImpermanence))
+            {
+                int column = reply.ActivateSequence;
+                if (reply.ActivateLocation != CardLocation.SpellZone || reply.ActivateDescription != 0 ||
+                    column < 0 || column > 4 || Enemy.SpellZone[column] != reply.RelatedCard || !reply.RelatedCard.IsFaceup() ||
+                    Bot.SpellZone[4 - column] != null || reply.Targets.Count != 1 || reply.Targets[0] != draw.RelatedCard)
+                    return false;
+            }
+            else if (!reply.IsActivateCode(CardId.AshBlossomJoyousSpring) || reply.ActivateLocation != CardLocation.Hand)
+                return false;
             var attackers = Bot.GetFaceupMonsters();
             return attackers.Count == 4 && attackers.Contains(draw.RelatedCard) && attackers.Any(c => c.Id == CardId.Rose) &&
                 attackers.All(c => c.IsAttack() && !c.Attacked && DirectAllowed(c)) && EnoughDirectDamage();
