@@ -6349,6 +6349,103 @@ internal class OgdoadicChecks
 
     // After Baldrake banishes Murakumo, the recovered Ritual and Aron
     // have returned Futsu. Extending through Nunu can return a blocker.
+    // Druiswurm sent Murakumo to the grave after its wipe. The recovered
+    // Ritual can supply the last attacker without spending King's search.
+    private static void BattleAfterDruiswurm(string branch, bool reverse)
+    {
+        string label = ", " + branch + ", reversed " + reverse;
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7000;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 5700;
+        for (int i = 1; i <= 2; i++)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        var dragon = f.Add(6637331, L.Grave, 1);
+        f.Add(33854624, L.Grave, 1);
+        var aron = f.Add(Aron, L.Grave);
+        f.Chain(aron);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(aron, L.MonsterZone, 2);
+        f.Solve(1);
+        var king = f.Bot.ExtraDeck.First(c => c.Id == King);
+        f.Move(king, L.MonsterZone, 0);
+        foreach (int id in new[] { Aramasa, Saji })
+            king.RawOverlays.Add(f.Add(id, L.Overlay).RawId);
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        if (branch != "no effect")
+        {
+            f.Chain(dragon, description: 0);
+            f.duel.CurrentChainInfo.Last().Targets.Add(boss);
+            f.duel.SolvingChainIndex = 1;
+            f.Move(boss, L.Grave);
+            f.Solve(1);
+        }
+        else f.Move(boss, L.Grave);
+        var ritual = f.Add(Ritual, L.Hand);
+        var nunu = f.Add(Nunu, L.Hand);
+        var nauya = f.Add(Nauya, L.Hand);
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, ritual, 2, Ritual * 16);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 2, "4800 is short before the deck Ritual" + label);
+        f.Move(ritual, L.SpellZone, 2);
+        f.Chain(ritual);
+        f.duel.SolvingChainIndex = 1;
+        var deck = reverse ? new[] { Habakiri, Habakiri, Futsu } : new[] { Futsu, Habakiri, Habakiri };
+        Assert(f.DeckPick(HintMsg.SpSummon, deck) == Futsu, "summon Futsu from the deck" + label);
+        var costs = reverse ? new[] { aron, nauya, nunu } : new[] { nunu, nauya, aron };
+        var first = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Release, false).Single();
+        Assert(first == nunu || first == nauya, "preserve Aron for battle" + label);
+        f.Move(first, L.Grave);
+        var last = first == nunu ? nauya : nunu;
+        Assert(f.Pick(HintMsg.Release, last) == last.Id, "pay the remaining Remnant" + label);
+        f.Move(last, L.Grave);
+        var futsu = f.Add(Futsu, L.MonsterZone);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+        f.Solve(1);
+        f.Move(ritual, L.Grave);
+        if (branch == "exact") enemy.LifePoints = 6800;
+        if (branch == "short") enemy.LifePoints = 6801;
+        if (branch == "defense") futsu.Position = (int)CardPosition.FaceUpDefence;
+        if (branch == "blocker") f.Add(15381421, L.MonsterZone, 1);
+        if (branch == "locked")
+        {
+            f.Chain(Card(Knight, L.MonsterZone));
+            f.Solve(1);
+        }
+        if (branch == "reset")
+        {
+            f.duel.Turn = 7;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+        }
+        menu = f.Menu();
+        menu.CanBattlePhase = branch != "closed";
+        var links = f.Bot.ExtraDeck.Where(c => c.IsCode(Knight, 8602351, Masquerena, Unicorn, Lizardose)).ToList();
+        if (reverse) links.Reverse();
+        foreach (var card in links)
+        {
+            card.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        Offer(menu, king, 0, King * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        if (branch == "direct" || branch == "exact")
+            Assert(action.Action == A.ToBattlePhase && king.RawOverlays.Count == 2 && !f.ai.HaveSelectedCards(),
+                "attack with King, Futsu and Aron before detaching after Druiswurm" + label);
+        else
+            Assert(action.Action == A.Activate && action.Index == 0 && !f.ai.HaveSelectedCards(),
+                "retain King's search without the observed finish after Druiswurm" + label);
+    }
+
     private static void BattleAfterBaldrake(string branch, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -8157,6 +8254,10 @@ internal class OgdoadicChecks
             foreach (string branch in new[] { "other", "wrong Nunu", "self", "Droll", "no Saji", "spent search",
                 "missing target", "negated first", "negated second", "Crow", "Belle" })
                 SaveAramasaWithNunu(branch, false, true);
+            BattleAfterDruiswurm("direct", false);
+            BattleAfterDruiswurm("direct", true);
+            foreach (string branch in new[] { "exact", "short", "no effect", "defense", "blocker", "locked", "reset", "closed" })
+                BattleAfterDruiswurm(branch, false);
             BattleAfterBaldrake("direct", false);
             BattleAfterBaldrake("direct", true);
             foreach (string branch in new[] { "short", "empty grave", "blocker", "missing boss", "restricted",

@@ -3952,13 +3952,19 @@ namespace WindBot.Game.AI.Decks
                 if (boss != null && boss.Attack >= Enemy.LifePoints) return true;
                 if (!Enemy.Graveyard.Any(c => c.IsMonster() && c.IsCanRevive())) return false;
                 var direct = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c)).ToList();
-                // Baldrake can banish Murakumo without stopping the wipe.
-                // Recheck the surviving attackers after Futsu returns.
-                const Use recovery = Use.AronRevive | Use.FutsuReturn;
-                if (boss == null && ((_used & recovery) != recovery
-                    || !Bot.Banished.Any(c => c.IsFaceup() && c.IsCode(Murakumo))
-                    || !direct.Any(c => c.IsCode(Aron)) || !direct.Any(c => c.IsCode(Futsu))))
-                    return false;
+                if (boss == null)
+                {
+                    // After Baldrake banishes Murakumo, Futsu can return.
+                    // After Druiswurm sends it to the grave, a second Ritual
+                    // can supply Futsu beside King before Keurse gives back a blocker.
+                    bool returned = (_used & Use.FutsuReturn) != 0
+                        && Bot.Banished.Any(c => c.IsFaceup() && c.IsCode(Murakumo));
+                    bool replaced = _bystialRemovalUsed && (_used & Use.FromDeck) != 0
+                        && Grave(Murakumo) && direct.Any(c => c.IsCode(King));
+                    if ((!returned && !replaced) || (_used & Use.AronRevive) == 0
+                        || !direct.Any(c => c.IsCode(Aron)) || !direct.Any(c => c.IsCode(Futsu)))
+                        return false;
+                }
                 return direct.Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints;
             }
             if (boss == null)
