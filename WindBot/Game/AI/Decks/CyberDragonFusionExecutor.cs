@@ -66,6 +66,7 @@ namespace WindBot.Game.AI.Decks
             public const int Linkuriboh = 41999284; // Linkuriboh
             public const int PotOfAvarice = 67169062; // Pot of Avarice
             public const int TheBystialLubellion = 32731036; // The Bystial Lubellion
+            public const int ThunderDragonTitan = 41685633; // Thunder Dragon Titan
             public const int ThunderDragonlord = 5206415; // Thunder Dragonlord
         }
 
@@ -98,6 +99,7 @@ namespace WindBot.Game.AI.Decks
         private bool usedWurm, usedTraveler, usedChimera, chimeraGraveFusion, normalSpent;
         private int summonCount;
         private ClientCard kaijuTarget;
+        private readonly HashSet<ClientCard> protectedTitans = new HashSet<ClientCard>();
         private ClientCard rampageAttacker;
         private int rampageAttacks;
         private ChainInfo dawnCostLink, fusionLink;
@@ -1015,6 +1017,7 @@ namespace WindBot.Game.AI.Decks
             bondDamagePending = false;
             rampageAttacker = null;
             rampageAttacks = 0;
+            protectedTitans.Clear();
             summonCount = 0;
             if (Duel.Turn == 1)
             {
@@ -1063,6 +1066,10 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.ThunderDragonlord)
+                && !Duel.IsCurrentSolvingChainNegated())
+                foreach (ClientCard target in link.Targets.Where(c => c.IsCode(CardId.ThunderDragonTitan)))
+                    protectedTitans.Add(target);
             if (link == null || link.ActivatePlayer != 0) return;
             if (link.IsActivateCode(CardId.Traveler) && link.ActivateDescription == Util.GetStringId(CardId.Traveler, 1))
                 usedTraveler = true;
@@ -1414,14 +1421,16 @@ namespace WindBot.Game.AI.Decks
         public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
         {
             base.OnPosChange(card, previousPosition, currentPosition);
-            if (card == rampageAttacker && (currentPosition & (int)CardPosition.FaceDown) != 0)
-                rampageAttacker = null;
+            if ((currentPosition & (int)CardPosition.FaceDown) == 0) return;
+            protectedTitans.Remove(card);
+            if (card == rampageAttacker) rampageAttacker = null;
         }
 
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
             int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            protectedTitans.Remove(card);
             if (card == rampageAttacker) rampageAttacker = null;
             if (previousControler != 0 || currentControler != 0 || card == null) return;
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
@@ -1732,7 +1741,18 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             if (!Ready()) return false;
-            if (earlyRampage && usedLuminousFusion)
+            // Infinity can attach Titan without destroying it, then use that
+            // material to negate. Leave the normal revival order as the fallback.
+            if (Card.Controller == 0 && Card.Location == CardLocation.MonsterZone && Card.IsFaceup()
+                && (AI.SelectingEffectYn && ActivateDescription == -1
+                    || ActivateDescription == Util.GetStringId(CardId.Nachster, 1))
+                && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && !earlyRampage
+                && Bot.HasInSpellZone(CardId.Night, true, true) && Grave(CardId.Infinity)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Infinity)
+                && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                && InfinityTarget()?.Id == CardId.ThunderDragonTitan)
+                AI.SelectCard(CardId.Infinity, CardId.Luminous, CardId.Rampage, CardId.Dragon, CardId.Nova);
+            else if (earlyRampage && usedLuminousFusion)
                 AI.SelectCard(CardId.Rampage, CardId.Dragon, CardId.Luminous, CardId.Nova);
             else
                 AI.SelectCard(CardId.Luminous, CardId.Rampage, CardId.Dragon, CardId.Nova);
@@ -2090,12 +2110,18 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private ClientCard InfinityTarget()
+        {
+            return Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && !c.IsShouldNotBeTarget()
+                && !c.IsShouldNotBeMonsterTarget() && !protectedTitans.Contains(c))
+                .OrderByDescending(c => c.Attack).FirstOrDefault();
+        }
+
         private bool InfinityEffect()
         {
             if (!Ready()) return false;
             if (Duel.CurrentChain.Count != 0) return Respond();
-            ClientCard target = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && !c.IsShouldNotBeTarget()
-                && !c.IsShouldNotBeMonsterTarget()).OrderByDescending(c => c.Attack).FirstOrDefault();
+            ClientCard target = InfinityTarget();
             if (target == null && Monster(CardId.Dawn) && Monster(CardId.Regulus) && !Monster(CardId.Genius) && !LiveBattle())
                 target = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Knight && c.IsAttack());
             if (target == null && earlyRampage && !LiveBattle())

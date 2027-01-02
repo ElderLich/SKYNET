@@ -1924,6 +1924,88 @@ internal static class CyberDragonFusionChecks
         ai.CleanSelectMaterials();
     }
 
+    private enum TitanRevival
+    {
+        Native, Reversed, MissingInfinity, Defense, DisabledNight, Protected, Expired
+    }
+
+    private static void NachsterAgainstTitan(TitanRevival test)
+    {
+        Start(4, Id.AshBlossomJoyousSpring, Id.Night, Id.Luminous, Id.Cyberload);
+        bot.LifePoints = 3600;
+        LeaveHand(Id.Cyberload, CardLocation.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+        ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
+        ClientCard infinity = bot.ExtraDeck.Single(c => c.Id == Id.Infinity);
+        ClientCard nova = bot.ExtraDeck.Single(c => c.Id == Id.Nova);
+        MoveFusionCard(rampage, CardLocation.Grave);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.Grave);
+        MoveFusionCard(infinity, CardLocation.Grave);
+        MoveFusionCard(nova, CardLocation.Grave);
+        duel.AddCard(CardLocation.MonsterZone, 41685633, 1, 2,
+            (int)(test == TitanRevival.Defense ? CardPosition.FaceUpDefence : CardPosition.FaceUpAttack));
+        duel.AddCard(CardLocation.MonsterZone, 38342335, 1, 6, (int)CardPosition.FaceUpAttack);
+        ClientCard titan = duel.Fields[1].MonsterZone[2];
+        ClientCard unicorn = duel.Fields[1].MonsterZone[6];
+        UpdateStats(titan);
+        if (test == TitanRevival.Protected || test == TitanRevival.Expired)
+        {
+            // Protect Titan while it is still a Thunder, before Night resolves.
+            duel.AddCard(CardLocation.MonsterZone, 5206415, 1, 1, (int)CardPosition.FaceUpDefence);
+            ClientCard lord = duel.Fields[1].MonsterZone[1];
+            UpdateStats(lord);
+            duel.AddCard(CardLocation.Removed, 31786629, 1, -1, (int)CardPosition.FaceUpAttack);
+            duel.AddCard(CardLocation.Removed, 95238394, 1, -1, (int)CardPosition.FaceUpAttack);
+            BeginLink(lord, 5206415 * 16);
+            duel.CurrentChainInfo.Last().Targets.Add(titan);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            if (test == TitanRevival.Expired)
+            {
+                duel.Turn += 2;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+        }
+        ClientCard night = LeaveHand(Id.Night, CardLocation.SpellZone, 2);
+        bool disabled = test == TitanRevival.DisabledNight;
+        if (disabled) Disable(night);
+        foreach (ClientCard card in duel.Fields[1].GetMonsters())
+            UpdateStats(card, card.Data.Attack - (disabled ? 0 : 500));
+        ClientCard nachster = Body(Id.Nachster, 2);
+        UpdateStats(nachster, disabled ? 200 : 700);
+        int desc = Id.Nachster * 16 + 1;
+        // The native yes/no prompt uses -1 before Nachster's actual chain description arrives.
+        Check(ai.OnSelectEffectYn(nachster, test == TitanRevival.Reversed ? desc : -1),
+            "Accept Nachster's revival against Titan for " + test);
+        BeginLink(nachster, desc);
+        var choices = new[] { nova, infinity, luminous, rampage };
+        if (test == TitanRevival.Reversed) Array.Reverse(choices);
+        if (test == TitanRevival.MissingInfinity) choices = new[] { nova, rampage, luminous };
+        bool attach = test == TitanRevival.Native || test == TitanRevival.Reversed || test == TitanRevival.Expired;
+        Check(ai.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false).Single() == (attach ? infinity : luminous)
+            && !ai.HaveSelectedCards(), (attach ? "Revive Infinity over Luminous to attach Titan for "
+                : "Keep Luminous as Nachster's revival for ") + test);
+        if (!attach) return;
+        duel.CurrentChainInfo.Last().Targets.Add(infinity);
+        duel.SolvingChainIndex = 1;
+        MoveFusionCard(infinity, CardLocation.MonsterZone, 1);
+        UpdateStats(infinity, 2600);
+        ai.OnChainSolved(1);
+        FinishChain();
+        var menu = duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        menu.ActivableCards.Add(infinity);
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableDescs.Add(0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Activate the revived Infinity for " + test);
+        BeginLink(infinity);
+        var targets = new[] { nachster, titan, unicorn };
+        if (test == TitanRevival.Reversed) targets = new[] { titan, unicorn, nachster };
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.XyzMaterial, false).Single() == titan
+            && !ai.HaveSelectedCards(), "Attach Titan ahead of Unicorn and Nachster for " + test);
+        FinishChain();
+    }
+
     private static void BondRampageMaterials(bool attacker, int sets)
     {
         Start(2, Id.Bond, Id.Luminous, Id.Luminous, Id.Wurm, Id.Night, attacker ? Id.AshBlossomJoyousSpring : Id.Core);
@@ -2973,6 +3055,8 @@ internal static class CyberDragonFusionChecks
         LuminousDisableLimits();
         foreach (LockedCore test in Enum.GetValues(typeof(LockedCore)))
             RampageBeforeCore(test);
+        foreach (TitanRevival test in Enum.GetValues(typeof(TitanRevival)))
+            NachsterAgainstTitan(test);
         BondRampageMaterials(false, 0);
         BondRampageMaterials(true, 0);
         BondRampageMaterials(false, 3);
