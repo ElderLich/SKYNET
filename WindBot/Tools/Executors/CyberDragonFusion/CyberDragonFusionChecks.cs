@@ -3909,6 +3909,188 @@ internal static class CyberDragonFusionChecks
         Check(!ai.HaveSelectedCards(), "Leave no stale S:P selection for " + test);
     }
 
+    private enum RevMill
+    {
+        Native, Reversed, Successful, NoCore, AnotherDragon, DisabledNight, ActiveLord, MissingCarrier, NoBattle, Negated, Reset
+    }
+
+    private static MainPhase RevMillMenu(ClientCard rampage, bool reverse, bool battle = true)
+    {
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = battle };
+        var hand = bot.Hand.Where(c => c.IsSpell()).ToList();
+        if (reverse) hand.Reverse();
+        foreach (ClientCard card in hand)
+        {
+            card.ActionIndex[(int)Action.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+        }
+        if (!reverse) OfferHandEffect(menu, Id.Rev);
+        if (hand.Any(c => c.Id == Id.Night)) OfferHandEffect(menu, Id.Night);
+        if (rampage != null)
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(rampage);
+            menu.ActivableDescs.Add(0);
+        }
+        if (reverse) OfferHandEffect(menu, Id.Rev);
+        return menu;
+    }
+
+    private static void RevAfterStoppedMill(RevMill test)
+    {
+        // RevAsh and RevD have the same menu until Rampage tries to send from Deck.
+        Start(2, Id.Luminous, Id.Core, Id.HarpiesFeatherDuster, Id.Rev, Id.Cyberload, Id.Night);
+        bool reverse = test == RevMill.Reversed;
+        ClientField enemy = duel.Fields[1];
+        foreach (int id in new[] { 31786629, 31786629, Id.BatterymanSolar, Id.ThunderDragonFusion, 76218313 })
+        {
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.Graveyard.Last());
+        }
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonlord, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, Id.UnionCarrier, 1, 6, (int)CardPosition.FaceUpAttack);
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
+        ClientCard lord = enemy.MonsterZone[1];
+        ClientCard carrier = enemy.MonsterZone[6];
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone, 2);
+        ClientCard core = bot.Hand.Single(c => c.Id == Id.Core);
+        ClientCard rev = bot.Hand.Single(c => c.Id == Id.Rev);
+        ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
+        BeginLink(luminous, Id.Luminous * 16);
+        duel.CurrentChainInfo.Single().Targets.Add(lord);
+        duel.SolvingChainIndex = 1;
+        Disable(lord);
+        ai.OnChainSolved(1);
+        FinishChain();
+        BeginLink(luminous, Id.Luminous * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        MoveFusionCard(core, CardLocation.Grave);
+        MoveFusionCard(luminous, CardLocation.Grave);
+        MoveFusionCard(rampage, CardLocation.MonsterZone, 2);
+        ai.OnChainSolved(1);
+        FinishChain();
+
+        var menu = RevMillMenu(rampage, reverse);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Night && !ai.HaveSelectedCards(),
+            "Use Night before Revsystem or Rampage for " + test);
+        ClientCard night = LeaveHand(Id.Night, CardLocation.SpellZone, 2);
+        BeginLink(night);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        UpdateStats(rampage, 2600);
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card, card.Data.Attack - 500);
+        menu = RevMillMenu(rampage, reverse);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == rampage && !ai.HaveSelectedCards(),
+            "Use the offered Rampage mill before Revsystem for " + test);
+        if (test == RevMill.Successful)
+        {
+            BeginLink(rampage);
+            duel.SolvingChainIndex = 1;
+            ClientCard herz = Make(Id.Herz, CardLocation.Deck);
+            ClientCard nachster = Make(Id.Nachster, CardLocation.Deck);
+            MoveFusionCard(herz, CardLocation.Grave);
+            MoveFusionCard(nachster, CardLocation.Grave);
+            ai.OnChainSolved(1);
+            FinishChain();
+            BeginLink(herz, Id.Herz * 16 + 2);
+            duel.SolvingChainIndex = 1;
+            MoveFusionCard(nachster, CardLocation.Hand);
+            ai.OnChainSolved(1);
+            FinishChain();
+            menu = RevMillMenu(null, false);
+            menu.SummonableCards.Add(nachster);
+            menu.MonsterSetableCards.Add(nachster);
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Summon && !ai.HaveSelectedCards(),
+                "Preserve the normal summon of Nachster after the successful mill");
+            return;
+        }
+
+        NegateWithAsh(rampage, 0);
+        if (test == RevMill.NoCore || test == RevMill.AnotherDragon)
+        {
+            // Keep a legal Revsystem offer through a different Dragon.
+            if (test == RevMill.NoCore) MoveFusionCard(core, CardLocation.Removed);
+            MoveFusionCard(Make(Id.Dragon, CardLocation.Deck), CardLocation.Grave);
+        }
+        if (test == RevMill.DisabledNight)
+        {
+            Disable(night);
+            UpdateStats(rampage);
+            foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
+        }
+        if (test == RevMill.ActiveLord) SetStatus(lord, 0);
+        if (test == RevMill.MissingCarrier) duel.RemoveCard(CardLocation.MonsterZone, carrier, 1, 6);
+        if (test == RevMill.Reset)
+        {
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        menu = RevMillMenu(null, reverse, test != RevMill.NoBattle);
+        move = ai.OnSelectIdleCmd(menu);
+        bool revive = test == RevMill.Native || reverse || test == RevMill.Negated;
+        Check((move.Action == Action.Activate && menu.ActivableCards[move.Index] == rev) == revive && !ai.HaveSelectedCards(),
+            "Use Revsystem after Rampage loses its extra attacks for " + test);
+        if (!revive) return;
+
+        BeginLink(LeaveHand(Id.Rev, CardLocation.SpellZone, 1));
+        duel.SolvingChainIndex = 1;
+        if (test == RevMill.Negated) duel.NegatedChainIndexList.Add(1);
+        else
+        {
+            Check(ai.OnSelectCard(new[] { core }, 1, 1, HintMsg.SpSummon, false).Single() == core && !ai.HaveSelectedCards(),
+                "Revive the offered grave Core for " + test);
+            Check(ai.OnSelectPosition(Id.Core, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence }) == CardPosition.FaceUpAttack,
+                "Put the revived Core in attack for " + test);
+            MoveFusionCard(core, CardLocation.MonsterZone, 1);
+            UpdateStats(core, 900);
+        }
+        ai.OnChainSolved(1);
+        FinishChain();
+        MoveFusionCard(rev, CardLocation.Grave);
+        if (test == RevMill.Negated)
+        {
+            Check(bot.Graveyard.Contains(core) && !ai.HaveSelectedCards(), "No Core summon after Revsystem is negated");
+            LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            duel.Phase = DuelPhase.BattleStart;
+            ai.OnNewPhase();
+            AttackOffer(new[] { rampage }, new[] { lord, enemy.MonsterZone[2], carrier }, carrier,
+                "Preserve the lone Rampage attack on Carrier after Revsystem is negated");
+            return;
+        }
+
+        // RevAsh 60, 63, 65 and 74. No Cyberload activation was offered until the next turn.
+        int[] links = { Id.Camellia, Id.Genius, Id.Knuckle, Id.Little, Id.Knight };
+        if (reverse) Array.Reverse(links);
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferExtra(menu, links);
+        menu.SpellSetableCards.Add(bot.Hand.Single(c => c.Id == Id.Cyberload));
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SetSpell && !ai.HaveSelectedCards(),
+            "Set Cyberload before using either attacker for " + test);
+        LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferExtra(menu, links);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && !ai.HaveSelectedCards(),
+            "Keep Rampage and Core through battle for " + test);
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        ClientCard colossus = enemy.MonsterZone[2];
+        AttackOffer(new[] { core, rampage }, reverse ? new[] { carrier, colossus, lord } : new[] { lord, colossus, carrier },
+            lord, "Defeat disabled Dragonlord with Rampage for " + test);
+        ai.OnAttack();
+        enemy.LifePoints -= 100;
+        duel.RemoveCard(CardLocation.MonsterZone, lord, 1, lord.Sequence);
+        duel.AddCard(CardLocation.Grave, lord, 1, -1, (int)CardPosition.FaceUpAttack, lord.RawId);
+        ai.OnMove(lord, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        AttackOffer(new[] { core }, reverse ? new[] { carrier, colossus } : new[] { colossus, carrier },
+            carrier, "Defeat Carrier with the revived Core for " + test);
+    }
+
     private enum RealmCost
     {
         Native, Reversed, DragonStarter, ExistingTarget, HandDragon, NoDragon, NoNova, Necrovalley, Banished
@@ -5013,6 +5195,7 @@ internal static class CyberDragonFusionChecks
         foreach (RealmNight test in Enum.GetValues(typeof(RealmNight))) NightAfterInfinity(test);
         foreach (CoreNight test in Enum.GetValues(typeof(CoreNight))) NightWithChimera(test);
         foreach (RealmLittle test in Enum.GetValues(typeof(RealmLittle))) LittleAfterInfinity(test);
+        foreach (RevMill test in Enum.GetValues(typeof(RevMill))) RevAfterStoppedMill(test);
         foreach (RealmCost test in Enum.GetValues(typeof(RealmCost))) RealmWurmCost(test);
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo

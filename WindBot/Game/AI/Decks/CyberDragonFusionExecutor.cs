@@ -364,7 +364,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, DefendWithRampage);
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, () => Monster(CardId.Core) && Monster(CardId.Rampage)
                 && Bot.GetFaceupMonsters().Count(c => c.Id == CardId.Rampage) == 1 && Util.IsTurn1OrMain2());
-            AddExecutor(ExecutorType.Activate, CardId.Rev, () => !Monster(CardId.Nova) && !Monster(CardId.Rampage));
+            AddExecutor(ExecutorType.Activate, CardId.Rev, () => !Monster(CardId.Nova)
+                && (!Monster(CardId.Rampage) || ReviveCoreForBattle()));
             AddExecutor(ExecutorType.Activate, CardId.Repair, () => Monster(CardId.Rampage) && Searchable(CardId.Disablaster));
             AddExecutor(ExecutorType.SpSummon, CardId.Disablaster, () => Monster(CardId.Rampage) && !Monster(CardId.Genius));
             AddExecutor(ExecutorType.Summon, CardId.Dragon, TributeDragon);
@@ -2187,6 +2188,28 @@ namespace WindBot.Game.AI.Decks
                 && !Enemy.MonsterZone.Any(BlocksNovaRevival) && !Enemy.SpellZone.Any(BlocksNovaRevival)
                 && !Enemy.HasInSpellZone((int)Enums.Floodgate.SoulDrain, true, true)
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Nachster);
+        }
+
+        // A stopped mill leaves Rampage with one attack. Bring back Core
+        // to clear Carrier so Rampage can beat the disabled Dragonlord.
+        private bool ReviveCoreForBattle()
+        {
+            if (Duel.MainPhase == null || !LiveBattle() || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
+                || Card.Controller != 0 || Card.Location != CardLocation.Hand || !usedLuminousFusion || normalSpent
+                || rampageAttacks != 1 || rampageAttacker == null || !Bot.MonsterZone.Contains(rampageAttacker)
+                || !rampageAttacker.IsAttack() || rampageAttacker.Attacked || Bot.GetMonsterCount() != 1
+                || Duel.MainPhase.ActivableCards.Contains(rampageAttacker)
+                || !Bot.HasInSpellZone(CardId.Night, true, true) || DefaultSpellWillBeNegated()
+                || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)) return false;
+
+            var core = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Core && c.IsCanRevive());
+            return core != null && !DefaultCheckWhetherCardIdIsNegated(CardId.Core)
+                && !Bot.Hand.Concat(Bot.Graveyard).Any(c => c.Id != CardId.Core && c.CurrentCode == CardId.Dragon)
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.ThunderDragonlord && c.IsAttack()
+                    && c.IsDisabled() && c.Attack < rampageAttacker.Attack)
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.UnionCarrier && c.IsAttack()
+                    && !DefaultCheckWhetherCardIsNegated(c) && c.Attack < core.Data.Attack + 500);
         }
 
         private bool CoreForRampage()
