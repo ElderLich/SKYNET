@@ -2942,8 +2942,11 @@ namespace WindBot.Game.AI.Decks
                         && link.ActivateLocation == CardLocation.SpellZone && link.ActivateDescription == 0
                         && !Duel.IsCurrentSolvingChainNegated())
                     {
+                        // Night or a battle target can disappear before resolution.
+                        // Preserve the field Level 5 while both banished names remain.
                         if (hint == HintMsg.SpSummon && min == 1 && max == 1 && Bot.GetMonsterCount() == 1
-                            && RampageBesideLuminous() && BanishedPairForRampage())
+                            && Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Luminous && IsLevelFive(c))
+                            && BanishedPairForRampage())
                         {
                             var rampage = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
                                 && c.Id == CardId.Rampage);

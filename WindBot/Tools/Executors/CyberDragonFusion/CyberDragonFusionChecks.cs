@@ -3384,7 +3384,7 @@ internal static class CyberDragonFusionChecks
     private enum RevLoad
     {
         Native, Reversed, NoBattle, HiddenCore, DisabledNight, NoNova, NoInfinity, TwoThunder, Backrow,
-        ActiveTitan, DisabledColossus, NoUnicorn, Negated
+        ActiveTitan, DisabledColossus, NoUnicorn, Negated, LostNight, SuppressedNight
     }
 
     private static void CyberloadAfterRevsystem(RevLoad test)
@@ -3433,7 +3433,8 @@ internal static class CyberDragonFusionChecks
         menu.ActivableDescs.Add(0);
         MainPhaseAction move = ai.OnSelectIdleCmd(menu);
         bool reverse = test == RevLoad.Reversed;
-        if (test != RevLoad.Native && !reverse && test != RevLoad.Negated)
+        bool changed = test == RevLoad.LostNight || test == RevLoad.SuppressedNight;
+        if (test != RevLoad.Native && !reverse && test != RevLoad.Negated && !changed)
         {
             Check(move.Action != Action.Activate && !ai.HaveSelectedCards(), "Hold set Cyberload for " + test);
             return;
@@ -3444,6 +3445,13 @@ internal static class CyberDragonFusionChecks
         BeginLink(load);
         duel.SolvingChainIndex = 1;
         ClientCard[] pair = reverse ? new[] { removed, core, field } : new[] { field, core, removed };
+        if (changed)
+        {
+            if (test == RevLoad.LostNight) MoveFusionCard(night, CardLocation.Grave);
+            else Disable(night);
+            foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
+            UpdateStats(field);
+        }
         if (test == RevLoad.Negated)
         {
             duel.NegatedChainIndexList.Add(1);
@@ -3462,6 +3470,7 @@ internal static class CyberDragonFusionChecks
             && ai.OnSelectCard(second, 1, 1, HintMsg.FusionMaterial, false).Single() == removed
             && ai.OnSelectCard(new[] { field }, 0, 1, HintMsg.FusionMaterial, true).Count == 0 && !ai.HaveSelectedCards(),
             "Return Core and banished Luminous, then stop before field Luminous for " + test);
+        if (changed) return;
         MoveFusionCard(core, CardLocation.Deck);
         MoveFusionCard(removed, CardLocation.Deck);
         MoveFusionCard(rampage, CardLocation.MonsterZone, 1);
