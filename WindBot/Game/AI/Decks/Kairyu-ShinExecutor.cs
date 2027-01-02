@@ -403,8 +403,7 @@ namespace WindBot.Game.AI.Decks
                 First = Duel.Turn == 1,
                 // Mega can attack directly through a monster, but Spirit Barrier
                 // prevents that damage until the last monster leaves.
-                Battle = BattleDamageAvailable(menu)
-                    && (Enemy.GetMonsterCount() == 0 || !Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true)),
+                Battle = BattleDamageAvailable(menu) && !SpiritStopsDirect(),
                 GravityBind = Enemy.HasInSpellZone((int)Floodgate.GravityBind, true, true),
                 Life = Bot.LifePoints, EnemyLife = Enemy.LifePoints,
                 EnemyCount = Enemy.GetMonsterCount(),
@@ -1811,6 +1810,13 @@ namespace WindBot.Game.AI.Decks
                     || c == _temporaryMonster || c.IsCode(CardId.Penguin, CardId.Atlantis, CardId.Gagagigo) || c.IsDisabled()));
         }
 
+        private bool SpiritStopsDirect()
+        {
+            // Spirit Barrier can resolve in response to Whale. Recheck it at
+            // each attack and allow direct damage again once the field clears.
+            return Enemy.GetMonsterCount() != 0 && Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true);
+        }
+
         private bool UseWhale()
         {
             if (!Ready())
@@ -1819,9 +1825,7 @@ namespace WindBot.Game.AI.Decks
                 return Grave(CardId.Raiho) || Bot.HasInDeck(CardId.Raiho);
             if (Duel.Player == 1)
                 return Enemy.GetFaceupMonsters().Count > 0;
-            // Spirit Barrier stops direct damage until the last opposing monster leaves.
-            return HasUmi() && Duel.Phase == DuelPhase.Main1 && Enemy.GetMonsterCount() != 0
-                && !Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true);
+            return HasUmi() && Duel.Phase == DuelPhase.Main1 && Enemy.GetMonsterCount() != 0 && !SpiritStopsDirect();
         }
 
         private bool TributeFree()
@@ -2910,6 +2914,8 @@ namespace WindBot.Game.AI.Decks
         public override bool OnSelectBattleReplay()
         {
             var attacker = Bot.BattlingMonster;
+            if (SpiritStopsDirect())
+                return base.OnSelectBattleReplay();
             // GameAI clears CanDirectAttack for a replay with defenders.
             if (attacker != null && attacker == _sharkAttacker && attacker.IsAttack() && attacker.Attack > 0)
                 return true;
@@ -2919,6 +2925,8 @@ namespace WindBot.Game.AI.Decks
 
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
+            if (SpiritStopsDirect())
+                return base.OnBattle(attackers, defenders);
             var lethal = attackers.Where(c => c.CanDirectAttack && Enemy.LifePoints > 0 && c.Attack >= Enemy.LifePoints)
                 .OrderByDescending(c => c.Attack).FirstOrDefault();
             return lethal != null ? AI.Attack(lethal, null) : base.OnBattle(attackers, defenders);
@@ -2928,7 +2936,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (defenders.Count == 0)
                 return null;
-            var direct = attackers.Where(c => c.CanDirectAttack && c.HasAttribute(CardAttribute.Water))
+            var direct = SpiritStopsDirect() ? null : attackers.Where(c => c.CanDirectAttack && c.HasAttribute(CardAttribute.Water))
                 .OrderByDescending(c => c.Attack).FirstOrDefault();
             return direct ?? StealthAttacker(attackers) ?? SpiritBarrierLead(attackers, defenders);
         }
@@ -2955,7 +2963,7 @@ namespace WindBot.Game.AI.Decks
 
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
-            if (attacker.CanDirectAttack && attacker.HasAttribute(CardAttribute.Water))
+            if (attacker.CanDirectAttack && attacker.HasAttribute(CardAttribute.Water) && !SpiritStopsDirect())
                 return AI.Attack(attacker, null);
             return base.OnSelectAttackTarget(attacker, defenders);
         }
