@@ -2013,14 +2013,14 @@ namespace WindBot.Game.AI.Decks
                     !_uses.Contains(CardId.Shadow * 16) && ShadowEscape()) && Payment(CardId.Shadow);
             // The first offer after the Normal Summon can be a chain prompt.
             // Its candidate and description supersede the earlier idle menu.
-            if (_normalUsed && MirrorMainPhase() && ActivateDescription == Util.GetStringId(CardId.Shadow, 0))
+            if (MirrorMainPhase() && ActivateDescription == Util.GetStringId(CardId.Shadow, 0))
             {
                 // Armadillo and Nepyrim can add a card before Shadow is offered.
                 // Recheck the discard after the search or its interruption.
-                var normal = RevivalAttacker(Bot.GetFaceupMonsters());
-                var discard = RevivalDiscard(Bot.Hand);
-                var target = MirrorRevival(Card, normal, discard);
-                if (target != null && (Bot.Hand.Count == 1 || Bot.Hand.Count == 2 &&
+                var normal = _normalUsed ? RevivalAttacker(Bot.GetFaceupMonsters()) : null;
+                var discard = _normalUsed ? RevivalDiscard(Bot.Hand) : SpareRevivalDiscard();
+                var target = MirrorRevival(Card, normal, discard, withoutNormal: !_normalUsed);
+                if (target != null && (!_normalUsed || Bot.Hand.Count == 1 || Bot.Hand.Count == 2 &&
                     normal.IsCode(CardId.Armadillo, CardId.Nepyrim) && _uses.Contains(normal.Id * 16)))
                 {
                     _mirrorShadow = Card;
@@ -2503,29 +2503,53 @@ namespace WindBot.Game.AI.Decks
                 CardId.InfiniteImpermanence, CardId.AshBlossomJoyousSpring)?.FirstOrDefault();
         }
 
+        private ClientCard SpareRevivalDiscard()
+        {
+            // Keep the post-summon line separate, even when its attacker
+            // remains on the field next turn. Compare only current idle offers.
+            var menu = Duel.MainPhase;
+            if (CurrentTiming != -1 || !menu.ActivableCards.Where((c, i) => c == Card &&
+                menu.ActivableDescs[i] == ActivateDescription).Any() ||
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(RevivalAttackers)) ||
+                Bot.Hand.Any(c => !c.IsCode(CardId.EffectVeiler, CardId.InfiniteImpermanence,
+                    CardId.AshBlossomJoyousSpring, CardId.Lazuli))) return null;
+
+            // Keep Veiler as a separate interruption if Impermanence is set.
+            if (Hand(CardId.InfiniteImpermanence) &&
+                Bot.GetSpells().Any(c => c.Id == CardId.InfiniteImpermanence && c.IsFacedown()))
+                return Bot.Hand.First(c => c.Id == CardId.InfiniteImpermanence);
+            return RevivalDiscard(Bot.Hand);
+        }
+
         // Trade a tied highest attacker for one that can strike before Caesar.
         // Only spend Shadow if the normal summon plus Lacrima falls short.
-        private ClientCard MirrorRevival(ClientCard shadow, ClientCard normal, ClientCard discard)
+        private ClientCard MirrorRevival(ClientCard shadow, ClientCard normal, ClientCard discard, bool withoutNormal = false)
         {
             if (shadow == null || shadow.Id != CardId.Shadow || !Bot.MonsterZone.Take(5).Contains(shadow) ||
                 !shadow.IsFaceup() || !shadow.IsAttack() || shadow.Attacked || !DirectAllowed(shadow) ||
                 DefaultCheckWhetherCardIsNegated(shadow) || _uses.Contains(CardId.Shadow * 16) ||
-                normal == null || !normal.IsCode(RevivalAttackers) || normal.Data == null ||
+                !withoutNormal && (normal == null || !normal.IsCode(RevivalAttackers) || normal.Data == null) ||
                 discard == null || !Bot.Hand.Contains(discard) || !CanReviveWithShadow(shadow) ||
                 discard.Id == CardId.Hollow && DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
                 return null;
 
-            // Without Hollowcore, Garnet can still finish with a Nepyrim
-            // already in the graveyard. The discard is only a cost.
+            // Without Hollowcore, use a Nepyrim already in the graveyard.
+            // The spare card is only a cost.
             var target = discard.Id == CardId.Hollow ? discard : null;
-            if (target == null && normal.Id == CardId.Garnet)
+            if (target == null && (withoutNormal || normal.Id == CardId.Garnet))
                 target = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Nepyrim && c.IsCanRevive() &&
                     c.HasAttribute(CardAttribute.Light | CardAttribute.Dark));
             int highest;
             int damage = MirrorDamage(out highest);
             if (damage == 0 || shadow.Attack != highest || target == null || target.Data == null ||
                 target.Data.Attack >= highest) return null;
-            if (_normalUsed)
+            if (withoutNormal)
+            {
+                if (Duel.MainPhase.SummonableCards.Any(c => Bot.Hand.Contains(c) && c.Data != null &&
+                    c.Data.Level <= 4 && c.Data.Attack < highest && damage + c.Data.Attack >= Enemy.LifePoints))
+                    return null;
+            }
+            else if (_normalUsed)
             {
                 if (normal.Location != CardLocation.MonsterZone || !normal.IsAttack() || normal.Attacked ||
                     !DirectAllowed(normal) || normal.Attack >= highest) return null;
@@ -2538,7 +2562,7 @@ namespace WindBot.Game.AI.Decks
             }
             // Keep the direct finish for Garnet plus Hollowcore. Other pairs
             // can leave the last damage to Lacrima if Mirror stops Caesar.
-            bool direct = normal.Id == CardId.Garnet && target.Id == CardId.Hollow;
+            bool direct = !withoutNormal && normal.Id == CardId.Garnet && target.Id == CardId.Hollow;
             int finish = damage + target.Data.Attack - (direct ? 1200 : 0);
             return damage < Enemy.LifePoints && finish >= Enemy.LifePoints ? target : null;
         }
