@@ -2599,6 +2599,46 @@ internal static class GemKnightChecks
             "unknown effect", "reset", "7201", "9900", "9901");
     }
 
+    private static void MoonAfterSolemn()
+    {
+        ShadowFollowUp(C.InfiniteImpermanence, C.Dispersion, C.MaxxC, "Moon stock", "Moon reversed", "Moon 5500",
+            "Moon 5501", "Moon 6900", "Moon 6901", "Moon no counter", "Moon hand", "Moon normal spent",
+            "Moon reset", "Moon lost Moon offer", "Moon lost Requiem offer", "Moon negated tribute",
+            "Moon negated send", "Moon no Engraver offer", "Moon negated Engraver");
+        ShadowFollowUp(C.InfiniteImpermanence, C.HarpiesFeatherDuster, C.MaxxC, "Moon Duster");
+    }
+
+    private static void CounterMoon(Fixture f, ClientCard shadow, string state)
+    {
+        // The observed counter took 8000 down to 6500. Isolate other LP
+        // thresholds at the next menu, after the last spell has left hand.
+        int life;
+        if (int.TryParse(state, out life)) f.Enemy.LifePoints = life;
+        if (state == "reset")
+        {
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+        }
+        if (state == "normal spent")
+        {
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+        }
+        var little = f.Bot.MonsterZone[3];
+        typeof(ClientCard).GetProperty("LinkMarker").SetValue(little, little.Data.LinkMarker, null);
+        if (state == "5500" || state == "6901" || state == "no counter" || state == "Duster" ||
+            state == "hand" || state == "normal spent" || state == "reset")
+        {
+            var menu = SmithMenu(f);
+            if (state == "hand") menu.SummonableCards.Add(f.Hand(C.EffectVeiler));
+            Check(f.Select(menu, C.Sprind, C.MoonOfTheClosedHeaven) != f.Extra(C.MoonOfTheClosedHeaven) &&
+                !f.AI.HaveSelectedCards(), "Keep S:P beside the disabled Shadow in " + state);
+            return;
+        }
+        SmithMoon(f, shadow, little, null, state);
+    }
+
     private static bool SearchAfterImperm(Fixture f, ClientCard shadow, ClientCard fusion, string state)
     {
         bool reverse = state == "reversed";
@@ -2625,7 +2665,8 @@ internal static class GemKnightChecks
         menu.SpellSetableCards.Add(spell);
         var links = new[] { C.Sprind, C.MoonOfTheClosedHeaven };
         if (reverse) Array.Reverse(links);
-        bool search = state == "stock" || state == "plain" || reverse || state == "Solemn" ||
+        bool moon = state.StartsWith("Moon ", StringComparison.Ordinal);
+        bool search = state == "stock" || state == "plain" || reverse || state == "Solemn" || moon ||
             state == "lost Armadillo" || state == "7201" || state == "9900";
         var selected = f.Select(menu, links);
         // Beyond the four attackers' 9900 damage the general Fusion fallback is still available.
@@ -2647,7 +2688,7 @@ internal static class GemKnightChecks
         if (reverse) Array.Reverse(options);
         Check(options[f.AI.OnSelectOption(options)] == desc + 2, "Search instead of fusing with the last Dispersion");
         f.Link(spell, desc, false);
-        if (state == "Solemn")
+        if (state == "Solemn" || moon)
         {
             var counter = f.Enemy.SpellZone[1];
             counter.SetId(78114463);
@@ -2663,6 +2704,7 @@ internal static class GemKnightChecks
             f.Enemy.Graveyard.Add(counter);
             Check(f.Bot.Hand.Count == 0 && f.Bot.HasInDeck(C.Armadillo) && f.Bot.Graveyard.Contains(spell) &&
                 !f.AI.HaveSelectedCards(), "A stopped Dispersion leaves no Normal Summon in hand");
+            if (moon) CounterMoon(f, shadow, state.Substring(5));
             return false;
         }
 
@@ -2758,7 +2800,7 @@ internal static class GemKnightChecks
     private static MainPhase SmithMenu(Fixture f)
     {
         var menu = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
-        foreach (var card in f.Bot.GetFaceupMonsters().Where(c => c.Id == C.Shadow))
+        foreach (var card in f.Bot.GetFaceupMonsters().Where(c => c.Id == C.Shadow && f.Bot.Hand.Count > 0))
             Fixture.Offer(menu, card, C.Shadow * 16);
         foreach (var card in f.Bot.Graveyard.Where(c => c.Id == C.Fusion ||
             f.Bot.HasInMonstersZone(C.LacrimaTheCrimsonTears) && c.IsCode(C.FiendsmithsRequiem, C.FiendsmithsSequence)))
@@ -2810,6 +2852,14 @@ internal static class GemKnightChecks
         f.AI.OnSummoning();
         Check(f.AI.OnSelectChain(new[] { shadow }, new[] { C.Shadow * 16 }, new[] { false }, 64) == -1 &&
             !f.AI.HaveSelectedCards(), "Keep the last card instead of paying disabled Shadow");
+        SmithMoon(f, shadow, partner, held, state);
+    }
+
+    private static void SmithMoon(Fixture f, ClientCard shadow, ClientCard partner, ClientCard held, string state)
+    {
+        bool last = partner.Id == C.LittleKnight;
+        bool reverse = state == "reversed";
+        var links = new[] { C.Sprind, C.MoonOfTheClosedHeaven };
         if (reverse) Array.Reverse(links);
         if (state == "lost Moon offer")
         {
@@ -2834,7 +2884,8 @@ internal static class GemKnightChecks
         f.AI.CleanSelectMaterials();
         f.Pay(partner, CardLocation.Grave);
         f.Pay(shadow, CardLocation.Grave);
-        var moon = SmithBody(f, C.MoonOfTheClosedHeaven, 2);
+        // Spending both Links leaves the Extra Monster Zone available.
+        var moon = SmithBody(f, C.MoonOfTheClosedHeaven, last ? 6 : 2);
         if (state == "lost Requiem offer")
         {
             Check(f.Select(SmithMenu(f), C.Sprind) == null && !f.AI.HaveSelectedCards(), "Keep Moon if Requiem is unavailable");
@@ -2843,10 +2894,11 @@ internal static class GemKnightChecks
         links[reverse ? 0 : 1] = C.FiendsmithsRequiem;
         Check(f.Select(SmithMenu(f), links) == f.Extra(C.FiendsmithsRequiem) &&
             f.AI.OnSelectCard(new[] { moon }, 1, 1, HintMsg.LinkMaterial, true).Single() == moon,
-            "Convert the offered Moon to Requiem and preserve the three attackers");
+            last ? "Convert Moon to Requiem with Rose and Caesar" :
+                "Convert the offered Moon to Requiem and preserve the three attackers");
         f.AI.CleanSelectMaterials();
         f.Pay(moon, CardLocation.Grave);
-        var requiem = SmithBody(f, C.FiendsmithsRequiem, 2);
+        var requiem = SmithBody(f, C.FiendsmithsRequiem, last ? 6 : 2);
         int call = requiem.Id * 16;
         Check(f.AI.OnSelectChain(new[] { requiem }, new[] { call }, new[] { false }, 128) == 0,
             "Use the Requiem tribute on summon");
@@ -2885,7 +2937,8 @@ internal static class GemKnightChecks
         var menu = SmithMenu(f);
         if (state != "no Engraver offer") Fixture.Offer(menu, engraver, state == "wrong offset" ? -1 : summon);
         bool revive = state != "no Engraver offer" && state != "wrong offset";
-        Check(f.Select(menu, C.Sprind) == (revive ? engraver : null) && (revive || !f.AI.HaveSelectedCards()),
+        Check(f.Select(menu, last ? new int[0] : new[] { C.Sprind }) == (revive ? engraver : null) &&
+            (revive || !f.AI.HaveSelectedCards()),
             "Evaluate the grave Engraver after Crimson in " + state);
         if (!revive) return;
         f.Link(engraver, summon, false);
@@ -2893,6 +2946,7 @@ internal static class GemKnightChecks
         if (partner.Id == C.Lurrie)
             costs = reverse ? new[] { costs[0], partner, moon, requiem } : new[] { requiem, moon, partner, costs[0] };
         else if (reverse) costs = new[] { moon, requiem, costs[0] };
+        else if (last) costs = new[] { requiem, moon, costs[0] };
         Check(f.AI.OnSelectCard(costs, 1, 1, HintMsg.ToDeck, false).Single() == moon && !f.AI.HaveSelectedCards(),
             "Return Moon over Sequence and Requiem");
         f.Pay(moon, CardLocation.Extra);
@@ -2904,9 +2958,19 @@ internal static class GemKnightChecks
             return;
         }
         f.Duel.SolvingChainIndex = 1;
-        Revive(f, engraver, 4, f.AI.OnSelectPosition(engraver.Id, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence }));
+        Revive(f, engraver, last ? 3 : 4, f.AI.OnSelectPosition(engraver.Id, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence }));
         f.End(false);
         var battle = f.Duel.MainPhase = SmithMenu(f);
+        if (last)
+        {
+            moon.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = 0;
+            battle.SpecialSummonableCards.Add(moon);
+            Check(f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase && !f.AI.HaveSelectedCards() &&
+                f.Bot.Hand.Count == 0 && caesar.OverlayCount == 2 && f.Bot.Graveyard.Contains(partner) &&
+                f.Bot.GetFaceupMonsters().Where(c => c.IsAttack() && c != caesar).Sum(c => c.Attack) == 5700,
+                "Count 5700 before Caesar without the spent S:P");
+            return;
+        }
         Check(f.AI.OnSelectIdleCmd(battle).Action == MainPhaseAction.MainAction.ToBattlePhase && !f.AI.HaveSelectedCards() &&
             f.Bot.Hand.Single() == held && caesar.OverlayCount == 2 &&
             f.Bot.GetFaceupMonsters().Where(c => c.IsAttack() && c != caesar).Sum(c => c.Attack) == 7300,
@@ -4927,6 +4991,21 @@ internal static class GemKnightChecks
         }
         f.Duel.Phase = DuelPhase.Main1;
         f.AI.OnNewPhase();
+        if (state == "Moon no counter" || state == "Moon Duster")
+        {
+            var last = f.Bot.Hand.Single();
+            if (last.Id == C.HarpiesFeatherDuster)
+            {
+                f.Pay(last, CardLocation.SpellZone);
+                f.Bot.SpellZone[last.Sequence = 3] = last;
+                f.Link(last, 0, true);
+                f.End(true);
+            }
+            f.Pay(last, CardLocation.Grave);
+            f.Enemy.LifePoints = 6500;
+            CounterMoon(f, shadow, state.Substring(5));
+            return;
+        }
         if (f.Bot.Hand.Count == 1 && f.Bot.HasInHand(C.Dispersion))
         {
             if (!SearchAfterImperm(f, shadow, fusion, state)) return;
@@ -7514,7 +7593,7 @@ internal static class GemKnightChecks
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract, ColdTractDiscard, ColdTractSearch,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
-            ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, SpentMaxxAfterImperm, Main2ImpermColumns,
+            ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, SpentMaxxAfterImperm, MoonAfterSolemn, Main2ImpermColumns,
             SmithAfterImperm, MoonPartners, TwinNepyrim, ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion, CrimsonRedrawAfterIllusion,
             CrimsonAfterSolemn,
             QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion, DispersionAfterIllusion,

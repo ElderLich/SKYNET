@@ -76,7 +76,7 @@ namespace WindBot.Game.AI.Decks
         private bool _dispersionSearch, _failedSearch, _requiemSummoned;
         private ClientCard _mirrorDispersion, _impermFusion;
         private int _mirrorPairFusion;
-        private bool _mirrorSpellNegated, _mirrorRedrawNegated, _crimsonDispersionNegated;
+        private bool _mirrorSpellNegated, _mirrorRedrawNegated, _mirrorSearchNegated, _crimsonDispersionNegated;
         private ClientCard _mirrorMasterMaterial;
         private int _mirrorDeckPicks;
         private ClientCard _mirrorShadow, _mirrorDiscard, _mirrorTarget;
@@ -213,7 +213,7 @@ namespace WindBot.Game.AI.Decks
             _quartz = _copy = _sentForCopy = null;
             _mirrorDispersion = _impermFusion = null;
             _mirrorPairFusion = 0;
-            _mirrorSpellNegated = _mirrorRedrawNegated = _crimsonDispersionNegated = false;
+            _mirrorSpellNegated = _mirrorRedrawNegated = _mirrorSearchNegated = _crimsonDispersionNegated = false;
             _mirrorMasterMaterial = null;
             _mirrorDeckPicks = 0;
             _mirrorShadow = _mirrorDiscard = _mirrorTarget = null;
@@ -243,7 +243,11 @@ namespace WindBot.Game.AI.Decks
                     if (Duel.Phase == DuelPhase.Main1 && link.ActivateLocation == CardLocation.SpellZone &&
                         (link.IsActivateCode(CardId.HarpiesFeatherDuster) || _mirrorDispersion != null &&
                         link.IsActivateCode(CardId.Dispersion) && link.RelatedCard == _mirrorDispersion))
+                    {
                         _mirrorSpellNegated = true;
+                        if (link.IsActivateCode(CardId.Dispersion) && _mode == 2)
+                            _mirrorSearchNegated = true;
+                    }
                     if (Duel.Phase == DuelPhase.Main1 && link.ActivateLocation == CardLocation.SpellZone &&
                         link.IsActivateCode(CardId.Dispersion) && link.ActivateDescription == Util.GetStringId(CardId.Dispersion, 0) &&
                         link == Duel.CurrentChainInfo[0] && CrimsonAfterIllusion())
@@ -1372,6 +1376,8 @@ namespace WindBot.Game.AI.Decks
                 {
                     _dispersionSearch = true;
                     _failedSearch = Duel.IsCurrentSolvingChainNegated();
+                    if (_failedSearch && _mirrorDispersion != null && link.RelatedCard == _mirrorDispersion)
+                        _mirrorSearchNegated = true;
                 }
                 _mode = 0;
             }
@@ -2919,12 +2925,25 @@ namespace WindBot.Game.AI.Decks
             CardId.EffectVeiler, CardId.Lazuli, CardId.Lurrie, CardId.AshBlossomJoyousSpring
         };
 
-        // A disabled Shadow ties Caesar. Convert it and the Normal Summon
-        // into two smaller attackers only when Moon still leaves a gap.
+        private bool EmptyAfterSearch()
+        {
+            return _mirrorSearchNegated && !_normalUsed && Bot.Hand.Count == 0;
+        }
+
+        private bool MoonPartnerSpent()
+        {
+            return _normalUsed && Field(CardId.LittleKnight) && SmithNormals.Any(Grave) ||
+                EmptyAfterSearch() && Grave(CardId.LittleKnight);
+        }
+
+        // A disabled Shadow ties Caesar. Pair it with a Normal Summon or,
+        // after losing the last spell, S:P. Count only the remaining attacks.
         private bool SmithAfterImperm()
         {
-            if (!_mirrorRedrawNegated || _mirrorSpellNegated || _gemOnly || _requiemSummoned || !MirrorMainPhase() ||
-                !Bot.DeckTrackingActive || !Field(CardId.LittleKnight) || !Field(CardId.Rose) ||
+            bool useLittleKnight = EmptyAfterSearch();
+            if (!_mirrorRedrawNegated || (_mirrorSpellNegated && !useLittleKnight) ||
+                _gemOnly || _requiemSummoned || !MirrorMainPhase() || !Bot.DeckTrackingActive ||
+                (Card.Id != Requiem && !Field(CardId.LittleKnight)) || !Field(CardId.Rose) ||
                 Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) ||
                 GraveRecoveryBlocked() || DrawTax(includeFuwalos: true) || Hand(CardId.HarpiesFeatherDuster) ||
                 Bot.Hand.Any(c => c.IsCode(RevivalAttackers))) return false;
@@ -2944,14 +2963,14 @@ namespace WindBot.Game.AI.Decks
                     !Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == Moon && Bot.ExtraDeck.Contains(c)))
                     return false;
             }
-            else if (!_normalUsed || !Bot.ExtraDeck.Contains(Card) ||
+            else if ((!_normalUsed && !useLittleKnight) || !Bot.ExtraDeck.Contains(Card) ||
                 !Duel.MainPhase.SpecialSummonableCards.Contains(Card)) return false;
 
             int[] materials;
             if (Card.Id == Requiem)
             {
                 var moon = t.Original.FirstOrDefault(c => c.Id == Moon && c.CanAttack && c.Attack < highest);
-                if (moon == null || !Grave(CardId.Shadow) || !SmithNormals.Any(Grave) ||
+                if (moon == null || !Grave(CardId.Shadow) || !MoonPartnerSpent() ||
                     (moon.Race & (int)CardRace.Fiend) == 0 || (moon.Attribute & (int)CardAttribute.Light) == 0)
                     return false;
                 damage -= moon.Attack;
@@ -2964,8 +2983,8 @@ namespace WindBot.Game.AI.Decks
                 if (normal) materials = new[] { CardId.Shadow };
                 else
                 {
-                    var partner = t.Original.FirstOrDefault(c => c.Slot < 5 && SmithNormals.Contains(c.Id) &&
-                        c.Has(CardType.Effect) && c.Attack < highest);
+                    var partner = t.Original.FirstOrDefault(c => c.Slot < 5 && c.Has(CardType.Effect) &&
+                        c.Attack < highest && (useLittleKnight ? c.Id == CardId.LittleKnight : SmithNormals.Contains(c.Id)));
                     if (partner == null) return false;
                     // MirrorDamage included this attack before the Link Summon.
                     if (partner.CanAttack) damage -= partner.Attack;
@@ -2989,11 +3008,11 @@ namespace WindBot.Game.AI.Decks
                 Card.Location != CardLocation.Grave || !Bot.Graveyard.Contains(Card) || Card.IsDisabled() ||
                 !Duel.MainPhase.ActivableCards.Where((c, i) => c == Card &&
                     Duel.MainPhase.ActivableDescs[i] == ActivateDescription).Any()) return false;
-            if (_mirrorRedrawNegated && _normalUsed && !_gemOnly && _uses.Contains(Requiem * 16) &&
+            if (_mirrorRedrawNegated && !_gemOnly && _uses.Contains(Requiem * 16) &&
                 _uses.Contains(Crimson * 16) && !_uses.Contains(Engraver * 16 + 2) &&
-                Grave(Moon) && Grave(Requiem) && Grave(CardId.Shadow) && SmithNormals.Any(Grave) &&
+                Grave(Moon) && Grave(Requiem) && Grave(CardId.Shadow) && MoonPartnerSpent() &&
                 !Field(Engraver) && !DefaultCheckWhetherCardIsNegated(Card) && Card.Data != null &&
-                Field(CardId.LittleKnight) && Field(CardId.Rose) && !GraveRecoveryBlocked() && ReadTable().Space > 0 &&
+                Field(CardId.Rose) && !GraveRecoveryBlocked() && ReadTable().Space > 0 &&
                 Bot.GetFaceupMonsters().Any(c => c.Id == Crimson && c.IsAttack() && !c.Attacked && DirectAllowed(c)))
             {
                 int limit;
