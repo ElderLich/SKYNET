@@ -2442,7 +2442,8 @@ namespace WindBot.Game.AI.Decks
             if (materials == null)
                 return false;
             // Keep ARK's absorption when it already clears the way for lethal.
-            if (Enemy.GetMonsterCount() == 1 && CanPlanBattle())
+            if (Enemy.GetMonsterCount() == 1 && CanPlanBattle()
+                && !Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
             {
                 int remaining = Bot.GetFaceupMonsters().Where(c => !materials.Contains(c) && WaterAttacker(c)).Sum(c => c.Attack);
                 if (ark.Data.Attack + FieldAttackBonus(CardAttribute.Water) + remaining >= Enemy.LifePoints)
@@ -2468,6 +2469,7 @@ namespace WindBot.Game.AI.Decks
             // Kragen destroys just one monster. Its effect damage can finish
             // through an attack lock or after the Battle Phase has ended.
             return burn >= Enemy.LifePoints || (victims.Count == 1 && NeedDirectAttack()
+                && !Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true)
                 && (Card.Data.Attack + bonus + burn >= Enemy.LifePoints || LancerAfterRemoval(burn)));
         }
 

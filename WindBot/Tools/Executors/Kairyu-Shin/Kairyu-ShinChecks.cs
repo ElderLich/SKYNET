@@ -1867,7 +1867,8 @@ internal sealed class KairyuShinChecks
         var action = _ai.OnSelectIdleCmd(menu);
         if (expected == 0)
         {
-            Check(action.Action == (battle ? MainPhaseAction.MainAction.ToBattlePhase : MainPhaseAction.MainAction.ToEndPhase)
+            bool attack = battle && Bot.HasAttackingMonster();
+            Check(action.Action == (attack ? MainPhaseAction.MainAction.ToBattlePhase : MainPhaseAction.MainAction.ToEndPhase)
                 && !_ai.HaveSelectedCards(), label);
             return;
         }
@@ -1927,6 +1928,8 @@ internal sealed class KairyuShinChecks
         var first = Place(Jelly, CardLocation.MonsterZone);
         var second = Place(Jelly, CardLocation.MonsterZone, 1);
         second.IsSpecialSummoned = true;
+        if (restriction == 34646691 && !disabled)
+            first.Position = second.Position = victim.Position = (int)CardPosition.FaceUpDefence;
         Place(Ocean, CardLocation.Grave);
         string label = (expected == 0 ? "keep both Jellyfish for lethal combat" : expected == Kragen ? "choose Kragen" : "keep ARK")
             + " against " + victim.Name + " at " + life + " LP, reversed " + reverse
@@ -2170,7 +2173,8 @@ internal sealed class KairyuShinChecks
 
     private enum StealthState { Active, Set, Disabled, Removed }
 
-    private void KragenRestricted(int restriction, int life, bool trade, bool interrupted = false, bool stealth = false)
+    private void KragenRestricted(int restriction, int life, bool trade, bool interrupted = false, bool stealth = false,
+        bool disabled = false)
     {
         KragenLockBoard(life, 69247929, 0, turn: stealth ? 3 : 2);
         var enemy = _duel.Fields[1];
@@ -2180,6 +2184,13 @@ internal sealed class KairyuShinChecks
         if (!stealth) trap.Position = (int)CardPosition.FaceDownDefence;
         var stop = Card(restriction, CardLocation.SpellZone, 1);
         string label = " under " + stop.Name + " at " + life + " LP, active Stealth " + stealth;
+        if (disabled)
+        {
+            typeof(ClientCard).GetProperty("Disabled").SetValue(stop, 1);
+            label += ", restriction disabled";
+        }
+        else if (restriction == 34646691) // Stumbling turned both new monsters to Defense Position.
+            dragon.Position = giga.Position = (int)CardPosition.FaceUpDefence;
         if (interrupted)
         {
             enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence)
@@ -5393,6 +5404,20 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().KragenRestricted(restriction, 3201, false);
         }
         // The Dark Door permits only Giga's 650. Against Spirit Barrier, save Giga for 2650 direct.
+        foreach (int stop in new[] { 95220856, 34646691 }) // Vengeful Bog Spirit and Stumbling
+        {
+            new KairyuShinChecks().KragenRestricted(stop, 2900, false);
+            new KairyuShinChecks().KragenRestricted(stop, 3200, false);
+            new KairyuShinChecks().KragenRestricted(stop, 3200, true, disabled: true);
+        }
+        // ARK cannot finish through Bog Spirit. With Stumbling the Blue-Eyes is already in defense.
+        new KairyuShinChecks().KragenOrArk(1500, Kragen, restriction: 95220856);
+        new KairyuShinChecks().KragenOrArk(1501, Ark, restriction: 95220856);
+        new KairyuShinChecks().KragenOrArk(1500, Ark, restriction: 95220856, disabled: true);
+        new KairyuShinChecks().KragenOrArk(1500, Kragen, reverse: true, restriction: 34646691);
+        new KairyuShinChecks().KragenOrArk(1500, Ark);
+        new KairyuShinChecks().KragenRestricted(34646691, 1100, true);
+        new KairyuShinChecks().KragenRestricted(34646691, 1101, false);
         new KairyuShinChecks().KragenRestricted(30606547, 650, false);
         new KairyuShinChecks().KragenRestricted(30606547, 651, true);
         new KairyuShinChecks().KragenRestricted(53239672, 2200, false);
