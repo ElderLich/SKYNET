@@ -446,6 +446,153 @@ internal static class SpringansChecks
             "Pay Rockey to protect Merrymaker and keep the unused Watch, " + scenario);
     }
 
+    private static void BrothersAfterField(string scenario)
+    {
+        bool reversed = scenario == "reversed";
+        int body = scenario == "Rockey" ? Id.Rockey : Id.Brothers;
+        Start(2, Id.Golgonda, Id.Booty, Id.Fraktall, Id.Watch, body, Id.InfiniteImpermanence);
+        Opponent(Id.BlueEyes, 0, true);
+        ClientCard sifr = Opponent(Id.Sifr, 1);
+        Opponent(Id.Tyrant, 2);
+        ClientCard ultimate = Opponent(Id.UltimateSpirit, 3, true);
+        ClientCard magia = Opponent(Id.Magia, 4);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 3, (int)CardPosition.FaceDownDefence);
+        // Fraktall and Impermanence have drawn the two Synchro responses.
+        LeaveHand(Id.Fraktall, CardLocation.Grave);
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.Grave);
+        ResolveSetup(ultimate, 1);
+        ResolveSetup(sifr, 0);
+        ClientCard first = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        BeginLink(first);
+        BeginLink(magia, Id.Magia * 16 + 1);
+        duel.NegatedChainIndexList.Add(1);
+        duel.SolvingChainIndex = 2;
+        duel.RemoveCard(CardLocation.SpellZone, first, 0, 5);
+        duel.AddCard(CardLocation.Grave, first, 0, bot.Graveyard.Count, first.Position, first.Id);
+        ai.OnChainSolved(2);
+        FinishChain();
+        if (scenario == "spent") ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
+        MainPhase menu = FraktallOpeningMenu(reversed);
+        if (scenario == "no summon") menu.SummonableCards.Clear();
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (scenario == "Rockey" || scenario == "spent" || scenario == "no summon")
+        {
+            Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Watch
+                && !ai.HaveSelectedCards(), "Keep the original Watch search after losing Golgonda, " + scenario);
+            return;
+        }
+        Check(move.Action == Action.Summon && menu.SummonableCards[move.Index].Id == Id.Brothers
+            && !ai.HaveSelectedCards(), "Normal Summon Brothers before Watch and Booty after Magia stops Golgonda, " + scenario);
+        ClientCard brothers = LeaveHand(Id.Brothers, CardLocation.MonsterZone, 3);
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(brothers);
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+
+        // Only identify the set card on activation. Majesty chooses on resolution.
+        ClientCard majesty = duel.Fields[1].SpellZone[3];
+        majesty.SetId(Id.Majesty);
+        majesty.Position = (int)CardPosition.FaceUpAttack;
+        BeginLink(majesty, Id.Majesty * 16);
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.MonsterZone, brothers, 0, brothers.Sequence);
+        duel.AddCard(CardLocation.Grave, brothers, 0, bot.Graveyard.Count, brothers.Position, brothers.Id);
+        ai.OnMove(brothers, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, majesty, 1, majesty.Sequence);
+        duel.AddCard(CardLocation.Grave, majesty, 1, 0, majesty.Position, majesty.Id);
+        menu = FraktallOpeningMenu(reversed);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Booty
+            && !ai.HaveSelectedCards(), "Place Booty after Majesty destroys Brothers, " + scenario);
+        ClientCard booty = LeaveHand(Id.Booty, CardLocation.SpellZone, 2);
+        BeginLink(booty);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        if (reversed) OfferEffect(menu, booty, Id.Booty * 16 + 1);
+        OfferHandEffect(menu, Id.Watch);
+        if (!reversed) OfferEffect(menu, booty, Id.Booty * 16 + 1);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == booty
+            && !ai.HaveSelectedCards(), "Ignite face-up Booty before Watch, " + scenario);
+        BeginLink(booty, Id.Booty * 16 + 1);
+        duel.RemoveCard(CardLocation.SpellZone, booty, 0, booty.Sequence);
+        duel.AddCard(CardLocation.Grave, booty, 0, bot.Graveyard.Count, booty.Position, booty.Id);
+        duel.SolvingChainIndex = 1;
+        var fields = new[] { DeckCard(Id.Golgonda), DeckCard(Id.Golgonda), first };
+        if (reversed) Array.Reverse(fields);
+        ClientCard field = ai.OnSelectCard(fields, 1, 1, HintMsg.ToField, false).Single();
+        Check(fields.Contains(field) && !ai.HaveSelectedCards(), "Replace the field from the offered copies, " + scenario);
+        CardLocation source = field.Location;
+        if (source == CardLocation.Grave) duel.RemoveCard(source, field, 0, field.Sequence);
+        duel.AddCard(CardLocation.SpellZone, field, 0, 5, (int)CardPosition.FaceUpAttack, field.Id);
+        ai.OnMove(field, 0, (int)source, 0, (int)CardLocation.SpellZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        WatchAfterBrothers(field, scenario);
+    }
+
+    private static void WatchAfterBrothers(ClientCard field, string scenario)
+    {
+        bool reversed = scenario == "reversed";
+        MainPhase menu = Menu();
+        if (reversed) OfferEffect(menu, field, Id.Golgonda * 16);
+        OfferHandEffect(menu, Id.Watch);
+        if (!reversed) OfferEffect(menu, field, Id.Golgonda * 16);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Watch
+            && !ai.HaveSelectedCards(), "Use Watch before spending the last card on Golgonda, " + scenario);
+        ClientCard watch = LeaveHand(Id.Watch, CardLocation.SpellZone, 2);
+        if (scenario == "Ash")
+        {
+            NegateWithAsh(watch, 0);
+            duel.RemoveCard(CardLocation.SpellZone, watch, 0, watch.Sequence);
+            duel.AddCard(CardLocation.Grave, watch, 0, bot.Graveyard.Count, watch.Position, watch.Id);
+            Check(ai.OnSelectIdleCmd(Menu()).Action == Action.ToEndPhase && bot.Hand.Count == 0
+                && bot.HasInGraveyard(Id.Booty) && bot.GetFieldSpellCard() == field && !ai.HaveSelectedCards(),
+                "Keep Booty's cost spent and stop without a discard after Ash");
+            return;
+        }
+        BeginLink(watch);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectYesNo(Id.Watch * 16), "Use the monster search on the replaced field, " + scenario);
+        var cards = new[] { DeckCard(Id.Rockey), DeckCard(Id.Rockey), DeckCard(Id.SpringKitt),
+            DeckCard(Id.SpringKitt), DeckCard(Id.Captain) };
+        if (reversed) Array.Reverse(cards);
+        ClientCard rockey = ai.OnSelectCard(cards, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(cards.Contains(rockey) && rockey.Id == Id.Rockey && !ai.HaveSelectedCards(),
+            "Add one offered Rockey for Golgonda, " + scenario);
+        duel.AddCard(CardLocation.Hand, rockey, 0, 0, rockey.Position, rockey.Id);
+        ai.OnMove(rockey, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        var remaining = cards.Where(c => c != rockey).ToArray();
+        ClientCard captain = ai.OnSelectCard(remaining, 1, 1, HintMsg.ToGrave, false).Single();
+        Check(captain == remaining.Single(c => c.Id == Id.Captain) && !ai.HaveSelectedCards(),
+            "Send Captain for a separate attachment, " + scenario);
+        duel.AddCard(CardLocation.Grave, captain, 0, bot.Graveyard.Count, captain.Position, captain.Id);
+        ai.OnMove(captain, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, watch, 0, watch.Sequence);
+        duel.AddCard(CardLocation.Grave, watch, 0, bot.Graveyard.Count, watch.Position, watch.Id);
+        menu = Menu();
+        OfferEffect(menu, field, Id.Golgonda * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Golgonda with Rockey in hand, " + scenario);
+        if (!reversed) BeginLink(field, Id.Golgonda * 16);
+        Check(ai.OnSelectCard(new[] { rockey }, 1, 1, HintMsg.Discard, false).Single() == rockey
+            && !ai.HaveSelectedCards(), "Pay only the offered Rockey after Watch, " + scenario);
+        LeaveHand(Id.Rockey, CardLocation.Grave);
+        if (reversed) BeginLink(field, Id.Golgonda * 16);
+        duel.SolvingChainIndex = 1;
+        var hosts = bot.ExtraDeck.Where(c => c.IsCode(Id.Merrymaker, Id.GungHo)).ToArray();
+        if (reversed) Array.Reverse(hosts);
+        Check(ai.OnSelectCard(hosts, 1, 1, HintMsg.SpSummon, false).Single().Id == Id.Merrymaker
+            && bot.Hand.Count == 0 && !ai.HaveSelectedCards(), "Keep Gung-Ho for the revived monsters, " + scenario);
+    }
+
     private static void WatchAfterTorrential(string scenario)
     {
         // Torrential cleared the Golgonda summon. Merrymaker still sent one
@@ -4429,6 +4576,8 @@ internal static class SpringansChecks
             WatchAfterGolgonda(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "Droll", "Kitt", "Ash" })
             WatchBeforeRockey(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "Ash", "Rockey", "spent", "no summon" })
+            BrothersAfterField(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "locked", "spent", "Maxx C", "queued", "Crow", "reset" })
             WatchAfterTorrential(scenario);
         foreach (string scenario in new[] { "early Crow", "reversed", "Strike", "Maxx C", "hand used", "Rockey used", "reset" })

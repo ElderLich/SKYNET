@@ -1232,6 +1232,60 @@ namespace WindBot.Game.AI.Decks
                 || Bot.HasInDeck(CardId.SpringKitt, CardId.Brothers, CardId.Captain);
         }
 
+        private bool OfferedSpell(int id, CardLocation location, int description)
+        {
+            MainPhase menu = Duel.MainPhase;
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+            {
+                ClientCard offer = menu.ActivableCards[i];
+                if (offer.Controller == 0 && offer.IsCode(id) && offer.Location == location
+                    && menu.ActivableDescs[i] == description && !DefaultSpellWillBeNegated(offer)
+                    && !DefaultCheckWhetherSpellActivateWillBeNegated(offer)) return true;
+            }
+            return false;
+        }
+
+        // After losing the field, expose Brothers before committing Booty.
+        // Removal can still leave Brothers ready to attach from the grave.
+        private bool SetUpWatch()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (Duel.Player != 0 || menu == null || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
+                || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || AI.HaveSelectedCards()
+                || disconnected.IsCancellationRequested || Card.Controller != 0 || !Bot.DeckTrackingActive
+                || fieldUsed || Hand(CardId.Golgonda) || !Bot.HasInExtra(CardId.Merrymaker) || !ProtectMerryFromMagia()
+                || SingleSummonsOnly() || !Bot.HasInDeck(CardId.Rockey) || !Bot.HasInDeck(CardId.Captain)
+                || spent.Contains(CardId.Watch) || spent.Contains(CardId.Brothers)
+                || spent.Contains(CardId.Rockey) || spent.Contains(CardId.Captain)
+                || Bot.Hand.Any(c => c != Card && SpringCost.Contains(c.Id) && !c.IsCode(CardId.Watch, CardId.Booty))
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)
+                || !OfferedSpell(CardId.Watch, CardLocation.Hand, 0)) return false;
+
+            bool restore = !bootyFieldUsed && Grave(CardId.Golgonda) && Bot.GetFieldSpellCard() == null
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone);
+            if (Card.IsCode(CardId.Brothers))
+                return restore && !normalUsed && Bot.IsFieldEmpty() && LiveAttachment(Card)
+                    && menu.SummonableCards.Contains(Card) && Enemy.GetSpells().Any(c => c.IsFacedown())
+                    && !menu.SummonableCards.Any(c => c != Card && (Four.Contains(c.Id) || IsTri(c) && TriFuel() >= 2))
+                    && OfferedSpell(CardId.Booty, CardLocation.Hand, 0);
+
+            // Booty restores the field so Watch can add a new discard
+            // and send a second attachment before Golgonda takes payment.
+            if (!normalUsed || !menu.ActivableCards.Contains(Card) || DefaultSpellWillBeNegated(Card)
+                || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || !Bot.Graveyard.Concat(Bot.GetFaceupMonsters()).Any(c => c.IsCode(CardId.Brothers) && LiveAttachment(c)))
+                return false;
+            if (Card.IsCode(CardId.Booty))
+                return restore && (Card.Location == CardLocation.Hand && ActivateDescription == 0
+                    || Card.Location == CardLocation.SpellZone && Card.IsFaceup() && ActivateDescription == Util.GetStringId(CardId.Booty, 1));
+            return bootyFieldUsed && Card.Location == CardLocation.Hand && ActivateDescription == 0
+                && OfferedSpell(CardId.Golgonda, CardLocation.SpellZone, Util.GetStringId(CardId.Golgonda, 0));
+        }
+
         private bool WatchAfterGolgonda()
         {
             // After the field effect is stopped, Watch can still find a
@@ -1557,6 +1611,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Twins, TwinsSummon);
             AddExecutor(ExecutorType.Activate, CardId.Twins, TwinsEffect);
 
+            AddExecutor(ExecutorType.Summon, CardId.Brothers, SetUpWatch);
+            AddExecutor(ExecutorType.Activate, CardId.Booty, SetUpWatch);
+            AddExecutor(ExecutorType.Activate, CardId.Watch, SetUpWatch);
             AddExecutor(ExecutorType.Activate, CardId.Golgonda, GolgondaEffect);
             AddExecutor(ExecutorType.Activate, CardId.Booty, BootyEffect);
             AddExecutor(ExecutorType.Activate, CardId.Watch, () => Ready() && Planned(!Field(CardId.Champion) && DefaultCheckWhetherBotCanSearch()));
