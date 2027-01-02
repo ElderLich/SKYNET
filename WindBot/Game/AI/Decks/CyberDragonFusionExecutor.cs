@@ -297,6 +297,9 @@ namespace WindBot.Game.AI.Decks
             // opposing Core before it can enable a contact Fusion instead.
             Executors.Insert(0, new CardExecutor(ExecutorType.Activate, CardId.Rocket, StopContact));
             Executors.Insert(1, new CardExecutor(ExecutorType.Activate, CardId.Infinity, StopContact));
+            // Choose the monster carrying the Extra Deck lock before the shared
+            // Impermanence handler queues the monster protecting it.
+            Executors.Insert(2, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, DisableForNova));
             AddExecutor(ExecutorType.Activate, CardId.FinalStrike, SearchLimiter);
             AddExecutor(ExecutorType.Activate, CardId.Limiter, DoubleStrike);
             AddExecutor(ExecutorType.GoToBattlePhase, () => DirectLethal()
@@ -1845,10 +1848,83 @@ namespace WindBot.Game.AI.Decks
                 .Where(c => c.IsFacedown() || !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget());
         }
 
+        // A revived Nova has no materials, but can still banish Nachster for
+        // 2100 ATK. Defeating the equipped monster frees Infinity in Main Phase 2.
+        private ClientCard NovaBattleTarget()
+        {
+            if (Duel.Player != 0 || futureLock || noDamage || !Bot.HasInExtra(CardId.Infinity)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Nova) || resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Enemy.MonsterZone.Any(BlocksNovaRevival)) return null;
+            ClientCard target = null;
+            foreach (ClientCard spell in Enemy.GetSpells())
+            {
+                if (!spell.IsFaceup() || DefaultCheckWhetherCardIsNegated(spell)) continue;
+                if (EquippedDragonBuster(spell))
+                {
+                    if (target != null) return null;
+                    target = spell.EquipTarget;
+                }
+                else if (BlocksNovaRevival(spell) || spell.IsCode(_CardId.ImperialIronWall, (int)Enums.Floodgate.SummonLimit))
+                    return null;
+            }
+            if (target == null || target.Controller != 1 || target.Id != _CardId.ThunderDragonColossus
+                || !target.IsAttack() || target.Attack <= 2100 || target.Attack >= 4200
+                || Enemy.GetFaceupMonsters().Any(c => c != target && c.GetDefensePower() > target.Attack
+                    && c.GetDefensePower() < 4200)) return null;
+            return target;
+        }
+
+        private bool DisableForNova()
+        {
+            if (Card.Controller != 0 || Card.Location != CardLocation.Hand || ActivateDescription != 0
+                || Duel.Player != 0 || AI.SelectingEffectYn || Duel.SolvingChainIndex != 0
+                || Bot.GetMonsterCount() != 0 || usedCore || !Grave(CardId.Core) || !Bot.HasInDeck(CardId.Nachster)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Core) || !CanSummonAndReviveWithNachster()
+                || !Bot.Graveyard.Any(c => c.Id == CardId.Nova && c.IsCanRevive())
+                || DefaultTrapWillBeNegated() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            ClientCard target = NovaBattleTarget();
+            if (target == null || DefaultCheckWhetherCardIsNegated(target)
+                || target.IsShouldNotBeTarget() || target.IsShouldNotBeSpellTrapTarget()) return false;
+            if (Duel.Phase == DuelPhase.Standby)
+            {
+                // Negate the replacement before Dragonlord grants targeting protection.
+                ChainInfo lord = Duel.CurrentChainInfo.FirstOrDefault();
+                if (Duel.CurrentChainInfo.Count != 1 || lord.ActivatePlayer != 1
+                    || lord.ActivateLocation != CardLocation.MonsterZone || !lord.IsActivateCode(CardId.ThunderDragonlord)
+                    || lord.ActivateDescription != Util.GetStringId(CardId.ThunderDragonlord, 0)
+                    || lord.RelatedCard != Duel.GetCurrentChainCard() || Duel.NegatedChainIndexList.Contains(1)
+                    || lord.Targets.Count != 1 || lord.Targets[0] != target) return false;
+                AI.SelectCard(new[] { target, lord.RelatedCard });
+                return true;
+            }
+            if (Duel.MainPhase == null || !LiveBattle() || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
+                || !Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave
+                    && c.Id == CardId.Core)) return false;
+            AI.SelectCard(target);
+            return true;
+        }
+
+        private bool BoostRevivedNova()
+        {
+            if (Duel.MainPhase == null || !LiveBattle() || Duel.CurrentChain.Count != 0 || Card.Controller != 0
+                || Card.Location != CardLocation.MonsterZone || !Card.IsFaceup() || !Card.IsAttack()
+                || Card.OverlayCount != 0 || Card.Attacked || !usedNachsterRevival) return false;
+            ClientCard target = NovaBattleTarget();
+            if (target == null || !target.IsDisabled() || Card.Attack > target.Attack
+                || Card.Attack + 2100 <= target.Attack) return false;
+            ClientCard cost = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Nachster
+                && !DefaultCheckWhetherCardIsNegated(c) && (c.CurrentCode == CardId.Dragon || c.CurrentCode == CardId.Nachster));
+            if (cost == null) return false;
+            AI.SelectCard(cost);
+            return true;
+        }
+
         private bool NovaEffect()
         {
             if (Card.Location == CardLocation.Grave) return true;
-            if (!Ready() || ActivateDescription != Util.GetStringId(CardId.Nova, 0)) return false;
+            if (!Ready()) return false;
+            if (ActivateDescription == Util.GetStringId(CardId.Nova, 1)) return BoostRevivedNova();
+            if (ActivateDescription != Util.GetStringId(CardId.Nova, 0)) return false;
             if (Monster(CardId.Knight) && !Monster(CardId.Genius) && Grave(CardId.Chimera) && !Monster(CardId.Eternity))
                 AI.SelectCard(CardId.Dragon, CardId.Rampage);
             else
@@ -1906,6 +1982,16 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             if (!Ready()) return false;
+            // The trap may have been negated or the equip removed. Recheck
+            // the actual bearer before preferring Nova to the normal revival.
+            if (Duel.MainPhase != null && LiveBattle() && Card.Controller == 0 && Card.Location == CardLocation.MonsterZone
+                && Card.IsFaceup() && (AI.SelectingEffectYn && ActivateDescription == -1
+                    || ActivateDescription == Util.GetStringId(CardId.Nachster, 1))
+                && Bot.Graveyard.Any(c => c.Id == CardId.Nova && c.IsCanRevive()) && NovaBattleTarget()?.IsDisabled() == true)
+            {
+                AI.SelectCard(CardId.Nova, CardId.Luminous, CardId.Rampage, CardId.Dragon);
+                return true;
+            }
             // Infinity can attach Titan without destroying it, then use that
             // material to negate. Leave the normal revival order as the fallback.
             if (Card.Controller == 0 && Card.Location == CardLocation.MonsterZone && Card.IsFaceup()

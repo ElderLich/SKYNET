@@ -3282,6 +3282,211 @@ internal static class CyberDragonFusionChecks
         AttackOffer(attackers, targets, colossus, "Defeat Colossus when only non-Thunders remain in the graveyard");
     }
 
+    private static ClientCard NovaRecoveryBoard(bool accesscode)
+    {
+        Start(6, Id.Switchyard, Id.InfiniteImpermanence, Id.Core, Id.Luminous, Id.Dragon);
+        ClientField enemy = duel.Fields[1];
+        bot.LifePoints = accesscode ? 5500 : 7200;
+        enemy.LifePoints = accesscode ? 6900 : 6300;
+        LeaveHand(Id.Core, CardLocation.Grave);
+        MoveFusionCard(bot.ExtraDeck.First(c => c.Id == Id.Rampage), CardLocation.Grave);
+        LeaveHand(Id.Luminous, CardLocation.Grave);
+        ClientCard nova = bot.ExtraDeck.Single(c => c.Id == Id.Nova);
+        MoveFusionCard(nova, CardLocation.Grave);
+        SetStatus(nova, 8);
+        MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Eternity), CardLocation.Grave);
+        LeaveHand(Id.Dragon, CardLocation.Grave);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.SpellZone, 76218313, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard colossus = enemy.MonsterZone[2];
+        UpdateStats(colossus, 3600);
+        enemy.SpellZone[2].SetEquipTarget(colossus);
+        duel.AddCard(CardLocation.Grave, 31786629, 1, -1, (int)CardPosition.FaceUpAttack);
+        UpdateStats(enemy.Graveyard.Last());
+        if (accesscode)
+        {
+            duel.AddCard(CardLocation.MonsterZone, 86066372, 1, 5, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.MonsterZone[5], 5300);
+        }
+        else
+        {
+            duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonlord, 1, 1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.MonsterZone[1]);
+            duel.AddCard(CardLocation.Removed, 29596581, 1, -1, (int)CardPosition.FaceUpAttack);
+            duel.AddCard(CardLocation.Removed, Id.UnionCarrier, 1, -1, (int)CardPosition.FaceUpAttack);
+        }
+        return colossus;
+    }
+
+    private enum NovaDisable
+    {
+        Standby, Reversed, OtherTarget, NoCore, Unqualified, Missing, Main, NoBattle, DisabledEquip
+    }
+
+    private static void ImpermanenceForNova(NovaDisable test)
+    {
+        bool main = test == NovaDisable.Main || test == NovaDisable.NoBattle || test == NovaDisable.DisabledEquip;
+        ClientCard colossus = NovaRecoveryBoard(main);
+        ClientCard other = duel.Fields[1].MonsterZone[main ? 5 : 1];
+        ClientCard imperm = bot.Hand.Single(c => c.Id == Id.InfiniteImpermanence);
+        ClientCard core = bot.Graveyard.Single(c => c.Id == Id.Core);
+        if (main)
+        {
+            if (test == NovaDisable.DisabledEquip) Disable(duel.Fields[1].SpellZone[2]);
+            var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = test != NovaDisable.NoBattle };
+            OfferHandEffect(menu, Id.Switchyard);
+            foreach (ClientCard card in new[] { core, bot.Graveyard.Single(c => c.Id == Id.Eternity) })
+            {
+                menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+                menu.ActivableCards.Add(card);
+                menu.ActivableDescs.Add(card.Id * 16 + 1);
+            }
+            OfferHandEffect(menu, Id.InfiniteImpermanence);
+            MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+            Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == (test == NovaDisable.Main ? imperm : core),
+                "Use hand Impermanence before grave Core only for the Nova attack for " + test);
+            if (test != NovaDisable.Main) return;
+        }
+        else
+        {
+            duel.Phase = DuelPhase.Standby;
+            ai.OnNewPhase();
+            if (test == NovaDisable.NoCore) MoveFusionCard(core, CardLocation.Removed);
+            if (test == NovaDisable.Unqualified) SetStatus(bot.Graveyard.Single(c => c.Id == Id.Nova), 0);
+            Check(ai.OnSelectChain(new[] { imperm }, new[] { 0 }, new bool[1], 2) == -1 && !ai.HaveSelectedCards(),
+                "Wait for Dragonlord before using Impermanence for " + test);
+            BeginLink(other, Id.ThunderDragonlord * 16);
+            duel.CurrentChainInfo.Single().Targets.Add(test == NovaDisable.OtherTarget ? other : colossus);
+            Check(ai.OnSelectChain(new[] { imperm }, new[] { 0 }, new bool[1], 0) == 0,
+                "Chain hand Impermanence to Dragonlord for " + test);
+        }
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone, 2);
+        BeginLink(imperm);
+        bool reverse = main || test == NovaDisable.Reversed;
+        var targets = reverse ? new[] { colossus, other } : new[] { other, colossus };
+        if (test == NovaDisable.Missing) targets = new[] { other };
+        bool disable = main || test == NovaDisable.Standby || test == NovaDisable.Reversed;
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.Disable, false).Single() == (disable ? colossus : other)
+            && !ai.HaveSelectedCards(), "Disable equipped Colossus before Dragonlord protects it for " + test);
+        FinishChain();
+    }
+
+    private enum NovaRevival
+    {
+        Native, Reversed, Accesscode, LiveColossus, OtherEquip, Missing, TooStrong, Negated
+    }
+
+    private static void NachsterForNova(NovaRevival test)
+    {
+        bool accesscode = test == NovaRevival.Accesscode;
+        ClientCard colossus = NovaRecoveryBoard(accesscode);
+        if (test != NovaRevival.LiveColossus) Disable(colossus);
+        if (test == NovaRevival.TooStrong) UpdateStats(colossus, 4200);
+        ClientField enemy = duel.Fields[1];
+        if (!accesscode)
+        {
+            if (test == NovaRevival.LiveColossus) Disable(enemy.MonsterZone[1]);
+            if (test == NovaRevival.OtherEquip) enemy.SpellZone[2].SetEquipTarget(enemy.MonsterZone[1]);
+            duel.AddCard(CardLocation.MonsterZone, 56713174, 1, 3, (int)CardPosition.FaceUpDefence);
+            UpdateStats(enemy.MonsterZone[3]);
+        }
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.Grave);
+        duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        ClientCard nova = bot.Graveyard.Single(c => c.Id == Id.Nova);
+        ClientCard core = bot.Graveyard.Single(c => c.Id == Id.Core);
+        ClientCard luminous = bot.Graveyard.Single(c => c.Id == Id.Luminous);
+        ClientCard dragon = bot.Graveyard.Single(c => c.Id == Id.Dragon);
+        ClientCard rampage = bot.Graveyard.Single(c => c.Id == Id.Rampage);
+        BeginLink(core, Id.Core * 16 + 1);
+        MoveFusionCard(core, CardLocation.Removed);
+        duel.SolvingChainIndex = 1;
+        ClientCard nachster = Make(Id.Nachster, CardLocation.Deck);
+        MoveFusionCard(nachster, CardLocation.MonsterZone, 2);
+        ai.OnChainSolved(1);
+        FinishChain();
+
+        int desc = Id.Nachster * 16 + 1;
+        bool reverse = test == NovaRevival.Reversed;
+        Check(ai.OnSelectEffectYn(nachster, reverse ? desc : -1), "Accept Nachster after Core for " + test);
+        BeginLink(nachster, desc);
+        var targets = new[] { dragon, nova, luminous, rampage };
+        if (reverse) Array.Reverse(targets);
+        if (test == NovaRevival.Missing) targets = new[] { dragon, luminous, rampage };
+        bool revive = test == NovaRevival.Native || reverse || accesscode || test == NovaRevival.Negated;
+        ClientCard chosen = ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(chosen == (revive ? nova : luminous) && !ai.HaveSelectedCards(),
+            "Revive Nova only against the disabled equipped Colossus for " + test);
+        if (test != NovaRevival.Negated) return;
+        duel.CurrentChainInfo.Single().Targets.Add(chosen);
+        duel.SolvingChainIndex = 1;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(bot.Graveyard.Contains(nova) && bot.Banished.Contains(core) && !ai.HaveSelectedCards(),
+            "Do not retain a Nova selection after Nachster is negated");
+    }
+
+    private enum NovaBoost
+    {
+        Native, OtherCost, ActiveColossus, DisabledNova, NoBattle, Defense, TooStrong, WrongDescription, Negated
+    }
+
+    private static void RevivedNovaBoost(NovaBoost test)
+    {
+        bool extraCost = test == NovaBoost.OtherCost;
+        Start(6, extraCost ? new[] { Id.Switchyard, Id.Dragon } : new[] { Id.Switchyard });
+        bot.LifePoints = 7200;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 6300;
+        duel.MainPhase = new MainPhase { CanBattlePhase = test != NovaBoost.NoBattle };
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonlord, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 56713174, 1, 3, (int)CardPosition.FaceUpDefence);
+        duel.AddCard(CardLocation.SpellZone, 76218313, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard colossus = enemy.MonsterZone[2];
+        enemy.SpellZone[2].SetEquipTarget(colossus);
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
+        UpdateStats(colossus, test == NovaBoost.TooStrong ? 4200 : 3600);
+        if (test != NovaBoost.ActiveColossus) Disable(colossus);
+
+        ClientCard nachster = Body(Id.Nachster, 2);
+        ClientCard nova = bot.ExtraDeck.Single(c => c.Id == Id.Nova);
+        MoveFusionCard(nova, CardLocation.Grave);
+        SetStatus(nova, 8);
+        BeginLink(nachster, Id.Nachster * 16 + 1);
+        duel.CurrentChainInfo[0].Targets.Add(nova);
+        duel.SolvingChainIndex = 1;
+        MoveFusionCard(nova, CardLocation.MonsterZone, 1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (test == NovaBoost.DisabledNova) SetStatus(nova, 9);
+        if (test == NovaBoost.Defense) nova.Position = (int)CardPosition.FaceUpDefence;
+        int desc = test == NovaBoost.WrongDescription ? -1 : Id.Nova * 16 + 1;
+        bool boost = test == NovaBoost.Native || extraCost || test == NovaBoost.Negated;
+        Check(ai.OnSelectChain(new[] { nova }, new[] { desc }, new bool[1], 32896) == (boost ? 0 : -1),
+            "Use the post-revival Nova boost only to beat disabled Colossus for " + test);
+        if (boost)
+        {
+            BeginLink(nova, desc);
+            var costs = extraCost ? new[] { bot.Hand.Single(c => c.Id == Id.Dragon), nachster } : new[] { nachster };
+            Check(ai.OnSelectCard(costs, 1, 1, HintMsg.Remove, false).Single() == nachster && !ai.HaveSelectedCards(),
+                "Pay the face-up Nachster for Nova for " + test);
+            MoveFusionCard(nachster, CardLocation.Removed);
+            duel.SolvingChainIndex = 1;
+            if (test == NovaBoost.Negated) duel.NegatedChainIndexList.Add(1);
+            else UpdateStats(nova, 4200);
+            ai.OnChainSolved(1);
+            FinishChain();
+            if (test == NovaBoost.Native)
+            {
+                duel.Phase = DuelPhase.BattleStart;
+                ai.OnNewPhase();
+                AttackOffer(new[] { nova }, enemy.GetMonsters().ToArray(), colossus, "Attack the disabled equip bearer with Nova");
+            }
+        }
+        Check(!ai.HaveSelectedCards() && !ai.HaveSelectedPosition(), "Leave no stale Nova selections for " + test);
+    }
+
     private static void NovaHerzPosition()
     {
         Start(2, Id.Switchyard, Id.CalledByTheGrave, Id.Cyberload, Id.HarpiesFeatherDuster, Id.Core, Id.Herz, Id.Nachster);
@@ -4291,6 +4496,9 @@ internal static class CyberDragonFusionChecks
         EternityGraveTrigger();
         EternityDragonPosition();
         EternityAgainstUnicorn();
+        foreach (NovaDisable test in Enum.GetValues(typeof(NovaDisable))) ImpermanenceForNova(test);
+        foreach (NovaRevival test in Enum.GetValues(typeof(NovaRevival))) NachsterForNova(test);
+        foreach (NovaBoost test in Enum.GetValues(typeof(NovaBoost))) RevivedNovaBoost(test);
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
         HerzMain2(47084486, false, true); // Vanity's Fiend
