@@ -1656,8 +1656,26 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Saving Night for Chimera costs a second attack when Colossus
+        // blocks the search and Knight needs the boost to clear Carrier.
+        private bool NightForCarrier()
+        {
+            if (Duel.MainPhase == null || !LiveBattle() || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
+                || Card.Controller != 0 || Card.Location != CardLocation.Hand || Field(CardId.Night)
+                || !Grave(CardId.Chimera) || Monster(CardId.Chimera) || usedChimera
+                || DefaultSpellWillBeNegated() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || !Enemy.GetFaceupMonsters().Any(c => c.Id == _CardId.ThunderDragonColossus
+                    && !DefaultCheckWhetherCardIsNegated(c))) return false;
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked).ToList();
+            var knight = attackers.FirstOrDefault(c => c.Id == CardId.Knight);
+            return knight != null && attackers.Any(c => c.Id == CardId.Infinity)
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.UnionCarrier && c.IsAttack()
+                    && c.Attack >= knight.Attack && c.Attack - 500 < knight.Attack + 500);
+        }
+
         private bool NightEffect()
         {
+            if (NightForCarrier()) return true;
             if (Card.Location != CardLocation.Grave) return !Monster(CardId.Chimera) && !Field(CardId.Night)
                 && !(Monster(CardId.Knight) && Grave(CardId.Chimera) && !usedChimera) && EnemyBoard();
             if (TributeRoute() && Hand(CardId.Dragon) || Monster(CardId.Knight) && !Monster(CardId.Dawn)

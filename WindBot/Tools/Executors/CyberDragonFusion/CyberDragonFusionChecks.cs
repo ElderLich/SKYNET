@@ -3614,6 +3614,85 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum RealmNight
+    {
+        Native, Reversed, AfterSet, TiedNow, AlreadyWins, JustEnough, TiedAfter, Missing, NoBattle, Order, Negated
+    }
+
+    private static void NightAfterInfinity(RealmNight test)
+    {
+        Start(2, Id.Night, Id.Cyberload, Id.Realm, Id.Chimera, Id.Luminous, Id.HarpiesFeatherDuster);
+        LeaveHand(Id.Realm, CardLocation.SpellZone, 2);
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        LeaveHand(Id.Chimera, CardLocation.Grave);
+        LeaveHand(Id.Luminous, CardLocation.Grave);
+        ClientCard night = bot.Hand.Single(c => c.Id == Id.Night);
+        if (test != RealmNight.Native) LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        ClientCard knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        ClientCard infinity = bot.ExtraDeck.Single(c => c.Id == Id.Infinity);
+        MoveFusionCard(knight, CardLocation.MonsterZone, 6);
+        MoveFusionCard(infinity, CardLocation.MonsterZone, 2);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Id.Nova));
+        foreach (int id in new[] { Id.Wurm, 66664204, Id.Nova, Id.ThunderDragonlord }) infinity.RawOverlays.Add(id);
+        UpdateStats(infinity, 2900);
+        ClientField enemy = duel.Fields[1];
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard colossus = enemy.MonsterZone[2];
+        UpdateStats(colossus);
+        if (test != RealmNight.Missing)
+            duel.AddCard(CardLocation.MonsterZone, Id.UnionCarrier, 1, 6, (int)CardPosition.FaceUpAttack);
+        ClientCard carrier = enemy.MonsterZone[6];
+        if (carrier != null) UpdateStats(carrier, test == RealmNight.TiedNow ? 500 : test == RealmNight.AlreadyWins ? 499
+            : test == RealmNight.JustEnough ? 1499 : test == RealmNight.TiedAfter ? 1500 : 1000);
+        if (test == RealmNight.Order) duel.AddCard(CardLocation.SpellZone, 61740673, 1, 0, (int)CardPosition.FaceUpAttack);
+
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = test != RealmNight.NoBattle };
+        OfferExtra(menu, Id.Camellia, Id.Genius, Id.Knuckle, Id.Little);
+        foreach (ClientCard card in bot.Hand)
+        {
+            card.ActionIndex[(int)Action.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+        }
+        if (test != RealmNight.Reversed) OfferHandEffect(menu, Id.Night);
+        menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+        menu.ActivableCards.Add(knight);
+        menu.ActivableDescs.Add(Id.Knight * 16 + 1);
+        if (test == RealmNight.Reversed) OfferHandEffect(menu, Id.Night);
+        bool use = test == RealmNight.Native || test == RealmNight.AfterSet || test == RealmNight.Reversed
+            || test == RealmNight.TiedNow || test == RealmNight.JustEnough || test == RealmNight.Negated;
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check((move.Action == Action.Activate && menu.ActivableCards[move.Index] == night) == use && !ai.HaveSelectedCards(),
+            "Use Night to let Knight defeat Carrier after Infinity attaches Dragonlord for " + test);
+        if (test != RealmNight.Native && test != RealmNight.Negated) return;
+        BeginLink(LeaveHand(Id.Night, CardLocation.SpellZone, 3));
+        duel.SolvingChainIndex = 1;
+        if (test == RealmNight.Negated) duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        bool negated = test == RealmNight.Negated;
+        if (negated) MoveFusionCard(night, CardLocation.Grave);
+        else
+        {
+            UpdateStats(infinity, 3400);
+            UpdateStats(knight, 1000);
+            UpdateStats(colossus, 2100);
+            UpdateStats(carrier, 500);
+        }
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        AttackOffer(new[] { infinity, knight }, new[] { carrier, colossus }, colossus, "Attack Colossus with Infinity for " + test);
+        ai.OnAttack();
+        if (!negated)
+            AttackOffer(new[] { knight }, new[] { colossus, carrier }, carrier, "Use Knight's boosted attack on Carrier");
+        else
+        {
+            var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+            battle.AttackableCards.Add(knight);
+            Check(ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+                "Do not assume Knight's boost after Night is negated");
+        }
+    }
+
     private static void NovaHerzPosition()
     {
         Start(2, Id.Switchyard, Id.CalledByTheGrave, Id.Cyberload, Id.HarpiesFeatherDuster, Id.Core, Id.Herz, Id.Nachster);
@@ -4628,6 +4707,7 @@ internal static class CyberDragonFusionChecks
         foreach (NovaBoost test in Enum.GetValues(typeof(NovaBoost))) RevivedNovaBoost(test);
         foreach (LittleRemoval test in Enum.GetValues(typeof(LittleRemoval))) LittleAfterKnight(test);
         foreach (RealmPair test in Enum.GetValues(typeof(RealmPair))) RealmNovaBeforeKnight(test);
+        foreach (RealmNight test in Enum.GetValues(typeof(RealmNight))) NightAfterInfinity(test);
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
         HerzMain2(47084486, false, true); // Vanity's Fiend
