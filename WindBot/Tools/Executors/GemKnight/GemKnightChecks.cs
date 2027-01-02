@@ -2056,15 +2056,8 @@ internal static class GemKnightChecks
     private static void HollowPayment() { HollowResponse(true); }
     private static void HoldAfterHollow() { HollowResponse(false); }
 
-    private static void ColdTract()
+    private static void StartColdTract(Fixture f, ClientCard tract)
     {
-        var f = new Fixture();
-        UnknownHand(f);
-        var tract = f.Hand(C.Tract);
-        var first = f.Hand(C.FiendsmithEngraver);
-        var second = f.Hand(C.FiendsmithEngraver);
-        var veil = f.Hand(C.EffectVeiler);
-        var called = f.Hand(C.CalledByTheGrave);
         var pool = (System.Threading.SemaphoreSlim)typeof(GemKnightExecutor).GetField("Capacity",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
         int acquired = 0;
@@ -2087,8 +2080,21 @@ internal static class GemKnightChecks
         f.Bot.SpellZone[0] = tract;
         f.AI.OnMove(tract, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
         f.Link(tract, C.Tract * 16, true);
+    }
+
+    private static void ColdTract()
+    {
+        var f = new Fixture();
+        UnknownHand(f);
+        var tract = f.Hand(C.Tract);
+        var first = f.Hand(C.FiendsmithEngraver);
+        var second = f.Hand(C.FiendsmithEngraver);
+        var veil = f.Hand(C.EffectVeiler);
+        var called = f.Hand(C.CalledByTheGrave);
+        StartColdTract(f, tract);
         var target = Card(C.Lurrie, CardLocation.Deck, 0);
-        var search = new[] { Card(C.LacrimaTheCrimsonTears, CardLocation.Deck, 0), target };
+        var search = new[] { Card(C.LacrimaTheCrimsonTears, CardLocation.Deck, 0), target,
+            Card(C.LacrimaTheCrimsonTears, CardLocation.Deck, 0) };
         Check(f.AI.OnSelectCard(search, 1, 1, HintMsg.AddToHand, false).Single() == target,
             "Find Lurrie through the fallback search");
         var lurrie = f.Hand(C.Lurrie);
@@ -2096,6 +2102,60 @@ internal static class GemKnightChecks
         var cost = f.AI.OnSelectCard(new[] { lurrie, first, second, veil, called }, 1, 1, HintMsg.Discard, false);
         Check(cost.Count == 1 && (cost.Single() == first || cost.Single() == second),
             "Preserve the Lurrie normal summon when both Engravers are drawn and planning timed out");
+    }
+
+    private static void ColdTractDiscard()
+    {
+        foreach (string state in new[] { "shuffled", "reversed", "Normal spent", "no link", "Requiem spent" })
+        {
+            var f = new Fixture();
+            UnknownHand(f);
+            if (state == "Normal spent")
+            {
+                f.Add(C.EffectVeiler, CardLocation.MonsterZone, 2);
+                f.Duel.LastSummonPlayer = 0;
+                f.AI.OnSummoning();
+            }
+            if (state == "no link") f.Add(C.FiendsmithsRequiem, CardLocation.Removed);
+            if (state == "Requiem spent") RecycleRequiem(f);
+            var tract = f.Hand(C.Tract);
+            f.Hand(C.Lurrie);
+            f.Hand(C.FiendsmithEngraver);
+            f.Hand(C.FiendsmithEngraver);
+            f.Hand(C.CalledByTheGrave);
+            StartColdTract(f, tract);
+            var search = new[] { Card(C.LacrimaTheCrimsonTears, CardLocation.Deck, 0),
+                Card(C.LacrimaTheCrimsonTears, CardLocation.Deck, 0) };
+            var add = f.AI.OnSelectCard(search, 1, 1, HintMsg.AddToHand, false).Single();
+            Check(search.Contains(add), "Select an offered Crimson with both Engravers drawn");
+            var held = f.Hand(add.Id);
+            f.AI.OnMove(held, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+
+            // The hand shuffle reassigns identities to existing slots before the discard.
+            var ids = new[] { C.LacrimaTheCrimsonTears, C.Lurrie, C.CalledByTheGrave,
+                C.FiendsmithEngraver, C.FiendsmithEngraver };
+            var hand = f.Bot.Hand.ToList();
+            for (int i = 0; i < hand.Count; i++)
+            {
+                hand[i].SetId(ids[i]);
+                Fixture.RefreshStats(hand[i]);
+            }
+            var lurrie = hand[1];
+            if (state == "reversed") hand.Reverse();
+            bool normal = state == "shuffled" || state == "reversed";
+            var discard = f.AI.OnSelectCard(hand, 1, 1, HintMsg.Discard, false).Single();
+            Check(discard == (normal ? hand.First(c => c.Id == C.FiendsmithEngraver) : lurrie),
+                "Preserve drawn Lurrie only for a live Normal into Requiem in " + state);
+            f.Pay(discard, CardLocation.Grave);
+            f.End(false);
+            f.Pay(tract, CardLocation.Grave);
+            if (!normal) continue;
+            var menu = Activate(tract, C.Tract * 16 + 1);
+            menu.SummonableCards.Add(hand.Single(c => c.Id == C.LacrimaTheCrimsonTears));
+            menu.SummonableCards.Add(lurrie);
+            lurrie.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+            Check(f.Select(menu) == lurrie, "Normal Summon the retained Lurrie in " + state);
+        }
     }
 
     private static void ShadowDuster()
@@ -7024,7 +7084,7 @@ internal static class GemKnightChecks
             ProtectSequence, ProtectSequenceGuards, ShadowWithoutLight,
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
-            MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
+            MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract, ColdTractDiscard,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
             ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, Main2ImpermColumns,

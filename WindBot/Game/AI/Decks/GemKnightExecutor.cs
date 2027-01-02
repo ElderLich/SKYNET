@@ -209,7 +209,7 @@ namespace WindBot.Game.AI.Decks
             _responding = _stop = _allNoDirect = _requiemSummoned = false;
             _menu = null;
             _chosen = _committed = null;
-            _quartz = _copy = _sentForCopy = _tractLurrie = null;
+            _quartz = _copy = _sentForCopy = null;
             _mirrorDispersion = _impermFusion = null;
             _mirrorPairFusion = 0;
             _mirrorSpellNegated = _mirrorRedrawNegated = _crimsonDispersionNegated = false;
@@ -228,7 +228,7 @@ namespace WindBot.Game.AI.Decks
             _quartzRevival = _fusion = _zirconia = _recycledMaster = _mirrorMaster = _returnedNepyrim = null;
             _diamondSelected.Clear();
             _firstMaterial = 0;
-            _quartz = _sentForCopy = _tractLurrie = null;
+            _quartz = _sentForCopy = null;
             // A negated activation can skip OnChainSolved. The host still
             // identifies the negated link before it clears the chain.
             if (Duel.Player == 0)
@@ -1304,7 +1304,6 @@ namespace WindBot.Game.AI.Decks
         }
 
         private ClientCard _quartz;
-        private ClientCard _tractLurrie;
 
         private void Disconnect(Exception error)
         {
@@ -1423,13 +1422,6 @@ namespace WindBot.Game.AI.Decks
                     (CardLocation)currentLocation == CardLocation.Hand && Duel.SolvingChainIndex > 1)
                     _returnedNepyrim = Duel.CurrentChainInfo.FirstOrDefault(c => c.ActivatePlayer == 0 &&
                         c.ActivateLocation == CardLocation.SpellZone && c.IsActivateCode(CardId.Dispersion));
-            }
-            if (currentControler == 0 && card.Id == CardId.Lurrie &&
-                (CardLocation)previousLocation == CardLocation.Deck && (CardLocation)currentLocation == CardLocation.Hand)
-            {
-                ChainInfo search = RouteLink();
-                if (search != null && search.ActivateId == CardId.Tract &&
-                    Index(CardId.Tract, search.ActivateDescription) == 0) _tractLurrie = card;
             }
             if (currentControler == 0 && (CardLocation)currentLocation == CardLocation.Grave && Knight(card.Id) &&
                 ((CardLocation)previousLocation == CardLocation.Deck || (CardLocation)previousLocation == CardLocation.Hand))
@@ -3369,21 +3361,26 @@ namespace WindBot.Game.AI.Decks
                 var target = DispersionBattleTarget(cards);
                 if (target != null) return new[] { target };
             }
-            // Tract chooses the discard after the search. If the opening
-            // plan expired, use the actual newly added Lurrie and the
-            // offered hand to check that Crimson has no Engraver left to
-            // send. Keeping Lurrie here still requires the ordinary normal.
+            // Tract shuffles the hand before the discard. Whether Lurrie
+            // was drawn or searched, keep it for the Normal Summon when
+            // both Engravers are in hand and Crimson has none left to send.
             if (source == CardId.Tract && hint == HintMsg.Discard && min == 1 && max == 1 &&
-                _tractLurrie != null && cards.Contains(_tractLurrie) && Bot.Hand.Contains(_tractLurrie) &&
-                !_normalUsed && !_gemOnly && !_uses.Contains(Engraver * 16 + 2) &&
+                !_normalUsed && !_gemOnly && !_requiemSummoned && !_uses.Contains(Engraver * 16 + 2) &&
                 Bot.DeckTrackingActive && !Bot.HasInDeck(Engraver) && !Grave(Engraver) &&
                 Bot.HasInExtra(Requiem) && Live(Crimson) && Bot.MonsterZone.Take(5).Any(c => c == null) &&
                 !Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true) &&
                 !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
             {
-                var drawn = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
-                    c.Id == Engraver && Bot.Hand.Contains(c)).Distinct().ToList();
-                if (drawn.Count >= 2) return new List<ClientCard> { drawn[0] };
+                var tract = Duel.GetCurrentSolvingChainInfo();
+                if (tract != null && tract.ActivatePlayer == 0 && tract.IsActivateCode(CardId.Tract) &&
+                    tract.ActivateLocation == CardLocation.SpellZone && tract.ActivateDescription == Util.GetStringId(CardId.Tract, 0) &&
+                    !Duel.IsCurrentSolvingChainNegated())
+                {
+                    var offered = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                        Bot.Hand.Contains(c)).Distinct().ToList();
+                    if (offered.Any(c => c.Id == CardId.Lurrie) && offered.Count(c => c.Id == Engraver) == 2)
+                        return new[] { offered.First(c => c.Id == Engraver) };
+                }
             }
 
             if (source == CardId.Masquerena && hint == HintMsg.SpSummon)
