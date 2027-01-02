@@ -1565,12 +1565,19 @@ namespace WindBot.Game.AI.Decks
             var water = Bot.GetFaceupMonsters().Where(c => c.HasAttribute(CardAttribute.Water)).ToList();
             if (water.Any(DefaultOnBecomeTarget))
                 return true;
-            if (!Bot.GetSpells().Any(c => c.IsFaceup() && DefaultOnBecomeTarget(c) && !CycloneTargets(c)))
-                return false;
-            // Protecting backrow must not force the same lethal replay that
-            // stopped us from saving the defender above.
-            return Duel.Player != 1 || !Bot.UnderAttack || Enemy.BattlingMonster == null
-                || water.Count != 1 || water[0] != Bot.BattlingMonster || SafeReplay(Enemy.BattlingMonster, water[0]);
+            // Removing any blocker can trigger a replay, even when it was
+            // not the current defender. Keep at least one survivable payment.
+            return ThreatenedBackrow() && (!OpponentAttacking() || water.Any(c => SafeReplay(Enemy.BattlingMonster, c)));
+        }
+
+        private bool ThreatenedBackrow()
+        {
+            return Bot.GetSpells().Any(c => c.IsFaceup() && DefaultOnBecomeTarget(c) && !CycloneTargets(c));
+        }
+
+        private bool OpponentAttacking()
+        {
+            return Duel.Player == 1 && Bot.UnderAttack && Enemy.BattlingMonster != null;
         }
 
         private bool CycloneTargets(ClientCard card)
@@ -1613,9 +1620,9 @@ namespace WindBot.Game.AI.Decks
             return SafeReplay(attacker, defender);
         }
 
-        private bool SafeReplay(ClientCard attacker, ClientCard defender)
+        private bool SafeReplay(ClientCard attacker, ClientCard payment)
         {
-            var blockers = Bot.GetMonsters().Where(c => c != defender).ToList();
+            var blockers = Bot.GetMonsters().Where(c => c != payment).ToList();
             var replay = new[] { attacker }.Concat(VisibleAttacks(true));
             return BattleDamageEstimate(replay, blockers) < Bot.LifePoints;
         }
@@ -2128,9 +2135,21 @@ namespace WindBot.Game.AI.Decks
                         min, max, CardId.Kairyu, CardId.Jellyfish, CardId.Whale, CardId.Kraken,
                         CardId.Raiho, CardId.Gagagigo, CardId.Atlantis, CardId.Penguin);
                 }
+                if (SaveDefender() && own.Contains(Bot.BattlingMonster))
+                    return new[] { Bot.BattlingMonster };
+                if (pending == null && OpponentAttacking() && Duel.GetCurrentChainCard() != null
+                    && RouteLink().ActivateDescription == Util.GetStringId(CardId.StealthAttack, 1)
+                    && !SaveRevival() && !own.Any(DefaultOnBecomeTarget) && ThreatenedBackrow())
+                {
+                    // The cost offer may omit a monster considered at activation.
+                    var safe = own.Where(c => c.Location == CardLocation.MonsterZone && c.IsFaceup()
+                        && c.HasAttribute(CardAttribute.Water) && SafeReplay(Enemy.BattlingMonster, c)).ToList();
+                    if (safe.Count != 0)
+                        own = safe;
+                    else if (cancelable)
+                        return safe;
+                }
             }
-            if (source == CardId.StealthAttack && hint == HintMsg.Remove && SaveDefender() && own.Contains(Bot.BattlingMonster))
-                return new[] { Bot.BattlingMonster };
             if ((source == CardId.StealthAttack && hint == HintMsg.Remove) || (source == CardId.Kraken && hint == HintMsg.ReturnToHand))
                 return own.Count == 0 ? null : own.OrderByDescending(DefaultOnBecomeTarget)
                     .ThenByDescending(c => c == _temporaryMonster).ThenByDescending(Spare)

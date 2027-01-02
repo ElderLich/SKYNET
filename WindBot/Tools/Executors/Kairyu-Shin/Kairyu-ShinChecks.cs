@@ -2441,6 +2441,46 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.Remove, warrior) == warrior, "banish the threatened Warrior" + label);
     }
 
+    private void TwinShield(int life, int payment, bool reverse)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var warrior = Place(43797906, CardLocation.MonsterZone);
+        var jelly = Place(Jelly, CardLocation.MonsterZone, 1);
+        foreach (var body in new[] { warrior, jelly })
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(body, 3);
+            typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + 200);
+        }
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var called = Place(24224830, CardLocation.SpellZone, 1);
+        called.Position = (int)CardPosition.FaceDownDefence;
+        _duel.Fields[1].Graveyard.Add(Card(70095154, CardLocation.Grave, 1));
+        _duel.Fields[1].BattlingMonster = Opponent(74157028, 0);
+        Bot.BattlingMonster = warrior;
+        Bot.UnderAttack = true;
+        _ai.OnAttack();
+        ThreatenBackrow(4178474, trap, 0);
+        var cards = reverse ? new[] { called, trap } : new[] { trap, called };
+        int choice = _ai.OnSelectChain(cards, cards.Select(c => c == trap ? Stealth * 16 + 1 : 0).ToArray(),
+            new[] { false, false }, 0);
+        string label = " against Cyber Twin at " + life + " LP, reversed " + reverse;
+        // Hold both for 700 + 1200. Removing Jelly leaves 700 + 2800, removing Warrior leaves 1200 + 2800.
+        Check(choice == (payment == 0 ? -1 : Array.IndexOf(cards, trap)) && !_ai.HaveSelectedCards(),
+            (payment == 0 ? "decline Stealth when either WATER payment is lethal" : "shield Stealth from Raigeki Break") + label);
+        if (payment == 0) return;
+        Chain(trap, Stealth * 16 + 1);
+        var costs = reverse ? new[] { jelly, warrior } : new[] { warrior, jelly };
+        var expected = payment == Jelly ? jelly : warrior;
+        Check(Pick(HintMsg.Remove, costs) == expected && !_ai.HaveSelectedCards(),
+            (payment == Jelly ? "banish Jellyfish to avoid a lethal Warrior replay" : "save Warrior when both payments are safe") + label);
+    }
+
     private void TwinDeclaration(bool replay, bool reverse, bool battleHint = false)
     {
         _duel.Player = 1;
@@ -2937,6 +2977,13 @@ internal sealed class KairyuShinChecks
         // Even a weaker attacker can replay directly if Warrior leaves.
         new KairyuShinChecks().WarriorReplay(69247929, 2000, false, typhoon: true);
         new KairyuShinChecks().WarriorReplay(69247929, 2001, true, typhoon: true);
+        foreach (bool reverse in new[] { false, true })
+        {
+            new KairyuShinChecks().TwinShield(3501, Jelly, reverse);
+            new KairyuShinChecks().TwinShield(3500, 0, reverse);
+            new KairyuShinChecks().TwinShield(4000, Jelly, reverse);
+            new KairyuShinChecks().TwinShield(4001, 43797906, reverse);
+        }
         new KairyuShinChecks().TwinDeclaration(true, false, battleHint: true);
         foreach (bool replay in new[] { true, false })
         {
