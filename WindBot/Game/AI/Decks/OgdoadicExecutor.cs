@@ -1249,6 +1249,20 @@ namespace WindBot.Game.AI.Decks
                 && p.CanSpecial(Echidna, CardLocation.Extra);
         }
 
+        // With King exposed to Baldrake, the saved Aron and the normal
+        // Zohah can instead reach Habakiri through an opposing monster.
+        private static bool EchidnaAfterAron(Position p)
+        {
+            const Use spent = Use.Trap | Use.Self | Use.Recover | Use.Normal;
+            return (p.Used & spent) == spent && p.Rules.Battle && p.Field.Count == 2 && p.Has(Aron) && p.Has(Zohah)
+                && p.Enemies == 1 && p.FaceUpEnemies == 1 && !p.Spent(Use.ReptileExtra | Use.Reveal | Use.FindRitual)
+                && p.Rules.Search && !p.Rules.Maxx && !p.Rules.Winda && !p.Rules.Drain && !p.Rules.Fuwalos
+                && !p.Rules.Negated.Contains(Echidna) && !p.Rules.Negated.Contains(Habakiri)
+                && !p.Rules.Negated.Contains(Saji) && !p.Hand.Contains(Habakiri) && p.Deck.Contains(Habakiri)
+                && p.Deck.Contains(Saji) && p.CanSpecial(Saji, CardLocation.Deck)
+                && p.Backrow > 0 && SearchTarget(p, Saji) != 0;
+        }
+
         private static IEnumerable<Step> ExtraChoices(Position p)
         {
             var bodies = p.Field.Where(b => b.FaceUp && b.Id > 0).ToArray();
@@ -1289,7 +1303,7 @@ namespace WindBot.Game.AI.Decks
                                 valid = p.FaceUpEnemies > 0 && !p.Has(Token) && (a.Reptile || b.Reptile)
                                     && !p.Spent(Use.ReptileExtra) && !Rituals.Contains(a.Code) && !Rituals.Contains(b.Code)
                                     && (a.Code == PrimalToken || b.Code == PrimalToken || a.Code == King || b.Code == King
-                                        || EchidnaAfterKeurse(p));
+                                        || EchidnaAfterKeurse(p) || EchidnaAfterAron(p));
                                 break;
                             case Knight:
                                 // Save I:P's quick Link for a public threat instead of
@@ -2630,6 +2644,13 @@ namespace WindBot.Game.AI.Decks
 
         private bool UseZohah()
         {
+            // The exchange would give a draw before the Echidna search.
+            // Keep the Ritual monster when there is no other discard.
+            const Use spent = Use.Trap | Use.Self | Use.Recover | Use.Normal;
+            if ((_used & spent) == spent && Card.Location == CardLocation.Grave && Duel.Player == 0
+                && Duel.Phase == DuelPhase.Main1 && Field(Echidna) && Grave(Aron)
+                && Bot.Hand.All(c => c.IsCode(Futsu)) && ZohahDescription() == Util.GetStringId(Zohah, 0))
+                return false;
             if (ZohahDescription() == Util.GetStringId(CardId.Zohah, 0) || Card.Location == CardLocation.MonsterZone)
                 return CanSearch() && (Field(CardId.Aron) || !Hand(CardId.Nauya) && !Grave(CardId.Nauya)
                     && !KeepZohahForKing());

@@ -6612,7 +6612,7 @@ internal class OgdoadicChecks
 
     // Ash stops Nunu's hand effect before any Reptile is milled. Zohah
     // recovers by sending Aron, and the same Nunu returns under its lock.
-    private static void AronAfterAsh(string branch, bool futsu, bool reverse)
+    private static void AronAfterAsh(string branch, bool futsu, bool reverse, string continuation = "search")
     {
         var f = new OgdoadicChecks();
         f.duel.Turn = 5;
@@ -6727,6 +6727,101 @@ internal class OgdoadicChecks
         f.duel.LastSummonPlayer = 0;
         f.ai.OnSummoning();
         f.Move(zohah, L.MonsterZone, 2);
+        EchidnaAfterAron(f, aron, zohah, magnamhut, continuation, reverse, label);
+    }
+
+    private static void EchidnaAfterAron(OgdoadicChecks f, ClientCard aron, ClientCard zohah, ClientCard magnamhut,
+        string branch, bool reverse, string label)
+    {
+        const int Echidna = 8602351;
+        label += ", Echidna " + branch;
+        if (branch == "Maxx") f.Resolve(23434538);
+        if (branch == "no target") f.duel.Fields[1].MonsterZone[2] = null;
+        if (branch == "reset")
+        {
+            f.duel.Turn = 7;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+        }
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        var links = f.Bot.ExtraDeck.Where(c => c.IsCode(Knight, Echidna, Masquerena, Lizardose))
+            .OrderBy(c => c.IsCode(Knight) ? 0 : c.IsCode(Echidna) ? 1 : c.IsCode(Masquerena) ? 2 : 3).ToList();
+        if (reverse) links.Reverse();
+        foreach (var link in links)
+        {
+            link.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(link);
+        }
+        var echidna = links.Single(c => c.Id == Echidna);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        if (branch == "Maxx" || branch == "no target" || branch == "reset")
+        {
+            Assert(action.Action == A.ToBattlePhase && !f.ai.HaveSelectedCards(),
+                "keep Aron and Zohah outside the live Echidna recovery" + label);
+            return;
+        }
+        Assert(action.Action == A.SpSummon && action.Index == echidna.ActionIndex[1],
+            "link the rescued Aron and recovered Zohah into Echidna" + label);
+        var pair = reverse ? new[] { zohah, aron } : new[] { aron, zohah };
+        var first = f.ai.OnSelectCard(pair, 1, 1, HintMsg.LinkMaterial, true).Single();
+        var last = pair.Single(c => c != first);
+        Assert(f.ai.OnSelectCard(new[] { last }, 1, 1, HintMsg.LinkMaterial, true).Single() == last,
+            "pay both Link materials on separate prompts" + label);
+        f.ai.CleanSelectMaterials();
+        f.Move(aron, L.Grave);
+        f.Move(zohah, L.Grave);
+        f.Move(echidna, L.MonsterZone, 5);
+        f.duel.SummoningCards.Add(echidna);
+        f.ai.OnSpSummoned();
+        f.duel.SummoningCards.Clear();
+        var triggers = reverse ? new[] { echidna, zohah } : new[] { zohah, echidna };
+        int reply = f.ai.OnSelectChain(triggers, triggers.Select(c => c.Id * 16).ToArray(), new bool[2], 128);
+        Assert(reply >= 0 && triggers[reply] == echidna, "target with Echidna before exchanging hands" + label);
+        f.Chain(echidna);
+        Assert(f.Pick(HintMsg.Faceup, magnamhut) == magnamhut.Id, "target Magnamhut for zero ATK" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(magnamhut);
+        Assert(f.ai.OnSelectChain(new[] { zohah }, new[] { Zohah * 16 }, new[] { false }, 0) == -1
+            && !f.ai.HaveSelectedCards(), "skip Zohah's exchange with no expendable card" + label);
+        f.duel.SolvingChainIndex = 1;
+        typeof(ClientCard).GetProperty("Attack").SetValue(magnamhut, 0);
+        f.Solve(1);
+        menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, echidna, 0, Echidna * 16 + 1);
+        Assert(f.ai.OnSelectIdleCmd(menu).Action == A.Activate, "search on the observed zero ATK monster" + label);
+        f.Chain(echidna, 1);
+        if (branch == "Veiler")
+        {
+            var veiler = Card(97268402, L.Hand, 1);
+            f.Chain(veiler);
+            f.duel.AddCard(L.Grave, veiler, 1, 0, (int)CardPosition.FaceUp, veiler.Id);
+            f.ai.OnMove(veiler, 1, (int)L.Hand, 1, (int)L.Grave);
+            f.duel.CurrentChainInfo.Last().Targets.Add(echidna);
+            f.Solve(2);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(echidna, 1);
+            f.Solve(1, true);
+            Assert(f.CanProject(Masquerena, L.Extra) && !f.Bot.Hand.Any(c => c.Id == Habakiri)
+                && !f.ai.HaveSelectedCards(), "Veiler leaves both materials spent and the Extra Deck free" + label);
+            return;
+        }
+        f.duel.SolvingChainIndex = 1;
+        var search = new[] { Kusanagi, Nauya, Aramasa, Nunu, Saji, Keurse, Murakumo, Habakiri };
+        if (reverse) Array.Reverse(search);
+        Assert(f.DeckPick(HintMsg.AddToHand, search) == Habakiri, "find Habakiri after the Aron rescue" + label);
+        var haba = f.Add(Habakiri, L.Hand);
+        f.Solve(1);
+        Assert(!f.CanProject(Masquerena, L.Extra) && f.CanProject(King, L.Extra) && f.Accept(haba),
+            "use Habakiri after the Reptile Extra Deck restriction" + label);
+        f.Chain(haba);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.SpSummon, Kusanagi, Aramasa, Aramasa, Saji) == Saji, "summon Saji" + label);
+        var saji = f.Add(Saji, L.MonsterZone);
+        var costs = reverse ? new[] { echidna, saji } : new[] { saji, echidna };
+        Assert(f.Pick(HintMsg.Release, costs) == Echidna && !f.ai.HaveSelectedCards(),
+            "release spent Echidna and keep Saji" + label);
+        f.Move(echidna, L.Grave);
+        f.Solve(1);
     }
 
     private static void KingAgainstFieldBaldrake(string branch, bool reverse)
@@ -7852,6 +7947,8 @@ internal class OgdoadicChecks
             AronAfterAsh("save", false, true);
             foreach (string branch in new[] { "other", "Druiswurm", "negated", "no fodder", "no Zohah", "normal spent", "Belle" })
                 AronAfterAsh(branch, false, false);
+            foreach (string branch in new[] { "Veiler", "no target", "Maxx", "reset" })
+                AronAfterAsh("save", true, false, branch);
             KingAgainstFieldBaldrake("recover", false);
             KingAgainstFieldBaldrake("recover", true);
             foreach (string branch in new[] { "three names", "no Nauya", "no Lily", "extra body", "Droll", "Maxx",
