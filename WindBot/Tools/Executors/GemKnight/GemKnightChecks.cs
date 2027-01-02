@@ -5237,6 +5237,78 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void ForestTract()
+    {
+        foreach (string state in new[] { "stock", "reversed", "Requiem", "Ash", "no Fusion", "other field",
+            "no offer", "Sequence", "negated" })
+        {
+            var f = new Fixture();
+            f.OpponentMain();
+            f.Enemy.LifePoints = 6800;
+            var shadow = f.Add(C.Shadow, CardLocation.MonsterZone, 0);
+            var ip = f.Add(C.Masquerena, CardLocation.MonsterZone, 1);
+            var crystal = f.Add(C.Crystal, CardLocation.MonsterZone, 3);
+            f.Add(C.Rose, CardLocation.MonsterZone, 4);
+            f.Add(C.Sprind, CardLocation.MonsterZone, 6);
+            f.Add(C.CalledByTheGrave, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.Tract, CardLocation.Grave);
+            var first = f.Add(C.Hollow, CardLocation.Grave);
+            var second = f.Add(C.Hollow, CardLocation.Grave);
+            var offers = new[] { first, ip, second }.ToList();
+            if (state != "no offer") offers.Add(shadow);
+            if (state == "Sequence") f.Add(C.FiendsmithsSequence, CardLocation.Grave);
+            if (state == "Requiem") offers.Add(f.Add(C.FiendsmithsRequiem, CardLocation.MonsterZone, 2));
+            if (state == "Ash") offers.Insert(0, f.Hand(C.AshBlossomJoyousSpring));
+            else
+            {
+                if (state != "Requiem") f.Hand(C.FiendsmithEngraver);
+                f.Hand(C.LacrimaTheCrimsonTears);
+            }
+            var fusion = state == "no Fusion" ? null : f.Hand(C.Fusion);
+            var spell = Card(state == "other field" ? 47679935 : C.DeepForest, CardLocation.SpellZone, 1);
+            Fixture.RefreshStats(spell);
+            f.Enemy.SpellZone[spell.Sequence = 5] = spell;
+            f.Link(spell, 0, false);
+            if (state == "reversed") offers.Reverse();
+            var descs = offers.Select(c => c.Id == C.AshBlossomJoyousSpring ? 0 : c.Id * 16 + (c.Id == C.Hollow ? 1 : 0)).ToArray();
+            int reply = f.AI.OnSelectChain(offers.ToArray(), descs, new bool[offers.Count], 0);
+            bool destroy = state == "stock" || state == "reversed" || state == "Requiem" || state == "negated";
+            Check(reply >= 0 && offers[reply] == (destroy ? shadow : state == "Ash" ? offers[0] : ip),
+                "Choose the response before the Field Spell searches in " + state);
+            if (!destroy) continue;
+            Check(f.AI.OnSelectCard(f.Bot.Hand.ToList(), 1, 1, HintMsg.Discard, false).Single() == fusion,
+                "Pay Gem-Knight Fusion before Shadow enters the chain");
+            f.Pay(fusion, CardLocation.Grave);
+            f.Link(shadow, C.Shadow * 16, false);
+            var next = offers.Where(c => c == ip || c.Id == C.FiendsmithsRequiem).ToArray();
+            int follow = f.AI.OnSelectChain(next, next.Select(c => c.Id * 16).ToArray(), new bool[next.Length], 0);
+            Check(follow >= 0 && next[follow] == ip, "Keep I:P as the follow-up to Shadow against Deep Forest");
+            if (state == "Requiem") continue;
+            f.Link(ip, C.Masquerena * 16, true);
+            var links = new[] { f.Extra(C.LittleKnight), f.Extra(C.MoonOfTheClosedHeaven) };
+            Check(f.AI.OnSelectCard(links, 1, 1, HintMsg.SpSummon, false).Single() == links[0] &&
+                f.AI.OnSelectCard(f.Bot.GetFaceupMonsters().ToList(), 1, 1, HintMsg.LinkMaterial, true).Single() == crystal &&
+                f.AI.OnSelectCard(new[] { ip }, 1, 1, HintMsg.LinkMaterial, true).Single() == ip,
+                "Link Crystal Rose and I:P into S:P with four face-up monsters remaining");
+            f.AI.CleanSelectMaterials();
+            f.Pay(crystal, CardLocation.Grave);
+            f.Pay(ip, CardLocation.Grave);
+            f.Add(C.LittleKnight, CardLocation.MonsterZone, 1);
+            f.AI.OnChainSolved(3);
+            f.Duel.SolvingChainIndex = 2;
+            if (state == "negated") f.Duel.NegatedChainIndexList.Add(2);
+            else
+            {
+                var targets = f.Bot.GetFaceupMonsters().Concat(f.Bot.GetSpells()).Concat(new[] { spell }).ToList();
+                Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Destroy, false).Single() == spell,
+                    "Destroy Deep Forest after resolving I:P");
+            }
+            f.AI.OnChainSolved(2);
+            f.End(false, 1);
+            Check(f.Bot.Graveyard.Contains(fusion) && !f.AI.HaveSelectedCards(), "Clear Shadow after " + state);
+        }
+    }
+
     private static void ShadowEscape()
     {
         foreach (string state in new[] { "Ash", "Fusion", "set trap", "no revival", "Iron Wall", "Necrovalley",
@@ -7130,7 +7202,7 @@ internal static class GemKnightChecks
             CrimsonAfterSolemn,
             QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion, DispersionAfterIllusion,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
-            ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy
+            ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestTract, ForestReload, ShadowEscape, ShadowDestroy
         })
         {
             try { test(); }
