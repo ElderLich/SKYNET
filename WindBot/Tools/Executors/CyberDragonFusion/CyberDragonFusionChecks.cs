@@ -1981,16 +1981,16 @@ internal static class CyberDragonFusionChecks
         ai.CleanSelectMaterials();
     }
 
-    private static void ProtectTitan(ClientCard titan)
+    private static void ProtectThunder(ClientCard target)
     {
-        // Protect Titan while it is still a Thunder, before Night resolves.
+        // Dragonlord can protect a face-up Thunder before Night resolves.
         duel.AddCard(CardLocation.MonsterZone, 5206415, 1, 1, (int)CardPosition.FaceUpDefence);
         ClientCard lord = duel.Fields[1].MonsterZone[1];
         UpdateStats(lord);
         duel.AddCard(CardLocation.Removed, 31786629, 1, -1, (int)CardPosition.FaceUpAttack);
         duel.AddCard(CardLocation.Removed, 95238394, 1, -1, (int)CardPosition.FaceUpAttack);
         BeginLink(lord, 5206415 * 16);
-        duel.CurrentChainInfo.Last().Targets.Add(titan);
+        duel.CurrentChainInfo.Last().Targets.Add(target);
         duel.SolvingChainIndex = 1;
         ai.OnChainSolved(1);
         FinishChain();
@@ -2011,7 +2011,7 @@ internal static class CyberDragonFusionChecks
         ClientCard titan = enemy.MonsterZone[2];
         UpdateStats(titan);
         if (test == TitanLink.Protected)
-            ProtectTitan(titan);
+            ProtectThunder(titan);
         if (test == TitanLink.MissingTitan)
             duel.RemoveCard(CardLocation.MonsterZone, titan, 1, titan.Sequence);
         LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
@@ -2161,7 +2161,7 @@ internal static class CyberDragonFusionChecks
         duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonTitan, 1, 2, (int)CardPosition.FaceUpAttack);
         ClientCard titan = enemy.MonsterZone[2];
         UpdateStats(titan);
-        if (test == TitanRecovery.Protected) ProtectTitan(titan);
+        if (test == TitanRecovery.Protected) ProtectThunder(titan);
         if (test == TitanRecovery.MissingTitan) duel.RemoveCard(CardLocation.MonsterZone, titan, 1, titan.Sequence);
         if (test == TitanRecovery.Defense) titan.Position = (int)CardPosition.FaceUpDefence;
         LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
@@ -2419,6 +2419,201 @@ internal static class CyberDragonFusionChecks
             "Do not replace a lost Infinity target or spend Ash on a failed revival");
     }
 
+    private enum ColossusRevival
+    {
+        Native, Reversed, NoWurm, Unprotected, Expired, MissingInfinity, Unqualified, Defense, Disabled, LiveDark,
+        DefendingNachster, MissingRampage, StrongRampage, NoBattle, Called, SkillDrain, Interrupted, LostNachster, TurnedNachster
+    }
+
+    private static void NachsterAgainstColossus(ColossusRevival test)
+    {
+        // YT01D 210 and MDM9ED 215. The Luminous Fusion precedes the normal summon.
+        Start(3, Id.EffectVeiler, Id.Realm, Id.CalledByTheGrave, Id.Chimera, Id.Wurm, Id.Luminous, Id.Core, Id.Nachster);
+        bot.LifePoints = 5800;
+        var enemy = duel.Fields[1];
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2,
+            (int)(test == ColossusRevival.Defense ? CardPosition.FaceUpDefence : CardPosition.FaceUpAttack));
+        ClientCard colossus = enemy.MonsterZone[2];
+        UpdateStats(colossus);
+        bool direct = test == ColossusRevival.Unprotected || test == ColossusRevival.Expired;
+        if (test != ColossusRevival.Unprotected)
+        {
+            ProtectThunder(colossus);
+            // S:P removed Dragonlord until the End Phase, but its protection resolved.
+            ClientCard lord = enemy.MonsterZone[1];
+            duel.RemoveCard(CardLocation.MonsterZone, lord, 1, 1);
+            duel.AddCard(CardLocation.Removed, lord, 1, -1, lord.Position, lord.RawId);
+            ai.OnMove(lord, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+            if (test == ColossusRevival.Expired)
+            {
+                duel.Turn += 2;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+        }
+        duel.AddCard(CardLocation.MonsterZone, 56713174, 1, 1, (int)CardPosition.FaceUpDefence);
+        ClientCard dark = enemy.MonsterZone[1];
+        UpdateStats(dark);
+        if (test != ColossusRevival.LiveDark) Disable(dark);
+        if (test == ColossusRevival.Disabled) Disable(colossus);
+        ClientCard called = LeaveHand(Id.CalledByTheGrave, CardLocation.SpellZone, 3);
+        if (test == ColossusRevival.Called)
+        {
+            // Called removed a different, opposing Infinity. Our own copy is still in the graveyard.
+            duel.AddCard(CardLocation.Grave, Id.Infinity, 1, -1, (int)CardPosition.FaceUpAttack);
+            ClientCard other = enemy.Graveyard.Last();
+            BeginLink(called);
+            duel.CurrentChainInfo.Last().Targets.Add(other);
+            duel.SolvingChainIndex = 1;
+            duel.RemoveCard(CardLocation.Grave, other, 1, other.Sequence);
+            duel.AddCard(CardLocation.Removed, other, 1, -1, other.Position, other.RawId);
+            ai.OnMove(other, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+            ai.OnChainSolved(1);
+            FinishChain();
+            MoveFusionCard(called, CardLocation.Grave);
+        }
+        else called.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard spent = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
+        ClientCard infinity = bot.ExtraDeck.Single(c => c.Id == Id.Infinity);
+        ClientCard nova = bot.ExtraDeck.Single(c => c.Id == Id.Nova);
+        foreach (ClientCard card in new[] { spent, nova, infinity })
+        {
+            MoveFusionCard(card, CardLocation.Grave);
+            SetStatus(card, 8); // STATUS_PROC_COMPLETE
+        }
+        if (test == ColossusRevival.Unqualified) SetStatus(infinity, 0);
+        ClientCard chimera = LeaveHand(Id.Chimera, CardLocation.Grave);
+        ClientCard wurm = LeaveHand(Id.Wurm, test == ColossusRevival.NoWurm ? CardLocation.Removed : CardLocation.Grave);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone);
+        ClientCard rampage = bot.ExtraDeck.Single(c => c.Id == Id.Rampage);
+        BeginLink(luminous, Id.Luminous * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        LeaveHand(Id.Core, CardLocation.Grave);
+        MoveFusionCard(luminous, CardLocation.Grave);
+        MoveFusionCard(rampage, CardLocation.MonsterZone, 2);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (test == ColossusRevival.MissingRampage) MoveFusionCard(rampage, CardLocation.Removed);
+        if (test == ColossusRevival.StrongRampage) UpdateStats(rampage, 2700);
+        duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = test != ColossusRevival.NoBattle };
+        ClientCard nachster = LeaveHand(Id.Nachster, CardLocation.MonsterZone, 1);
+        if (test == ColossusRevival.DefendingNachster) nachster.Position = (int)CardPosition.FaceUpDefence;
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(nachster);
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        if (test == ColossusRevival.SkillDrain)
+        {
+            duel.AddCard(CardLocation.SpellZone, 82732705, 1, 0, (int)CardPosition.FaceUpAttack);
+            Disable(nachster);
+            Check(!ai.OnSelectEffectYn(nachster, -1) && !ai.HaveSelectedCards(), "Decline disabled Nachster under Skill Drain");
+            return;
+        }
+
+        bool reverse = test == ColossusRevival.Reversed;
+        int desc = Id.Nachster * 16 + 1;
+        Check(ai.OnSelectEffectYn(nachster, reverse ? desc : -1), "Accept Nachster after Luminous for " + test);
+        BeginLink(nachster, desc);
+        var choices = new[] { luminous, nova, wurm, infinity, spent, chimera }.ToList();
+        if (reverse) choices.Reverse();
+        if (test == ColossusRevival.NoWurm) choices.Remove(wurm);
+        if (test == ColossusRevival.MissingInfinity || test == ColossusRevival.Unqualified) choices.Remove(infinity);
+        bool attach = direct || test == ColossusRevival.Native || reverse || test == ColossusRevival.NoWurm
+            || test == ColossusRevival.Interrupted || test == ColossusRevival.LostNachster || test == ColossusRevival.TurnedNachster;
+        Check(ai.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false).Single() == (attach ? infinity : spent)
+            && !ai.HaveSelectedCards(), (attach ? "Revive Infinity over a second Rampage against Colossus for "
+                : "Keep the spent Rampage as Nachster's target for ") + test);
+        if (!attach) return;
+
+        duel.CurrentChainInfo.Last().Targets.Add(infinity);
+        bool lost = test == ColossusRevival.Interrupted;
+        if (lost) MoveFusionCard(infinity, CardLocation.Removed);
+        duel.SolvingChainIndex = 1;
+        if (!lost) MoveFusionCard(infinity, CardLocation.MonsterZone, 3);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (lost)
+        {
+            Check(bot.Graveyard.Contains(spent) && bot.GetMonsterCount() == 2 && !ai.HaveSelectedCards(),
+                "Do not replace an interrupted Infinity target with the other Rampage");
+            return;
+        }
+        var menu = duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        menu.ActivableCards.Add(infinity);
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableDescs.Add(0);
+        if (direct)
+        {
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Infinity on unprotected Colossus for " + test);
+            BeginLink(infinity);
+            Check(ai.OnSelectCard(new[] { nachster, rampage, colossus }, 1, 1, HintMsg.XyzMaterial, false).Single() == colossus
+                && !ai.HaveSelectedCards(), "Take the offered Colossus before battle for " + test);
+            FinishChain();
+            return;
+        }
+
+        // YT01D 215, 218 and 225. No material yet to answer Dragondark in the graveyard.
+        Check(infinity.OverlayCount == 0 && ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && !ai.HaveSelectedCards(),
+            "Keep both attackers while Colossus is protected for " + test);
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        AttackOffer(new[] { nachster, rampage, infinity }, reverse ? new[] { colossus, dark } : new[] { dark, colossus },
+            dark, "Attack the disabled defending Dragondark for " + test);
+        duel.RemoveCard(CardLocation.MonsterZone, dark, 1, 1);
+        duel.AddCard(CardLocation.Grave, dark, 1, -1, (int)CardPosition.FaceUpAttack, dark.RawId);
+        ai.OnMove(dark, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        BeginLink(dark, dark.Id * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        if (test == ColossusRevival.LostNachster) MoveFusionCard(nachster, CardLocation.Grave);
+        if (test == ColossusRevival.TurnedNachster) nachster.Position = (int)CardPosition.FaceUpDefence;
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.ActivableCards.Add(infinity);
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableDescs.Add(0);
+        if (test == ColossusRevival.LostNachster || test == ColossusRevival.TurnedNachster)
+        {
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.ToEndPhase && !ai.HaveSelectedCards(),
+                "Do not attach Rampage instead of an unavailable Nachster for " + test);
+            return;
+        }
+        // 229 and 230. Only Nachster and Rampage are offered. The protected Colossus is absent.
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use the empty Infinity after battle for " + test);
+        BeginLink(infinity);
+        var targets = reverse ? new[] { rampage, nachster } : new[] { nachster, rampage };
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.XyzMaterial, false).Single() == nachster && !ai.HaveSelectedCards(),
+            "Attach Nachster instead of Rampage for " + test);
+        duel.CurrentChainInfo.Last().Targets.Add(nachster);
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.MonsterZone, nachster, 0, 1);
+        infinity.RawOverlays.Add(nachster.RawId);
+        UpdateStats(infinity, 2300);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (test != ColossusRevival.Native) return;
+
+        // 237 and 238. Dragonlord and S:P return. Pay the single material for the negate.
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        ClientCard returned = enemy.Banished.Single(c => c.Id == Id.ThunderDragonlord);
+        duel.RemoveCard(CardLocation.Removed, returned, 1, returned.Sequence);
+        duel.AddCard(CardLocation.MonsterZone, returned, 1, 1, (int)CardPosition.FaceUpAttack, returned.RawId);
+        ai.OnMove(returned, 1, (int)CardLocation.Removed, 1, (int)CardLocation.MonsterZone);
+        MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == Id.Little), CardLocation.MonsterZone, 1);
+        BeginLink(returned, Id.ThunderDragonlord * 16);
+        Check(ai.OnSelectChain(new[] { infinity }, new[] { 0 }, new bool[1], 0) == 0,
+            "Negate the returning Dragonlord with Infinity");
+        BeginLink(infinity);
+        ClientCard cost = Make(nachster.RawId, CardLocation.Overlay);
+        Check(ai.OnSelectCard(new[] { cost }, 1, 1, HintMsg.RemoveXyz, false).Single() == cost
+            && infinity.RawOverlays.Remove(cost.RawId) && infinity.OverlayCount == 0 && !ai.HaveSelectedCards(),
+            "Detach the single offered Nachster");
+        FinishChain();
+    }
+
     private enum TitanRevival
     {
         Native, Reversed, MissingInfinity, Defense, DisabledNight, Protected, Expired
@@ -2444,7 +2639,7 @@ internal static class CyberDragonFusionChecks
         UpdateStats(titan);
         if (test == TitanRevival.Protected || test == TitanRevival.Expired)
         {
-            ProtectTitan(titan);
+            ProtectThunder(titan);
             if (test == TitanRevival.Expired)
             {
                 duel.Turn += 2;
@@ -6262,6 +6457,8 @@ internal static class CyberDragonFusionChecks
         LuminousDisableLimits();
         foreach (LockedCore test in Enum.GetValues(typeof(LockedCore)))
             RampageBeforeCore(test);
+        foreach (ColossusRevival test in Enum.GetValues(typeof(ColossusRevival)))
+            NachsterAgainstColossus(test);
         foreach (TitanRevival test in Enum.GetValues(typeof(TitanRevival)))
             NachsterAgainstTitan(test);
         foreach (TitanLink test in Enum.GetValues(typeof(TitanLink)))
