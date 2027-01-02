@@ -692,6 +692,92 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void LittleKnightMirror()
+    {
+        foreach (string state in new[] { "stock", "reversed", "six", "four", "no S:P offer", "disabled",
+            "Raigeki", "negated", "reset" })
+        {
+            var f = new Fixture();
+            f.OpponentMain();
+            if (state == "four") f.Duel.Turn = 4;
+            var shadow = f.Add(C.Shadow, CardLocation.MonsterZone, 0);
+            var rose = f.Add(C.Rose, CardLocation.MonsterZone, 1);
+            var caesar = f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone, 3);
+            caesar.RawOverlays.Add(C.FiendsmithEngraver);
+            caesar.RawOverlays.Add(C.FiendsmithsLacrima);
+            var little = f.Add(C.LittleKnight, CardLocation.MonsterZone, 6);
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(little, 1, null);
+            if (state == "six") f.Add(C.Nepyrim, CardLocation.MonsterZone, 4);
+            var called = f.Add(C.CalledByTheGrave, CardLocation.SpellZone, 1);
+            var imperm = f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 3);
+            called.Position = imperm.Position = (int)CardPosition.FaceDownDefence;
+            if (state != "four") f.Add(C.Brilliant, CardLocation.SpellZone, 2);
+            var first = f.Add(C.Hollow, CardLocation.Grave);
+            var costs = new[] { f.Add(C.Dispersion, CardLocation.Grave), f.Add(C.Dispersion, CardLocation.Grave) };
+            var second = f.Add(C.Hollow, CardLocation.Grave);
+            var threat = f.Enemy.SpellZone[2] = Card(state == "Raigeki" ? C.Raigeki : C.MindMirrorForce, CardLocation.SpellZone, 1);
+            threat.Sequence = 2;
+            if (state != "Raigeki")
+            {
+                var fusion = f.Hand(C.Fusion);
+                f.Link(shadow, C.Shadow * 16, false);
+                f.Pay(fusion, CardLocation.Grave);
+            }
+            f.Link(threat, threat.Id * 16, false);
+            var offers = new[] { first, second }.ToList();
+            if (state != "no S:P offer") offers.Add(little);
+            if (state == "reversed") offers.Reverse();
+            int choice = f.AI.OnSelectChain(offers, offers.Select(c => c.Id * 16 + 1).ToArray(), new bool[offers.Count], 0);
+            bool negate = state == "four" || state == "Raigeki";
+            bool skip = state == "no S:P offer" || state == "disabled";
+            Check(choice == (negate ? offers.IndexOf(first) : skip ? -1 : offers.IndexOf(little)),
+                "Choose a live response to the board wipe in " + state);
+            if (negate)
+            {
+                Check(f.AI.OnSelectCard(costs, 2, 2, HintMsg.Remove, false).Distinct().Count() == 2,
+                    "Use both offered costs for a live Hollowcore in " + state);
+                continue;
+            }
+            if (skip)
+            {
+                Check(!f.AI.HaveSelectedCards(), "Do not spend Hollowcore on the protected Mirror");
+                continue;
+            }
+
+            f.Link(little, C.LittleKnight * 16 + 1, false);
+            var targets = f.Bot.GetFaceupMonsters().ToList();
+            if (state == "reversed") targets.Reverse();
+            foreach (var expected in new[] { rose, shadow })
+            {
+                var selected = f.AI.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single();
+                Check(selected == expected && targets.Remove(selected), "Protect the offered " + expected.Name + " with S:P");
+                f.Duel.CurrentChainInfo.Last().Targets.Add(selected);
+                if (state == "reset") break;
+            }
+            if (state == "reset" || state == "negated")
+            {
+                if (state == "reset") f.FinishChain();
+                else f.End(true);
+                Check(!f.AI.HaveSelectedCards() && f.Bot.Graveyard.Contains(first) && f.Bot.Graveyard.Contains(second),
+                    "Retire S:P targets and retain both Hollowcores after " + state);
+                continue;
+            }
+            Check(!f.AI.HaveSelectedCards(), "Both S:P prompts consumed their selections");
+            f.Duel.SolvingChainIndex = 3;
+            f.Pay(rose, CardLocation.Removed);
+            f.Pay(shadow, CardLocation.Removed);
+            f.AI.OnChainSolved(3);
+            f.Duel.SolvingChainIndex = 2;
+            foreach (var card in f.Bot.GetFaceupMonsters().Where(c => c != little).ToArray()) f.Pay(card, CardLocation.Grave);
+            f.Pay(f.Bot.SpellZone[2], CardLocation.Grave);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            Check(f.AI.OnSelectCard(new[] { threat, little, called, imperm }, 1, 1, HintMsg.Destroy, false).Single() == threat,
+                "Preserve the surviving S:P and sets on Shadow's original link");
+            f.End(false, 1);
+        }
+    }
+
     private static object ObserveTable(Fixture f)
     {
         return typeof(GemKnightExecutor).GetMethod("ReadTable",
@@ -6844,7 +6930,7 @@ internal static class GemKnightChecks
             GarnetWithFieldNepyrim, GarnetAfterCompulsory,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
-            TractWithLurrie, EngraverWithLurrie, TractNormal, TractKeepAsh, ZoneAnnouncements, SeraphiniteNormal,
+            TractWithLurrie, EngraverWithLurrie, TractNormal, TractKeepAsh, LittleKnightMirror, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
             FiendsmithGuards, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,
             ProtectSequence, ProtectSequenceGuards, ShadowWithoutLight,

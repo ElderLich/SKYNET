@@ -1474,11 +1474,38 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool ProtectedMindMirrorForce()
+        {
+            if (!Respond() || Duel.SolvingChainIndex != 0) return false;
+            var trap = Duel.CurrentChainInfo.LastOrDefault();
+            return trap != null && trap.ActivatePlayer == 1 && trap.ActivateLocation == CardLocation.SpellZone &&
+                trap.IsActivateCode(CardId.MindMirrorForce) && trap.RelatedCard == Duel.GetCurrentChainCard() &&
+                Bot.GetFaceupMonsters().Count + Bot.GetSpells().Count(c => c.IsFaceup()) >= 5;
+        }
+
         private bool LittleKnightEffect()
         {
             if (!Ready()) return false;
             if (Index(Card.Id, ActivateDescription) == 1)
+            {
+                // A fifth face-up card protects Mind Mirror Force. Move Rose
+                // and the responding Shadow out of its way until the End Phase.
+                if (Duel.Player == 1 && Duel.CurrentChainInfo.Count == 2 && ProtectedMindMirrorForce() &&
+                    !Card.IsDisabled() && !ReadTable().NoBanish)
+                {
+                    var first = Duel.CurrentChainInfo[0];
+                    var rose = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Rose);
+                    if (rose != null && first.ActivatePlayer == 0 && first.IsActivateCode(CardId.Shadow) &&
+                        first.ActivateLocation == CardLocation.MonsterZone && first.RelatedCard != null &&
+                        first.RelatedCard.Id == CardId.Shadow && Bot.GetFaceupMonsters().Contains(first.RelatedCard))
+                    {
+                        AI.SelectCard(rose);
+                        AI.SelectNextCard(first.RelatedCard);
+                        return true;
+                    }
+                }
                 return Respond() && Enemy.GetFaceupMonsters().Count > 0 && Payment(Card.Id);
+            }
             return (EnemyBoard() || Enemy.Graveyard.Count > 0) && Payment(Card.Id);
         }
 
@@ -2115,7 +2142,8 @@ namespace WindBot.Game.AI.Decks
         private bool HollowEffect()
         {
             if (Card.Location == CardLocation.Grave)
-                return Respond() && Ready() && !ExpendableBackrow() && Bot.GetFaceupMonsters().Any(c => FusionBody(c.Id)) &&
+                return Respond() && Ready() && !ExpendableBackrow() && !ProtectedMindMirrorForce() &&
+                    Bot.GetFaceupMonsters().Any(c => FusionBody(c.Id)) &&
                     Bot.Graveyard.Count(c => c != Card && Knight(c.Id)) >= 2 && Payment(CardId.Hollow);
             if (Card.Location != CardLocation.Hand || Field(CardId.Hollow)) return false;
             AI.SelectCard(!Grave(CardId.Fusion) ? CardId.Fusion : CardId.Garnet, CardId.Garnet, CardId.Fusion);
