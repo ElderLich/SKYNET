@@ -5325,6 +5325,70 @@ internal class OgdoadicChecks
     // Nunu. Only the second, normally summoned Nunu is available to release.
     // The second Ritual gives enough direct damage before King's search
     // or the Aron revival. Prayers prevents only its own Saji from attacking directly.
+    // Labrynth, turn two. The 8100 attack total is already available
+    // without enabling a Keurse revival from the opponent's empty grave.
+    private static void KeepNunuBeforeLabrynth(bool trapsOnly)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7200;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 8000;
+        for (int i = 0; i < 4; i++) f.Add(0, L.Hand, 1);
+        if (trapsOnly)
+        {
+            f.Add(6351147, L.Grave, 1);
+            f.Add(30748475, L.Grave, 1);
+        }
+        else
+        {
+            var set = enemy.SpellZone[4] = Card(0, L.SpellZone, 1);
+            set.Sequence = 4;
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        var ritual = f.Add(Ritual, L.Hand);
+        var maxx = f.Add(23434538, L.Hand);
+        f.Add(14558127, L.Hand);
+        var prayers = f.Add(Prayers, L.Hand);
+        f.Add(14558127, L.Hand);
+        foreach (int id in new[] { Prayers, Saji, Kusanagi, Ritual, 14558127, Zohah, Aramasa, Keurse, Nauya })
+            f.Add(id, L.Grave);
+        foreach (int id in new[] { King, Spider, Lizardose })
+            f.Move(f.Bot.ExtraDeck.First(c => c.Id == id), L.Grave);
+        f.Move(f.Add(Daybreak, L.Grave), L.Removed);
+        var nunu = f.Add(Nunu, L.Hand);
+        f.Chain(nunu);
+        f.Move(nunu, L.Grave);
+        f.Solve(1);
+        var nauya = f.Add(Nauya, L.MonsterZone);
+        nauya.Position = (int)CardPosition.FaceUpDefence;
+        typeof(ClientCard).GetProperty("Attack").SetValue(nauya, 500);
+        f.Add(Murakumo, L.MonsterZone);
+        f.Add(Aron, L.MonsterZone);
+        f.Add(Habakiri, L.MonsterZone);
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        foreach (int id in new[] { Knight, Knight, 8602351, Masquerena, Unicorn, Unicorn, Lizardose })
+        {
+            var extra = f.Bot.ExtraDeck.First(c => c.Id == id && !menu.SpecialSummonableCards.Contains(c));
+            extra.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(extra);
+        }
+        ritual.ActionIndex[4] = 0;
+        prayers.ActionIndex[4] = 1;
+        menu.SpellSetableCards.Add(ritual);
+        menu.SpellSetableCards.Add(prayers);
+        Offer(menu, maxx, 0, 23434538 * 16);
+        Offer(menu, nunu, 1, Nunu * 16 + 1);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 1 && !f.ai.HaveSelectedCards(),
+            "keep Nunu before Battle with no opposing revival target, traps only " + trapsOnly);
+    }
+
     private static void MurakumoWithPartners(string branch, int life, bool battle, bool reverse = false)
     {
         var f = new OgdoadicChecks();
@@ -6626,6 +6690,8 @@ internal class OgdoadicChecks
             FutsuAgainstBaldrake("spent");
             FutsuAgainstBaldrake("unconfirmed");
             FutsuAgainstBaldrake("Droll");
+            KeepNunuBeforeLabrynth(false);
+            KeepNunuBeforeLabrynth(true);
             MurakumoWithPartners("King", 5700, true);
             MurakumoWithPartners("King", 7500, true, true);
             MurakumoWithPartners("King", 7501, false);
