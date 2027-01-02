@@ -89,6 +89,11 @@ internal sealed class KairyuShinChecks
         _duel.SolvingChainIndex = 1;
         if (negated) _duel.NegatedChainIndexList.Add(1);
         _ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private void FinishChain()
+    {
         _ai.OnChainEnd();
         _duel.CurrentChain.Clear();
         _duel.CurrentChainInfo.Clear();
@@ -2131,6 +2136,136 @@ internal sealed class KairyuShinChecks
         Check(!_ai.OnSelectBattleReplay(), "retire Nightmare Shark's direct attack permission" + label);
     }
 
+    private MainPhase SharkChoices(ClientCard dragon, ClientCard giga, bool reverse, bool bounced)
+    {
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        if (giga.Location == CardLocation.Hand)
+        {
+            menu.SummonableCards.Add(giga);
+            menu.MonsterSetableCards.Add(giga);
+        }
+        else
+        {
+            var ranks = Bot.ExtraDeck.Where(c => c.IsCode(Ark, Kragen, Spawn)).ToList();
+            if (!reverse) ranks.Reverse();
+            foreach (var rank in ranks)
+            {
+                rank.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+                menu.SpecialSummonableCards.Add(rank);
+            }
+            if (!bounced) menu.ReposableCards.Add(giga);
+        }
+        dragon.ActionIndex[2] = menu.ReposableCards.Count;
+        menu.ReposableCards.Add(dragon);
+        foreach (var card in Bot.Hand.Where(c => c.IsCode(Stealth, 24224830)))
+        {
+            card.ActionIndex[4] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+        }
+        return menu;
+    }
+
+    private void SharkLock(int life, int response, bool reverse = false)
+    {
+        _duel.Turn = 3;
+        Bot.LifePoints = life + 1000;
+        _duel.Fields[1].LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Opponent(89631139, 0).IsSpecialSummoned = true;
+        Place(Ocean, CardLocation.SpellZone, 5);
+        Place(Stealth, CardLocation.Hand);
+        Place(24224830, CardLocation.Hand, 1);
+        var giga = Place(Giga, CardLocation.MonsterZone, 2);
+        var dragon = Place(Dragon, CardLocation.MonsterZone, 3);
+        giga.IsSpecialSummoned = dragon.IsSpecialSummoned = true;
+        var shark = Bot.ExtraDeck.Single(c => c.Id == Shark);
+        Bot.ExtraDeck.Remove(shark);
+        Move(shark, CardLocation.MonsterZone, 1);
+        shark.IsSpecialSummoned = true;
+        foreach (var body in Bot.GetFaceupMonsters())
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(body, body == shark ? 0 : 4);
+            typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + 200);
+        }
+        // Give and Take supplied the opponent's Warrior. Jellyfish was our other material.
+        var jelly = new ClientCard(Jelly, CardLocation.Overlay, -1) { Controller = 0 };
+        var warrior = new ClientCard(43797906, CardLocation.Overlay, -1) { Controller = 0 };
+        foreach (var cost in new[] { warrior, jelly })
+        {
+            shark.RawOverlays.Add(cost.RawId);
+            cost.OwnTargets.Add(shark);
+        }
+        string label = " after " + NamedCard.Get(response).Name + " at " + life + " LP, reversed " + reverse;
+        var menu = SharkChoices(dragon, giga, reverse, false);
+        Offer(menu, shark, 0, Shark * 16 + 1);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate, "use Shark to grant Giga a direct attack");
+        Chain(shark, Shark * 16 + 1);
+        Check(Pick(HintMsg.RemoveXyz, warrior, jelly) == jelly, "detach Jellyfish before the response");
+        shark.RawOverlays.Remove(jelly.RawId);
+        Move(jelly, CardLocation.Grave);
+        Check(Pick(HintMsg.Faceup, dragon, shark, giga) == giga, "choose Giga for Shark's attack restriction");
+        _duel.CurrentChainInfo[0].Targets.Add(giga);
+        Chain(Card(response, CardLocation.SpellZone, 1));
+        _duel.SolvingChainIndex = 2;
+        bool bounced = response == 94192409;
+        bool recall = response == 96404912;
+        if (bounced)
+        {
+            _duel.CurrentChainInfo[1].Targets.Add(giga);
+            Move(giga, CardLocation.Hand);
+            Bot.Hand.Add(giga);
+            giga.IsSpecialSummoned = false;
+        }
+        else
+        {
+            _duel.NegatedChainIndexList.Add(1);
+            if (recall)
+            {
+                _ai.OnDraw(0);
+                shark.RawOverlays.Clear();
+                Move(shark, CardLocation.Grave);
+            }
+            else
+            {
+                _duel.CurrentChainInfo[1].Targets.Add(shark);
+                typeof(ClientCard).GetProperty("Disabled").SetValue(shark, 1);
+            }
+        }
+        _ai.OnChainSolved(2);
+        // Recall negates activation and skips Shark's solved callback. Impermanence disables only its effect.
+        if (recall) FinishChain();
+        else End();
+        if (bounced)
+        {
+            menu = SharkChoices(dragon, giga, reverse, true);
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Summon, "redeploy Level 4 Giga" + label);
+            Move(giga, CardLocation.MonsterZone, 2);
+            _duel.LastSummonPlayer = 0;
+            _duel.SummoningCards.Add(giga);
+            _ai.OnSummoning();
+            _duel.SummoningCards.Clear();
+        }
+        bool lethal = recall || life <= 1600;
+        menu = SharkChoices(dragon, giga, reverse, bounced);
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (lethal)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.SpSummon && menu.SpecialSummonableCards[action.Index].Id == Kragen,
+                "take a legal Kragen finish" + label);
+            return;
+        }
+        Check((action.Action == MainPhaseAction.MainAction.SetSpell || action.Action == MainPhaseAction.MainAction.Repos
+            || action.Action == MainPhaseAction.MainAction.ToBattlePhase) && !_ai.HaveSelectedCards(),
+            "preserve the lock when a new Kragen cannot attack" + label);
+        _duel.Turn += 2;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        typeof(ClientCard).GetProperty("Disabled").SetValue(shark, 0);
+        RankFourOffer(Kragen, reverse, "allow the Kragen attack again on a fresh turn" + label, dragon, giga, battle: true);
+    }
+
     private void DefensiveChoices()
     {
         Place(Ocean, CardLocation.SpellZone, 5);
@@ -3481,6 +3616,11 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().SharkDirect(SharkResult.Flip, false);
         new KairyuShinChecks().SharkDirect(SharkResult.Leave, true);
         new KairyuShinChecks().SharkDirect(SharkResult.Negated, true);
+        new KairyuShinChecks().SharkLock(2650, Imperm);
+        new KairyuShinChecks().SharkLock(2650, 94192409, reverse: true);
+        new KairyuShinChecks().SharkLock(2650, 96404912);
+        new KairyuShinChecks().SharkLock(1600, Imperm, reverse: true);
+        new KairyuShinChecks().SharkLock(1600, 94192409);
         foreach (bool reverse in new[] { false, true })
         {
             new KairyuShinChecks().KragenOpening(reverse, false);

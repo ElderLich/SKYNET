@@ -311,7 +311,7 @@ namespace WindBot.Game.AI.Decks
         private bool _validated, _compatible;
         private bool _directAttack, _stealthUsed;
         private ClientCard _sharkAttacker;
-        private bool _sharkTargetLost, _battlePrevented;
+        private bool _sharkTargetLost, _sharkAttackRestricted, _battlePrevented;
         private int _peaceDraws, _noDamageThrough;
         private readonly HashSet<int> _spentNegates = new HashSet<int>();
         private readonly Dictionary<ClientCard, int> _declaredAttacks = new Dictionary<ClientCard, int>();
@@ -1183,6 +1183,16 @@ namespace WindBot.Game.AI.Decks
             if (link.IsActivateCode(CardId.StealthAttack)
                 && link.ActivateDescription == Util.GetStringId(CardId.StealthAttack, 1))
                 _stealthUsed = true;
+            if (SharkAttackEffect(link))
+            {
+                // Shark limits attacks to the chosen field instance even if the
+                // target leaves or only the effect is disabled. A direct attack
+                // grant still needs a successful resolution on that instance.
+                _sharkAttackRestricted = true;
+                if (!negated && !_sharkTargetLost)
+                    _sharkAttacker = link.Targets.FirstOrDefault(c => c.Controller == 0
+                        && c.Location == CardLocation.MonsterZone && c.IsFaceup());
+            }
             if (!negated)
             {
                 if (link.IsActivateCode(CardId.Tachyon))
@@ -1195,9 +1205,6 @@ namespace WindBot.Game.AI.Decks
                     _reefTurns = Duel.Player == 0 ? 3 : 2;
                 if (link.IsActivateCode(CardId.Whale) && link.ActivateDescription == Util.GetStringId(CardId.Whale, 0))
                     _directAttack = true;
-                if (SharkAttackEffect(link) && !_sharkTargetLost)
-                    _sharkAttacker = link.Targets.FirstOrDefault(c => c.Controller == 0
-                        && c.Location == CardLocation.MonsterZone && c.IsFaceup());
             }
             if (_pending != null && _link == Duel.SolvingChainIndex && link.IsActivateCode(_pending.First.Source))
             {
@@ -1833,13 +1840,14 @@ namespace WindBot.Game.AI.Decks
             // Mega's direct attacks still require permission to attack and deal damage,
             // whether the planner finds Mega through Penguin, Sonar or the opening hand.
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && menu.CanBattlePhase
-                && Duel.CurrentChain.Count == 0 && _noDamageThrough == 0 && !_battlePrevented && !DefaultCheckWhetherNumber41IsActive()
+                && Duel.CurrentChain.Count == 0 && _noDamageThrough == 0 && !_battlePrevented
+                && !_sharkAttackRestricted && !DefaultCheckWhetherNumber41IsActive()
                 && !Enemy.HasInSpellZone(new[] { (int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace }, true, true);
         }
 
         private bool CanPlanBattle()
         {
-            return BattleDamageAvailable(Duel.MainPhase) && !_directAttack && _sharkAttacker == null
+            return BattleDamageAvailable(Duel.MainPhase) && !_directAttack
                 && Enemy.GetMonsterCount() > 0 && Enemy.LifePoints > 0;
         }
 
@@ -2503,7 +2511,7 @@ namespace WindBot.Game.AI.Decks
             _temporaryMonster = null;
             _directAttack = false;
             _sharkAttacker = null;
-            _sharkTargetLost = _battlePrevented = false;
+            _sharkTargetLost = _sharkAttackRestricted = _battlePrevented = false;
             _peaceDraws = 0;
             if (Duel.Turn <= 1 || Duel.Turn > _noDamageThrough)
                 _noDamageThrough = 0;
