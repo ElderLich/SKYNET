@@ -2485,8 +2485,18 @@ namespace WindBot.Game.AI.Decks
                 return null;
             if ((resolving || source == Purification) && hint == HintMsg.SpSummon && m.Target != 0)
                 result = own.FirstOrDefault(c => c.Id == m.Target && c.Location == m.TargetFrom);
-            if (!resolving && source == Lizardose && hint == HintMsg.Target && cards.All(c => c.Controller == 0))
-                result = own.FirstOrDefault(c => c.Id == m.Target && c.Location == CardLocation.MonsterZone && c.Sequence == m.Zone);
+            if (!resolving && source == Lizardose && hint == HintMsg.Target)
+            {
+                var planned = own.FirstOrDefault(c => c.Id == m.Target && c.Location == CardLocation.MonsterZone && c.Sequence == m.Zone);
+                // After paying Night Sword, give the increase to our planned
+                // target and preserve opposing zero ATK for Echidna.
+                if (cards.All(c => c.Controller == 0)
+                    || min == 1 && max == 1 && m.Pay == NightSword && m.PayFrom == CardLocation.Grave
+                        && _pending.CostObserved && planned != null && planned.IsFaceup() && planned.Attack == 0
+                        && cards.Where(c => c.Controller == 1).All(c => c.Location == CardLocation.MonsterZone
+                            && c.IsFaceup() && c.Attack == 0))
+                    result = planned;
+            }
             return result == null ? null : new[] { result };
         }
 

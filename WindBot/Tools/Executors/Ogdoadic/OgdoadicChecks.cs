@@ -1487,6 +1487,72 @@ internal class OgdoadicChecks
             "Zohah keeps the drawn Night Sword and clears its cost selection");
     }
 
+    // Keurse revived a zero ATK monster for the opponent. Lizardose
+    // can still draw without removing that potential Echidna search.
+    private static void LizardoseAfterKing(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.duel.Fields[1].LifePoints = 8000;
+        f.Add(Aron, L.Hand);
+        f.Add(24224830, L.Grave);
+        f.Add(Ritual, L.Grave);
+        f.Move(f.Bot.ExtraDeck.First(c => c.Id == King), L.Grave);
+        var zohah = f.Add(Zohah, L.Grave);
+        var sword = f.Add(NightSword, L.Grave);
+        var keurse = f.Add(Keurse, L.Grave);
+        f.Add(Daybreak, L.Grave);
+        var spider = f.Bot.ExtraDeck.First(c => c.Id == Spider);
+        f.Move(spider, L.Grave);
+        f.Move(f.Add(Purification, L.Hand), L.Removed);
+        var nauya = f.Add(Nauya, L.Grave);
+        f.Move(nauya, L.MonsterZone, 1);
+        nauya.Position = (int)CardPosition.FaceUpDefence;
+        foreach (int i in new[] { 3, 4 })
+            f.duel.AddCard(L.MonsterZone, Card(Token, L.MonsterZone), 0, i, (int)CardPosition.FaceUpDefence, Token);
+        var liz = f.Bot.ExtraDeck.First(c => c.Id == Lizardose);
+        f.Move(liz, L.MonsterZone, 5);
+        var zero = f.Add(branch == "Veiler" ? 97268402 : 14558127, L.MonsterZone, 1);
+        zero.Position = (int)CardPosition.FaceUpDefence;
+        typeof(ClientCard).GetProperty("Disabled").SetValue(zero, 1);
+        var dragon = branch == "Baldrake" ? f.Add(72656408, L.MonsterZone, 1) : null;
+        string label = ", " + branch + ", reversed " + reverse;
+        var menu = f.Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, liz, 0);
+        Assert(f.ai.OnSelectIdleCmd(menu).Action == A.Activate, "activate Lizardose with a revived defender" + label);
+        f.Chain(liz, description: 0);
+        var costs = new List<ClientCard> { nauya, f.Bot.MonsterZone[3], f.Bot.MonsterZone[4], liz, spider, keurse, sword, zohah };
+        if (reverse) costs.Reverse();
+        var paid = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Remove, false).Single();
+        Assert(paid == sword, "banish Night Sword from the offered grave cards" + label);
+        if (branch != "unobserved") f.Move(paid, L.Removed);
+        var targets = new List<ClientCard> { nauya, f.Bot.MonsterZone[3], f.Bot.MonsterZone[4], liz, zero };
+        if (branch == "missing") targets.Remove(nauya);
+        if (dragon != null) targets.Add(dragon);
+        if (reverse) targets.Reverse();
+        var target = f.ai.OnSelectCard(targets, 1, 1, HintMsg.Target, false).Single();
+        var expected = dragon ?? (branch == "unobserved" || branch == "missing" ? zero : nauya);
+        Assert(target == expected && !f.ai.HaveSelectedCards(),
+            "keep the opposing zero ATK by targeting the planned Nauya when still offered" + label);
+        f.duel.CurrentChainInfo[0].Targets.Add(target);
+        if (branch == "Book")
+        {
+            f.Chain(Card(14087893, L.SpellZone, 1), description: 0);
+            f.duel.CurrentChainInfo[1].Targets.Add(nauya);
+            int before = nauya.Position;
+            nauya.Position = (int)CardPosition.FaceDownDefence;
+            f.ai.OnPosChange(nauya, before, nauya.Position);
+            f.Solve(2);
+            f.Solve(1);
+            Assert(f.Bot.Banished.Contains(sword) && f.Bot.Hand.Single().Id == Aron
+                && f.ai.Executor.OnSelectCard(targets, 1, 1, HintMsg.Target, false) == null
+                && !f.ai.HaveSelectedCards(), "retire the interrupted draw without refunding Night Sword");
+        }
+    }
+
     private static void SerpentPayment(bool offered, bool reverse, bool direct)
     {
         var f = new OgdoadicChecks();
@@ -5971,6 +6037,14 @@ internal class OgdoadicChecks
             DrawnSerpent(true, false);
             DrawnSerpent(false, false);
             DrawnSerpent(false, true);
+            LizardoseAfterKing("Ash", false);
+            LizardoseAfterKing("Ash", true);
+            LizardoseAfterKing("Veiler", true);
+            LizardoseAfterKing("Baldrake", false);
+            LizardoseAfterKing("Baldrake", true);
+            LizardoseAfterKing("missing", true);
+            LizardoseAfterKing("unobserved", false);
+            LizardoseAfterKing("Book", true);
             SerpentPayment(false, false, false);
             SerpentPayment(true, false, false);
             SerpentPayment(true, true, false);
