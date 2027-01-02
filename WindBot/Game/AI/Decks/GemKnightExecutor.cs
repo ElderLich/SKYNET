@@ -74,6 +74,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool _dispersionSearch, _failedSearch;
         private ClientCard _mirrorDispersion;
+        private bool _mirrorSeraphinite;
         private bool _mirrorSpellNegated, _mirrorRedrawNegated;
         private ClientCard _mirrorMasterHand;
         private int _mirrorDeckPicks;
@@ -203,6 +204,7 @@ namespace WindBot.Game.AI.Decks
             _chosen = _committed = null;
             _quartz = _copy = _sentForCopy = _tractLurrie = null;
             _mirrorDispersion = null;
+            _mirrorSeraphinite = false;
             _mirrorSpellNegated = _mirrorRedrawNegated = false;
             _mirrorMasterHand = null;
             _mirrorDeckPicks = 0;
@@ -237,6 +239,7 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             _mirrorDispersion = null;
+            _mirrorSeraphinite = false;
             _mirrorMasterHand = null;
             _mirrorDeckPicks = 0;
             _mirrorShadow = _mirrorDiscard = _mirrorTarget = null;
@@ -2628,6 +2631,23 @@ namespace WindBot.Game.AI.Decks
             return MirrorAttacker(rock ? offered.Where(c => c.Id == CardId.Armadillo) : offered, true, allowFairies: true);
         }
 
+        private bool SeraphiniteAfterRedraw()
+        {
+            if (!_mirrorRedrawNegated || _mirrorSpellNegated || _normalUsed || _dispersionFusion ||
+                CurrentTiming != -1 || !Grave(CardId.Fusion) || !Bot.HasInDeck(CardId.Nepyrim) ||
+                !Bot.HasInDeck(CardId.Hollow) || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck) ||
+                Bot.Hand.Any(c => c.IsCode(RevivalAttackers)) || ReadTable().Space == 0) return false;
+
+            // Both materials can come from the Deck. Count only direct hits
+            // below Caesar, without relying on Lacrima after Mirror.
+            int highest;
+            int damage = MirrorDamage(out highest);
+            var seraphinite = Bot.ExtraDeck.FirstOrDefault(c => c.Id == CardId.Seraphinite);
+            return damage > 0 && damage < Enemy.LifePoints && CoveringNormal(damage, highest) == null &&
+                seraphinite != null && seraphinite.Data != null && seraphinite.Data.Attack < highest &&
+                damage - 1200 + seraphinite.Data.Attack >= Enemy.LifePoints;
+        }
+
         private bool DispersionBeforeMirror()
         {
             var menu = Duel.MainPhase;
@@ -2635,7 +2655,10 @@ namespace WindBot.Game.AI.Decks
                 Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || _lifetime.IsCancellationRequested ||
                 Card.Location != CardLocation.Hand || !Bot.Hand.Contains(Card) || !menu.ActivableCards.Contains(Card) ||
                 ActivateDescription != Util.GetStringId(CardId.Dispersion, 0) || Hand(CardId.HarpiesFeatherDuster) ||
-                !CanKeepSpell(Card) || MirrorMaterial(menu.SummonableCards) == null) return false;
+                !CanKeepSpell(Card)) return false;
+            bool pair = MirrorMaterial(menu.SummonableCards) == null;
+            if (pair && !SeraphiniteAfterRedraw()) return false;
+            _mirrorSeraphinite = pair;
             _mode = 1;
             _mirrorDispersion = Card;
             return true;
@@ -2647,6 +2670,31 @@ namespace WindBot.Game.AI.Decks
             if (link == null || link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.SpellZone ||
                 !link.IsActivateCode(CardId.Dispersion) || link.RelatedCard != _mirrorDispersion ||
                 Duel.IsCurrentSolvingChainNegated()) return null;
+            if (_mirrorSeraphinite)
+            {
+                if (hint == HintMsg.SpSummon && min == 1 && max == 1)
+                {
+                    var target = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra &&
+                        c.Id == CardId.Seraphinite);
+                    if (target == null || !Grave(CardId.Fusion) || !Bot.HasInDeck(CardId.Nepyrim) ||
+                        !Bot.HasInDeck(CardId.Hollow)) return null;
+                    _fusion = link;
+                    _firstMaterial = 0;
+                    AI.SelectPosition(CardPosition.FaceUpAttack);
+                    return new[] { target };
+                }
+                if (hint != HintMsg.FusionMaterial || _fusion != link) return null;
+                if (_mirrorDeckPicks == 2 && min == 0 && cancelable) return new ClientCard[0];
+                int count = Math.Max(1, min);
+                if (count > max || count + _mirrorDeckPicks > 2) return null;
+                var picks = new[] { CardId.Nepyrim, CardId.Hollow }.Where(id => id != _firstMaterial)
+                    .Select(id => cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck && c.Id == id))
+                    .Where(c => c != null).Take(count).ToList();
+                if (picks.Count != count) return null;
+                _firstMaterial = picks[0].Id;
+                _mirrorDeckPicks += count;
+                return picks;
+            }
             if (hint == HintMsg.SpSummon && min == 1 && max == 1)
             {
                 var material = MirrorMaterial(Bot.Hand);
