@@ -3543,6 +3543,77 @@ internal static class CyberDragonFusionChecks
         Check(!ai.HaveSelectedCards(), "Leave no S:P target after the chain for " + test);
     }
 
+    private enum RealmPair
+    {
+        Native, Reversed, Dragon, NoOffer, LiveBond, NoPair
+    }
+
+    private static void RealmNovaBeforeKnight(RealmPair test)
+    {
+        bool dragon = test == RealmPair.Dragon;
+        bool reverse = test == RealmPair.Reversed;
+        int partner = dragon ? Id.Dragon : Id.Luminous;
+        Start(2, partner, Id.Realm, Id.Chimera, Id.Night, Id.HarpiesFeatherDuster, Id.Cyberload, Id.Wurm, Id.Luminous);
+        ClientField enemy = duel.Fields[1];
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonlord, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, Id.UnionCarrier, 1, 6, (int)CardPosition.FaceUpAttack);
+        foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
+        if (!dragon) Disable(enemy.MonsterZone[1]);
+        if (test == RealmPair.LiveBond) Disable(enemy.MonsterZone[2]);
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        ClientCard body = LeaveHand(partner, CardLocation.MonsterZone, 2);
+        LeaveHand(Id.Realm, CardLocation.SpellZone, 2);
+        ClientCard chimera = LeaveHand(Id.Chimera, CardLocation.Grave);
+        ClientCard knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        MoveFusionCard(knight, CardLocation.MonsterZone, 6);
+        ClientCard wurm = LeaveHand(Id.Wurm, CardLocation.Grave);
+        BeginLink(wurm, Id.Wurm * 16 + 1);
+        LeaveHand(Id.Luminous, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        MoveFusionCard(wurm, CardLocation.MonsterZone, 1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (test == RealmPair.NoPair) UpdateStats(body, 2100, 4);
+
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        int[] extra = { Id.Camellia, Id.Genius, Id.Knuckle, Id.Nova, Id.Little };
+        if (reverse) Array.Reverse(extra);
+        if (test == RealmPair.NoOffer || test == RealmPair.NoPair) extra = extra.Where(id => id != Id.Nova).ToArray();
+        OfferExtra(menu, extra);
+        foreach (ClientCard card in bot.Hand) menu.SpellSetableCards.Add(card);
+        OfferHandEffect(menu, Id.Night);
+        OfferHandEffect(menu, Id.Cyberload);
+        var effects = dragon ? new[] { knight } : reverse ? new[] { knight, body } : new[] { body, knight };
+        foreach (ClientCard card in effects)
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(card.Id * 16 + 1);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (test == RealmPair.Native || reverse || dragon)
+        {
+            Check(move.Action == Action.SpSummon && move.Index == Array.IndexOf(extra, Id.Nova),
+                "Keep Wurm for the offered Nova instead of reviving a blocked Chimera for " + test);
+            var pair = ai.OnSelectCard(reverse ? new[] { body, wurm } : new[] { wurm, body }, 2, 2, HintMsg.XyzMaterial, true);
+            Check(pair.Count == 2 && pair.Contains(wurm) && pair.Contains(body), "Overlay both Level 5 Machines for " + test);
+            ai.CleanSelectMaterials();
+            Check(!ai.HaveSelectedCards(), "Do not retain Knight's target after Nova for " + test);
+            return;
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == knight,
+            "Keep Knight's Chimera revival for " + test);
+        BeginLink(knight, Id.Knight * 16 + 1);
+        Check(ai.OnSelectCard(new[] { chimera }, 1, 1, HintMsg.SpSummon, false).Single() == chimera,
+            "Target the offered Chimera for " + test);
+        duel.CurrentChainInfo.Single().Targets.Add(chimera);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { body, wurm }, 1, 1, 0, false).Single() == wurm && !ai.HaveSelectedCards(),
+            "Use the offered Wurm at resolution for " + test);
+        FinishChain();
+    }
+
     private static void NovaHerzPosition()
     {
         Start(2, Id.Switchyard, Id.CalledByTheGrave, Id.Cyberload, Id.HarpiesFeatherDuster, Id.Core, Id.Herz, Id.Nachster);
@@ -4556,6 +4627,7 @@ internal static class CyberDragonFusionChecks
         foreach (NovaRevival test in Enum.GetValues(typeof(NovaRevival))) NachsterForNova(test);
         foreach (NovaBoost test in Enum.GetValues(typeof(NovaBoost))) RevivedNovaBoost(test);
         foreach (LittleRemoval test in Enum.GetValues(typeof(LittleRemoval))) LittleAfterKnight(test);
+        foreach (RealmPair test in Enum.GetValues(typeof(RealmPair))) RealmNovaBeforeKnight(test);
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
         HerzMain2(47084486, false, true); // Vanity's Fiend

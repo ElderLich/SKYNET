@@ -1618,6 +1618,15 @@ namespace WindBot.Game.AI.Decks
             if (Ready() && ActivateDescription == Util.GetStringId(CardId.Knight, 1) && Monster(CardId.Wurm) && Grave(CardId.Chimera)
                 && !Monster(CardId.Chimera) && !usedChimera && !Monster(CardId.Genius) && !Monster(CardId.Rampage))
             {
+                // Do not trade a Level 5 for Chimera when its Power Bond
+                // search is blocked and the current menu already offers Nova.
+                if (Duel.MainPhase != null && LiveBattle() && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
+                    && !Searchable(CardId.Bond) && Bot.HasInExtra(CardId.Infinity)
+                    && Enemy.GetFaceupMonsters().Any(c => c.Id == _CardId.ThunderDragonColossus
+                        && !DefaultCheckWhetherCardIsNegated(c))
+                    && Duel.MainPhase.SpecialSummonableCards.Any(c => c.Controller == 0 && c.Id == CardId.Nova)
+                    && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Luminous, CardId.Dragon) && IsLevelFive(c)))
+                    return false;
                 AI.SelectCard(CardId.Chimera);
                 AI.SelectNextCard(CardId.Wurm);
                 return true;
