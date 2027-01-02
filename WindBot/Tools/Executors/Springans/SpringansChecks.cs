@@ -446,13 +446,14 @@ internal static class SpringansChecks
             "Pay Rockey to protect Merrymaker and keep the unused Watch, " + scenario);
     }
 
-    private static void LoseFirstGolgonda(string scenario, int spare, int body)
+    private static void LoseFirstGolgonda(string scenario, int spare, int body, bool exposed = false)
     {
         int[] hand = { Id.Golgonda, Id.Booty, Id.Fraktall, spare, body, Id.InfiniteImpermanence };
         if (spare != Id.Watch && scenario == "reversed") Array.Reverse(hand);
-        if (scenario == "grave Kitt") hand = hand.Concat(new[] { Id.SpringKitt }).ToArray();
+        if (scenario == "grave Kitt" || scenario == "one Kitt") hand = hand.Concat(new[] { Id.SpringKitt }).ToArray();
         Start(2, hand);
         if (scenario == "grave Kitt") LeaveHand(Id.SpringKitt, CardLocation.Grave);
+        if (scenario == "one Kitt") LeaveHand(Id.SpringKitt, CardLocation.Removed);
         Opponent(Id.BlueEyes, 0, true);
         ClientCard sifr = Opponent(Id.Sifr, 1);
         Opponent(Id.Tyrant, 2);
@@ -469,7 +470,11 @@ internal static class SpringansChecks
         LeaveHand(Id.Fraktall, CardLocation.Grave);
         LeaveHand(Id.InfiniteImpermanence, CardLocation.Grave);
         if (scenario != "live Ultimate") ResolveSetup(ultimate, 1);
-        ResolveSetup(sifr, 0);
+        BeginLink(sifr, Id.Sifr * 16);
+        duel.SolvingChainIndex = 1;
+        if (exposed) duel.CurrentChainInfo.Last().Targets.Add(sifr);
+        ai.OnChainSolved(1);
+        FinishChain();
         ClientCard first = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
         BeginLink(first);
         BeginLink(magia, Id.Magia * 16 + 1);
@@ -1031,8 +1036,21 @@ internal static class SpringansChecks
         duel.AddCard(CardLocation.Grave, watch, 0, bot.Graveyard.Count, watch.Position, watch.Id);
 
         // Golgonda did not Xyz Summon Merry. Kitt has no legal revival here.
+        RecoverWatchKitt(scenario, found, sent, null, merry, sent);
         menu = Menu();
+        OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == Id.Merrymaker));
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.SpSummon && move.Index == 0
+            && ai.OnSelectCard(new[] { found, sent }, 2, 2, HintMsg.XyzMaterial, false).Distinct().Count() == 2,
+            "Use Rockey and Kitt for the second Merrymaker, " + scenario);
+    }
+
+    private static void RecoverWatchKitt(string scenario, ClientCard found, ClientCard sent,
+        ClientCard tally, params ClientCard[] targets)
+    {
+        MainPhase menu = Menu();
         Normal(menu, Id.Rockey);
+        if (tally != null) OfferEffect(menu, tally, Id.Tally * 16 + 3);
         MainPhaseAction move = ai.OnSelectIdleCmd(menu);
         Check(move.Action == Action.Summon && menu.SummonableCards[move.Index] == found && !ai.HaveSelectedCards(),
             "Normal Summon the searched Rockey without a revival, " + scenario);
@@ -1043,11 +1061,19 @@ internal static class SpringansChecks
         duel.SummoningCards.Clear();
         Check(ai.OnSelectEffectYn(found, Id.Rockey * 16), "Use the normal Rockey's recovery, " + scenario);
         BeginLink(found, Id.Rockey * 16);
-        var targets = new[] { merry, sent };
-        if (reversed) Array.Reverse(targets);
+        if (scenario == "reversed") Array.Reverse(targets);
         Check(ai.OnSelectCard(targets, 1, 1, HintMsg.AddToHand, false).Single() == sent && !ai.HaveSelectedCards(),
             "Target the Kitt just sent by Watch, " + scenario);
         duel.CurrentChainInfo.Last().Targets.Add(sent);
+        if (scenario == "Crow")
+        {
+            BanishWithCrow(sent);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+            Check(bot.Hand.Count == 0 && !ai.HaveSelectedCards(), "No hand Kitt after Crow");
+            return;
+        }
         duel.SolvingChainIndex = 1;
         duel.RemoveCard(CardLocation.Grave, sent, 0, sent.Sequence);
         duel.AddCard(CardLocation.Hand, sent, 0, 0, sent.Position, sent.Id);
@@ -1055,20 +1081,16 @@ internal static class SpringansChecks
         ai.OnChainSolved(1);
         FinishChain();
         menu = Menu();
+        if (tally != null) OfferEffect(menu, tally, Id.Tally * 16 + 3);
         OfferHandEffect(menu, Id.SpringKitt, Id.SpringKitt * 16);
-        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && !ai.HaveSelectedCards(),
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == sent && !ai.HaveSelectedCards(),
             "Special Summon the recovered Kitt from hand, " + scenario);
         BeginLink(sent, Id.SpringKitt * 16);
         duel.SolvingChainIndex = 1;
         LeaveHand(Id.SpringKitt, CardLocation.MonsterZone, 1);
         ai.OnChainSolved(1);
         FinishChain();
-        menu = Menu();
-        OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == Id.Merrymaker));
-        move = ai.OnSelectIdleCmd(menu);
-        Check(move.Action == Action.SpSummon && move.Index == 0
-            && ai.OnSelectCard(new[] { found, sent }, 2, 2, HintMsg.XyzMaterial, false).Distinct().Count() == 2,
-            "Use Rockey and Kitt for the second Merrymaker, " + scenario);
     }
 
     private static void TallyAfterVeiler(string scenario)
@@ -3195,14 +3217,13 @@ internal static class SpringansChecks
         // With the normal summon spent, the detached Kitt revives either
         // Rockey or Fraktall to pair with the second Kitt from the deck.
         bool reverse = scenario == "reversed";
-        bool extend = reverse || scenario == "stock" || scenario == "Crow";
         if (ratpier)
             Start(2, Id.Golgonda, Id.Tally, Id.Brothers, Id.Ratpier, Id.Booty, Id.Fraktall, Id.SpringKitt);
         else
             Start(2, Id.Golgonda, Id.Tally, Id.Brothers, Id.Rockey, Id.Fraktall, Id.SpringKitt);
         Opponent(Id.BlueEyes, 0, true);
         ClientCard sifr = Opponent(Id.Sifr, 1);
-        ClientCard tyrant = Opponent(Id.Tyrant, 2);
+        Opponent(Id.Tyrant, 2);
         ClientCard ultimate = Opponent(Id.UltimateSpirit, 3, true);
         typeof(ClientCard).GetProperty("Attack").SetValue(ultimate, 4500, null);
         if (scenario != "live Ultimate") ResolveSetup(ultimate, 1);
@@ -3212,7 +3233,7 @@ internal static class SpringansChecks
         ai.OnChainSolved(1);
         FinishChain();
         ResolveSetup(bot.Hand.Single(c => c.Id == Id.Fraktall), 0);
-        ClientCard fraktall = LeaveHand(Id.Fraktall, scenario == "lost Fraktall" ? CardLocation.Removed : CardLocation.Grave);
+        LeaveHand(Id.Fraktall, scenario == "lost Fraktall" ? CardLocation.Removed : CardLocation.Grave);
         duel.LastSummonPlayer = 0;
         ai.OnSummoning();
         if (ratpier)
@@ -3275,6 +3296,20 @@ internal static class SpringansChecks
             ai.OnNewTurn();
             ai.OnNewPhase();
         }
+        ResolveSecondKitt(scenario, gung, partner, kitt, ratpier);
+    }
+
+    private static void ResolveSecondKitt(string scenario, ClientCard gung, ClientCard partner, ClientCard kitt, bool ratpier)
+    {
+        bool reverse = scenario == "reversed";
+        bool extend = reverse || scenario == "stock" || scenario == "Crow";
+        ClientCard champion = bot.MonsterZone[3];
+        ClientCard field = bot.SpellZone[5];
+        ClientCard sifr = duel.Fields[1].MonsterZone[1];
+        ClientCard tyrant = duel.Fields[1].MonsterZone[2];
+        ClientCard ultimate = duel.Fields[1].MonsterZone[3];
+        ClientCard magia = duel.Fields[1].MonsterZone[4];
+        ClientCard captain = bot.Graveyard.FirstOrDefault(c => c.Id == Id.Captain);
         BeginLink(gung, Id.GungHo * 16 + 1);
         BullDetach(gung, partner);
         BullDetach(gung, kitt);
@@ -3284,7 +3319,8 @@ internal static class SpringansChecks
         var deckOffers = ratpier
             ? new[] { DeckCard(Id.Rockey), DeckCard(Id.Rockey), second, DeckCard(Id.Captain), regulus }
             : new[] { DeckCard(Id.Rockey), second, DeckCard(Id.Captain), regulus };
-        if (scenario == "unoffered") deckOffers = deckOffers.Where(c => c != second).ToArray();
+        if (captain != null) deckOffers = new[] { DeckCard(Id.Brothers), DeckCard(Id.Rockey), second, regulus };
+        if (scenario == "unoffered" || scenario == "missing Kitt") deckOffers = deckOffers.Where(c => c != second).ToArray();
         Check(BullPick(reverse, HintMsg.OperateCard, deckOffers) == (extend ? second : regulus),
             "Check the second Kitt before passing up Regulus, " + (ratpier ? "Ratpier, " : "Rockey, ") + scenario);
         int[] options = reverse ? new[] { 1152, 1190 } : new[] { 1190, 1152 };
@@ -3295,22 +3331,47 @@ internal static class SpringansChecks
         ai.OnMove(second, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
         ai.OnChainSolved(1);
         FinishChain();
-        Check(ai.OnSelectEffectYn(kitt, Id.SpringKitt * 16 + 1), "Use the detached Kitt's grave effect");
+        if (magia != null)
+        {
+            var triggers = reverse ? new[] { champion, kitt } : new[] { kitt, champion };
+            int[] descriptions = triggers.Select(c => c.Id * 16 + (c == champion ? 2 : 1)).ToArray();
+            Check(ai.OnSelectChain(triggers, descriptions, new[] { false, false }, 32896) == (reverse ? 0 : 1),
+                "Trigger Champion first after Gung-Ho detaches Kitt");
+            BeginLink(champion, Id.Champion * 16 + 2);
+            var targets = new[] { gung, champion, second, field, sifr, tyrant, ultimate, magia }
+                .Concat(duel.Fields[1].GetSpells()).ToArray();
+            Check(BullPick(reverse, HintMsg.Target, targets) == magia && ChainOffer(kitt, 1),
+                "Target Magia and chain the detached Kitt");
+            duel.CurrentChainInfo.Last().Targets.Add(magia);
+        }
+        else Check(ai.OnSelectEffectYn(kitt, Id.SpringKitt * 16 + 1), "Use the detached Kitt's grave effect");
         BeginLink(kitt, Id.SpringKitt * 16 + 1);
+        ClientCard fraktall = bot.Graveyard.Single(c => c.Id == Id.Fraktall);
         if (scenario == "Crow") BanishWithCrow(fraktall);
-        duel.SolvingChainIndex = 1;
+        duel.SolvingChainIndex = magia == null ? 1 : 2;
         if (scenario == "Crow")
         {
+            ClientCard brothers = bot.Graveyard.Single(c => c.Id == Id.Brothers);
             Check(BullPick(reverse, HintMsg.SpSummon, brothers) == brothers && !ai.HaveSelectedCards(),
                 "Revive the offered Brothers after Crow banishes Fraktall");
             return;
         }
         ClientCard revived = ratpier ? fraktall : partner;
-        var choices = ratpier ? new[] { brothers, fraktall } : new[] { partner, brothers, fraktall };
+        var choices = bot.Graveyard.Where(c => c.IsCode(Id.Rockey, Id.Captain, Id.Brothers, Id.Fraktall)).Reverse().ToArray();
         Check(BullPick(reverse, HintMsg.SpSummon, choices) == revived, "Revive " + revived.Name + " for Broadbull");
         bot.Graveyard.Remove(revived);
         duel.AddCard(CardLocation.MonsterZone, revived, 0, 2, (int)CardPosition.FaceUpDefence, revived.Id);
         ai.OnMove(revived, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        if (magia != null)
+        {
+            ai.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            int[] removal = { Id.Champion * 16 + 3, Id.Champion * 16 + 4 };
+            Check(ai.OnSelectOption(removal) == 1, "Return Magia after reviving Rockey");
+            duel.RemoveCard(CardLocation.MonsterZone, magia, 1, magia.Sequence);
+            duel.AddCard(CardLocation.Extra, magia, 1, 0, (int)CardPosition.FaceDownDefence, magia.Id);
+            ai.OnMove(magia, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Extra);
+        }
         ai.OnChainSolved(1);
         FinishChain();
         MainPhase menu = ratpier
@@ -3966,6 +4027,168 @@ internal static class SpringansChecks
         Check(move.Action == Action.SpSummon && move.Index == 1
             && ai.OnSelectCard(new[] { kitt, body }, 2, 2, HintMsg.XyzMaterial, false).Distinct().Count() == 2,
             "Use Kitt and the revived " + body.Name + " for Gung-Ho after Magia");
+    }
+
+    private static void WatchAfterCaptain(string scenario, bool graveTally = false)
+    {
+        bool reverse = scenario == "reversed";
+        int spare = graveTally ? Id.Tally : Id.Booty;
+        LoseFirstGolgonda(scenario, spare, Id.Captain, scenario != "protected");
+        ClientCard first = bot.Graveyard.Single(c => c.Id == Id.Golgonda);
+        ClientCard lost = LeaveHand(spare, CardLocation.Grave);
+        ClientCard tally = graveTally ? lost : null;
+        ClientCard field = RestoreWithBooty(first, scenario);
+        MainPhase menu = Menu();
+        OfferEffect(menu, field, Id.Golgonda * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Activate Golgonda after losing one Booty");
+        if (scenario == "normal used")
+        {
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+        }
+        if (scenario == "no Drident") ExtraGrave(Id.Drident);
+        BeginLink(field, Id.Golgonda * 16);
+        ClientCard captain = bot.Hand.Single();
+        Check(BullPick(reverse, HintMsg.Discard, captain) == captain, "Spend the only offered Captain");
+        LeaveHand(Id.Captain, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        ClientCard host = BullPick(reverse, HintMsg.SpSummon,
+            bot.ExtraDeck.Where(c => c.IsCode(Id.Merrymaker, Id.GungHo)).ToArray());
+        bool keep = scenario == "protected" || scenario == "one Kitt" || scenario == "normal used"
+            || scenario == "live Ultimate" || scenario == "no Drident";
+        Check(host.Id == (keep ? Id.GungHo : Id.Merrymaker) && !ai.HaveSelectedCards(),
+            "Reserve Gung-Ho only for a live Watch pair, " + scenario);
+        if (keep) return;
+        bot.ExtraDeck.Remove(host);
+        duel.AddCard(CardLocation.MonsterZone, host, 0, 3, (int)CardPosition.FaceUpDefence, host.Id);
+        ai.OnMove(host, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        duel.LastSummonPlayer = 0;
+        duel.LastSummonedCards.Add(host);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(!ai.OnSelectEffectYn(host, Id.Merrymaker * 16), "Keep Merry out of Magia's monster response");
+        menu = BullMenu(reverse, Id.Champion);
+        OfferEffect(menu, captain, Id.Captain * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Captain before ranking");
+        BeginLink(captain, Id.Captain * 16);
+        Check(BullPick(reverse, HintMsg.Target, host) == host, "Target Merry from the grave");
+        ClientCard magia = duel.Fields[1].MonsterZone[4];
+        if (scenario != "missing hint") ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
+        BeginLink(magia, Id.Magia * 16 + 1);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(2);
+        FinishChain();
+        Check(ai.OnSelectIdleCmd(BullMenu(reverse, Id.Champion)).Action == Action.SpSummon
+            && BullPick(reverse, HintMsg.XyzMaterial, host) == host, "Rank Merry after Magia stops Captain");
+        ClientCard champion = bot.ExtraDeck.Single(c => c.Id == Id.Champion);
+        BullSummon(champion, 3, host);
+        menu = Menu();
+        if (graveTally && !reverse) OfferEffect(menu, tally, Id.Tally * 16 + 3);
+        OfferEffect(menu, champion, Id.Champion * 16 + 1);
+        if (graveTally && reverse) OfferEffect(menu, tally, Id.Tally * 16 + 3);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == champion,
+            "Search with Champion after losing Captain");
+        BeginLink(champion, Id.Champion * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        var choices = new[] { Id.Watch, Id.Watch, Id.Watch, Id.Tally, graveTally ? Id.Booty : Id.Tally,
+            Id.Booty, Id.Brothers,
+            Id.Rockey, Id.Rockey, Id.SpringKitt, Id.SpringKitt, Id.Regulus }.Select(DeckCard).ToArray();
+        if (scenario == "unoffered") choices = choices.Where(c => c.Id != Id.Watch).ToArray();
+        ClientCard watch = BullPick(reverse, HintMsg.AddToHand, choices);
+        bool ordinary = scenario == "unoffered" || scenario == "missing hint";
+        Check(watch.Id == (ordinary ? Id.Tally : Id.Watch) && !ai.HaveSelectedCards(),
+            "Choose Watch only when offered on the Captain line, " + scenario);
+        if (ordinary) return;
+        duel.AddCard(CardLocation.Hand, watch, 0, 0, watch.Position, watch.Id);
+        ai.OnMove(watch, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        menu.SpellSetableCards.Add(watch);
+        if (graveTally && !reverse) OfferEffect(menu, tally, Id.Tally * 16 + 3);
+        if (scenario != "missing Watch") OfferEffect(menu, watch, 0);
+        if (graveTally && reverse) OfferEffect(menu, tally, Id.Tally * 16 + 3);
+        move = ai.OnSelectIdleCmd(menu);
+        if (scenario == "missing Watch")
+        {
+            Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == tally,
+                "Recover Tally if Watch has no activation offer");
+            return;
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == watch,
+            "Activate the searched Watch before detaching Merry for Tally");
+        LeaveHand(Id.Watch, CardLocation.SpellZone);
+        if (scenario == "Ash")
+        {
+            NegateWithAsh(watch, 0);
+            duel.RemoveCard(CardLocation.SpellZone, watch, 0, watch.Sequence);
+            duel.AddCard(CardLocation.Grave, watch, 0, bot.Graveyard.Count, watch.Position, watch.Id);
+            if (graveTally) RecoverInterruptedTally(tally, scenario);
+            Check(bot.Hand.Count == 0 && !ai.HaveSelectedCards(), "No pending Rockey or Kitt after Ash");
+            return;
+        }
+        BeginLink(watch);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectYesNo(Id.Watch * 16), "Use Watch's second effect with the restored field");
+        var bodies = new[] { Id.Brothers, Id.Rockey, Id.Rockey, Id.SpringKitt, Id.SpringKitt }.Select(DeckCard).ToList();
+        if (reverse) bodies.Reverse();
+        ClientCard found = ai.OnSelectCard(bodies, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(bodies.Remove(found) && found.Id == Id.Rockey, "Find the normal summon before sending Kitt");
+        duel.AddCard(CardLocation.Hand, found, 0, 0, found.Position, found.Id);
+        ai.OnMove(found, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ClientCard sent = ai.OnSelectCard(bodies, 1, 1, HintMsg.ToGrave, false).Single();
+        Check(bodies.Contains(sent) && sent.Id == Id.SpringKitt, "Send Kitt for the new Rockey");
+        duel.AddCard(CardLocation.Grave, sent, 0, bot.Graveyard.Count, sent.Position, sent.Id);
+        ai.OnMove(sent, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, watch, 0, watch.Sequence);
+        duel.AddCard(CardLocation.Grave, watch, 0, bot.Graveyard.Count, watch.Position, watch.Id);
+        Check(!ai.OnSelectEffectYn(sent, Id.SpringKitt * 16 + 1), "Keep Kitt's revival for the later detachment");
+        var targets = new[] { sent, captain, first }.Where(c => c.Location == CardLocation.Grave).ToArray();
+        RecoverWatchKitt(scenario, found, sent, tally, targets);
+        if (scenario == "Crow")
+        {
+            if (graveTally) RecoverInterruptedTally(tally, scenario);
+            return;
+        }
+        RankRecoveredPair(scenario, found, sent, tally);
+    }
+
+    private static void RecoverInterruptedTally(ClientCard tally, string scenario)
+    {
+        MainPhase menu = Menu();
+        OfferEffect(menu, tally, Id.Tally * 16 + 3);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == tally && !ai.HaveSelectedCards(),
+            "Recover Tally after the Watch pair is interrupted by " + scenario);
+    }
+
+    private static void RankRecoveredPair(string scenario, ClientCard found, ClientCard sent, ClientCard tally = null)
+    {
+        bool reverse = scenario == "reversed";
+        MainPhase menu = BullMenu(reverse, Id.Twins, Id.GungHo, Id.Merrymaker, Id.Broadbull);
+        if (tally != null) OfferEffect(menu, tally, Id.Tally * 16 + 3);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        ClientCard gung = bot.ExtraDeck.Single(c => c.Id == Id.GungHo);
+        Check(move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index] == gung,
+            "Make Gung-Ho with Rockey and Kitt while Champion retains Merry");
+        var pair = ai.OnSelectCard(reverse ? new[] { sent, found } : new[] { found, sent }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(found) && pair.Contains(sent), "Use both offered Level 4s");
+        BullSummon(gung, 1, found, sent);
+        menu = Menu();
+        if (tally != null && !reverse) OfferEffect(menu, tally, Id.Tally * 16 + 3);
+        OfferEffect(menu, gung, Id.GungHo * 16 + 1);
+        if (tally != null && reverse) OfferEffect(menu, tally, Id.Tally * 16 + 3);
+        Check(!ai.OnSelectEffectYn(gung, Id.GungHo * 16), "Save Gung-Ho for its two-material effect");
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == gung,
+            "Use Gung-Ho before recovering Tally");
+        ResolveSecondKitt(scenario, gung, found, sent, false);
     }
 
     private static void CaptainUnderChampion(string scenario)
@@ -5675,6 +5898,11 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "stock", "reversed", "Crow", "placement only", "lost Fraktall", "lost Ratpier",
             "protected", "live Ultimate", "unoffered", "no Broadbull", "no Drident", "no Zexal", "Maxx C", "reset" })
             SecondKittAfterGungHo(scenario, true);
+        foreach (string scenario in new[] { "stock", "reversed", "Ash", "Crow", "protected", "normal used", "one Kitt",
+            "no Drident", "live Ultimate", "unoffered", "missing hint", "missing Kitt" })
+            WatchAfterCaptain(scenario);
+        foreach (string scenario in new[] { "stock", "reversed", "Ash", "Crow", "missing Watch" })
+            WatchAfterCaptain(scenario, true);
         TallyRecovery();
         InterruptionTiming();
         ReserveInteractions();
