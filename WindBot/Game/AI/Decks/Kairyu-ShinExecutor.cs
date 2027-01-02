@@ -2328,20 +2328,32 @@ namespace WindBot.Game.AI.Decks
         private List<ClientCard> SpiderMaterials(ClientCard shark)
         {
             if (shark == null || shark.Controller != 0 || shark.Location != CardLocation.Extra || shark.Data == null
-                || !ExtraAllowed(shark) || DefaultCheckWhetherCardIsNegated(shark) || !CanPlanBattle()
+                || !ExtraAllowed(shark) || DefaultCheckWhetherCardIsNegated(shark)
+                || !BattleDamageAvailable(Duel.MainPhase) || _directAttack || Enemy.LifePoints <= 0
                 || Bot.GetMonsterCount() != 2 || KeepRankFourAttackers()
                 || (Active(CardId.Kairyu) && HasUmi()) || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
                 || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, CardId.VengefulBogSpirit, CardId.Stumbling,
                     (int)Floodgate.Lose1Turn }, true, true))
                 return null;
-            var target = LoneNormalAttacker();
-            if (target == null || target.IsMonsterHasPreventActivationEffectInBattle())
-                return null;
-            // Declare a safe attack even if the trigger is stopped. The reduction
-            // applies to the defender and cannot take its ATK below zero.
             int power = shark.Data.Attack + FieldAttackBonus(CardAttribute.Water);
-            if (power <= target.Attack || power - Math.Max(0, target.Attack - 1000) < Enemy.LifePoints)
-                return null;
+            if (Enemy.GetMonsterCount() == 0)
+            {
+                // A single Rank 4 can attack through the level restrictions
+                // or replace two attacks when The Dark Door permits only one.
+                if (power < Enemy.LifePoints || DirectPower() >= Enemy.LifePoints
+                    || !Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor, (int)Floodgate.GravityBind,
+                        (int)Floodgate.LevelLimitAreaB }, true, true))
+                    return null;
+            }
+            else
+            {
+                // Declare a safe attack even if the trigger is stopped. The reduction
+                // applies to the defender and cannot take its ATK below zero.
+                var target = LoneNormalAttacker();
+                if (target == null || target.IsMonsterHasPreventActivationEffectInBattle() || power <= target.Attack
+                    || power - Math.Max(0, target.Attack - 1000) < Enemy.LifePoints)
+                    return null;
+            }
             var spare = Bot.GetFaceupMonsters().Where(c => c.HasAttribute(CardAttribute.Water)
                 && !c.IsCode(CardId.Kairyu) && Spare(c)).ToList();
             return Util.GetXyzMaterials(spare, 4, 2).FirstOrDefault();

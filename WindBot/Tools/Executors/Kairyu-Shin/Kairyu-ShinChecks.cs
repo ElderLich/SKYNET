@@ -2943,11 +2943,11 @@ internal sealed class KairyuShinChecks
         second.IsSpecialSummoned = true;
         if (payment) Place(24224830, CardLocation.Hand);
         if (stop != 0) enemy.SpellZone[0] = Card(stop, CardLocation.SpellZone, 1);
-        var victim = Opponent(blocker, 0);
+        var victim = blocker == 0 ? null : Opponent(blocker, 0);
         if (stop == 3136426) // Level Limit - Area B
         {
             first.Position = second.Position = (int)CardPosition.FaceUpDefence;
-            if (victim.Level >= 4) victim.Position = (int)CardPosition.FaceUpDefence;
+            if (victim != null && victim.Level >= 4) victim.Position = (int)CardPosition.FaceUpDefence;
         }
         var menu = Menu();
         menu.CanBattlePhase = true;
@@ -2958,13 +2958,14 @@ internal sealed class KairyuShinChecks
             card.ActionIndex[1] = menu.SpecialSummonableCards.Count;
             menu.SpecialSummonableCards.Add(card);
         }
-        string label = " against " + victim.Name + " at " + life + " LP, reversed " + reverse + ", stop " + stop
-            + ", offered " + offered + ", Called " + payment + ", Imperm " + negate;
+        string label = " against " + (victim == null ? "an open field" : victim.Name) + " at " + life
+            + " LP, reversed " + reverse + ", stop " + stop + ", offered " + offered + ", Called " + payment
+            + ", Imperm " + negate;
         var action = _ai.OnSelectIdleCmd(menu);
         if (expected == 0)
         {
-            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
-                "keep the Jellyfish pair" + label);
+            var phase = stop == 3136426 ? MainPhaseAction.MainAction.ToEndPhase : MainPhaseAction.MainAction.ToBattlePhase;
+            Check(action.Action == phase && !_ai.HaveSelectedCards(), "keep the Jellyfish pair" + label);
             return;
         }
         Check(action.Action == MainPhaseAction.MainAction.SpSummon && offers[action.Index].Id == expected,
@@ -2990,6 +2991,14 @@ internal sealed class KairyuShinChecks
         var battle = new BattlePhase { CanMainPhaseTwo = true };
         spider.ActionIndex[1] = 0;
         battle.AttackableCards.Add(spider);
+        if (victim == null)
+        {
+            spider.CanDirectAttack = true;
+            Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+                && _ai.OnSelectBattleDirectAttack() && spider.Attack >= life && spider.OverlayCount == 2,
+                "finish directly with Spider Shark and both materials" + label);
+            return;
+        }
         Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
             && Pick(HintMsg.AttackTarget, victim) == victim, "attack the lone normal monster" + label);
         Bot.BattlingMonster = spider;
@@ -5213,6 +5222,16 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().SpiderFinish(2600, Spider, stop: stop);
         foreach (int stop in new[] { 53239672, 72302403, Steelcage })
             new KairyuShinChecks().SpiderFinish(2600, Kragen, stop: stop);
+        foreach (int stop in new[] { 85742772, 30606547, 3136426 })
+        {
+            new KairyuShinChecks().SpiderFinish(2600, Spider, reverse: true, stop: stop, blocker: 0);
+            new KairyuShinChecks().SpiderFinish(2601, 0, stop: stop, blocker: 0);
+            new KairyuShinChecks().SpiderFinish(2600, 0, stop: stop, offered: false, blocker: 0);
+        }
+        new KairyuShinChecks().SpiderFinish(1400, 0, stop: 30606547, blocker: 0);
+        new KairyuShinChecks().SpiderFinish(1401, Spider, stop: 30606547, blocker: 0);
+        new KairyuShinChecks().SpiderFinish(2600, 0, blocker: 0);
+        new KairyuShinChecks().SpiderFinish(2600, 0, stop: Steelcage, blocker: 0);
         new KairyuShinChecks().SpiderRevival();
         // Anemone clears the blocker first, leaving the revived Jellyfish to attack directly.
         new KairyuShinChecks().AnemoneThrough(3100, 32274490, Anemone);
