@@ -122,6 +122,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard exposedSifr;
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bootyFieldUsed, bearLock, hammerLock, bearUsed, springUsed, rockeyRecoveryUsed;
+        private bool kittLinkUsed;
         private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed, enemyUltimateSpiritUsed;
         private bool enemyQixingMonsterUsed, enemyQixingSpellUsed, magiaAnsweredField;
         private int summons;
@@ -988,7 +989,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             normalUsed = fieldUsed = bootyFieldUsed = bearLock = hammerLock = bearUsed = springUsed = payingTally = false;
-            rockeyRecoveryUsed = false;
+            rockeyRecoveryUsed = kittLinkUsed = false;
             enemyChixiaoUsed = enemyDragiteUsed = enemyChengyingUsed = enemyUltimateSpiritUsed = false;
             enemyQixingMonsterUsed = enemyQixingSpellUsed = magiaAnsweredField = false;
             summons = 0;
@@ -1151,6 +1152,9 @@ namespace WindBot.Game.AI.Decks
                 // ignition. Count that attempt even if it was negated.
                 if (link.ActivatePlayer == 0 && id == CardId.Booty && link.ActivateLocation == CardLocation.SpellZone
                     && link.ActivateDescription == Util.GetStringId(id, 1)) bootyFieldUsed = true;
+                // Kitt can use its field ignition after sending Nervall from the grave.
+                if (link.ActivatePlayer == 0 && id == CardId.Kitt && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(id, 0)) kittLinkUsed = true;
                 // Rockey's recovery and attachment have separate limits.
                 if (link.ActivatePlayer == 0 && id == CardId.Rockey && link.ActivateLocation == CardLocation.MonsterZone
                     && link.ActivateDescription == Util.GetStringId(id, 0)) rockeyRecoveryUsed = true;
@@ -1514,6 +1518,78 @@ namespace WindBot.Game.AI.Decks
             int clear = remaining.Where(c => c.Attack > defense).Select(c => c.Attack).DefaultIfEmpty().Min();
             return zexal.Attack > attack && clear > 0
                 && remaining.Sum(c => c.Attack) - Math.Max(attack, clear) >= Enemy.LifePoints;
+        }
+
+        // Tally left two Tri-Brigades but not enough direct damage.
+        // Springans Kitt can revive Kitt for a second Link after Bearbrumm
+        // brings back the Fraktall banished for the negated ignition.
+        private bool BearbrummWindow()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && normalUsed && fieldUsed
+                && spent.Contains(CardId.Tally) && !bearLock && !hammerLock && !kittLinkUsed && !GraveLocked()
+                && !disconnected.IsCancellationRequested && Enemy.IsFieldEmpty() && CanBanishOnEmptyField()
+                && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Kitt)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia);
+        }
+
+        private static bool BanishedFraktall(ClientCard card)
+        {
+            return card.Controller == 0 && card.Location == CardLocation.Removed && card.IsFaceup()
+                && card.CurrentCode == CardId.Fraktall && card.Level > 0 && card.Level <= 4;
+        }
+
+        private bool BearbrummFinish()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (menu == null || !menu.CanBattlePhase || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
+                || Card.Location != CardLocation.Extra || !menu.SpecialSummonableCards.Contains(Card) || Card.Controller != 0
+                || AI.HaveSelectedCards() || !BearbrummWindow() || springUsed || bearUsed
+                || Bot.GetMonsterCount() != 3 || Bot.Hand.Count < 2 || !Grave(CardId.Kitt)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt) || !Ready()
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)) return false;
+
+            ClientCard champion = Body(CardId.Champion);
+            ClientCard fraktall = Body(CardId.Fraktall);
+            ClientCard partner = Body(CardId.SpringKitt);
+            ClientCard target = Bot.Banished.FirstOrDefault(BanishedFraktall);
+            // Bearbrumm in the left Extra Monster Zone needs its bottom-right arrow open.
+            if (champion == null || champion.Sequence == 2 || !champion.IsAttack() || champion.Attacked
+                || fraktall == null || !fraktall.IsDisabled() || partner == null || target == null
+                || (Util.GetBotAvailZonesFromExtraDeck(new[] { fraktall, partner }, CardType.Link) & Zones.z5) == 0)
+                return false;
+            ClientCard second = Bot.ExtraDeck.Where(c => c != Card && c.IsCode(CardId.Bearbrumm, CardId.Ferrijit))
+                .OrderByDescending(c => c.Attack).FirstOrDefault();
+            return second != null && champion.GetAttackPower() + Card.Attack + target.Attack + second.Attack >= Enemy.LifePoints
+                && UseBodies(CardId.Fraktall, CardId.SpringKitt);
+        }
+
+        private bool CanMakeSecondLink()
+        {
+            ClientCard bear = Body(CardId.Bearbrumm);
+            return bear != null && bear.IsAttack() && !bear.Attacked && Field(CardId.Champion)
+                && Grave(CardId.Fraktall) && Grave(CardId.SpringKitt) && BearbrummWindow()
+                && (bear.GetLinkedZones() & Util.GetBotAvailZonesFromExtraDeck(CardType.Link) & Zones.MainMonsterZones) != 0
+                && (Bot.HasInExtra(CardId.Bearbrumm) || Bot.HasInExtra(CardId.Ferrijit));
+        }
+
+        private bool ReviveKittForLink()
+        {
+            return !springUsed && !bearUsed && Grave(CardId.Kitt) && Bot.Hand.Count >= 2 && CanMakeSecondLink()
+                && Bot.Banished.Any(BanishedFraktall) && !DefaultCheckWhetherCardIsNegated(Body(CardId.Bearbrumm));
+        }
+
+        private bool ReturnFraktall()
+        {
+            // Confirm Kitt's separate ignition is actually offered before discarding.
+            MainPhase menu = Duel.MainPhase;
+            if (menu == null || !menu.CanBattlePhase || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
+                || !springUsed || bearUsed || !CanMakeSecondLink() || !Bot.Banished.Any(BanishedFraktall)) return false;
+            ClientCard kitt = Body(CardId.Kitt);
+            return kitt != null && !DefaultCheckWhetherCardIsNegated(kitt) && menu.ActivableCards.Contains(kitt);
         }
 
         private bool CanClose()
@@ -1887,6 +1963,7 @@ namespace WindBot.Game.AI.Decks
                 && !Field(CardId.Zexal) && UseBodies(CardId.Drident, CardId.Tigermortar));
             AddExecutor(ExecutorType.SpSummon, CardId.Merrymaker, () => FinishRatpierRoute()
                 && Field(CardId.Zexal) && UseBodies(CardId.Fraktall, CardId.Ratpier));
+            AddExecutor(ExecutorType.SpSummon, CardId.Bearbrumm, BearbrummFinish);
             AddExecutor(ExecutorType.SpSummon, CardId.Bearbrumm, () => UseBodies(CardId.Shuraig, CardId.Ferrijit)
                 || Field(CardId.Champion) && !KeepShuraigForBattle() && UseBodies(CardId.Shuraig, CardId.Fraktall));
             AddExecutor(ExecutorType.SpSummon, CardId.Zexal, FutureSummon);
@@ -2977,6 +3054,8 @@ namespace WindBot.Game.AI.Decks
         private bool SpringKittEffect()
         {
             if (!Ready()) return false;
+            if (Card.Location == CardLocation.Grave && (ActivateDescription == Util.GetStringId(CardId.SpringKitt, 1)
+                || AI.SelectingEffectYn && ActivateDescription < 0) && ReviveKittForLink()) return true;
             if (Card.Location == CardLocation.Grave && !springUsed && spent.Contains(CardId.Watch)
                 && Hand(CardId.SpringKitt) && Grave(CardId.Fraktall) && TriFuel() == 3 && CanSetUpFerrijit()) return true;
             if (Card.Location == CardLocation.Grave)
@@ -3024,6 +3103,10 @@ namespace WindBot.Game.AI.Decks
                 return Card.IsCode(CardId.Fraktall) && Planned(Bot.HasInDeck(CardId.Kitt, CardId.Nervall) && !Field(CardId.Bearbrumm));
             }
             if (Card.IsCode(CardId.Fraktall) && ActivateDescription != Util.GetStringId(CardId.Fraktall, 1)) return false;
+            if (Card.IsCode(CardId.Kitt) && Card.Location == CardLocation.MonsterZone
+                && ActivateDescription == Util.GetStringId(CardId.Kitt, 0) && CurrentTiming == -1
+                && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && Duel.CurrentChain.Count == 0
+                && bearUsed && springUsed && Field(CardId.Fraktall) && CanMakeSecondLink()) return true;
             if (ShortSetup() && !Committed() && !Field(CardId.Champion)) return false;
             bool canLink = TriFuel() >= 2 && !Field(CardId.Bearbrumm) && !Field(CardId.Shuraig) && !FinishingLink();
             if (Card.Id == CardId.Fraktall && !Committed() && (Grave(CardId.Fraktall) || Grave(CardId.SpringKitt))
@@ -3044,6 +3127,8 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave) return Searchable(CardId.Hammer) && Bot.Hand.Count > 0 && !Hand(CardId.Hammer);
             if (Bot.Hand.Count < 2 || Field(CardId.SpringKitt) || FinishingLink()) return false;
+            if (Card.Location == CardLocation.MonsterZone && ActivateDescription == Util.GetStringId(CardId.Bearbrumm, 0)
+                && ReturnFraktall()) return true;
             if (Field(CardId.Champion)) return Field(CardId.Zexal) && Bot.Banished.Any(c => c.IsCode(CardId.SpringKitt, CardId.Kerass, CardId.Kitt));
             return (Field(CardId.Fraktall) || Field(CardId.Kerass) && Bot.Hand.Count >= 3)
                 && !Field(CardId.Ratpier) && Bot.Banished.Any(c => c.IsCode(CardId.Fraktall, CardId.Ratpier, CardId.SpringKitt));
@@ -3070,6 +3155,9 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
+            if (cardId == CardId.Fraktall && positions.Contains(CardPosition.FaceUpAttack) && !AI.HaveSelectedPosition()
+                && ResolvingMonster(CardId.Bearbrumm, 0) && Field(CardId.Kitt) && springUsed && CanMakeSecondLink())
+                return CardPosition.FaceUpAttack;
             // Zexal gains 500 per Rank. Count only its own Rank and
             // Champion, without assuming the next Xyz Summon succeeds.
             if (cardId == CardId.Zexal && FinishRatpierRoute() && Duel.CurrentChain.Count == 0
@@ -3483,6 +3571,16 @@ namespace WindBot.Game.AI.Decks
                             ? Duel.GetCurrentSolvingChainInfo() : null;
                     return selected;
                 case CardId.SpringKitt:
+                    ChainInfo revival = Duel.GetCurrentSolvingChainInfo();
+                    if (hint == HintMsg.SpSummon && min == 1 && max == 1 && revival != null
+                        && revival.ActivatePlayer == 0 && revival.IsActivateCode(source) && revival.ActivateLocation == CardLocation.Grave
+                        && revival.ActivateDescription == Util.GetStringId(source, 1) && !Duel.IsCurrentSolvingChainNegated()
+                        && ReviveKittForLink())
+                    {
+                        ClientCard kitt = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave
+                            && c.IsCode(CardId.Kitt) && Bot.Graveyard.Contains(c));
+                        if (kitt != null) return new List<ClientCard> { kitt };
+                    }
                     if (!Field(CardId.GungHo) && !Field(CardId.Champion))
                         return Prefer(cards, min, max, CardId.Fraktall, CardId.Rockey, CardId.Brothers, CardId.Kitt);
                     return Prefer(cards, min, max, CardId.Rockey, CardId.Fraktall, CardId.GungHo, CardId.Merrymaker, CardId.Brothers, CardId.Kitt);
@@ -3524,6 +3622,14 @@ namespace WindBot.Game.AI.Decks
                         ClientCard rat = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
                             && c.IsCode(CardId.Ratpier));
                         if (rat != null) return new List<ClientCard> { rat };
+                    }
+                    if (source == CardId.Bearbrumm && hint == HintMsg.SpSummon && min == 1 && max == 1
+                        && Duel.GetCurrentSolvingChainInfo() == null && RouteLink().ActivateLocation == CardLocation.MonsterZone
+                        && RouteLink().ActivateDescription == Util.GetStringId(source, 0) && Field(CardId.Kitt)
+                        && springUsed && CanMakeSecondLink())
+                    {
+                        ClientCard attacker = cards.FirstOrDefault(BanishedFraktall);
+                        if (attacker != null) return new List<ClientCard> { attacker };
                     }
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Hammer);
                     if (source == CardId.Bearbrumm && hint == HintMsg.ToDeck && cards.Any(c => c.Id != CardId.Hammer))
