@@ -2646,11 +2646,15 @@ namespace WindBot.Game.AI.Decks
         private bool CanTransferForBattle(ClientCard material, ClientCard target)
         {
             // Keep a winning attacker or a pending removal.
-            return target != null && target.Data != null && Bot.GetMonsterCount() == 1
-                && WaterAttacker(material) && !material.IsDisabled() && !Duel.MainPhase.ActivableCards.Contains(material)
-                && (SpiritStopsDirect() || material.Attack - target.Attack < Enemy.LifePoints)
-                && (material.IsCode(CardId.StealthKragen) ? target.HasAttribute(CardAttribute.Water)
-                    : material.IsCode(CardId.Grampulse) && material.OverlayCount == 1);
+            if (target == null || target.Data == null || Bot.GetMonsterCount() != 1
+                || !WaterAttacker(material) || Duel.MainPhase.ActivableCards.Contains(material)
+                || (!SpiritStopsDirect() && material.Attack - target.Attack >= Enemy.LifePoints))
+                return false;
+            // Impermanence switches off Kragen's WATER conversion but leaves
+            // the Xyz monster available for Lancer's alternate summon.
+            if (material.IsCode(CardId.StealthKragen))
+                return material.IsDisabled() || target.HasAttribute(CardAttribute.Water);
+            return material.IsCode(CardId.Grampulse) && !material.IsDisabled() && material.OverlayCount == 1;
         }
 
         private bool LancerFinish(ClientCard material)
@@ -2664,7 +2668,7 @@ namespace WindBot.Game.AI.Decks
             // Only Kragen changes the victim's attribute. Restore its original
             // bonus before applying Lancer's 500 ATK loss.
             int attack = target.Attack;
-            if (material.IsCode(CardId.StealthKragen))
+            if (material.IsCode(CardId.StealthKragen) && !material.IsDisabled())
                 attack += FieldAttackBonus((CardAttribute)target.Data.Attribute) - FieldAttackBonus(CardAttribute.Water);
             return LancerBattleFinish(Card, target, attack);
         }

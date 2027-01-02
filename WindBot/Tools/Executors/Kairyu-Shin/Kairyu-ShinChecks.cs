@@ -5468,6 +5468,32 @@ internal sealed class KairyuShinChecks
         LancerChoice(source, payment, summon, label);
     }
 
+    private void KragenThroughImperm(int life, bool summon, LancerBoard after = LancerBoard.Clear, bool reverse = false)
+    {
+        KragenLockBoard(life, 69247929, 0);
+        var enemy = _duel.Fields[1];
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        var wolf = enemy.MonsterZone[0];
+        for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
+        Place(81275309, CardLocation.Hand, 3);
+        Chain(dragon);
+        _duel.SolvingChainIndex = 1;
+        var payment = Place(Stealth, CardLocation.Hand, 4);
+        End();
+        string label = " after Impermanence on Kragen at " + life + " LP, " + after + ", reversed " + reverse;
+        RankFourOffer(Kragen, reverse, "take Kragen before the interruption" + label, dragon, giga, battle: true);
+        var source = KragenAgainstNormal(dragon, giga, wolf, LancerBoard.Imperm, label);
+        Check(enemy.LifePoints == life && source.IsDisabled() && source.OverlayCount == 2
+            && wolf.HasAttribute(CardAttribute.Earth) && wolf.Attack == 2000, "lose the WATER conversion and burn" + label);
+        if (after == LancerBoard.Roar)
+        {
+            Chain(Card(36361633, CardLocation.SpellZone, 1));
+            End();
+        }
+        LancerChoice(source, payment, summon, label, after == LancerBoard.Wrath);
+    }
+
     private void LancerFinish(int life, bool summon, LancerBoard board = LancerBoard.Clear, int remaining = 0,
         bool reverse = false)
     {
@@ -5610,7 +5636,7 @@ internal sealed class KairyuShinChecks
         if (payment != null)
         {
             var fortress = Bot.ExtraDeck.SingleOrDefault(c => c.Id == Fortress);
-            if (fortress != null && source.IsCode(Grampulse))
+            if (fortress != null && source.IsCode(Grampulse, Kragen))
                 menu.SpecialSummonableCards.Add(fortress);
             lancer.ActionIndex[1] = menu.SpecialSummonableCards.Count;
             menu.SpecialSummonableCards.Add(lancer);
@@ -5687,9 +5713,9 @@ internal sealed class KairyuShinChecks
             .Reverse().ToArray();
         foreach (var card in materials) card.OwnTargets.Add(lancer);
         var cost = Pick(HintMsg.RemoveXyz, materials);
-        bool grampulse = materials.Any(c => c.Id == Grampulse);
-        Check(materials.Contains(cost) && (grampulse ? cost.IsCode(43797906, Grampulse) : cost.Id == Jelly)
-            && !_ai.HaveSelectedCards(), "detach one of the surviving materials after battle" + label);
+        Check(materials.Contains(cost) && cost.OwnTargets.Contains(lancer) && !_ai.HaveSelectedCards()
+            && (!materials.Any(c => c.Id == Jelly) || cost.Id == Jelly),
+            "detach a transferred material, preferring Jellyfish when present" + label);
         lancer.RawOverlays.Remove(cost.RawId);
         Move(cost, CardLocation.Grave);
         if (wrath)
@@ -7728,6 +7754,10 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenLockTransfer(3500, true, true, LancerBoard.Typhoon);
         new KairyuShinChecks().KragenLockTransfer(3501, true, false, LancerBoard.Typhoon);
         new KairyuShinChecks().KragenLockTransfer(3800, true, false, LancerBoard.Imperm);
+        new KairyuShinChecks().KragenThroughImperm(3800, true);
+        new KairyuShinChecks().KragenThroughImperm(3201, true, reverse: true);
+        new KairyuShinChecks().KragenThroughImperm(3800, true, LancerBoard.Wrath);
+        new KairyuShinChecks().KragenThroughImperm(3800, false, LancerBoard.Roar);
         new KairyuShinChecks().KragenLockTransfer(3800, true, true, LancerBoard.Roar);
         foreach (var board in new[] { LancerBoard.NoCost, LancerBoard.NoLancer, LancerBoard.Swords, LancerBoard.BogSpirit })
             new KairyuShinChecks().KragenLockTransfer(3201, false, false, board);
@@ -7755,7 +7785,9 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().LancerFinish(3500, true);
         new KairyuShinChecks().LancerFinish(3500, true, LancerBoard.Kraken);
         new KairyuShinChecks().LancerFinish(3501, false);
-        foreach (var board in new[] { LancerBoard.Imperm, LancerBoard.Swords, LancerBoard.Roar, LancerBoard.BogSpirit,
+        new KairyuShinChecks().LancerFinish(3500, true, LancerBoard.Imperm);
+        new KairyuShinChecks().LancerFinish(3501, false, LancerBoard.Imperm);
+        foreach (var board in new[] { LancerBoard.Swords, LancerBoard.Roar, LancerBoard.BogSpirit,
             LancerBoard.Ally, LancerBoard.UnknownRank, LancerBoard.SharkOath, LancerBoard.NoCost })
             new KairyuShinChecks().LancerFinish(3500, false, board);
         new KairyuShinChecks().SharkDirect(SharkResult.NextTurn, false);
