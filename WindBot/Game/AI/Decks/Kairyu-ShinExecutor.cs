@@ -1137,15 +1137,14 @@ namespace WindBot.Game.AI.Decks
                         return null;
                     entered = true;
                     Decision result = Search(root, clock, request.Token);
-                    if (result.First == null)
+                    Move finish = KrakenOceanFinish(root, result.First);
+                    if (finish == null && result.First == null)
+                        finish = JellyfishForShark(root);
+                    if (finish != null)
                     {
-                        Move summon = JellyfishForShark(root);
-                        if (summon != null)
-                        {
-                            result.First = summon;
-                            result.Predicted = Resolve(root, summon);
-                            result.Score = Evaluate(result.Predicted);
-                        }
+                        result.First = finish;
+                        result.Predicted = Resolve(root, finish);
+                        result.Score = Evaluate(result.Predicted);
                     }
                     if (request.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
                         return null;
@@ -2009,7 +2008,26 @@ namespace WindBot.Game.AI.Decks
                 && power + jelly.Attack + giga.Attack >= Enemy.LifePoints;
         }
 
-        private bool HoldKrakenForGiga()
+        private Move KrakenOceanFinish(Position p, Move planned)
+        {
+            // Search Ocean instead of next-turn protection only if both WATER
+            // bonuses change this battle. Require the actual activation later.
+            if (p.Ocean || !p.Sea || Bot.SpellZone[5] != null || p.Spaces < 2 || !p.CanSummonKraken
+                || !p.Hand.Contains(CardId.Kraken) || !p.Live(CardId.Kairyu) || !p.Ready(CardId.Ocean)
+                || p.Rules.SpellNegate || DefaultSpellMustSetFirst() || Enemy.HasInSpellZone(_CardId.ImperialOrder, true, true)
+                || (planned != null && planned.Source != CardId.Kairyu && planned.Source != CardId.Kraken)
+                || !HoldKrakenForGiga(needOcean: true))
+                return null;
+            var offers = p.Rules.Offers;
+            if (p.Hand.Contains(CardId.Ocean))
+                return offers.FirstOrDefault(m => m.Matches(ExecutorType.Activate, CardId.Ocean, CardLocation.Hand));
+            if (!p.Available(Use.Kairyu) || !p.Rules.Search || !p.Deck.Contains(CardId.Ocean)
+                || !offers.Any(m => m.Matches(ExecutorType.Activate, CardId.Kairyu, CardLocation.MonsterZone)))
+                return null;
+            return new Move(CardId.Kairyu, CardLocation.MonsterZone, CardId.Ocean);
+        }
+
+        private bool HoldKrakenForGiga(bool needOcean = false)
         {
             // Sea Stealth II revives Giga in Defense Position until the end of
             // battle. Leave Kraken in hand to exchange it for that temporary body.
@@ -2035,6 +2053,8 @@ namespace WindBot.Game.AI.Decks
                 || blocker.IsShouldNotBeTarget() || blocker.IsShouldNotBeMonsterTarget())
                 return false;
             int power = kraken.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            if (needOcean)
+                return power + dragon.Attack < Enemy.LifePoints && power + dragon.Attack + 2 * 200 >= Enemy.LifePoints;
             // Without a winning battle the other monster has no clear lane.
             int ordinary = Math.Max(power, dragon.Attack) > blocker.Attack ? power + dragon.Attack - blocker.Attack : 0;
             return ordinary < Enemy.LifePoints && power + dragon.Attack >= Enemy.LifePoints;

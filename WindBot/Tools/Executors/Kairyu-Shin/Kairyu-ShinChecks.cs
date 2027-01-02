@@ -1716,7 +1716,20 @@ internal sealed class KairyuShinChecks
 
     private enum GigaRevival { Normal, Clear, Stealth, NoHandEffect, Belle, NoGiga, Door, BlueEyes, Avian }
 
-    private void HoldKraken(int life, bool hold, GigaRevival test = GigaRevival.Normal, bool reverse = false)
+    private enum KrakenSearch { None, Ocean, Stealth, Ash, NoActivation, Typhoon }
+
+    private MainPhase KrakenMenu(ClientCard dragon, ClientCard kraken, bool handEffect)
+    {
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.SummonableCards.Add(kraken);
+        menu.ReposableCards.Add(dragon);
+        if (handEffect) Offer(menu, kraken, 4, Kraken * 16);
+        return menu;
+    }
+
+    private void HoldKraken(int life, bool hold, GigaRevival test = GigaRevival.Normal, bool reverse = false,
+        KrakenSearch search = KrakenSearch.None)
     {
         _duel.Turn = 3;
         var enemy = _duel.Fields[1];
@@ -1737,18 +1750,61 @@ internal sealed class KairyuShinChecks
         else
         {
             Bot.Banished.Add(Place(Stealth, CardLocation.Removed));
-            Place(Stealth, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            if (search == KrakenSearch.None)
+                Place(Stealth, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
         }
         for (int i = 0; i < 3; ++i) Place(Ash, CardLocation.Hand, i);
         var kraken = Place(Kraken, CardLocation.Hand, 3);
         kraken.ActionIndex[0] = 3;
-        var menu = Menu();
-        menu.CanBattlePhase = true;
-        menu.SummonableCards.Add(kraken);
-        menu.ReposableCards.Add(dragon);
-        if (blocker != null && test != GigaRevival.NoHandEffect) Offer(menu, kraken, 4, Kraken * 16);
+        string label = " with Sea Stealth II at " + life + " LP, " + test + ", reversed " + reverse + ", search " + search;
+        bool handEffect = blocker != null && test != GigaRevival.NoHandEffect;
+        if (search != KrakenSearch.None)
+        {
+            var start = KrakenMenu(dragon, kraken, handEffect);
+            Offer(start, dragon, 5);
+            var use = _ai.OnSelectIdleCmd(start);
+            Check(use.Action == MainPhaseAction.MainAction.Activate && use.Index == 5,
+                "take Dragon's search before committing Kraken" + label);
+            Chain(dragon);
+            if (search == KrakenSearch.Ash)
+                NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+            else
+            {
+                _duel.SolvingChainIndex = 1;
+                var offers = new[] { Ocean, SeaII, Reef, Stealth }.SelectMany(id =>
+                    Enumerable.Range(0, Bot.GetCardCountInDeck(id)).Select(i => Card(id))).ToArray();
+                if (reverse) Array.Reverse(offers);
+                var added = Pick(HintMsg.AddToHand, offers);
+                int expected = search == KrakenSearch.Stealth ? Stealth : Ocean;
+                Check(offers.Contains(added) && added.Id == expected && !_ai.HaveSelectedCards(),
+                    "search " + NamedCard.Get(expected).Name + " for Kraken's attack window" + label);
+                var support = Place(added.Id, CardLocation.Hand, 4);
+                End();
+                if (search == KrakenSearch.Stealth) return;
+                if (search != KrakenSearch.NoActivation)
+                {
+                    var deploy = KrakenMenu(dragon, kraken, handEffect);
+                    Offer(deploy, support, 2);
+                    use = _ai.OnSelectIdleCmd(deploy);
+                    Check(use.Action == MainPhaseAction.MainAction.Activate && use.Index == 2,
+                        "activate the searched Ocean before the Normal Summon" + label);
+                    Move(support, CardLocation.SpellZone, 5);
+                    Chain(support);
+                    if (search == KrakenSearch.Typhoon)
+                    {
+                        ThreatenBackrow(5318639, support, 0);
+                        _duel.SolvingChainIndex = 2;
+                        Move(support, CardLocation.Grave);
+                        _ai.OnChainSolved(2);
+                    }
+                    else
+                        typeof(ClientCard).GetProperty("Attack").SetValue(dragon, 2200);
+                    End();
+                }
+            }
+        }
+        var menu = KrakenMenu(dragon, kraken, handEffect);
         var action = _ai.OnSelectIdleCmd(menu);
-        string label = " with Sea Stealth II at " + life + " LP, " + test + ", reversed " + reverse;
         if (!hold)
         {
             Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 3 && !_ai.HaveSelectedCards(),
@@ -1788,6 +1844,7 @@ internal sealed class KairyuShinChecks
         Move(kraken, CardLocation.MonsterZone, 1);
         kraken.IsSpecialSummoned = true;
         SpecialSummoned(kraken);
+        if (search == KrakenSearch.Ocean) typeof(ClientCard).GetProperty("Attack").SetValue(kraken, 1600);
         Move(giga, CardLocation.Hand);
         Bot.Hand.Add(giga);
         SendOpponentToGrave(blocker);
@@ -7567,6 +7624,12 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().NoJellyfishLine(SkillDrain);
         new KairyuShinChecks().ReefRemoval();
         new KairyuShinChecks().HoldKraken(3400, true);
+        new KairyuShinChecks().HoldKraken(3401, true, search: KrakenSearch.Ocean);
+        new KairyuShinChecks().HoldKraken(3800, true, reverse: true, search: KrakenSearch.Ocean);
+        new KairyuShinChecks().HoldKraken(3400, true, search: KrakenSearch.Stealth);
+        new KairyuShinChecks().HoldKraken(3801, false, search: KrakenSearch.Stealth);
+        foreach (var search in new[] { KrakenSearch.NoActivation, KrakenSearch.Ash, KrakenSearch.Typhoon })
+            new KairyuShinChecks().HoldKraken(3800, false, search: search);
         new KairyuShinChecks().HoldKraken(3400, true, GigaRevival.Belle);
         new KairyuShinChecks().HoldKraken(1401, true, reverse: true);
         new KairyuShinChecks().HoldKraken(1400, true);
