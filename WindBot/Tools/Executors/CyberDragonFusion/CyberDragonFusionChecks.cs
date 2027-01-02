@@ -2198,6 +2198,125 @@ internal static class CyberDragonFusionChecks
                 "Keep Core available for its own next-turn offer for " + test);
     }
 
+    private enum RevsystemFinish
+    {
+        Native, Reversed, Exact, NeedOneMore, AlreadyLethal, OutOfReach, NoRev, NoNachster, NoRampage,
+        Unqualified, UsedNachster, NoSpace, DisabledNight, FundedRealm, Backrow, NoBattle, Interrupted
+    }
+
+    private static void RevsystemFromCore(RevsystemFinish test)
+    {
+        // With Night, Realm and Chimera deal 4300 through Thunder Dragon. One swing each with
+        // Nachster and a revived Rampage reaches 6300 without assuming any additional attacks.
+        Start(4, Id.Core, test == RevsystemFinish.FundedRealm ? Id.Switchyard : Id.AshBlossomJoyousSpring,
+            Id.Cyberload, Id.Night, Id.HarpiesFeatherDuster, Id.CalledByTheGrave, Id.Luminous, Id.Nachster, Id.Herz);
+        bot.LifePoints = 6400;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = test == RevsystemFinish.Exact ? 6300 : test == RevsystemFinish.NeedOneMore ? 4301
+            : test == RevsystemFinish.AlreadyLethal ? 4300 : test == RevsystemFinish.OutOfReach ? 6301 : 6200;
+        for (int i = 0; i < 2; i++) duel.AddCard(CardLocation.Hand, 0, 1, i, (int)CardPosition.FaceDownDefence);
+        if (test == RevsystemFinish.Backrow)
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        duel.AddCard(CardLocation.MonsterZone, 31786629, 1, 1, (int)CardPosition.FaceUpAttack);
+        int boost = test == RevsystemFinish.DisabledNight ? 0 : 500;
+        UpdateStats(enemy.MonsterZone[1], 1600 - boost);
+        ClientCard cyberload = LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1);
+        cyberload.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard night = LeaveHand(Id.Night, CardLocation.SpellZone, 2);
+        if (boost == 0) Disable(night);
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        LeaveHand(Id.CalledByTheGrave, CardLocation.Grave);
+        ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
+        MoveFusionCard(rampage, CardLocation.Grave);
+        if (test != RevsystemFinish.Unqualified) SetStatus(rampage, 8);
+        if (test == RevsystemFinish.NoRampage) MoveFusionCard(rampage, CardLocation.Removed);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.Grave);
+        ClientCard nachster = LeaveHand(Id.Nachster, CardLocation.Grave);
+        if (test == RevsystemFinish.NoNachster) MoveFusionCard(nachster, CardLocation.Removed);
+        if (test == RevsystemFinish.UsedNachster)
+        {
+            MoveFusionCard(nachster, CardLocation.MonsterZone, 3);
+            BeginLink(nachster, Id.Nachster * 16 + 1);
+            duel.CurrentChainInfo.Last().Targets.Add(rampage);
+            duel.SolvingChainIndex = 1;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(1);
+            FinishChain();
+            MoveFusionCard(nachster, CardLocation.Grave);
+        }
+        ClientCard herz = LeaveHand(Id.Herz, CardLocation.Grave);
+        ClientCard infinity = bot.ExtraDeck.Single(c => c.Id == Id.Infinity);
+        MoveFusionCard(infinity, CardLocation.MonsterZone, 2);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Id.Nova));
+        infinity.RawOverlays.AddRange(new[] { Id.Nova, Id.ThunderDragonTitan, 90488465 });
+        UpdateStats(infinity, 2700 + boost);
+        if (test == RevsystemFinish.NoSpace)
+        {
+            Body(Id.Herz, 0).Position = (int)CardPosition.FaceDownDefence;
+            Body(Id.Nachster, 4).Position = (int)CardPosition.FaceDownDefence;
+        }
+        ClientCard core = LeaveHand(Id.Core, CardLocation.MonsterZone, 1);
+        UpdateStats(core, 400 + boost);
+        duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = test != RevsystemFinish.NoBattle };
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(core);
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        BeginLink(core, Id.Core * 16);
+        duel.SolvingChainIndex = 1;
+        var offers = new[] { Id.Repair, Id.Realm, Id.Realm, Id.Realm, Id.Emergency, Id.Emergency, Id.Emergency, Id.Rev }
+            .Where(id => id != Id.Rev || test != RevsystemFinish.NoRev).Select(id => Make(id, CardLocation.Deck)).ToArray();
+        bool reverse = test == RevsystemFinish.Reversed;
+        if (reverse) Array.Reverse(offers);
+        bool finish = test == RevsystemFinish.Native || reverse || test == RevsystemFinish.Exact
+            || test == RevsystemFinish.NeedOneMore || test == RevsystemFinish.Interrupted;
+        ClientCard picked = ai.OnSelectCard(offers, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(offers.Contains(picked) && picked.Id == (finish ? Id.Rev : Id.Realm) && !ai.HaveSelectedCards(),
+            (finish ? "Search Revsystem for the Rampage finish for " : "Preserve the Realm search for ") + test);
+        if (!finish) return;
+        MoveFusionCard(picked, CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferExtra(menu, Id.Camellia, Id.Genius, Id.Knuckle, Id.Little, Id.Knight);
+        if (reverse) OfferHandEffect(menu, Id.Rev);
+        menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+        menu.ActivableCards.Add(cyberload);
+        menu.ActivableDescs.Add(0);
+        if (!reverse) OfferHandEffect(menu, Id.Rev);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == picked && !ai.HaveSelectedCards(),
+            "Use the searched Revsystem before Cyberload for " + test);
+        MoveFusionCard(picked, CardLocation.SpellZone, 3);
+        BeginLink(picked);
+        duel.SolvingChainIndex = 1;
+        var bodies = reverse ? new[] { nachster, herz } : new[] { herz, nachster };
+        Check(ai.OnSelectCard(bodies, 1, 1, HintMsg.SpSummon, false).Single() == nachster && !ai.HaveSelectedCards(),
+            "Revive the offered Nachster over Herz for " + test);
+        MoveFusionCard(nachster, CardLocation.MonsterZone, 3);
+        UpdateStats(nachster, 700);
+        ai.OnChainSolved(1);
+        FinishChain();
+        MoveFusionCard(picked, CardLocation.Grave);
+        int revive = Id.Nachster * 16 + 1;
+        Check(ai.OnSelectEffectYn(nachster, reverse ? revive : -1), "Accept Nachster's revival for " + test);
+        BeginLink(nachster, revive);
+        var targets = reverse ? new[] { rampage, luminous } : new[] { luminous, rampage };
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == rampage && !ai.HaveSelectedCards(),
+            "Revive the properly summoned Rampage over Luminous for " + test);
+        duel.CurrentChainInfo.Last().Targets.Add(rampage);
+        bool lost = test == RevsystemFinish.Interrupted;
+        if (lost) MoveFusionCard(rampage, CardLocation.Removed);
+        duel.SolvingChainIndex = 1;
+        if (!lost) MoveFusionCard(rampage, CardLocation.MonsterZone, 0);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(bot.GetMonsterCount() == (lost ? 3 : 4) && bot.Graveyard.Contains(luminous)
+            && bot.Hand.Single().Id == Id.AshBlossomJoyousSpring && !ai.HaveSelectedCards(),
+            "Keep Ash and leave Luminous in grave after the revival for " + test);
+    }
+
     private enum DragonFinish
     {
         Native, Reversed, AlreadyLethal, NeedOneMore, OutOfReach, NoDragon, NoNormal, UnknownHand, LostInfinity, Interrupted
@@ -3759,6 +3878,8 @@ internal static class CyberDragonFusionChecks
             KnightBeforeLittle(test);
         foreach (TitanRecovery test in Enum.GetValues(typeof(TitanRecovery)))
             HerzAfterTitan(test);
+        foreach (RevsystemFinish test in Enum.GetValues(typeof(RevsystemFinish)))
+            RevsystemFromCore(test);
         foreach (DragonFinish test in Enum.GetValues(typeof(DragonFinish)))
             DragonFromCore(test);
         BondRampageMaterials(false, 0);

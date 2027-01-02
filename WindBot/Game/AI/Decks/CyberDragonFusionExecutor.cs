@@ -1804,6 +1804,35 @@ namespace WindBot.Game.AI.Decks
                     && (c.Attack == 2100 || c.Defense == 2100));
         }
 
+        // A second attacker from Nachster can finish where an unfunded
+        // Realm search only adds Chimera. Count one attack per body.
+        private bool RevsystemFinish(bool summoned)
+        {
+            if (Duel.MainPhase == null || !LiveBattle() || usedNachsterRevival
+                || !Bot.HasInSpellZone(CardId.Night, true, true) || !Monster(CardId.Infinity) || !Monster(CardId.Core)
+                || Bot.GetMonsterCount() != (summoned ? 3 : 2) || Bot.Hand.Any(c => c.IsSpell() || c.IsTrap())
+                || Enemy.GetSpellCount() != 0 || Enemy.GetMonsterCount() != 1
+                || Enemy.MonsterZone.Any(BlocksNovaRevival) || Enemy.GetFaceupMonsters().Any(ActiveWinda)
+                || Bot.MonsterZone.Take(5).Count(c => c == null) < (summoned ? 1 : 2)) return false;
+
+            const int ThunderDragon = 31786629;
+            var defender = Enemy.GetFaceupMonsters().FirstOrDefault(c => c.Id == ThunderDragon && c.IsAttack());
+            var infinity = Bot.GetFaceupMonsters().First(c => c.Id == CardId.Infinity);
+            var core = Bot.GetFaceupMonsters().First(c => c.Id == CardId.Core);
+            var rampage = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Rampage && c.IsCanRevive());
+            if (defender == null || rampage == null || !infinity.IsAttack() || infinity.Attacked
+                || !core.IsAttack() || core.Attacked || infinity.Attack <= defender.Attack) return false;
+
+            var nachster = summoned ? Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Nachster && c.IsAttack())
+                : Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Nachster && c.IsCanRevive());
+            if (nachster == null || DefaultCheckWhetherCardIdIsNegated(CardId.Nachster)) return false;
+            const int night = 500;
+            int remaining = Enemy.LifePoints - (infinity.Attack - defender.Attack + core.Attack);
+            int support = summoned ? nachster.Attack : nachster.Data.Attack + night;
+            return remaining > YGOSharp.OCGWrapper.NamedCard.Get(CardId.Chimera).Attack + night
+                && remaining <= support + rampage.Data.Attack + night;
+        }
+
         private bool NachsterEffect()
         {
             if (Card.Location == CardLocation.Hand)
@@ -1824,6 +1853,10 @@ namespace WindBot.Game.AI.Decks
                 && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
                 && InfinityTarget()?.Id == CardId.ThunderDragonTitan)
                 AI.SelectCard(CardId.Infinity, CardId.Luminous, CardId.Rampage, CardId.Dragon, CardId.Nova);
+            else if (Card.Controller == 0 && Card.Location == CardLocation.MonsterZone && Card.IsFaceup()
+                && Bot.MonsterZone.Contains(Card) && (AI.SelectingEffectYn && ActivateDescription == -1
+                    || ActivateDescription == Util.GetStringId(CardId.Nachster, 1)) && RevsystemFinish(true))
+                AI.SelectCard(CardId.Rampage, CardId.Luminous, CardId.Dragon, CardId.Nova);
             else if (earlyRampage && usedLuminousFusion)
                 AI.SelectCard(CardId.Rampage, CardId.Dragon, CardId.Luminous, CardId.Nova);
             else
@@ -2357,6 +2390,22 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Emergency) return Prefer(cards, min, max,
                 emergencyTarget == 0 ? CardId.Core : emergencyTarget, CardId.Core, CardId.Luminous, CardId.Dragon);
             if (source == CardId.Camellia && hint == HintMsg.ToGrave) return Threat(cards, min, max);
+            if ((source == CardId.Core && hint == HintMsg.AddToHand || source == CardId.Rev && hint == HintMsg.SpSummon)
+                && min == 1 && max == 1 && Duel.SolvingChainIndex > 0 && !Duel.IsCurrentSolvingChainNegated()
+                && RevsystemFinish(false))
+            {
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                if (link != null && source == CardId.Core && Bot.SpellZone.Take(5).Any(c => c == null)
+                    && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(CardId.Core, 0))
+                {
+                    var rev = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck && c.Id == CardId.Rev);
+                    if (rev != null && !DefaultSpellWillBeNegated(rev) && !DefaultCheckWhetherSpellActivateWillBeNegated(rev))
+                        return new List<ClientCard> { rev };
+                }
+                if (link != null && source == CardId.Rev && link.ActivateLocation == CardLocation.SpellZone && link.ActivateDescription == 0)
+                    return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max, CardId.Nachster);
+            }
             if (source == CardId.Core && hint == HintMsg.AddToHand) return Prefer(cards, min, max,
                 Monster(CardId.Rampage) && !earlyRampage ? (Monster(CardId.Genius) ? CardId.Repair : CardId.Cyberload) : CardId.Realm,
                 CardId.Emergency, CardId.Rev);
