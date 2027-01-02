@@ -2168,6 +2168,9 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
+            if (cardId == CardId.Eternity && fusionTarget == cardId && fusionLink == Duel.GetCurrentSolvingChainInfo()
+                && BattleCyberload(fusionLink) && positions.Contains(CardPosition.FaceUpDefence))
+                return CardPosition.FaceUpDefence;
             if (cardId == CardId.Rampage && fusionTarget == cardId && fusionLink == Duel.GetCurrentSolvingChainInfo()
                 && BattleCyberload(fusionLink))
             {
@@ -2469,13 +2472,26 @@ namespace WindBot.Game.AI.Decks
                         var rampage = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
                             && c.Id == CardId.Rampage);
                         if (rampage == null) return null;
+                        // If Night was removed, trade the third material only when
+                        // Eternity can stop every attacker that would beat Rampage.
+                        var choice = rampage;
+                        var eternity = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
+                            && c.Id == CardId.Eternity);
+                        if (eternity != null && !Bot.HasInSpellZone(CardId.Night, true, true)
+                            && Bot.GetMonsterCount() == 2 && Monster(CardId.Herz) && Monster(CardId.Nachster)
+                            && Bot.GetFaceupMonsters().All(c => c.IsDisabled() && c.IsAttack())
+                            && Bot.Banished.Any(c => c.Id == CardId.Core && c.IsFaceup())
+                            && IncomingAttackers().Any(c => c.GetAttackPower() > rampage.Data.Attack)
+                            && IncomingAttackers().All(c => c.GetAttackPower() <= eternity.Data.Defense))
+                            choice = eternity;
                         fusionLink = link;
-                        fusionTarget = rampage.Id;
-                        return new List<ClientCard> { rampage };
+                        fusionTarget = choice.Id;
+                        return new List<ClientCard> { choice };
                     }
-                    if (hint != HintMsg.FusionMaterial || fusionLink != link || fusionTarget != CardId.Rampage) return null;
-                    // Finish as soon as both materials are selected. If one
-                    // disappeared before resolution, Core can replace it.
+                    if (hint != HintMsg.FusionMaterial || fusionLink != link
+                        || fusionTarget != CardId.Rampage && fusionTarget != CardId.Eternity) return null;
+                    // Eternity requires the third material. Rampage can finish with two,
+                    // substituting Core if a field material disappeared.
                     if (min == 0 && cancelable) return new List<ClientCard>();
                     var bodies = cards.Where(c => c.Controller == 0 && c.IsFaceup()
                         && (c.Location == CardLocation.MonsterZone && c.IsCode(CardId.Nachster, CardId.Herz)

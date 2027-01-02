@@ -3519,7 +3519,64 @@ internal static class CyberDragonFusionChecks
 
     private enum BattleLoad
     {
-        Native, Reversed, OneThreat, EqualPower, LiveHerz, DisabledNight, NoRampage, Chained, LostHerz, LostNight, Negated
+        Native, Reversed, OneThreat, EqualPower, LiveHerz, DisabledNight, NoRampage, Chained, LostHerz, LostNight, Negated,
+        BanishNight, BanishCyberload, ReturnNachster, Judgment
+    }
+
+    private static void InterruptedCyberload(BattleLoad test, ClientCard cyberload, ClientCard night,
+        ClientCard nachster, ClientCard herz, ClientCard core, ClientCard rampage, ClientCard eternity)
+    {
+        bool banishNight = test == BattleLoad.BanishNight;
+        bool bounce = test == BattleLoad.ReturnNachster;
+        bool negate = test == BattleLoad.Judgment;
+        // CL2 is Cosmic Cyclone, Compulsory Evacuation Device or Solemn Judgment.
+        int response = negate ? 41420027 : bounce ? 94192409 : 8267140;
+        ClientField enemy = duel.Fields[1];
+        duel.AddCard(CardLocation.SpellZone, response, 1, 0, (int)CardPosition.FaceUpAttack);
+        BeginLink(enemy.SpellZone[0]);
+        if (!negate) duel.CurrentChainInfo.Last().Targets.Add(bounce ? nachster : banishNight ? night : cyberload);
+        if (negate) enemy.LifePoints /= 2;
+        else if (!bounce) enemy.LifePoints -= 1000;
+        duel.SolvingChainIndex = 2;
+        if (negate)
+        {
+            duel.NegatedChainIndexList.Add(1);
+            MoveFusionCard(cyberload, CardLocation.Grave);
+        }
+        else if (bounce) MoveFusionCard(nachster, CardLocation.Hand);
+        else MoveFusionCard(banishNight ? night : cyberload, CardLocation.Removed);
+        if (banishNight)
+            foreach (ClientCard card in enemy.GetMonsters().Concat(bot.GetMonsters())) UpdateStats(card);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        var positions = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+        if (!negate)
+        {
+            // With Night banished, 4000 DEF covers the restored 2400/2400/3000 attackers.
+            var extra = bounce ? new[] { rampage } : new[] { rampage, eternity };
+            ClientCard fusion = banishNight ? eternity : rampage;
+            Check(ai.OnSelectCard(extra, 1, 1, HintMsg.SpSummon, false).Single() == fusion,
+                "Recheck the offered Fusion after Cyberload is interrupted by " + test);
+            var bodies = (bounce ? new[] { core, herz } : new[] { core, herz, nachster }).ToList();
+            int required = banishNight ? 3 : 2;
+            for (int i = 0; i < required; i++)
+            {
+                ClientCard picked = ai.OnSelectCard(bodies.ToArray(), 1, 1, HintMsg.FusionMaterial, false).Single();
+                Check(bodies.Remove(picked) && (banishNight || bounce || picked != core),
+                    "Use a distinct offered Cyberload material " + (i + 1) + " for " + test);
+            }
+            if (bodies.Count != 0)
+                Check(ai.OnSelectCard(bodies, 0, 1, HintMsg.FusionMaterial, true).Count == 0,
+                    "Do not spend banished Core after Cyberload itself leaves the field");
+            CardPosition expected = banishNight ? CardPosition.FaceUpDefence : CardPosition.FaceUpAttack;
+            Check(ai.OnSelectPosition(fusion.Id, positions) == expected && !ai.HaveSelectedPosition(),
+                "Place the surviving Cyberload Fusion for " + test);
+        }
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ai.Executor.OnSelectPosition(Id.Eternity, positions) == 0
+            && ai.Executor.OnSelectPosition(Id.Rampage, positions) == 0 && !ai.HaveSelectedPosition()
+            && !ai.HaveSelectedCards(), "Retire all interrupted Cyberload choices for " + test);
     }
 
     private static void CyberloadAtBattleStart(BattleLoad test)
@@ -3541,6 +3598,7 @@ internal static class CyberDragonFusionChecks
         ClientCard rampage = bot.ExtraDeck.Single(c => c.Id == Id.Rampage);
         ClientCard eternity = bot.ExtraDeck.Single(c => c.Id == Id.Eternity);
         if (test == BattleLoad.NoRampage) MoveFusionCard(rampage, CardLocation.Grave);
+        if (test == BattleLoad.LostNight) MoveFusionCard(eternity, CardLocation.Grave);
         CardPosition roar = test == BattleLoad.OneThreat ? CardPosition.FaceUpDefence : CardPosition.FaceUpAttack;
         duel.AddCard(CardLocation.MonsterZone, 29596581, 1, 2, (int)roar);
         duel.AddCard(CardLocation.MonsterZone, 29596581, 1, 3, (int)roar);
@@ -3563,7 +3621,10 @@ internal static class CyberDragonFusionChecks
         }
         bool lost = test == BattleLoad.LostHerz;
         bool reverse = test == BattleLoad.Reversed;
-        bool activate = test == BattleLoad.Native || reverse || lost || test == BattleLoad.LostNight || test == BattleLoad.Negated;
+        bool interrupted = test == BattleLoad.BanishNight || test == BattleLoad.BanishCyberload
+            || test == BattleLoad.ReturnNachster || test == BattleLoad.Judgment;
+        bool activate = test == BattleLoad.Native || reverse || lost || interrupted
+            || test == BattleLoad.LostNight || test == BattleLoad.Negated;
         Check(offer(8) == (activate ? 0 : -1) && !ai.HaveSelectedCards(),
             (activate ? "Protect the two disabled Machines with Battle Start Cyberload for "
                 : "Keep Cyberload set at Battle Start for ") + test);
@@ -3571,6 +3632,11 @@ internal static class CyberDragonFusionChecks
 
         cyberload.Position = (int)CardPosition.FaceUpAttack;
         BeginLink(cyberload);
+        if (interrupted)
+        {
+            InterruptedCyberload(test, cyberload, night, nachster, herz, core, rampage, eternity);
+            return;
+        }
         if (lost)
         {
             duel.AddCard(CardLocation.SpellZone, 94192409, 1, 0, (int)CardPosition.FaceUpAttack); // Compulsory Evacuation Device
@@ -3586,7 +3652,8 @@ internal static class CyberDragonFusionChecks
             MoveFusionCard(night, CardLocation.Grave);
             foreach (ClientCard card in enemy.GetMonsters()) UpdateStats(card);
         }
-        var extra = lost ? new[] { rampage } : reverse ? new[] { eternity, rampage } : new[] { rampage, eternity };
+        var extra = lost || test == BattleLoad.LostNight ? new[] { rampage }
+            : reverse ? new[] { eternity, rampage } : new[] { rampage, eternity };
         if (test == BattleLoad.Negated)
         {
             duel.NegatedChainIndexList.Add(1);
