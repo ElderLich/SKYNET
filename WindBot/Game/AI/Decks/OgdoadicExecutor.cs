@@ -3733,7 +3733,13 @@ namespace WindBot.Game.AI.Decks
             if (boss == null)
                 return false;
             if (Enemy.GetMonsterCount() == 0)
-                return DirectAllowed(boss) && boss.Attack >= Enemy.LifePoints;
+            {
+                // Take the available damage before a Keurse extension
+                // can give the opponent a monster back.
+                return DirectAllowed(boss) && Bot.GetFaceupMonsters()
+                    .Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c))
+                    .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints;
+            }
             foreach (var target in Enemy.GetFaceupMonsters())
             {
                 if (!target.IsAttack() || target.Id <= 0 || target.Attack < 0 || boss.Attack - target.Attack < Enemy.LifePoints)

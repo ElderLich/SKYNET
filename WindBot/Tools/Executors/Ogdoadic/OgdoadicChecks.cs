@@ -5247,6 +5247,135 @@ internal class OgdoadicChecks
     // Its field effect then threatens the second King before ignition.
     // Baldrake's hand effect targets the Aramasa milled by the first
     // Nunu. Only the second, normally summoned Nunu is available to release.
+    // The second Ritual gives enough direct damage before King's search
+    // or the Aron revival. Prayers prevents only its own Saji from attacking directly.
+    private static void MurakumoWithPartners(string branch, int life, bool battle, bool reverse = false)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 5;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7000;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = life;
+        for (int i = 1; i <= 3; i++)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDown;
+        }
+        bool sajiLine = branch == "Saji" || branch == "before Aron";
+        bool before = branch == "before Aron" || branch == "before King";
+        bool full = sajiLine || before || branch == "King";
+        f.Add(33854624, L.Grave, 1);
+        if (!sajiLine) f.Add(72656408, L.Grave, 1);
+        var boss = f.Add(Murakumo, L.Grave);
+        var partner = branch == "before Aron" ? null : f.Add(branch == "Habakiri" ? Habakiri : Futsu, before ? L.Hand : L.Grave);
+        var ritual = f.Add(Ritual, before ? L.Hand : L.Grave);
+        var aron = f.Add(Aron, before ? L.Hand : L.Grave);
+        var zohah = f.Add(Zohah, L.Grave);
+        ClientCard king = null;
+        ClientCard saji = null;
+        if (sajiLine)
+        {
+            var aramasa = f.Add(Aramasa, L.Grave);
+            f.Move(aramasa, L.MonsterZone, 1);
+            saji = f.Add(Saji, L.Grave);
+            f.Chain(Card(Prayers, L.SpellZone));
+            f.duel.SolvingChainIndex = 1;
+            f.Move(saji, L.MonsterZone, 2);
+            f.Solve(1);
+        }
+        else
+        {
+            f.Move(aron, L.Removed);
+            king = f.Bot.ExtraDeck.First(c => c.Id == King);
+            king.RawOverlays.Add(f.Add(Nauya, L.Overlay).RawId);
+            king.RawOverlays.Add(f.Add(Aramasa, L.Overlay).RawId);
+            f.Move(king, L.MonsterZone, 2);
+        }
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        if (branch == "boss restricted") f.Chain(Card(Prayers, L.SpellZone));
+        else f.Chain(boss, 2);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(boss, L.MonsterZone, branch == "before King" ? 1 : 3);
+        f.Solve(1);
+        if (!before)
+        {
+            typeof(ClientCard).GetProperty("ProcCompleted").SetValue(partner, 1);
+            if (branch == "partner restricted")
+            {
+                f.Chain(Card(Prayers, L.SpellZone));
+                f.duel.SolvingChainIndex = 1;
+            }
+            f.Move(partner, L.MonsterZone, sajiLine ? 0 : 1);
+            if (branch == "partner restricted") f.Solve(1);
+        }
+        if (branch == "defense") partner.Position = (int)CardPosition.FaceUpDefence;
+        if (branch == "spent") partner.Attacked = true;
+        if (branch == "lowered") typeof(ClientCard).GetProperty("Attack").SetValue(partner, 199);
+        if (branch == "blocker") f.Add(0, L.MonsterZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        if (branch == "backrow") enemy.SpellZone[0] = Card(82732705, L.SpellZone, 1);
+        if (branch == "locked" || branch == "negated")
+        {
+            var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+            f.Move(sp, L.MonsterZone, 5);
+            f.Chain(sp);
+            f.Solve(1, branch == "negated");
+        }
+        var menu = f.Menu();
+        menu.CanBattlePhase = branch != "closed";
+        if (full)
+        {
+            var offers = new List<int> { Knight, Knight, 8602351, Masquerena };
+            if (branch != "before King") offers.AddRange(new[] { Unicorn, Unicorn });
+            offers.AddRange(new[] { Lizardose, Lizardose });
+            if (sajiLine) offers.AddRange(new[] { King, King });
+            if (reverse) offers.Reverse();
+            foreach (int id in offers)
+            {
+                var extra = f.Bot.ExtraDeck.First(c => c.Id == id && !menu.SpecialSummonableCards.Contains(c));
+                extra.ActionIndex[1] = menu.SpecialSummonableCards.Count;
+                menu.SpecialSummonableCards.Add(extra);
+            }
+            if (sajiLine && !before) Offer(menu, aron, 0, Aron * 16);
+            else Offer(menu, sajiLine ? zohah : king, 0, sajiLine ? Zohah * 16 + 1 : King * 16);
+            if (before) Offer(menu, ritual, 1, Ritual * 16);
+        }
+        if (!sajiLine || before)
+        {
+            var set = before ? ritual : f.Add(Prayers, L.Hand);
+            set.ActionIndex[4] = 0;
+            menu.SpellSetableCards.Add(set);
+        }
+        string label = ", " + branch + ", " + life + " LP, reversed " + reverse;
+        if (sajiLine)
+            Assert(!f.ai.Executor.OnSelectBattleDirectAttack(saji, true)
+                && f.ai.Executor.OnSelectBattleDirectAttack(f.Bot.MonsterZone[1], true),
+                "only Saji is restricted by Prayers" + label);
+        Assert(!boss.CanDirectAttack && (partner == null || !partner.CanDirectAttack), "no attack flags in Main Phase" + label);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert((action.Action == A.ToBattlePhase) == battle && (!battle || !f.ai.HaveSelectedCards()),
+            "choose Battle only with enough unrestricted direct damage before extending" + label);
+        if (!battle) return;
+        f.duel.Phase = DuelPhase.BattleStep;
+        f.ai.OnNewPhase();
+        var attacks = new BattlePhase { CanMainPhaseTwo = true };
+        var available = f.Bot.GetFaceupMonsters().Where(c => c != saji && c.IsAttack() && !c.Attacked).ToList();
+        if (reverse) available.Reverse();
+        if (branch == "narrow") available.Remove(boss);
+        foreach (var c in available)
+        {
+            c.CanDirectAttack = true;
+            c.ActionIndex[1] = attacks.AttackableCards.Count;
+            attacks.AttackableCards.Add(c);
+        }
+        var attack = f.ai.OnSelectBattleCmd(attacks);
+        Assert(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index >= 0
+            && attack.Index < available.Count && f.ai.Executor.OnSelectBattleDirectAttack(available[attack.Index], true),
+            "recheck the direct attackers offered in Battle" + label);
+    }
+
     private static void SaveAramasaWithNunu(string branch, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -6415,6 +6544,20 @@ internal class OgdoadicChecks
             FutsuAgainstBaldrake("spent");
             FutsuAgainstBaldrake("unconfirmed");
             FutsuAgainstBaldrake("Droll");
+            MurakumoWithPartners("King", 5700, true);
+            MurakumoWithPartners("King", 7500, true, true);
+            MurakumoWithPartners("King", 7501, false);
+            MurakumoWithPartners("before King", 5700, false);
+            MurakumoWithPartners("Saji", 5700, true);
+            MurakumoWithPartners("Saji", 6400, true, true);
+            MurakumoWithPartners("Saji", 6401, false);
+            MurakumoWithPartners("before Aron", 5700, false);
+            MurakumoWithPartners("Habakiri", 7900, true);
+            MurakumoWithPartners("negated", 5700, true);
+            MurakumoWithPartners("narrow", 5700, true);
+            foreach (string branch in new[] { "defense", "spent", "lowered", "boss restricted", "partner restricted",
+                "blocker", "backrow", "locked", "closed" })
+                MurakumoWithPartners(branch, 5700, false);
             SaveAramasaWithNunu("save", false);
             SaveAramasaWithNunu("save", true);
             foreach (string branch in new[] { "other", "self", "extra body", "Droll", "Maxx", "Drain", "no Saji",
