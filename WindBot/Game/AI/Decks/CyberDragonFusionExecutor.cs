@@ -360,6 +360,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Regulus, RegulusEffect);
             AddExecutor(ExecutorType.Activate, CardId.Bond, PowerBondEffect);
             AddExecutor(ExecutorType.Activate, CardId.Rampage, RampageEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Cyberload, CyberloadForNova);
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, CyberloadForLittle);
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, FuseBeforeTitan);
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, DefendWithRampage);
@@ -1322,14 +1323,18 @@ namespace WindBot.Game.AI.Decks
                 if (CanDealBattleDamage(attacker, target, Enemy.LifePoints))
                     return new List<ClientCard> { target };
             }
-            // A single swing can remove the Link-3 instead of letting Colossus
-            // replace its destruction by banishing a Thunder from the graveyard.
+            // Remove the Link-3 if Colossus can replace every destruction.
+            // Cyberload allows only Rampage to attack, at most three times.
             var battle = Duel.BattlePhase;
-            if (attacker.Id == CardId.Eternity && Duel.Player == 0 && !noDamage
-                && battle != null && battle.AttackableCards.Count == 1 && battle.AttackableCards[0] == attacker
+            if (Duel.Player == 0 && !noDamage && battle != null
+                && battle.AttackableCards.Count == 1 && battle.AttackableCards[0] == attacker
                 && preferred != null && preferred.Controller == 1 && legalTargets.Contains(preferred)
-                && preferred.Id == _CardId.ThunderDragonColossus && preferred.IsFaceup() && preferred.IsDefense()
-                && !DefaultCheckWhetherCardIsNegated(preferred) && Enemy.Graveyard.Any(c => c.HasRace(CardRace.Thunder))
+                && preferred.Id == _CardId.ThunderDragonColossus && preferred.IsFaceup()
+                && !DefaultCheckWhetherCardIsNegated(preferred)
+                && (attacker.Id == CardId.Eternity && preferred.IsDefense()
+                    && Enemy.Graveyard.Any(c => c.HasRace(CardRace.Thunder))
+                    || attacker.Id == CardId.Rampage && preferred.IsAttack() && Grave(CardId.Cyberload)
+                    && RampageBesideLuminous())
                 && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
                 && !Duel.Fields.Any(f => f.HasInSpellZone(new[] { _CardId.ImperialIronWall, (int)Enums.Floodgate.Necrovalley }, true, true)))
 
@@ -1960,6 +1965,39 @@ namespace WindBot.Game.AI.Decks
                 && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Cyberload)
                 && link.ActivateLocation == CardLocation.SpellZone && link.ActivateDescription == 0
                 && !Duel.IsCurrentSolvingChainNegated() && PaidThunderDragon();
+        }
+
+        private bool RampageBesideLuminous()
+        {
+            return Bot.HasInSpellZone(CardId.Night, true, true)
+                && Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Luminous && IsLevelFive(c))
+                && Bot.HasInExtra(CardId.Nova) && Bot.HasInExtra(CardId.Infinity)
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.ThunderDragonTitan && c.IsDisabled() && c.IsAttack())
+                && Enemy.Graveyard.Count(c => c.HasRace(CardRace.Thunder)) >= 3;
+        }
+
+        // Recycle both banished names. Rampage can clear Unicorn before
+        // overlaying with the field Luminous to take the disabled Titan.
+        private bool CyberloadForNova()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !LiveBattle()
+                || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || ActivateDescription != 0
+                || Card.Location != CardLocation.SpellZone || !Card.IsFacedown()
+                || DefaultSpellWillBeNegated() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || Bot.GetMonsterCount() != 1 || !Bot.HasInExtra(CardId.Rampage)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Rampage) || DefaultCheckWhetherCardIdIsNegated(CardId.Infinity)
+                || Enemy.GetMonsterCount() != 3 || Enemy.GetSpellCount() != 0 || !RampageBesideLuminous()) return false;
+            return BanishedPairForRampage()
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == _CardId.ThunderDragonColossus
+                    && c.IsAttack() && !DefaultCheckWhetherCardIsNegated(c))
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == _CardId.KnightmareUnicorn
+                    && c.IsAttack() && c.Attack < 2600);
+        }
+
+        private bool BanishedPairForRampage()
+        {
+            return Bot.Banished.Any(c => c.Id == CardId.Luminous && c.IsFaceup())
+                && Bot.Banished.Any(c => c.Id == CardId.Core && c.IsFaceup());
         }
 
         private bool DefendWithRampage()
@@ -2890,6 +2928,33 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Cyberload)
             {
+                if (Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.SolvingChainIndex == 1)
+                {
+                    ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                    if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Cyberload)
+                        && link.ActivateLocation == CardLocation.SpellZone && link.ActivateDescription == 0
+                        && !Duel.IsCurrentSolvingChainNegated())
+                    {
+                        if (hint == HintMsg.SpSummon && min == 1 && max == 1 && Bot.GetMonsterCount() == 1
+                            && RampageBesideLuminous() && BanishedPairForRampage())
+                        {
+                            var rampage = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
+                                && c.Id == CardId.Rampage);
+                            if (rampage != null)
+                            {
+                                fusionLink = link;
+                                fusionTarget = rampage.Id;
+                                return new List<ClientCard> { rampage };
+                            }
+                        }
+                        if (hint == HintMsg.FusionMaterial && fusionLink == link && fusionTarget == CardId.Rampage)
+                        {
+                            if (min == 0 && cancelable) return new List<ClientCard>();
+                            return Prefer(cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Removed
+                                && c.IsFaceup()).ToList(), min, max, CardId.Core, CardId.Luminous);
+                        }
+                    }
+                }
                 if (Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && Duel.SolvingChainIndex == 2)
                 {
                     ChainInfo link = Duel.GetCurrentSolvingChainInfo();

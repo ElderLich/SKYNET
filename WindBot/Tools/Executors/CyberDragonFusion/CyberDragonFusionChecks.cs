@@ -3308,6 +3308,139 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum RevLoad
+    {
+        Native, Reversed, NoBattle, HiddenCore, DisabledNight, NoNova, NoInfinity, TwoThunder, Backrow,
+        ActiveTitan, DisabledColossus, NoUnicorn, Negated
+    }
+
+    private static void CyberloadAfterRevsystem(RevLoad test)
+    {
+        // RevAsh 136. Two copies of Luminous have the same ID in different zones.
+        Start(4, Id.AshBlossomJoyousSpring, Id.Luminous, Id.Luminous, Id.Core, Id.Cyberload, Id.Night,
+            Id.Rev, Id.HarpiesFeatherDuster);
+        bot.LifePoints = 2400;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 7500;
+        LeaveHand(Id.HarpiesFeatherDuster, CardLocation.Grave);
+        LeaveHand(Id.Rev, CardLocation.Grave);
+        ClientCard night = LeaveHand(Id.Night, CardLocation.SpellZone, 2);
+        if (test == RevLoad.DisabledNight) Disable(night);
+        ClientCard load = LeaveHand(Id.Cyberload, CardLocation.SpellZone, 1);
+        load.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard field = LeaveHand(Id.Luminous, CardLocation.MonsterZone, 2);
+        UpdateStats(field, 2600);
+        ClientCard removed = LeaveHand(Id.Luminous, CardLocation.Removed);
+        ClientCard core = LeaveHand(Id.Core, CardLocation.Removed);
+        if (test == RevLoad.HiddenCore) core.Position = (int)CardPosition.FaceDownDefence;
+        if (test == RevLoad.NoNova || test == RevLoad.NoInfinity)
+            MoveFusionCard(bot.ExtraDeck.Single(c => c.Id == (test == RevLoad.NoNova ? Id.Nova : Id.Infinity)), CardLocation.Grave);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonTitan, 1, 3, (int)CardPosition.FaceUpAttack);
+        ClientCard colossus = enemy.MonsterZone[2], titan = enemy.MonsterZone[3];
+        UpdateStats(colossus, 2100);
+        UpdateStats(titan, 2700);
+        if (test != RevLoad.ActiveTitan) Disable(titan);
+        if (test == RevLoad.DisabledColossus) Disable(colossus);
+        if (test != RevLoad.NoUnicorn)
+        {
+            duel.AddCard(CardLocation.MonsterZone, 38342335, 1, 6, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.MonsterZone[6], 1700);
+        }
+        if (test == RevLoad.Backrow) duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        foreach (int id in new[] { 31786629, Id.BatterymanSolar, Id.ThunderDragonFusion, 31786629, 31786629 })
+        {
+            if (test == RevLoad.TwoThunder && enemy.Graveyard.Count >= 3) break;
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.Graveyard.Last());
+        }
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = test != RevLoad.NoBattle };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(load);
+        menu.ActivableDescs.Add(0);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool reverse = test == RevLoad.Reversed;
+        if (test != RevLoad.Native && !reverse && test != RevLoad.Negated)
+        {
+            Check(move.Action != Action.Activate && !ai.HaveSelectedCards(), "Hold set Cyberload for " + test);
+            return;
+        }
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == load && !ai.HaveSelectedCards(),
+            "Use Cyberload before battle without spending field Luminous for " + test);
+        load.Position = (int)CardPosition.FaceUpAttack;
+        BeginLink(load);
+        duel.SolvingChainIndex = 1;
+        ClientCard[] pair = reverse ? new[] { removed, core, field } : new[] { field, core, removed };
+        if (test == RevLoad.Negated)
+        {
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(1);
+            FinishChain();
+            Check(ai.Executor.OnSelectCard(pair, 1, 1, HintMsg.FusionMaterial, false) == null
+                && !ai.HaveSelectedCards(), "Retire a negated Cyberload without reserving either Luminous");
+            return;
+        }
+        var fusions = bot.ExtraDeck.Where(c => c.IsCode(Id.Rampage, Id.Eternity)).ToList();
+        if (!reverse) fusions.Reverse();
+        ClientCard rampage = ai.OnSelectCard(fusions, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(rampage.Id == Id.Rampage && fusions.Contains(rampage), "Take an offered Rampage over Eternity for " + test);
+        var second = reverse ? new[] { removed, field } : new[] { field, removed };
+        Check(ai.OnSelectCard(pair, 1, 1, HintMsg.FusionMaterial, false).Single() == core
+            && ai.OnSelectCard(second, 1, 1, HintMsg.FusionMaterial, false).Single() == removed
+            && ai.OnSelectCard(new[] { field }, 0, 1, HintMsg.FusionMaterial, true).Count == 0 && !ai.HaveSelectedCards(),
+            "Return Core and banished Luminous, then stop before field Luminous for " + test);
+        MoveFusionCard(core, CardLocation.Deck);
+        MoveFusionCard(removed, CardLocation.Deck);
+        MoveFusionCard(rampage, CardLocation.MonsterZone, 1);
+        UpdateStats(rampage, 2600);
+        ai.OnChainSolved(1);
+        FinishChain();
+        MoveFusionCard(load, CardLocation.Grave);
+
+        // At 159 Herz has recovered the milled Core and Druiswurm has banished Herz.
+        BeginLink(rampage);
+        duel.SolvingChainIndex = 1;
+        ClientCard herz = Make(Id.Herz, CardLocation.Deck);
+        var mills = new[] { core, Make(Id.Nachster, CardLocation.Deck), herz };
+        var sent = ai.OnSelectCard(mills, 1, 2, HintMsg.ToGrave, false);
+        Check(sent.Count == 2 && sent.Contains(herz) && sent.Contains(core), "Send Herz and Core from Rampage for " + test);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.Deck, core, 0, core.Sequence);
+        MoveFusionCard(core, CardLocation.MonsterZone, 3);
+        UpdateStats(core, 900);
+        MoveFusionCard(herz, CardLocation.Removed);
+        duel.AddCard(CardLocation.MonsterZone, 6637331, 1, 1, (int)CardPosition.FaceUpAttack);
+        ClientCard druiswurm = enemy.MonsterZone[1], unicorn = enemy.MonsterZone[6];
+        UpdateStats(druiswurm, 2000);
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        var attackers = new[] { rampage };
+        var targets = new[] { druiswurm, colossus, titan, unicorn };
+        if (reverse) Array.Reverse(targets);
+        AttackOffer(attackers, targets, unicorn, "Remove Unicorn before exhausting Colossus replacements for " + test);
+        if (reverse) return;
+        AttackOffer(attackers, new[] { colossus }, colossus, "Respect the offer without Unicorn");
+        UpdateStats(unicorn, 2600);
+        Check(ai.Executor.OnSelectLegalAttackTarget(rampage, colossus, targets, true) == null,
+            "Do not switch to a Unicorn Rampage cannot defeat");
+        UpdateStats(unicorn, 1700);
+        UpdateStats(druiswurm, 1000);
+        enemy.LifePoints = 1500;
+        AttackOffer(attackers, targets, druiswurm, "Take lethal before removing Unicorn");
+        enemy.LifePoints = 7500;
+        UpdateStats(druiswurm, 2000);
+        Disable(colossus);
+        AttackOffer(attackers, targets, colossus, "Keep the original attack when Colossus is disabled");
+        SetStatus(colossus, 0);
+        SetStatus(titan, 0);
+        AttackOffer(attackers, targets, colossus, "Keep the original attack with an active Titan");
+        Disable(titan);
+        enemy.Graveyard.RemoveAt(4);
+        enemy.Graveyard.RemoveAt(3);
+        AttackOffer(attackers, targets, colossus, "Keep attacking Colossus when two replacements remain");
+    }
+
     private static void EternityAgainstUnicorn()
     {
         Start(4, Id.Switchyard, Id.AshBlossomJoyousSpring);
@@ -6088,6 +6221,7 @@ internal static class CyberDragonFusionChecks
         HerzBeforeNova(HerzRecovery.SkillDrain, Id.HarpiesFeatherDuster, false);
         EternityGraveTrigger();
         EternityDragonPosition();
+        foreach (RevLoad test in Enum.GetValues(typeof(RevLoad))) CyberloadAfterRevsystem(test);
         EternityAgainstUnicorn();
         foreach (NovaDisable test in Enum.GetValues(typeof(NovaDisable))) ImpermanenceForNova(test);
         foreach (NovaRevival test in Enum.GetValues(typeof(NovaRevival))) NachsterForNova(test);
