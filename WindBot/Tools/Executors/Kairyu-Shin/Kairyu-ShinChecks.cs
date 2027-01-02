@@ -24,7 +24,7 @@ internal sealed class KairyuShinChecks
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
-    private const int IronWall = 30459350, Lancea = 34267821;
+    private const int IronWall = 30459350, Lancea = 34267821, Steelcage = 58775978;
     private const int GaiaPower = 56594520, Sogen = 86318356, Umiiruka = 82999629;
     private static readonly List<int> MainDeck = new List<int>();
     private static readonly List<int> Extra = new List<int>();
@@ -450,7 +450,7 @@ internal sealed class KairyuShinChecks
         if (main2) _duel.Phase = DuelPhase.Main2;
         _ai.OnNewPhase();
         Opponent(69247929, 0);
-        bool continuous = effect == 72302403 || effect == 53239672 || effect == 85742772;
+        bool continuous = effect == 72302403 || effect == Steelcage || effect == 53239672 || effect == 85742772;
         if (continuous)
         {
             var restriction = Card(effect, CardLocation.SpellZone, 1);
@@ -2574,7 +2574,7 @@ internal sealed class KairyuShinChecks
 
     private enum GrampulseBoard
     {
-        Swords, Messenger, Clear, TwoLocks, Monster, Roar, SharkOath, Imperm, Typhoon, NoLancer, SummonLimit
+        Swords, Messenger, Steelcage, Clear, TwoLocks, Monster, Roar, SharkOath, Imperm, Typhoon, NoLancer, SummonLimit
     }
 
     private void GrampulseOpening(int life, bool summon, GrampulseBoard board = GrampulseBoard.Swords, bool reverse = false,
@@ -2604,7 +2604,8 @@ internal sealed class KairyuShinChecks
         if (board == GrampulseBoard.Imperm || board == GrampulseBoard.Typhoon || board == GrampulseBoard.SummonLimit)
             enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence)
                 { Controller = 1 };
-        var stop = Card(board == GrampulseBoard.Messenger ? 44656491 : 72302403, CardLocation.SpellZone, 1);
+        int lockId = board == GrampulseBoard.Messenger ? 44656491 : board == GrampulseBoard.Steelcage ? Steelcage : 72302403;
+        var stop = Card(lockId, CardLocation.SpellZone, 1);
         stop.Sequence = 2;
         if (board != GrampulseBoard.Clear) enemy.SpellZone[2] = stop;
         Place(Ocean, CardLocation.Grave);
@@ -3001,7 +3002,7 @@ internal sealed class KairyuShinChecks
 
     private enum LancerBoard
     {
-        Clear, Kraken, Imperm, Swords, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost, NoLancer, Typhoon, TrapOnly
+        Clear, Kraken, Imperm, Swords, Steelcage, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost, NoLancer, Typhoon, TrapOnly
     }
 
     private void KragenLockTransfer(int life, bool trade, bool summon, LancerBoard board = LancerBoard.Clear, bool reverse = false)
@@ -3033,6 +3034,7 @@ internal sealed class KairyuShinChecks
         }
         if (board == LancerBoard.Swords || board == LancerBoard.BogSpirit)
             enemy.SpellZone[1] = Card(board == LancerBoard.Swords ? 72302403 : 95220856, CardLocation.SpellZone, 1);
+        if (board == LancerBoard.Steelcage) enemy.SpellZone[1] = Card(Steelcage, CardLocation.SpellZone, 1);
         RankFourOffer(trade ? Kragen : 0, reverse, (trade ? "take Kragen" : "keep the active lock") + label,
             dragon, giga, battle: true);
         if (!trade) return;
@@ -4838,6 +4840,8 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PenguinSonar(7000, reverse: true);
         new KairyuShinChecks().PenguinSonar(7001);
         new KairyuShinChecks().PenguinSonar(7000, drawnGiga: true);
+        new KairyuShinChecks().SonarBattle(2750, Steelcage, Dragon);
+        new KairyuShinChecks().SonarBattle(2750, Steelcage, Whale, reverse: true, negated: true);
         new KairyuShinChecks().SonarBattle(1100, 72302403, Dragon);
         new KairyuShinChecks().SonarBattle(1101, 72302403, Dragon, reverse: true);
         new KairyuShinChecks().SonarBattle(1100, 12607053, Dragon);
@@ -4910,6 +4914,13 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().GrampulseOpening(2000, true, reverse: true);
         new KairyuShinChecks().GrampulseOpening(2001, false);
         new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Messenger);
+        new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Steelcage);
+        new KairyuShinChecks().GrampulseOpening(2700, true, GrampulseBoard.Steelcage, reverse: true, called: true);
+        new KairyuShinChecks().GrampulseOpening(2701, false, GrampulseBoard.Steelcage, called: true);
+        new KairyuShinChecks().KragenLockTransfer(3800, false, false, LancerBoard.Steelcage);
+        new KairyuShinChecks().KragenRestricted(Steelcage, 1100, true);
+        new KairyuShinChecks().KragenRestricted(Steelcage, 1101, false);
+        new KairyuShinChecks().AnemoneFinish(3400, 0, stop: Steelcage);
         new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Imperm);
         new KairyuShinChecks().GrampulseOpening(2000, true, GrampulseBoard.Typhoon, reverse: true);
         new KairyuShinChecks().GrampulseOpening(3700, false, GrampulseBoard.Clear);

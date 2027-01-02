@@ -70,6 +70,7 @@ namespace WindBot.Game.AI.Decks
             public const int ThreateningRoar = 36361633; // Threatening Roar
             public const int OneDayOfPeace = 33782437; // One Day of Peace
             public const int HallowedLifeBarrier = 88789641; // Hallowed Life Barrier
+            public const int NightmaresSteelcage = 58775978; // Nightmare's Steelcage
             public const int TheDarkDoor = 30606547; // The Dark Door
             public const int SpiritBarrier = 53239672; // Spirit Barrier
             public const int VengefulBogSpirit = 95220856; // Vengeful Bog Spirit
@@ -1892,7 +1893,7 @@ namespace WindBot.Game.AI.Decks
         private IEnumerable<ClientCard> AttackLocks()
         {
             return Enemy.GetSpells().Where(c => c.IsFaceup() && !c.IsDisabled()
-                && c.IsCode((int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace));
+                && c.IsCode((int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace, CardId.NightmaresSteelcage));
         }
 
         private bool BattleDamageAvailable(MainPhase menu, bool returningLocks = false, int chainLength = 0)
