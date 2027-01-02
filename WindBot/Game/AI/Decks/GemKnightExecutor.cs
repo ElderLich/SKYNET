@@ -1210,8 +1210,12 @@ namespace WindBot.Game.AI.Decks
                 bool lastEngraver = engravers == 1 && t.Hand.Contains(Engraver);
                 bool deckLurrie = t.Deck.Contains(CardId.Lurrie) &&
                     (deckCrimson && engravers > 0 || bothCrimson && (engravers > 1 || lastEngraver));
+                // If only Engraver is searchable, add and discard it before
+                // the Lurrie Normal. Otherwise Tract can bring Lurrie back
+                // after Engraver pays it, crowding out I:P.
                 bool drawnLurrie = t.Hand.Contains(CardId.Lurrie) &&
-                    (engravers > 1 && (deckCrimson || bothCrimson) || lastEngraver && deckCrimson);
+                    (engravers > 1 && (deckCrimson || bothCrimson) ||
+                        lastEngraver && (deckCrimson || bothCrimson && menu.Accepts(new Move(CardId.Lurrie))));
                 return menu.HandTract && t.Space == 5 && t.FreeSpells > 0 && t.Search && !t.RedirectSpells &&
                     !t.NoBanish && !t.Tax && !t.RequiemSummoned && t.Zone(true, false) >= 0 &&
                     t.Hand.Contains(CardId.Tract) && t.Open(CardId.Tract) &&
@@ -1241,7 +1245,8 @@ namespace WindBot.Game.AI.Decks
                     {
                         if (budget.Full) break;
                         if (d == 0 && !menu.Accepts(a)) continue;
-                        if (d == 0 && a.Kind == ExecutorType.Summon && a.Id == Crimson &&
+                        if (d == 0 && a.Kind == ExecutorType.Summon &&
+                            (a.Id == Crimson || a.Id == CardId.Lurrie && t.Hand.Contains(Engraver) && !t.Deck.Contains(Crimson)) &&
                             PreserveTractNormal(t, menu)) continue;
                         if (a.Kind == ExecutorType.SpSummon && t.Zone(true, false, a.Pair) < 0) continue;
                         var n = Advance(t, a, false);
