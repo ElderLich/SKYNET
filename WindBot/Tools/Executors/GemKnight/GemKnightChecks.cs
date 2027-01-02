@@ -2591,6 +2591,102 @@ internal static class GemKnightChecks
             "returned to hand", "negated recovery", "reset", "7200", "7201", "9900", "9901");
     }
 
+    private static void SpentMaxxAfterImperm()
+    {
+        ShadowFollowUp(C.InfiniteImpermanence, C.Dispersion, C.MaxxC, "stock", "plain", "reversed", "Solemn",
+            "no public Mirror", "no marker", "active Shadow", "no Lacrima", "no Armadillo", "no Deck Nepyrim",
+            "lost Armadillo", "spent normal", "no Fusion", "no recovery offer", "no Zirconia", "no safe column",
+            "unknown effect", "reset", "7201", "9900", "9901");
+    }
+
+    private static bool SearchAfterImperm(Fixture f, ClientCard shadow, ClientCard fusion, string state)
+    {
+        bool reverse = state == "reversed";
+        bool plain = state == "plain" || state == "no safe column";
+        var spell = f.Bot.Hand.Single();
+        if (state == "no Armadillo") f.Add(C.Armadillo, CardLocation.Grave);
+        if (state == "no Deck Nepyrim") f.Add(C.Nepyrim, CardLocation.Removed);
+        if (state == "no Fusion") f.Pay(fusion, CardLocation.Removed);
+        if (state == "spent normal")
+        {
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+        }
+        if (state == "no safe column")
+        {
+            f.Add(C.HarpiesFeatherDuster, CardLocation.SpellZone, 0).Position = (int)CardPosition.FaceDownDefence;
+            f.Add(C.Raigeki, CardLocation.SpellZone, 4).Position = (int)CardPosition.FaceDownDefence;
+        }
+        int desc = spell.Id * 16;
+        var menu = Activate(shadow, C.Shadow * 16);
+        if (state != "no Fusion" && state != "no recovery offer") Fixture.Offer(menu, fusion, C.Fusion * 16 + 1);
+        Fixture.Offer(menu, spell, state == "unknown effect" ? -1 : desc);
+        menu.CanBattlePhase = true;
+        menu.SpellSetableCards.Add(spell);
+        var links = new[] { C.Sprind, C.MoonOfTheClosedHeaven };
+        if (reverse) Array.Reverse(links);
+        bool search = state == "stock" || state == "plain" || reverse || state == "Solemn" ||
+            state == "lost Armadillo" || state == "7201" || state == "9900";
+        var selected = f.Select(menu, links);
+        // Beyond the four attackers' 9900 damage the general Fusion fallback is still available.
+        if (state == "9901")
+        {
+            Check(selected == spell && f.AI.OnSelectOption(new[] { desc + 2, desc + 1 }) == 1 &&
+                !f.AI.HaveSelectedCards(), "Use the normal Fusion mode outside the Zirconia finish");
+            return false;
+        }
+        Check((selected == spell) == search && !f.AI.HaveSelectedCards(),
+            "Evaluate the last Dispersion after Maxx C and Imperm in " + state);
+        if (!search) return false;
+
+        uint place = f.AI.OnSelectPlace(spell.Id, 1, 0x1900u);
+        Check(place == (plain ? 0x100u : 0x800u), "Use the safe Dispersion column in " + state);
+        f.Pay(spell, CardLocation.SpellZone);
+        f.Bot.SpellZone[spell.Sequence = plain ? 0 : 3] = spell;
+        var options = new[] { desc + 1, desc + 2 };
+        if (reverse) Array.Reverse(options);
+        Check(options[f.AI.OnSelectOption(options)] == desc + 2, "Search instead of fusing with the last Dispersion");
+        f.Link(spell, desc, false);
+        if (state == "Solemn")
+        {
+            var counter = f.Enemy.SpellZone[1];
+            counter.SetId(78114463);
+            counter.Position = (int)CardPosition.FaceUpAttack;
+            f.Enemy.LifePoints -= 1500;
+            f.Link(counter, counter.Id * 16, true);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Pay(spell, CardLocation.Grave);
+            f.AI.OnChainSolved(2);
+            f.FinishChain();
+            f.Enemy.SpellZone[counter.Sequence] = null;
+            counter.Location = CardLocation.Grave;
+            f.Enemy.Graveyard.Add(counter);
+            Check(f.Bot.Hand.Count == 0 && f.Bot.HasInDeck(C.Armadillo) && f.Bot.Graveyard.Contains(spell) &&
+                !f.AI.HaveSelectedCards(), "A stopped Dispersion leaves no Normal Summon in hand");
+            return false;
+        }
+
+        f.Duel.SolvingChainIndex = 1;
+        if (state == "lost Armadillo") f.Add(C.Armadillo, CardLocation.Grave);
+        var choices = new[] { C.Lazuli, C.Garnet, C.Nepyrim, C.Quartz, C.Armadillo, C.Hollow }
+            .SelectMany(id => Enumerable.Range(0, f.Bot.GetCardCountInDeck(id)).Select(i => Card(id, CardLocation.Deck, 0)))
+            .Concat(f.Bot.Banished).ToList();
+        if (reverse) choices.Reverse();
+        var pick = f.AI.OnSelectCard(choices, 1, 1, HintMsg.AddToHand, false).Single();
+        int expected = state == "lost Armadillo" ? C.Nepyrim : C.Armadillo;
+        Check(choices.Contains(pick) && pick.Id == expected && !f.AI.HaveSelectedCards(),
+            "Use the offered search after Imperm in " + state);
+        if (pick.Location == CardLocation.Removed) f.Pay(pick, CardLocation.Hand);
+        else
+        {
+            var added = f.Hand(pick.Id);
+            f.AI.OnMove(added, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        }
+        f.End(false);
+        f.Pay(spell, CardLocation.Grave);
+        return pick.Id == C.Armadillo;
+    }
+
     private static void Main2ImpermColumns()
     {
         foreach (int slot in new[] { 1, 3 })
@@ -3317,7 +3413,8 @@ internal static class GemKnightChecks
                 if (state == "one Knight") f.Add(C.Hollow, CardLocation.Removed);
             }
             if (state == "previous Requiem") RecycleRequiem(f);
-            f.Hand(plain ? partner : C.HarpiesFeatherDuster);
+            if (afterImperm && partner == C.MaxxC) f.Add(C.MaxxC, CardLocation.Grave);
+            else f.Hand(plain ? partner : C.HarpiesFeatherDuster);
             if (afterImperm) f.Hand(route);
             else if (afterAsh)
                 f.Hand(crimsonChain ? C.LacrimaTheCrimsonTears : reviveFairy ? C.Dispersion :
@@ -4830,7 +4927,11 @@ internal static class GemKnightChecks
         }
         f.Duel.Phase = DuelPhase.Main1;
         f.AI.OnNewPhase();
-        if (f.Bot.Hand.Any(c => c.IsCode(C.Dispersion, C.Lazuli)))
+        if (f.Bot.Hand.Count == 1 && f.Bot.HasInHand(C.Dispersion))
+        {
+            if (!SearchAfterImperm(f, shadow, fusion, state)) return;
+        }
+        else if (f.Bot.Hand.Any(c => c.IsCode(C.Dispersion, C.Lazuli)))
         {
             SmithImpermTurn(f, shadow, state);
             return;
@@ -4850,13 +4951,13 @@ internal static class GemKnightChecks
         if (state == "no fuel")
             foreach (var card in f.Bot.Graveyard.Where(c => c.IsCode(C.Nepyrim, C.Seraphinite)).ToArray())
                 f.Pay(card, CardLocation.Removed);
-        var veiler = f.Bot.Hand.Single(c => c.Id == C.EffectVeiler);
+        var veiler = f.Bot.Hand.SingleOrDefault(c => c.Id == C.EffectVeiler);
         var before = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
         if (state != "active Shadow") Fixture.Offer(before, shadow, C.Shadow * 16);
         if (state != "no Fusion" && state != "no recovery offer" && state != "no fuel")
             Fixture.Offer(before, fusion, C.Fusion * 16 + 1);
-        before.SummonableCards.Add(veiler);
-        if (state != "no normal") before.SummonableCards.Insert(reverse ? 0 : 1, normal);
+        if (veiler != null) before.SummonableCards.Add(veiler);
+        if (state != "no normal") before.SummonableCards.Insert(reverse ? 0 : before.SummonableCards.Count, normal);
         foreach (var card in before.SummonableCards)
             card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = before.SummonableCards.IndexOf(card);
         bool summon = state == "stock" || plain && state != "no safe column" || reverse || state == "no search" ||
@@ -4872,7 +4973,7 @@ internal static class GemKnightChecks
         f.Bot.MonsterZone[normal.Sequence = 2] = normal;
         f.Duel.LastSummonPlayer = 0;
         f.AI.OnSummoning();
-        if (state != "no search") ShadowSummonSearch(f, normal, shadow, state);
+        if (state != "no search") ShadowSummonSearch(f, normal, veiler == null ? null : shadow, state);
         if (state == "returned to hand") f.Pay(normal, CardLocation.Hand);
         if (arm && !RecoverForArmadillo(f, shadow, fusion, state)) return;
         var spell = f.Bot.Hand.SingleOrDefault(c => c.Id == (arm ? C.Fusion : C.Dispersion));
@@ -7413,7 +7514,7 @@ internal static class GemKnightChecks
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract, ColdTractDiscard, ColdTractSearch,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
-            ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, Main2ImpermColumns,
+            ShadowEngraverRedraw, NepyrimAfterImperm, ArmadilloAfterImperm, SpentMaxxAfterImperm, Main2ImpermColumns,
             SmithAfterImperm, MoonPartners, TwinNepyrim, ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion, CrimsonRedrawAfterIllusion,
             CrimsonAfterSolemn,
             QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion, DispersionAfterIllusion,

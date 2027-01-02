@@ -2808,9 +2808,14 @@ namespace WindBot.Game.AI.Decks
         // Summon for a Fusion stronger than all four other attackers.
         private bool FinishAfterImperm(ClientCard material, int fusion)
         {
-            if (!_mirrorRedrawNegated || _mirrorSpellNegated || _dispersionFusion ||
-                material == null || material.Data == null || material.CurrentCode != material.Id ||
-                DefaultCheckWhetherCardIsNegated(material)) return false;
+            return material != null && material.Data != null && material.CurrentCode == material.Id &&
+                !DefaultCheckWhetherCardIsNegated(material) &&
+                FusionCoversMirror(material, fusion, _normalUsed ? 0 : material.Data.Attack);
+        }
+
+        private bool FusionCoversMirror(ClientCard material, int fusion, int extraAttack)
+        {
+            if (!_mirrorRedrawNegated || _mirrorSpellNegated || _dispersionFusion) return false;
             var target = Bot.ExtraDeck.FirstOrDefault(c => c.Id == fusion);
             var bodies = Bot.GetFaceupMonsters();
             if (target == null || target.Data == null || bodies.Any(c => c.Attack >= target.Data.Attack) ||
@@ -2818,7 +2823,7 @@ namespace WindBot.Game.AI.Decks
                     DirectAllowed(c))) return false;
             int highest;
             int damage = MirrorDamage(out highest);
-            return damage > 0 && damage + (_normalUsed ? 0 : material.Data.Attack) < Enemy.LifePoints &&
+            return damage > 0 && damage + extraAttack < Enemy.LifePoints &&
                 bodies.Where(c => c != material && c.IsAttack() && !c.Attacked && DirectAllowed(c))
                     .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints;
         }
@@ -3102,6 +3107,19 @@ namespace WindBot.Game.AI.Decks
             return bodies.All(c => c != null) ? bodies.Sum(c => c.Attack) : 0;
         }
 
+        // With only Dispersion left, search the Normal Summon. Recheck
+        // Armadillo, its search and Fusion recovery on their actual offers.
+        private bool SearchArmadilloAfterImperm()
+        {
+            if (!_mirrorRedrawNegated || _normalUsed || _dispersionSearch || CurrentTiming != -1 ||
+                Bot.Hand.Count != 1 || !Bot.DeckTrackingActive || Field(CardId.Armadillo) ||
+                _uses.Contains(CardId.Armadillo * 16) || DefaultCheckWhetherCardIdIsNegated(CardId.Armadillo) ||
+                Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) ||
+                !Searchable(CardId.Armadillo) || !Bot.HasInDeck(CardId.Nepyrim) || !RecoverForArmadillo()) return false;
+            var rock = YGOSharp.OCGWrapper.NamedCard.Get(CardId.Armadillo);
+            return rock != null && FusionCoversMirror(null, CardId.Zirconia, rock.Attack);
+        }
+
         private bool DispersionBeforeMirror()
         {
             var menu = Duel.MainPhase;
@@ -3110,15 +3128,16 @@ namespace WindBot.Game.AI.Decks
                 Card.Location != CardLocation.Hand || !Bot.Hand.Contains(Card) || !menu.ActivableCards.Contains(Card) ||
                 ActivateDescription != Util.GetStringId(CardId.Dispersion, 0) || Hand(CardId.HarpiesFeatherDuster) ||
                 !CanKeepSpell(Card)) return false;
-            int pair = 0;
+            int pair = 0, mode = 1;
             if (MirrorMaterial(menu.SummonableCards) == null)
             {
                 if (SeraphiniteAfterRedraw()) pair = CardId.Seraphinite;
                 else if (RoseAfterRedraw()) pair = CardId.Rose;
+                else if (SearchArmadilloAfterImperm()) mode = 2;
                 else return false;
             }
             _mirrorPairFusion = pair;
-            _mode = 1;
+            _mode = mode;
             _mirrorDispersion = Card;
             return true;
         }
