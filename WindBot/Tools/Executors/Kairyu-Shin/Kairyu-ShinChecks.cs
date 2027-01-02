@@ -496,14 +496,14 @@ internal sealed class KairyuShinChecks
             "accept Giga from the Deck after Sonar" + label);
     }
 
-    private void PenguinMaterials(bool liveLock)
+    private void PenguinMaterials(bool liveLock, int partner = Whale)
     {
         // The hand summon procedure grants Tuner status independently of Penguin's search.
         var penguin = Place(Penguin, CardLocation.MonsterZone);
         penguin.IsSpecialSummoned = true;
         penguin.Position = (int)CardPosition.FaceUpDefence;
         typeof(ClientCard).GetProperty("Type").SetValue(penguin, penguin.Type | (int)CardType.Tuner);
-        var mega = Place(Whale, CardLocation.Hand);
+        var body = Place(partner, CardLocation.Hand);
         var jelly = Place(Jelly, CardLocation.Hand);
         if (!liveLock)
         {
@@ -512,8 +512,8 @@ internal sealed class KairyuShinChecks
             var cost = Place(Ash, CardLocation.Hand);
             Chain(penguin, Penguin * 16 + 1);
             Move(cost, CardLocation.Grave);
-            // Mega is already in hand, leaving only Brionac as a legal reveal.
-            Pick(HintMsg.Confirm, Bot.ExtraDeck.Single(c => c.Id == Brionac));
+            var reveals = Bot.ExtraDeck.Where(c => c.Id == Brionac || (partner != Whale && c.Id == WhiteAuraWhale));
+            Pick(HintMsg.Confirm, reveals.ToArray());
             NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
         }
         Move(jelly, CardLocation.MonsterZone, 1);
@@ -524,25 +524,25 @@ internal sealed class KairyuShinChecks
         Chain(jelly, Jelly * 16);
         Place(Ocean, CardLocation.Grave);
         _duel.SolvingChainIndex = 1;
-        Move(mega, CardLocation.MonsterZone, 2);
-        mega.IsSpecialSummoned = true;
+        Move(body, CardLocation.MonsterZone, 2);
+        body.IsSpecialSummoned = true;
         End();
     }
 
-    private void MakeWhiteAura(ClientCard white)
+    private void MakePenguinSynchro(ClientCard synchro)
     {
         var penguin = Bot.MonsterZone[0];
-        var mega = Bot.MonsterZone[2];
+        var body = Bot.MonsterZone[2];
         Check(Pick(HintMsg.SynchroMaterial, penguin) == penguin, "use the face-up Penguin Tuner after Ash");
         penguin.OpParam1 = penguin.Level;
-        mega.OpParam1 = mega.Level;
-        Check(_ai.OnSelectSum(new[] { mega }, new[] { penguin }, 8, 1, 1, HintMsg.SynchroMaterial, true).Single() == mega,
-            "complete Level 8 with Mega and keep Jellyfish for battle");
+        body.OpParam1 = body.Level;
+        Check(_ai.OnSelectSum(new[] { body }, new[] { penguin }, synchro.Data.Level, 1, 1, HintMsg.SynchroMaterial, true)
+            .Single() == body, "complete " + synchro.Name + " with " + body.Name + " and keep Jellyfish for battle");
         _ai.CleanSelectMaterials();
         Move(penguin, CardLocation.Grave);
-        Move(mega, CardLocation.Grave);
-        FieldExtra(WhiteAuraWhale);
-        _duel.SummoningCards.Add(white);
+        Move(body, CardLocation.Grave);
+        FieldExtra(synchro.Id);
+        _duel.SummoningCards.Add(synchro);
         _ai.OnSpSummoning();
         _ai.OnSpSummoned();
         _duel.SummoningCards.Clear();
@@ -597,7 +597,7 @@ internal sealed class KairyuShinChecks
         Check(action.Action == MainPhaseAction.MainAction.SpSummon, warwolfLife == 4200
             ? "clear a lone Warwolf with White Aura Whale for 4200 direct after Ash"
             : "Synchro Summon White Aura Whale after Ash stops Penguin against Blue-Eyes");
-        MakeWhiteAura(white);
+        MakePenguinSynchro(white);
         Check(_ai.OnSelectEffectYn(white, destroyed ? WhiteAuraWhale * 16 : -1) && !_ai.HaveSelectedCards(),
             "accept White Aura Whale's non-targeting destruction without selecting a victim");
         Chain(white, WhiteAuraWhale * 16);
@@ -676,7 +676,7 @@ internal sealed class KairyuShinChecks
         }
         Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 0,
             "Synchro Summon White Aura Whale for piercing damage" + label);
-        MakeWhiteAura(white);
+        MakePenguinSynchro(white);
         if (board == PierceBoard.Mixed)
         {
             Check(_ai.OnSelectEffectYn(white, WhiteAuraWhale * 16) && !_ai.HaveSelectedCards(),
@@ -714,6 +714,74 @@ internal sealed class KairyuShinChecks
         Check(enemy.GetMonsterCount() == 0 && enemy.LifePoints > 0 && enemy.LifePoints <= jelly.Attack
             && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
             "finish directly with the retained Jellyfish" + label);
+    }
+
+    private void BrionacFinish(int life, bool summon, int blocker = 69247929, bool swords = false,
+        bool reverse = false, bool negate = false, bool shortHand = false)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var targets = new List<ClientCard>();
+        if (blocker != 0)
+        {
+            var monster = Opponent(blocker, 0);
+            monster.IsSpecialSummoned = blocker == 89631139;
+            targets.Add(monster);
+        }
+        if (swords)
+            targets.Add(enemy.SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1));
+        if (negate)
+            enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        PenguinMaterials(false, Giga);
+        if (shortHand) Move(Bot.Hand.Last(), CardLocation.Grave);
+        var brionac = Bot.ExtraDeck.Single(c => c.Id == Brionac);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.SpecialSummonableCards.Add(brionac);
+        var action = _ai.OnSelectIdleCmd(menu);
+        string label = " against " + string.Join(" and ", targets.Select(c => c.Name)) + " at " + life
+            + " LP, reversed " + reverse + ", costs " + Bot.Hand.Count;
+        if (!summon)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "retain Giga without a new Brionac finish" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon, "Synchro Summon Brionac after Ash" + label);
+        MakePenguinSynchro(brionac);
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, brionac, 3, Brionac * 16);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3 && !_ai.HaveSelectedCards(),
+            "activate Brionac to clear the attack path" + label);
+        Chain(brionac, Brionac * 16);
+        // SelectSubGroup asks for one discard at a time. Both cards remain in hand until confirmation.
+        var costs = Bot.Hand.ToList();
+        if (reverse) costs.Reverse();
+        var paid = new List<ClientCard> { Pick(HintMsg.Discard, costs.ToArray()) };
+        var offered = targets.ToList();
+        if (negate) offered.Insert(0, enemy.SpellZone[1]);
+        if (reverse) offered.Reverse();
+        if (offered.Count > 1)
+            paid.AddRange(_ai.OnSelectCard(costs.Except(paid).ToList(), 0, 1, HintMsg.Discard, true));
+        Check(paid.Distinct().Count() == targets.Count && paid.All(Bot.Hand.Contains),
+            "discard once for each necessary bounce" + label);
+        foreach (var cost in paid) Move(cost, CardLocation.Grave);
+        var chosen = _ai.OnSelectCard(offered, paid.Count, paid.Count, HintMsg.ReturnToHand, false);
+        Check(chosen.Count == targets.Count && targets.All(chosen.Contains) && !_ai.HaveSelectedCards(),
+            "return the visible blockers without spending a card on unknown backrow" + label);
+        foreach (var card in chosen) _duel.CurrentChainInfo[0].Targets.Add(card);
+        if (negate)
+        {
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+            Check(paid.All(Bot.Graveyard.Contains) && !_ai.HaveSelectedCards(),
+                "keep the Brionac cost spent after Impermanence" + label);
+        }
     }
 
     private void PreserveBackupSearch()
@@ -3557,6 +3625,7 @@ internal sealed class KairyuShinChecks
 
     public static void Main(string[] args)
     {
+        Config.Load(new[] { "UsePreErrataEffects=false" });
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
         var group = MainDeck;
         foreach (string line in File.ReadAllLines(args[1]))
@@ -3602,6 +3671,16 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().WhiteAuraPierce(2700, false, PierceBoard.Set);
         foreach (int obstacle in new[] { 72302403, 12607053, 30606547, 53239672, 85742772 })
             new KairyuShinChecks().WhiteAuraPierce(2700, false, obstacle: obstacle);
+        new KairyuShinChecks().BrionacFinish(3700, true);
+        new KairyuShinChecks().BrionacFinish(1850, false);
+        new KairyuShinChecks().BrionacFinish(1851, true, reverse: true);
+        new KairyuShinChecks().BrionacFinish(3701, false);
+        new KairyuShinChecks().BrionacFinish(3700, true, blocker: 0, swords: true);
+        new KairyuShinChecks().BrionacFinish(3700, true, swords: true);
+        new KairyuShinChecks().BrionacFinish(3700, true, swords: true, reverse: true, negate: true);
+        new KairyuShinChecks().BrionacFinish(3700, true, negate: true);
+        new KairyuShinChecks().BrionacFinish(3700, false, swords: true, shortHand: true);
+        new KairyuShinChecks().BrionacFinish(8000, true, blocker: 89631139);
         new KairyuShinChecks().PenguinWhale(2750, false);
         new KairyuShinChecks().PenguinWhale(2750, true);
         new KairyuShinChecks().PenguinWhale(2751, false);

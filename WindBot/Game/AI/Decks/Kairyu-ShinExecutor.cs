@@ -136,7 +136,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.WhiteAuraWhale, SummonWhiteAuraWhale);
             AddExecutor(ExecutorType.Activate, CardId.WhiteAuraWhale, UseWhiteAuraWhale);
             AddExecutor(ExecutorType.SpSummon, CardId.Brionac, SummonBrionac);
-            AddExecutor(ExecutorType.Activate, CardId.Brionac, DefaultBrionacEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Brionac, UseBrionac);
             AddExecutor(ExecutorType.Repos, Reposition);
             AddExecutor(ExecutorType.SpellSet, CardId.StealthAttack, () => !Bot.HasInSpellZone(CardId.StealthAttack) && DefaultSpellSet());
             // Reef can pay with Sea Stealth II and immediately free a backrow slot.
@@ -311,6 +311,7 @@ namespace WindBot.Game.AI.Decks
         private bool _validated, _compatible;
         private bool _directAttack, _stealthUsed;
         private ClientCard _sharkAttacker;
+        private ClientCard _brionacFinisher;
         private bool _sharkTargetLost, _sharkAttackRestricted, _battlePrevented;
         private int _peaceDraws, _noDamageThrough;
         private readonly HashSet<int> _spentNegates = new HashSet<int>();
@@ -1085,6 +1086,7 @@ namespace WindBot.Game.AI.Decks
         {
             RetireMenu();
             _pending = null;
+            _brionacFinisher = null;
             _link = 0;
         }
 
@@ -1835,14 +1837,20 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private bool BattleDamageAvailable(MainPhase menu)
+        private IEnumerable<ClientCard> AttackLocks()
+        {
+            return Enemy.GetSpells().Where(c => c.IsFaceup() && !c.IsDisabled()
+                && c.IsCode((int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace));
+        }
+
+        private bool BattleDamageAvailable(MainPhase menu, bool returningLocks = false)
         {
             // Mega's direct attacks still require permission to attack and deal damage,
             // whether the planner finds Mega through Penguin, Sonar or the opening hand.
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && menu.CanBattlePhase
                 && Duel.CurrentChain.Count == 0 && _noDamageThrough == 0 && !_battlePrevented
                 && !_sharkAttackRestricted && !DefaultCheckWhetherNumber41IsActive()
-                && !Enemy.HasInSpellZone(new[] { (int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace }, true, true);
+                && (returningLocks || !AttackLocks().Any());
         }
 
         private bool CanPlanBattle()
@@ -2192,13 +2200,70 @@ namespace WindBot.Game.AI.Decks
                 && Enemy.GetFaceupMonsters().Any(WhiteAuraVictim);
         }
 
+        protected override IEnumerable<ClientCard> GetBrionacCosts()
+        {
+            // Brionac must discard to the GY. A replacement can affect only some card types.
+            return base.GetBrionacCosts().Where(c => c.Data != null
+                && !DefaultCheckWhetherBotWillBeBanished((CardType)c.Data.Type, CardLocation.Hand));
+        }
+
+        protected override IEnumerable<ClientCard> GetBrionacTargets(ClientCard brionac)
+        {
+            // DefaultExecutor owns both the repeated discard prompts and the exact
+            // return count. The paid cards have already left the hand at targeting.
+            if (brionac == _brionacFinisher && Duel.GetCurrentChainCard() == brionac)
+                return AttackLocks().Concat(Enemy.GetFaceupMonsters());
+            return base.GetBrionacTargets(brionac);
+        }
+
+        private bool BrionacFinish(IList<ClientCard> pair)
+        {
+            if (!BattleDamageAvailable(Duel.MainPhase, true) || Enemy.LifePoints <= 0 || _directAttack
+                || Enemy.HasInSpellZone(new[] { (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB,
+                    CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
+                return false;
+            var blockers = Enemy.GetFaceupMonsters();
+            if (blockers.Count != Enemy.GetMonsterCount() || blockers.Any(c => !c.HasType(CardType.Normal)))
+                return false;
+            var locks = AttackLocks().ToList();
+            if (locks.Count == 0 && OrdinaryLethal(blockers))
+                return false;
+            int needed = locks.Count + blockers.Count;
+            if (needed == 0 || needed > GetBrionacCosts().Count()
+                || locks.Concat(blockers).Any(c => c.IsShouldNotBeTarget() || c.IsShouldNotBeMonsterTarget()))
+                return false;
+            int power = pair == null ? 0 : Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            foreach (var attacker in Bot.GetFaceupMonsters().Where(WaterAttacker))
+            {
+                if (pair == null || !pair.Contains(attacker))
+                    power = Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true)
+                        ? Math.Max(power, attacker.Attack) : power + attacker.Attack;
+            }
+            return power >= Enemy.LifePoints;
+        }
+
+        private bool UseBrionac()
+        {
+            if (!Ready())
+                return false;
+            if (!BrionacFinish(null))
+                return DefaultBrionacEffect();
+            _brionacFinisher = Card;
+            return true;
+        }
+
         private bool SummonBrionac()
         {
-            if (!ExtraAllowed() || !EnemyBoard() || Bot.Hand.Count == 0)
+            if (!ExtraAllowed() || !EnemyBoard() || Card.Data == null || !Ready() || !GetBrionacCosts().Any()
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true))
                 return false;
             var pair = Util.GetSynchroMaterials(Bot.GetFaceupMonsters().Where(Spare).ToList(), 6, 1, 1, false, false)
                 .FirstOrDefault();
-            if (pair == null)
+            // In the Extra Deck the dynamic ATK can still be zero. Keep Giga
+            // unless the ordinary removal policy has a target or bouncing wins.
+            int power = Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
+            if (pair == null || (!base.GetBrionacTargets(Card).Any(c => !c.HasType(CardType.Normal)
+                || c.GetDefensePower() >= power) && !BrionacFinish(pair)))
                 return false;
             AI.SelectMaterials(pair);
             return true;
