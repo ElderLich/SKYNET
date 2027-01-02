@@ -2983,9 +2983,16 @@ internal static class SpringansChecks
                 : scenario == "disabled Ultimate" ? ultimate : zexal, 1, null);
         if (scenario == "spent Sifr" || scenario == "spent Ultimate" || scenario == "reset")
         {
+            // The dragon attempted to stop Champion. A negated response
+            // spends its use without giving Ultimate Spirit an ATK boost.
+            BeginLink(champion, Id.Champion * 16 + 2);
+            duel.CurrentChainInfo.Last().Targets.Add(Opponent(Id.BlueEyes, 4));
             BeginLink(scenario == "spent Sifr" ? sifr : ultimate,
                 scenario == "spent Sifr" ? Id.Sifr * 16 : Id.UltimateSpirit * 16 + 1);
-            duel.NegatedChainIndexList.Add(1);
+            duel.NegatedChainIndexList.Add(2);
+            duel.SolvingChainIndex = 1;
+            duel.RemoveCard(CardLocation.MonsterZone, duel.Fields[1].MonsterZone[4], 1, 4);
+            ai.OnChainSolved(1);
             FinishChain();
             if (scenario == "reset")
             {
@@ -3033,7 +3040,10 @@ internal static class SpringansChecks
                 : scenario == "Bingo" ? bingo : Id.TrueLight;
             duel.AddCard(CardLocation.Grave, Id.BlueEyes, 1, 0, (int)CardPosition.FaceUpAttack);
             duel.AddCard(CardLocation.SpellZone, id, 1, 2, (int)CardPosition.FaceUpAttack);
-            BeginLink(duel.Fields[1].SpellZone[2], id == Id.TrueLight && scenario != "flip" ? id * 16 : 0);
+            // True Light's card activation has no description. Its separate
+            // face-up effect uses string offset zero.
+            int desc = id == Id.Majesty || id == Id.TrueLight && scenario != "card activation" ? id * 16 : 0;
+            BeginLink(duel.Fields[1].SpellZone[2], desc);
             if (scenario == "target") duel.CurrentChainInfo.Last().Targets.Add(zexal);
         }
         bool single = scenario == "paid" || scenario == "unknown" || scenario == "Maiden";
@@ -3050,6 +3060,56 @@ internal static class SpringansChecks
         duel.AddCard(CardLocation.Grave, regulus, 0, bot.Graveyard.Count, regulus.Position, regulus.Id);
         BeginLink(ultimate, Id.UltimateSpirit * 16 + 1);
         Check(ChainOffer(zexal, 1) && !ai.HaveSelectedCards(), "Use Zexal on link six over Ultimate Spirit");
+    }
+
+    private static void ZexalControl(string scenario)
+    {
+        Start(4);
+        ClientCard zexal = Body(Id.Zexal, 1);
+        zexal.RawOverlays.Add(Id.Broadbull);
+        ClientCard sifr = Opponent(Id.Sifr, 1);
+        ClientCard tyrant = Opponent(Id.Tyrant, 2);
+        ClientCard ultimate = Opponent(Id.UltimateSpirit, 3);
+        ClientCard other = Opponent(scenario == "same name" ? Id.Sifr : Id.BlueEyes, 4);
+        ClientCard first = Opponent(63436931, 0, true);
+        BeginLink(Body(Id.Champion, 3), Id.Champion * 16 + 2);
+        duel.CurrentChainInfo.Last().Targets.Add(sifr);
+        BeginLink(ExtraGrave(Id.GungHo), Id.GungHo * 16);
+        BeginLink(sifr, Id.Sifr * 16);
+        ClientCard regulus = Body(Id.Regulus, 2);
+        BeginLink(regulus, Id.Regulus * 16 + 1);
+        duel.RemoveCard(CardLocation.MonsterZone, regulus, 0, regulus.Sequence);
+        duel.AddCard(CardLocation.Grave, regulus, 0, bot.Graveyard.Count, regulus.Position, regulus.Id);
+        BeginLink(ultimate, Id.UltimateSpirit * 16 + 1);
+        BeginLink(zexal, Id.Zexal * 16 + 1);
+        int control = duel.CurrentChainInfo.Count;
+        ClientCard material = Make(Id.Broadbull, CardLocation.Overlay);
+        Check(ai.OnSelectCard(new[] { material }, 1, 1, HintMsg.RemoveXyz, false).Single() == material
+            && !ai.HaveSelectedCards(), "Pay Zexal's last material before choosing control, " + scenario);
+        zexal.RawOverlays.Clear();
+        if (scenario == "negated") duel.NegatedChainIndexList.Add(1);
+        if (scenario == "resolved")
+        {
+            // Sifr protected Ultimate from Drident on the higher link.
+            ClientCard drident = Body(Id.Drident, 4);
+            drident.RawOverlays.Add(Id.Ratpier);
+            BeginLink(drident, Id.Drident * 16 + 1);
+            drident.RawOverlays.Clear();
+            duel.AddCard(CardLocation.Grave, Id.Ratpier, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack);
+            duel.CurrentChainInfo.Last().Targets.Add(ultimate);
+            duel.SolvingChainIndex = control + 1;
+            ai.OnChainSolved(control + 1);
+        }
+        duel.SolvingChainIndex = control;
+        var offers = scenario == "only" ? new[] { sifr } : new[] { first, sifr, tyrant, ultimate, other };
+        if (scenario == "reversed") Array.Reverse(offers);
+        if (scenario == "queued") ai.SelectCard(tyrant);
+        int hint = scenario == "different hint" ? HintMsg.Target : HintMsg.Control;
+        ClientCard expected = scenario == "same name" ? other : scenario == "queued" ? tyrant
+            : scenario == "stock" || scenario == "reversed" || scenario == "resolved" ? ultimate : sifr;
+        ClientCard selected = ai.OnSelectCard(offers, 1, 1, hint, false).Single();
+        Check(selected == expected && !ai.HaveSelectedCards() && duel.CurrentChainInfo[0].Targets.Single() == sifr,
+            "Take " + expected.Name + " with Zexal and preserve the lower target, " + scenario);
     }
 
     private static void ShieldGolgonda(string scenario)
@@ -3434,7 +3494,7 @@ internal static class SpringansChecks
             "Bearbrumm retains singletons and spends duplicate Tally " + tally + " and Hammer " + hammer);
     }
 
-    private static void ResolveShuraig(bool lowerChampion, bool onlyTarget)
+    private static void ResolveShuraig(bool lowerChampion, bool onlyTarget, bool negated = false)
     {
         Start(2);
         OpposingMain();
@@ -3448,12 +3508,14 @@ internal static class SpringansChecks
         duel.ChainTargets.Add(high);
         if (lowerChampion) BeginLink(shuraig, Id.Shuraig * 16);
         if (!lowerChampion) duel.NegatedChainIndexList.Add(2);
+        if (negated) duel.NegatedChainIndexList.Add(1);
         duel.SolvingChainIndex = lowerChampion ? 2 : 1;
         if (onlyTarget) duel.Fields[1].MonsterZone[1] = null;
         var offers = onlyTarget ? new[] { high, champion, shuraig } : new[] { high, low, champion, shuraig };
         var chosen = ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single();
-        Check(chosen == (lowerChampion && !onlyTarget ? low : high),
-            "Shuraig avoids only unresolved lower links and can still banish the last opposing card");
+        Check(chosen == (lowerChampion && !negated && !onlyTarget ? low : high),
+            negated ? "Shuraig can banish the stronger target when the lower Champion link is negated"
+                : "Shuraig avoids only unresolved lower links and can still banish the last opposing card");
     }
 
     private static ClientCard ExtraGrave(int id)
@@ -4361,9 +4423,13 @@ internal static class SpringansChecks
             GolgondaAfterZexal(scenario);
         foreach (string scenario in new[] { "draw", "reversed", "paid", "Sage", "link", "Maiden", "Bingo", "our draw", "tag", "reset" })
             HoldZexal(scenario, true);
-        foreach (string scenario in new[] { "pending", "flip", "unknown", "tie", "Majesty", "target", "no Champion",
+        foreach (string scenario in new[] { "pending", "card activation", "unknown", "tie", "Majesty", "target", "no Champion",
             "disabled Zexal", "disabled Sifr", "disabled Ultimate", "spent Sifr", "spent Ultimate" })
             HoldZexal(scenario, false);
+        foreach (string scenario in new[] { "stock", "reversed", "same name", "only", "negated", "resolved",
+            "queued", "different hint" })
+            ZexalControl(scenario);
+        ResolveShuraig(true, false, true);
         foreach (string scenario in new[] { "pending", "disabled", "spent", "live Sifr", "stock", "reversed", "reset" })
             ShieldGolgonda(scenario);
         foreach (string scenario in new[] { "own turn", "forced", "queued", "reset" })

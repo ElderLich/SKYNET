@@ -1893,6 +1893,17 @@ namespace WindBot.Game.AI.Decks
                     || link.IsActivateCode(CardId.Drident) && link.ActivateDescription != Util.GetStringId(CardId.Ratpier, 1));
         }
 
+        private IList<ClientCard> ThreatOutsidePendingRemoval(IList<ClientCard> cards, int min, int max)
+        {
+            // Only our unresolved lower links still need their targets.
+            // Keep the original choices if every offered threat is claimed.
+            var reserved = Duel.CurrentChainInfo.Take(Math.Max(0, Duel.SolvingChainIndex - 1))
+                .Where((link, index) => TargetedRemoval(link) && !Duel.NegatedChainIndexList.Contains(index + 1))
+                .SelectMany(link => link.Targets).ToList();
+            return Threat(cards.Where(c => !reserved.Contains(c)).ToList(), min, max)
+                ?? Threat(cards, min, max);
+        }
+
         private bool CanDestroyEnemy(ClientCard card)
         {
             if (card.Controller != 1 || !card.IsFaceup()
@@ -2607,6 +2618,11 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Regulus:
                     return Prefer(cards, min, max, CardId.GungHo, CardId.Merrymaker, CardId.Captain, CardId.Brothers, CardId.Rockey, CardId.Regulus);
                 case CardId.Zexal:
+                    ChainInfo control = Duel.GetCurrentSolvingChainInfo();
+                    if (hint == HintMsg.Control && min == 1 && max == 1 && control != null
+                        && control.ActivateLocation == CardLocation.MonsterZone && !Duel.IsCurrentSolvingChainNegated()
+                        && control.ActivateDescription == Util.GetStringId(CardId.Zexal, 1))
+                        return ThreatOutsidePendingRemoval(cards, min, max);
                     return Threat(cards, min, max);
                 case CardId.Twins:
                     return Prefer(cards, min, max, CardId.GungHo, CardId.Broadbull, CardId.Merrymaker, CardId.Drident, CardId.Tigermortar);
@@ -2649,15 +2665,7 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, CardId.Brothers, CardId.Golgonda, CardId.Kerass, CardId.Booty, CardId.Tenki, CardId.Watch, CardId.Barrage,
                         CardId.Ratpier, CardId.Kitt, CardId.Nervall, CardId.Captain, CardId.Rockey, _CardId.InfiniteImpermanence, _CardId.AshBlossom);
                 case CardId.Shuraig:
-                    if (hint == HintMsg.Remove)
-                    {
-                        // Only lower links still need their targets. Shuraig
-                        // chooses now, after all higher links have resolved.
-                        var reserved = Duel.CurrentChainInfo.Take(Math.Max(0, Duel.SolvingChainIndex - 1))
-                            .Where(TargetedRemoval).SelectMany(link => link.Targets).ToList();
-                        return Threat(cards.Where(c => !reserved.Contains(c)).ToList(), min, max)
-                            ?? Threat(cards, min, max);
-                    }
+                    if (hint == HintMsg.Remove) return ThreatOutsidePendingRemoval(cards, min, max);
                     return Field(CardId.Champion) ? Prefer(cards, min, max, CardId.Kerass, CardId.SpringKitt, CardId.Kitt)
                         : Prefer(cards, min, max, CardId.SpringKitt, CardId.Fraktall, CardId.Kerass);
                 case CardId.Elf:
