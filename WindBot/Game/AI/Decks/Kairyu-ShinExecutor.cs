@@ -251,7 +251,7 @@ namespace WindBot.Game.AI.Decks
             public readonly HashSet<int> NonWater = new HashSet<int>();
             public readonly HashSet<int> Negated = new HashSet<int>();
             public bool Search, Brionac, WhiteAura, Ark, DarkArk, BanishSpell, BanishMonster, Drain, Necrovalley;
-            public bool First, Battle, GravityBind, Maxx, Fuwalos, Purulia, OpposingUmi, OwnAttack, OwnReef;
+            public bool First, Battle, GravityBind, NewAttackBlocked, Maxx, Fuwalos, Purulia, OpposingUmi, OwnAttack, OwnReef;
             public bool Winda, NoSpecial, WaterOnly, NoDeckSummon, MonsterNegate, SpellNegate;
             public int EnemyLife, Life, EnemyPower, EnemyCount, NonWaterCount, EnemySets;
             public int InitialOceans, DisabledColumns;
@@ -332,6 +332,7 @@ namespace WindBot.Game.AI.Decks
         private bool _sharkTargetLost, _sharkAttackRestricted, _battlePrevented;
         private int _peaceDraws, _noDamageThrough;
         private readonly HashSet<int> _spentNegates = new HashSet<int>();
+        private readonly HashSet<ClientCard> _summonedThisTurn = new HashSet<ClientCard>();
         private readonly Dictionary<ClientCard, int> _declaredAttacks = new Dictionary<ClientCard, int>();
         private ClientCard _observedAttacker;
         private bool _defenderLeftAfterBattle;
@@ -401,6 +402,7 @@ namespace WindBot.Game.AI.Decks
             var enemies = Enemy.GetFaceupMonsters();
             var own = Bot.GetMonsters();
             var live = own.Concat(enemies).Where(c => c.IsFaceup() && !c.IsDisabled()).ToList();
+            bool bog = Enemy.HasInSpellZone(CardId.VengefulBogSpirit, true, true);
             var rules = new Conditions
             {
                 MonsterNegate = enemies.Any(c => !c.IsDisabled() && !_spentNegates.Contains(c.Id) && Disruption(c) >= 3),
@@ -411,6 +413,7 @@ namespace WindBot.Game.AI.Decks
                 // prevents that damage until the last monster leaves.
                 Battle = BattleDamageAvailable(menu) && !SpiritStopsDirect(),
                 GravityBind = Enemy.HasInSpellZone((int)Floodgate.GravityBind, true, true),
+                NewAttackBlocked = bog || Enemy.HasInSpellZone(CardId.Stumbling, true, true),
                 Life = Bot.LifePoints, EnemyLife = Enemy.LifePoints,
                 EnemyCount = Enemy.GetMonsterCount(),
                 EnemyPower = enemies.Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)),
@@ -457,7 +460,9 @@ namespace WindBot.Game.AI.Decks
                     Id = c.Id, Code = c.CurrentCode, Type = c.Type, Level = c.Level, Power = c.Attack,
                     Live = c.IsFaceup() && !DefaultCheckWhetherCardIsNegated(c), Main = c.Sequence < 5,
                     FaceUp = c.IsFaceup(), Water = c.HasAttribute(CardAttribute.Water),
-                    CanAttack = c.IsAttack() && !c.Attacked
+                    // Stumbling has already resolved for these monsters. Bog
+                    // instead checks the turn each monster was summoned.
+                    CanAttack = c.IsAttack() && !c.Attacked && (!bog || !_summonedThisTurn.Contains(c))
                 }).ToList()
             };
             rules.InitialOceans = position.Ocean ? 1 : 0;
@@ -695,7 +700,7 @@ namespace WindBot.Game.AI.Decks
                 Id = id, Code = id, Type = card.Type | (tuner ? (int)CardType.Tuner : 0),
                 Level = p.Level(id), Power = card.Attack + (p.Ocean && water ? 200 : 0),
                 Live = !r.Drain && p.Ready(id), Main = true, FaceUp = true, Water = water,
-                CanAttack = id != CardId.Penguin
+                CanAttack = id != CardId.Penguin && !r.NewAttackBlocked
             });
             p.Spaces--;
             p.Summons++;
@@ -1140,14 +1145,26 @@ namespace WindBot.Game.AI.Decks
             {
                 _used |= Use.Normal;
                 _summons++;
+                RecordSummons();
             }
             ResetAction();
+        }
+
+        private int RecordSummons()
+        {
+            int own = 0;
+            foreach (var card in Duel.SummoningCards.Where(c => c != null && c.Controller == 0))
+            {
+                _summonedThisTurn.Add(card);
+                own++;
+            }
+            return own;
         }
 
         public override void OnSpSummoned()
         {
             base.OnSpSummoned();
-            int own = Duel.SummoningCards.Count(c => c != null && c.Controller == 0);
+            int own = RecordSummons();
             _summons += own;
             if (own > 0)
                 _specials++;
@@ -1949,6 +1966,8 @@ namespace WindBot.Game.AI.Decks
             bool oneAttack = Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true);
             if (single && Enemy.HasInSpellZone((int)Floodgate.GravityBind, true, true))
                 attackers.RemoveAll(c => c.Level >= 4);
+            if (single && Enemy.HasInSpellZone(CardId.VengefulBogSpirit, true, true))
+                attackers.RemoveAll(_summonedThisTurn.Contains);
             if (!barrier && attackers.Where(c => c.CanDirectAttack).Sum(c => c.Attack) >= Enemy.LifePoints)
                 return true;
             if (single)
@@ -3025,6 +3044,7 @@ namespace WindBot.Game.AI.Decks
                 && currentLocation != (int)CardLocation.MonsterZone)
             {
                 _declaredAttacks.Remove(card);
+                _summonedThisTurn.Remove(card);
                 LoseSharkTarget(card);
                 // Battle clears UnderAttack before the defender leaves. The same
                 // attacker can declare again without an intervening prompt. A
@@ -3063,6 +3083,7 @@ namespace WindBot.Game.AI.Decks
                 _noDamageThrough = 0;
             _stealthUsed = false;
             _spentNegates.Clear();
+            _summonedThisTurn.Clear();
             ResetAttacks();
             _used = Use.None;
             _summons = _specials = 0;

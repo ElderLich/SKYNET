@@ -450,7 +450,8 @@ internal sealed class KairyuShinChecks
         if (main2) _duel.Phase = DuelPhase.Main2;
         _ai.OnNewPhase();
         Opponent(69247929, 0);
-        bool continuous = effect == 72302403 || effect == Steelcage || effect == 53239672 || effect == 85742772;
+        bool continuous = effect == 72302403 || effect == Steelcage || effect == 53239672 || effect == 85742772
+            || effect == 95220856 || effect == 34646691;
         if (continuous)
         {
             var restriction = Card(effect, CardLocation.SpellZone, 1);
@@ -2174,7 +2175,7 @@ internal sealed class KairyuShinChecks
     private enum StealthState { Active, Set, Disabled, Removed }
 
     private void KragenRestricted(int restriction, int life, bool trade, bool interrupted = false, bool stealth = false,
-        bool disabled = false)
+        bool disabled = false, bool summoned = false, bool nextTurn = false, bool returned = false, bool otherCopy = false)
     {
         KragenLockBoard(life, 69247929, 0, turn: stealth ? 3 : 2);
         var enemy = _duel.Fields[1];
@@ -2184,6 +2185,39 @@ internal sealed class KairyuShinChecks
         if (!stealth) trap.Position = (int)CardPosition.FaceDownDefence;
         var stop = Card(restriction, CardLocation.SpellZone, 1);
         string label = " under " + stop.Name + " at " + life + " LP, active Stealth " + stealth;
+        if (summoned)
+        {
+            // Sonar summons Giga, then the Normal Summon puts Kairyu-Shin on the field.
+            enemy.SpellZone[0] = stop;
+            _duel.LastSummonPlayer = 0;
+            var newGiga = otherCopy ? Place(Giga, CardLocation.MonsterZone, 2) : giga;
+            _duel.SummoningCards.Add(newGiga);
+            _ai.OnSpSummoning();
+            _ai.OnSpSummoned();
+            _duel.SummoningCards.Clear();
+            _duel.SummoningCards.Add(dragon);
+            _ai.OnSummoning();
+            _duel.SummoningCards.Clear();
+            label += " after both summons";
+            if (otherCopy)
+            {
+                Move(newGiga, CardLocation.Grave);
+                label += ", original Giga still on field";
+            }
+            if (returned)
+            {
+                Move(giga, CardLocation.Removed);
+                Move(giga, CardLocation.MonsterZone, 1);
+                label += ", Giga returned without a new summon";
+            }
+            if (nextTurn)
+            {
+                _duel.Turn += 2;
+                _ai.OnNewTurn();
+                _ai.OnNewPhase();
+                label += " on the next turn";
+            }
+        }
         if (disabled)
         {
             typeof(ClientCard).GetProperty("Disabled").SetValue(stop, 1);
@@ -5088,6 +5122,12 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PenguinSonar(7000, reverse: true);
         new KairyuShinChecks().PenguinSonar(7001);
         new KairyuShinChecks().PenguinSonar(7000, drawnGiga: true);
+        foreach (int stop in new[] { 95220856, 34646691 })
+        {
+            new KairyuShinChecks().SonarBattle(1100, stop, Dragon);
+            new KairyuShinChecks().SonarBattle(1101, stop, Dragon, reverse: true);
+            new KairyuShinChecks().SonarBattle(2750, stop, Whale, negated: true);
+        }
         new KairyuShinChecks().SonarBattle(2750, Steelcage, Dragon);
         new KairyuShinChecks().SonarBattle(2750, Steelcage, Whale, reverse: true, negated: true);
         new KairyuShinChecks().SonarBattle(1100, 72302403, Dragon);
@@ -5429,6 +5469,14 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenOrArk(1500, Ark, restriction: 95220856, disabled: true);
         new KairyuShinChecks().KragenOrArk(1500, Kragen, reverse: true, restriction: 34646691);
         new KairyuShinChecks().KragenOrArk(1500, Ark);
+        new KairyuShinChecks().KragenRestricted(95220856, 650, true, summoned: true);
+        new KairyuShinChecks().KragenRestricted(95220856, 650, false, summoned: true, returned: true);
+        new KairyuShinChecks().KragenRestricted(95220856, 650, false, summoned: true, otherCopy: true);
+        new KairyuShinChecks().KragenRestricted(95220856, 651, true, summoned: true, otherCopy: true);
+        new KairyuShinChecks().KragenRestricted(95220856, 1100, true, summoned: true);
+        new KairyuShinChecks().KragenRestricted(95220856, 1101, false, summoned: true);
+        new KairyuShinChecks().KragenRestricted(95220856, 1100, false, summoned: true, nextTurn: true);
+        new KairyuShinChecks().KragenRestricted(95220856, 1100, false, summoned: true, disabled: true);
         new KairyuShinChecks().KragenRestricted(34646691, 1100, true);
         new KairyuShinChecks().KragenRestricted(34646691, 1101, false);
         new KairyuShinChecks().KragenRestricted(30606547, 650, false);
