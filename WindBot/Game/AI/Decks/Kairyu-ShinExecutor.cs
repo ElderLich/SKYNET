@@ -1878,13 +1878,14 @@ namespace WindBot.Game.AI.Decks
                 .ThenBy(c => c.Attack).ToList(), min, max);
         }
 
-        private bool ExtraAllowed()
+        private bool ExtraAllowed(ClientCard candidate = null)
         {
-            if ((_used & Use.XyzExtra) != 0 && !Card.HasType(CardType.Xyz))
+            candidate = candidate ?? Card;
+            if ((_used & Use.XyzExtra) != 0 && !candidate.HasType(CardType.Xyz))
                 return false;
             if ((_used & Use.WaterExtra) != 0 || _reefTurns > 0)
-                return Card.Attribute != 0 ? Card.HasAttribute(CardAttribute.Water)
-                    : Card.Data != null && Card.Data.Attribute == (int)CardAttribute.Water;
+                return candidate.Attribute != 0 ? candidate.HasAttribute(CardAttribute.Water)
+                    : candidate.Data != null && candidate.Data.Attribute == (int)CardAttribute.Water;
             return true;
         }
 
@@ -2169,26 +2170,57 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private bool SummonCoralAnemone()
+        private List<ClientCard> CoralMaterials(ClientCard anemone)
         {
             // With just two spare WATER monsters, either Extra Monster Zone
             // leaves the downward arrow open for a returning attacker.
-            if (Card.Controller != 0 || Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed()
-                || Bot.GetMonsterCount() != 2 || Enemy.GetMonsterCount() != 0 || !BattleDamageAvailable(Duel.MainPhase)
-                || DirectPower() >= Enemy.LifePoints || !Ready() || NecrovalleyActive()
+            if (anemone == null || anemone.Controller != 0 || anemone.Location != CardLocation.Extra
+                || anemone.Data == null || !ExtraAllowed(anemone) || DefaultCheckWhetherCardIsNegated(anemone)
+                || Bot.GetMonsterCount() != 2 || Enemy.GetMonsterCount() > 1 || !BattleDamageAvailable(Duel.MainPhase)
+                || _directAttack || NecrovalleyActive()
                 || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
                 || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, CardId.TheDarkDoor, CardId.Stumbling,
                     CardId.VengefulBogSpirit, (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB,
                     (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords, (int)Floodgate.Lose1Turn }, true, true))
-                return false;
+                return null;
+            int bonus = FieldAttackBonus(CardAttribute.Water);
+            int power = anemone.Data.Attack + bonus;
+            if (Enemy.GetMonsterCount() == 0)
+            {
+                if (DirectPower() >= Enemy.LifePoints)
+                    return null;
+            }
+            else
+            {
+                // Anemone attacks the lone normal monster first. Keep both
+                // original attackers if they already have enough damage.
+                var defenders = Enemy.GetFaceupMonsters();
+                if (defenders.Count != 1 || !defenders[0].IsAttack() || !defenders[0].HasType(CardType.Normal)
+                    || defenders[0].Attack < 0 || defenders[0].Attack >= power || defenders[0].IsMonsterInvincible()
+                    || defenders[0].IsMonsterDangerous() || SpiritStopsDirect() || OrdinaryLethal(defenders))
+                    return null;
+                power -= defenders[0].Attack;
+            }
             var pair = Util.GetLinkMaterials(Bot.GetFaceupMonsters(), 2, 2, 2, c => c.Owner == 0
                 && c.HasAttribute(CardAttribute.Water) && !c.IsCode(CardId.Kairyu) && Spare(c)).FirstOrDefault();
             if (pair == null || (Util.GetBotAvailZonesFromExtraDeck(pair, CardType.Link) & Zones.ExtraMonsterZones) == 0)
-                return false;
+                return null;
             // Revive a spent material. Its printed ATK applies in the Graveyard.
             var target = pair.FirstOrDefault(c => c.IsCode(CardId.Jellyfish, CardId.Kraken)
                 && c.Data != null && c.Data.Attack <= 1500 && !DefaultCheckWhetherBotWillBeBanished(c));
-            if (target == null || Card.Data.Attack + target.Data.Attack + 2 * FieldAttackBonus(CardAttribute.Water) < Enemy.LifePoints)
+            return target != null && power + target.Data.Attack + bonus >= Enemy.LifePoints ? pair : null;
+        }
+
+        private bool CoralFinishOffered()
+        {
+            var anemone = Duel.MainPhase.SpecialSummonableCards.FirstOrDefault(c => c.IsCode(CardId.CoralAnemone));
+            return CoralMaterials(anemone) != null;
+        }
+
+        private bool SummonCoralAnemone()
+        {
+            var pair = CoralMaterials(Card);
+            if (pair == null)
                 return false;
             AI.SelectMaterials(pair, HintMsg.LinkMaterial);
             return true;
@@ -2226,7 +2258,8 @@ namespace WindBot.Game.AI.Decks
             if (!ExtraAllowed() || (Card.IsCode(CardId.Ark) && KeepRankFourAttackers()))
                 return false;
             var materials = NumberMaterials(Card.IsCode(CardId.DarkArk));
-            if (materials == null)
+            if (materials == null || (Card.IsCode(CardId.Ark) && Card.Data != null
+                && Card.Data.Attack + FieldAttackBonus(CardAttribute.Water) < Enemy.LifePoints && CoralFinishOffered()))
                 return false;
             AI.SelectMaterials(materials);
             return true;
@@ -2280,7 +2313,7 @@ namespace WindBot.Game.AI.Decks
             // Kragen neutralizes the lock even if the Dragon stays on the field.
             bool locked = Active(CardId.Kairyu) && HasUmi();
             bool finish = KragenFinish();
-            if (locked && !finish)
+            if (!finish && (locked || CoralFinishOffered()))
                 return false;
             // Sea Stealth II keeps Jellyfish live at Level 4. Spend its negate
             // only for a finish, after exhausting ordinary spare materials.

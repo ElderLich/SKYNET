@@ -2114,7 +2114,7 @@ internal sealed class KairyuShinChecks
         Bot.Hand.Add(chosen);
         SendOpponentToGrave(victim);
         End();
-        FinishDirect(kraken, returnDragon ? giga : dragon, label);
+        FinishAttacks(kraken, returnDragon ? giga : dragon, label);
     }
 
     private void KragenLockFinish(int life, bool trade, bool reverse = false, int blocker = 69247929, bool interrupted = false,
@@ -2848,7 +2848,19 @@ internal sealed class KairyuShinChecks
         }
     }
 
-    private void AnemoneFinish(int life, bool summon, bool kraken = false, bool reverse = false, int stop = 0,
+    private void AnemoneThrough(int life, int blocker, int expected, bool reverse = false, bool payment = false,
+        int stop = 0, bool offered = true, bool negate = false)
+    {
+        if (blocker == 0)
+            _duel.Fields[1].MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        else
+            Opponent(blocker, 0).IsSpecialSummoned = blocker == 48202661; // Ancient Rules into Aitsu
+        if (payment) Place(24224830, CardLocation.Hand);
+        AnemoneFinish(life, expected, reverse: reverse, stop: stop, offered: offered, negate: negate);
+    }
+
+    private void AnemoneFinish(int life, int expected, bool kraken = false, bool reverse = false, int stop = 0,
         bool negate = false, bool offered = true)
     {
         _duel.Turn = 2;
@@ -2873,11 +2885,19 @@ internal sealed class KairyuShinChecks
         }
         string label = " at " + life + " LP with " + partner.Name + ", reversed " + reverse + ", stop " + stop
             + ", offered " + offered + ", Imperm " + negate;
+        var blocker = enemy.MonsterZone[0];
+        if (blocker != null) label += " against " + (blocker.Name ?? "a set monster") + ", Called " + Bot.HasInHand(24224830);
         var action = _ai.OnSelectIdleCmd(menu);
-        if (!summon)
+        if (expected == 0)
         {
             Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
                 "keep both attackers without a live Anemone finish" + label);
+            return;
+        }
+        if (expected != Anemone)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.SpSummon && offers[action.Index].Id == expected,
+                "prefer " + NamedCard.Get(expected).Name + " over Anemone" + label);
             return;
         }
         Check(action.Action == MainPhaseAction.MainAction.SpSummon && offers[action.Index] == anemone,
@@ -2925,10 +2945,10 @@ internal sealed class KairyuShinChecks
         Move(target, CardLocation.MonsterZone, linked);
         target.IsSpecialSummoned = true;
         End();
-        FinishDirect(anemone, target, label);
+        FinishAttacks(anemone, target, label);
     }
 
-    private void FinishDirect(ClientCard first, ClientCard second, string label)
+    private void FinishAttacks(ClientCard first, ClientCard second, string label)
     {
         var enemy = _duel.Fields[1];
         _duel.Phase = DuelPhase.BattleStart;
@@ -2940,13 +2960,25 @@ internal sealed class KairyuShinChecks
         {
             foreach (var card in battle.AttackableCards)
             {
-                card.CanDirectAttack = true;
+                card.CanDirectAttack = enemy.GetMonsterCount() == 0;
                 card.ActionIndex[1] = battle.AttackableCards.IndexOf(card);
             }
             var attack = _ai.OnSelectBattleCmd(battle);
-            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && _ai.OnSelectBattleDirectAttack(),
-                "take the offered direct attack" + label);
-            enemy.LifePoints -= battle.AttackableCards[attack.Index].Attack;
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack, "take the offered attack" + label);
+            var attacker = battle.AttackableCards[attack.Index];
+            var blocker = enemy.MonsterZone[0];
+            if (blocker != null)
+            {
+                Check(attacker == first && attacker.Attack > blocker.Attack && Pick(HintMsg.AttackTarget, blocker) == blocker,
+                    "clear the blocker with Anemone" + label);
+                enemy.LifePoints -= attacker.Attack - blocker.Attack;
+                SendOpponentToGrave(blocker);
+            }
+            else
+            {
+                Check(_ai.OnSelectBattleDirectAttack(), "attack directly on the open field" + label);
+                enemy.LifePoints -= attacker.Attack;
+            }
             battle.AttackableCards.RemoveAt(attack.Index);
         }
         Check(enemy.LifePoints <= 0, "finish with " + first.Name + " and " + second.Name + label);
@@ -4901,14 +4933,29 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().GrampulseUpgrade(2501, false);
         foreach (int stop in new[] { 72302403, 36361633, 69247929 })
             new KairyuShinChecks().GrampulseUpgrade(2000, false, stop);
-        new KairyuShinChecks().AnemoneFinish(3400, true);
-        new KairyuShinChecks().AnemoneFinish(2801, true, kraken: true, reverse: true);
-        new KairyuShinChecks().AnemoneFinish(2800, false);
-        new KairyuShinChecks().AnemoneFinish(3401, false);
-        new KairyuShinChecks().AnemoneFinish(3400, false, offered: false);
-        new KairyuShinChecks().AnemoneFinish(3400, true, reverse: true, negate: true);
+        // Anemone clears the blocker first, leaving the revived Jellyfish to attack directly.
+        new KairyuShinChecks().AnemoneThrough(3100, 32274490, Anemone);
+        new KairyuShinChecks().AnemoneThrough(2501, 32274490, Anemone, reverse: true);
+        new KairyuShinChecks().AnemoneThrough(2500, 32274490, 0);
+        new KairyuShinChecks().AnemoneThrough(3101, 32274490, Kragen);
+        new KairyuShinChecks().AnemoneThrough(2501, 32274490, Kragen, payment: true);
+        new KairyuShinChecks().AnemoneThrough(3100, 32274490, Kragen, offered: false);
+        new KairyuShinChecks().AnemoneThrough(3100, 32274490, Kragen, stop: 53239672);
+        new KairyuShinChecks().AnemoneThrough(3100, 32274490, Kragen, stop: 72302403);
+        new KairyuShinChecks().AnemoneThrough(3100, 32274490, Anemone, negate: true);
+        new KairyuShinChecks().AnemoneThrough(2700, 48202661, 0);
+        new KairyuShinChecks().AnemoneThrough(2701, 48202661, Anemone);
+        new KairyuShinChecks().AnemoneThrough(3300, 48202661, Anemone, reverse: true);
+        new KairyuShinChecks().AnemoneThrough(3301, 48202661, Ark);
+        new KairyuShinChecks().AnemoneThrough(2501, 0, 0);
+        new KairyuShinChecks().AnemoneFinish(3400, Anemone);
+        new KairyuShinChecks().AnemoneFinish(2801, Anemone, kraken: true, reverse: true);
+        new KairyuShinChecks().AnemoneFinish(2800, 0);
+        new KairyuShinChecks().AnemoneFinish(3401, 0);
+        new KairyuShinChecks().AnemoneFinish(3400, 0, offered: false);
+        new KairyuShinChecks().AnemoneFinish(3400, Anemone, reverse: true, negate: true);
         foreach (int stop in new[] { 47355498, 30241314, SkillDrain, 72302403, 30606547, 85742772 })
-            new KairyuShinChecks().AnemoneFinish(3400, false, stop: stop);
+            new KairyuShinChecks().AnemoneFinish(3400, 0, stop: stop);
         // Kragen destroys Warwolf for 1100. With Ocean, Kragen hits for 2100 or Lancer for 2700.
         new KairyuShinChecks().KragenLockTransfer(3201, true, true);
         new KairyuShinChecks().KragenLockTransfer(3800, true, true, reverse: true);
