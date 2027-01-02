@@ -3132,6 +3132,68 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    private static void MagnamhutAfterDaybreak(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var trap = f.Add(Purification, L.Grave);
+        foreach (int snake in new[] { Nauya, Nunu, Zohah, Keurse, Aron }) f.Add(snake, L.Grave);
+        var boss = f.Add(Murakumo, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        var tokens = Enumerable.Range(0, 4).Select(i => f.Add(Token, L.MonsterZone)).ToArray();
+        f.Add(NightSword, L.Hand);
+        if (branch == "unrelated")
+        {
+            var prayer = f.Add(Prayers, L.Hand);
+            f.Move(prayer, L.SpellZone);
+            f.Chain(prayer);
+        }
+        else f.Chain(boss, 2);
+        f.DragonLink(33854624, boss);
+        if (branch == "negated") f.duel.NegatedChainIndexList.Add(1);
+        int reply = f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false });
+        if (branch == "unrelated" || branch == "negated")
+        {
+            Assert(reply == -1 && !f.ai.HaveSelectedCards(), "skip a Murakumo rescue over a " + branch + " link");
+            return;
+        }
+        Assert(reply == 0, "save the searching Murakumo from Magnamhut after Daybreak");
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        var targets = f.Bot.Graveyard.Where(c => c.IsMonster()).ToList();
+        if (reverse) targets.Reverse();
+        Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == boss,
+            "target the searching Murakumo over Aron, reversed " + reverse);
+        f.duel.CurrentChainInfo.Last().Targets.Add(boss);
+        if (branch == "Crow")
+        {
+            f.BanishThreat(boss, true);
+            f.duel.SolvingChainIndex = 4;
+            f.Move(boss, L.Removed);
+            f.Solve(4);
+            f.duel.SolvingChainIndex = 3;
+            Assert(f.ai.Executor.OnSelectCard(tokens, 1, 1, HintMsg.Release, false) == null,
+                "Crow leaves all four tokens after removing Murakumo");
+        }
+        else
+        {
+            f.duel.SolvingChainIndex = 3;
+            f.Move(boss, L.MonsterZone, 4);
+            var paid = f.ai.OnSelectCard(tokens, 1, 1, HintMsg.Release, false).Single();
+            Assert(tokens.Contains(paid), "one token pays for the revived Murakumo");
+            f.duel.RemoveCard(L.MonsterZone, paid, 0, paid.Sequence);
+        }
+        f.Solve(3);
+        f.Solve(2);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Ritual, Prayers, Saji) == Prayers && !f.ai.HaveSelectedCards(),
+            "the original Murakumo still searches Prayers, " + branch);
+        f.Add(Prayers, L.Hand);
+        f.Solve(1);
+    }
+
     private static void BaoOrder(int[] order, bool reverse, bool direct = false, bool cheaper = false, bool full = false)
     {
         var f = new OgdoadicChecks();
@@ -3617,6 +3679,11 @@ internal class OgdoadicChecks
             BaldrakeAfterRitual(true, true, false);
             BaldrakeAfterRitual(false, false, false);
             BaldrakeAfterRitual(true, true, true);
+            MagnamhutAfterDaybreak("live", false);
+            MagnamhutAfterDaybreak("live", true);
+            MagnamhutAfterDaybreak("Crow", true);
+            MagnamhutAfterDaybreak("unrelated", false);
+            MagnamhutAfterDaybreak("negated", true);
             BaoOrder(new[] { Aramasa, Nauya, Lily }, true);
             BaoOrder(new[] { Lily, Nauya, Aramasa }, false);
             BaoOrder(new[] { Nauya, Lily, Aramasa }, true);

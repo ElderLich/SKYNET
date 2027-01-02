@@ -2600,7 +2600,7 @@ namespace WindBot.Game.AI.Decks
             ClientCard target = threat.Targets[0];
             if (target.IsCode(Aron) && (called || bystial || threat.IsActivateCode(Crow)))
                 return target;
-            if (!called || i == 0 || Duel.NegatedChainIndexList.Contains(i))
+            if ((!called && !bystial) || i == 0 || Duel.NegatedChainIndexList.Contains(i))
                 return null;
             ChainInfo search = links[i - 1];
             if (search.ActivatePlayer != 0 || search.RelatedCard != target
