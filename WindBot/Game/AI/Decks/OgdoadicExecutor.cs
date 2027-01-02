@@ -2610,12 +2610,19 @@ namespace WindBot.Game.AI.Decks
             return target;
         }
 
-        private bool CanReleaseHabakiri(ClientCard card)
+        private bool CanReleaseRitual(ClientCard card, int id)
         {
             return card.Controller == 0 && card.Location == CardLocation.MonsterZone && card.IsFaceup()
-                && card.IsCode(Habakiri) && card.IsCanRevive() && (_used & Use.HabakiriReturn) == 0
-                && !DefaultCheckWhetherCardIdIsNegated(Habakiri) && CanSearch()
-                && Bot.HasInDeck(Ritual, Prayers, Purification, Futsu, Murakumo, Saji, Aramasa, Kusanagi);
+                && card.IsCode(id) && card.IsCanRevive() && (_used & TriggerOf(id)) == 0
+                && !DefaultCheckWhetherCardIdIsNegated(id) && CanSearch()
+                && Bot.HasInDeck(Ritual, Prayers, Purification, id == Futsu ? Habakiri : Futsu,
+                    Murakumo, Saji, Aramasa, Kusanagi);
+        }
+
+        private bool CanReturnAfterAron(Position p)
+        {
+            // After LIGHT Aron, the DARK Ritual must still be free to return.
+            return !p.Rules.Winda && !p.Rules.LightOnly && !LimitSummons();
         }
 
         private bool CanReleaseKusanagi(ClientCard card)
@@ -2650,10 +2657,10 @@ namespace WindBot.Game.AI.Decks
                 // With no opposing discard, leave the certain negate to Murakumo.
                 if (rescue.IsCode(Aron) && Enemy.Hand.Count > 0 && Bot.GetFaceupMonsters().Any(CanReleaseKusanagi))
                     return true;
-                // Reviving LIGHT Aron must leave the DARK Ritual free to return after its search.
-                if (rescue.IsCode(Aron) && (p.Rules.Winda || p.Rules.LightOnly || LimitSummons()))
+                if (rescue.IsCode(Aron) && !CanReturnAfterAron(p))
                     return false;
-                return Bot.GetFaceupMonsters().Any(CanReleaseHabakiri);
+                return Bot.GetFaceupMonsters().Any(c => CanReleaseRitual(c, Habakiri)
+                    || rescue.IsCode(Aron) && CanReleaseRitual(c, Futsu));
             }
             return spare && (UsefulRitualInGrave() || Grave(CardId.Aron) && Duel.Player == 1);
         }
@@ -3180,8 +3187,13 @@ namespace WindBot.Game.AI.Decks
                                 ClientCard kusanagi = cards.FirstOrDefault(CanReleaseKusanagi);
                                 if (kusanagi != null) return new[] { kusanagi };
                             }
-                            ClientCard partner = cards.FirstOrDefault(CanReleaseHabakiri);
+                            ClientCard partner = cards.FirstOrDefault(c => CanReleaseRitual(c, Habakiri));
                             if (partner != null) return new[] { partner };
+                            if (rescue.IsCode(Aron))
+                            {
+                                ClientCard futsu = cards.FirstOrDefault(c => CanReleaseRitual(c, Futsu));
+                                if (futsu != null && CanReturnAfterAron(Capture(null))) return new[] { futsu };
+                            }
                         }
                     }
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Murakumo, CardId.Futsu, CardId.Aron, CardId.Keurse, CardId.Saji);

@@ -3261,6 +3261,81 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    private static void FutsuAgainstBaldrake(string branch)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var trap = f.Add(Purification, L.Grave);
+        bool proper = branch != "unconfirmed";
+        var aron = f.Add(Aron, proper ? L.Hand : L.Grave);
+        ClientCard futsu;
+        if (proper)
+        {
+            var ritual = f.Add(Ritual, L.Hand);
+            f.Move(ritual, L.SpellZone);
+            f.Chain(ritual);
+            f.duel.SolvingChainIndex = 1;
+            f.Move(aron, L.Grave);
+            futsu = f.Add(Futsu, L.MonsterZone);
+            typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+            f.Solve(1);
+            f.Move(ritual, L.Grave);
+        }
+        else futsu = f.Add(Futsu, L.MonsterZone); // No proof of a proper summon in this snapshot.
+        if (branch == "spent" || branch == "Droll")
+        {
+            var prayer = f.Add(Prayers, L.Hand);
+            f.Move(prayer, L.SpellZone);
+            f.Chain(prayer);
+            if (branch == "spent") f.Move(futsu, L.Grave);
+            f.duel.SolvingChainIndex = 1;
+            f.Add(Habakiri, L.Hand);
+            f.Solve(1);
+            f.Move(prayer, L.Grave);
+            if (branch == "Droll") f.Resolve(94145021);
+            else
+            {
+                f.Chain(futsu, 1);
+                f.duel.SolvingChainIndex = 1;
+                f.Add(Ritual, L.Hand);
+                f.Move(futsu, L.MonsterZone);
+                f.Solve(1);
+            }
+        }
+        f.DragonLink(72656408, aron);
+        int reply = f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false });
+        if (branch != "live")
+        {
+            Assert(reply == -1 && !f.ai.HaveSelectedCards(), "keep Futsu when it cannot return, " + branch);
+            return;
+        }
+        Assert(reply == 0, "save Aron from Baldrake using a live Futsu");
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        Assert(f.Pick(HintMsg.SpSummon, aron) == Aron, "revive the sole offered Aron before releasing Futsu");
+        f.duel.CurrentChainInfo.Last().Targets.Add(aron);
+        f.duel.SolvingChainIndex = 2;
+        f.Move(aron, L.MonsterZone, 1);
+        Assert(f.Pick(HintMsg.Release, futsu) == Futsu, "release the original Futsu");
+        f.Move(futsu, L.Grave);
+        f.Solve(2);
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        Assert(f.Accept(futsu, 1), "released Futsu starts a new chain");
+        f.Chain(futsu, 1);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Ritual, Prayers, Saji) == Prayers, "Futsu finds Prayers");
+        f.Add(Prayers, L.Hand);
+        Assert(f.ai.OnSelectYesNo(Futsu * 16 + 2), "accept Futsu's return after the search");
+        f.Move(futsu, L.MonsterZone);
+        f.Solve(1);
+        Assert(f.Bot.MonsterZone[0] == futsu && f.Bot.MonsterZone[1] == aron && !f.ai.HaveSelectedCards(),
+            "Futsu returns beside the saved Aron");
+    }
+
     private static void BaoOrder(int[] order, bool reverse, bool direct = false, bool cheaper = false, bool full = false)
     {
         var f = new OgdoadicChecks();
@@ -3756,6 +3831,10 @@ internal class OgdoadicChecks
             KusanagiAgainstBaldrake("missing", true);
             KusanagiAgainstBaldrake("spent", false);
             KusanagiAgainstBaldrake("Crow", true);
+            FutsuAgainstBaldrake("live");
+            FutsuAgainstBaldrake("spent");
+            FutsuAgainstBaldrake("unconfirmed");
+            FutsuAgainstBaldrake("Droll");
             BaoOrder(new[] { Aramasa, Nauya, Lily }, true);
             BaoOrder(new[] { Lily, Nauya, Aramasa }, false);
             BaoOrder(new[] { Nauya, Lily, Aramasa }, true);
