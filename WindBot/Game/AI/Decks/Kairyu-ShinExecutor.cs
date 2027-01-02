@@ -2833,7 +2833,7 @@ namespace WindBot.Game.AI.Decks
                 damage = Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true) ? 0 : defenders.Sum(c => power - c.Defense);
             if (!Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true))
                 damage += Bot.GetFaceupMonsters().Where(c => !pair.Contains(c) && WaterAttacker(c)).Sum(c => c.Attack);
-            return damage >= Enemy.LifePoints;
+            return damage >= Enemy.LifePoints || (defenders.Count == 1 && WhiteAuraDoubleAttack(pair));
         }
 
         private bool SummonWhiteAuraWhale()
@@ -2864,26 +2864,29 @@ namespace WindBot.Game.AI.Decks
                     : card.Data != null && card.Data.Attribute == (int)CardAttribute.Water);
         }
 
-        private bool WhiteAuraDoubleAttack()
+        private bool WhiteAuraDoubleAttack(IList<ClientCard> pair = null)
         {
-            // White Aura attacks twice only against monsters. Keep both
-            // targets when the extra hit wins and a direct attack would not.
-            if (!WaterAttacker(Card) || !BattleDamageAvailable(Duel.MainPhase) || _directAttack || HasUmi()
+            // White Aura attacks twice only against monsters. Compare both
+            // hits with the direct or piercing damage left after the wipe.
+            if ((pair == null && !WaterAttacker(Card)) || !BattleDamageAvailable(Duel.MainPhase) || _directAttack || HasUmi()
                 || Enemy.GetMonsterCount() != 2 || SpiritStopsDirect()
                 || Enemy.HasInSpellZone(new[] { (int)Floodgate.GravityBind, (int)Floodgate.LevelLimitAreaB,
                     CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
                 return false;
+            int power = pair == null ? Card.Attack : Card.Data.Attack + FieldAttackBonus(CardAttribute.Water);
             var blockers = Enemy.GetFaceupMonsters();
-            if (blockers.Count != 2 || blockers.Any(c => !c.HasType(CardType.Normal) || !c.IsAttack()
-                || c.Attack < 0 || c.Attack >= Card.Attack || c.IsMonsterDangerous() || c.IsMonsterInvincible()))
+            if (blockers.Count != 2 || !blockers.Any(c => c.IsAttack())
+                || blockers.Any(c => !c.HasType(CardType.Normal) || c.GetDefensePower() < 0
+                    || c.GetDefensePower() >= power || c.IsMonsterDangerous() || c.IsMonsterInvincible()))
                 return false;
             // GameAI leads with the strongest attacker while defenders remain.
-            var allies = DirectAttackers().Where(c => c != Card).ToList();
-            if (allies.Any(c => !WaterAttacker(c) || c.Attack >= Card.Attack))
+            var allies = DirectAttackers().Where(c => c != Card && (pair == null || !pair.Contains(c))).ToList();
+            if (allies.Any(c => !WaterAttacker(c) || c.Attack >= power))
                 return false;
             int follow = Enemy.HasInSpellZone(CardId.TheDarkDoor, true, true) ? 0 : allies.Sum(c => c.Attack);
-            return Card.Attack + follow < Enemy.LifePoints
-                && blockers.Sum(c => Card.Attack - c.Attack) + follow >= Enemy.LifePoints;
+            int afterWipe = power - blockers.Where(c => c.IsDefense()).Sum(c => c.Defense) + follow;
+            return afterWipe < Enemy.LifePoints
+                && blockers.Sum(c => power - c.GetDefensePower()) + follow >= Enemy.LifePoints;
         }
 
         private bool UseWhiteAuraWhale()

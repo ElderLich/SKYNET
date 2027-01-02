@@ -639,16 +639,18 @@ internal sealed class KairyuShinChecks
             && _ai.OnSelectBattleDirectAttack(), "finish 4200 with one direct attack each from White Aura Whale and Jellyfish");
     }
 
-    private void WhiteAuraDouble(int life, bool wipe, int second = 32274490, int obstacle = 0, bool reverse = false)
+    private void WhiteAuraDouble(int life, bool wipe, int second = 32274490, int obstacle = 0, bool reverse = false,
+        bool defense = false, int first = 32274490, bool summon = true)
     {
         _duel.Turn = 2;
         var enemy = _duel.Fields[1];
         Bot.LifePoints = enemy.LifePoints = life;
         _ai.OnNewTurn();
         _ai.OnNewPhase();
-        Opponent(32274490, 0);
-        var other = Opponent(second, 1);
-        other.IsSpecialSummoned = second == 89631139;
+        var original = Opponent(first, 0);
+        var other = Opponent(second, 1, defense);
+        other.IsSpecialSummoned = defense || second == 89631139;
+        int resistance = original.Attack + (defense ? other.Defense : other.Attack);
         PenguinMaterials(false);
         if (obstacle == 12607053)
         {
@@ -657,14 +659,22 @@ internal sealed class KairyuShinChecks
         }
         else if (obstacle != 0)
             enemy.SpellZone[0] = Card(obstacle, CardLocation.SpellZone, 1);
-        string label = " against Skull Servant and " + other.Name + " at " + life + " LP, reversed " + reverse;
+        string label = " against " + original.Name + " and " + other.Name + (defense ? " in Defense" : "")
+            + " at " + life + " LP, reversed " + reverse;
         if (obstacle != 0) label += " with " + NamedCard.Get(obstacle).Name;
         var white = Bot.ExtraDeck.Single(c => c.Id == WhiteAuraWhale);
         var jelly = Bot.MonsterZone[1];
         var menu = Menu();
         menu.CanBattlePhase = true;
         menu.SpecialSummonableCards.Add(white);
-        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SpSummon,
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (!summon)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "keep Mega without a two-hit finish" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon,
             "summon White Aura Whale after Ash" + label);
         MakePenguinSynchro(white);
         bool accept = reverse ? _ai.OnSelectEffectYn(white, -1) :
@@ -688,12 +698,13 @@ internal sealed class KairyuShinChecks
             var targets = enemy.GetFaceupMonsters().ToArray();
             if (reverse) Array.Reverse(targets);
             var target = Pick(HintMsg.AttackTarget, targets);
-            Check(targets.Contains(target) && target.IsAttack() && white.Attack > target.Attack,
+            int power = target.IsDefense() ? target.Defense : target.Attack;
+            Check(targets.Contains(target) && white.Attack > power,
                 "attack the offered " + target.Name + label);
             Bot.BattlingMonster = white;
             enemy.BattlingMonster = target;
             _ai.OnAttack();
-            enemy.LifePoints -= white.Attack - target.Attack;
+            enemy.LifePoints -= white.Attack - power;
             SendOpponentToGrave(target);
             Bot.BattlingMonster = enemy.BattlingMonster = null;
             _duel.Phase = DuelPhase.BattleStep;
@@ -704,7 +715,7 @@ internal sealed class KairyuShinChecks
                 white.ActionIndex[1] = 0;
             }
         }
-        Check(enemy.GetMonsterCount() == 0 && enemy.LifePoints == life - 2 * white.Attack + 300 + other.Attack,
+        Check(enemy.GetMonsterCount() == 0 && enemy.LifePoints == life - 2 * white.Attack + resistance,
             "apply only the two monster hits" + label);
         if (enemy.LifePoints <= 0) return;
         battle.AttackableCards.Remove(white);
@@ -6277,7 +6288,19 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().WhiteAuraPierce(4000, true, PierceBoard.Pair, reverse: true);
         new KairyuShinChecks().WhiteAuraPierce(4001, false, PierceBoard.Pair);
         new KairyuShinChecks().WhiteAuraPierce(2700, true, PierceBoard.Mixed);
-        new KairyuShinChecks().WhiteAuraPierce(2701, false, PierceBoard.Mixed);
+        new KairyuShinChecks().WhiteAuraDouble(2701, false, Giga, defense: true, first: 69247929);
+        new KairyuShinChecks().WhiteAuraDouble(3500, false, Giga, reverse: true, defense: true, first: 69247929);
+        new KairyuShinChecks().WhiteAuraPierce(3501, false, PierceBoard.Mixed);
+        new KairyuShinChecks().WhiteAuraDouble(4100, true, 48202661, defense: true);
+        new KairyuShinChecks().WhiteAuraDouble(4101, false, 48202661, defense: true, reverse: true);
+        new KairyuShinChecks().WhiteAuraDouble(6600, false, 48202661, defense: true);
+        new KairyuShinChecks().WhiteAuraDouble(6601, false, 48202661, defense: true, summon: false);
+        new KairyuShinChecks().WhiteAuraDouble(2700, true, 48202661, 30606547, defense: true);
+        new KairyuShinChecks().WhiteAuraDouble(2701, false, 48202661, 30606547, defense: true);
+        new KairyuShinChecks().WhiteAuraDouble(5200, false, 48202661, 30606547, reverse: true, defense: true);
+        new KairyuShinChecks().WhiteAuraDouble(5201, false, 48202661, 30606547, defense: true, summon: false);
+        foreach (int obstacle in new[] { 53239672, 85742772, 95220856, 12607053, Steelcage })
+            new KairyuShinChecks().WhiteAuraDouble(6600, false, 48202661, obstacle, defense: true, summon: false);
         new KairyuShinChecks().WhiteAuraPierce(2700, false, PierceBoard.Set);
         foreach (int obstacle in new[] { 72302403, 12607053, 30606547, 53239672, 85742772 })
             new KairyuShinChecks().WhiteAuraPierce(2700, false, obstacle: obstacle);
