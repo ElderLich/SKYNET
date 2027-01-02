@@ -3168,6 +3168,30 @@ namespace WindBot.Game.AI.Decks
                 && !Field(CardId.Ratpier) && Bot.Banished.Any(c => c.IsCode(CardId.Fraktall, CardId.Ratpier, CardId.SpringKitt));
         }
 
+        // Regulus can pay itself on the next turn. Its equipped Gung-Ho
+        // then goes to the grave and can summon Captain from the deck or
+        // grave, so put the drawn Captain back instead of Brothers.
+        private ClientCard ReturnCaptainForGungHo(IList<ClientCard> cards)
+        {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || !link.IsActivateCode(CardId.Bearbrumm)
+                || link.ActivateLocation != CardLocation.Grave || Duel.IsCurrentSolvingChainNegated()
+                || link.ActivateDescription != Util.GetStringId(CardId.Bearbrumm, 1)
+                || Duel.Player != 0 || !Bot.DeckTrackingActive || !Hand(CardId.Hammer)
+                || Bot.HasInDeck(CardId.Captain) || Grave(CardId.Captain)
+                || !Bot.GetFaceupMonsters().Any(c => c.OverlayCount > 0)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.GungHo)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone)) return null;
+
+            ClientCard regulus = Body(CardId.Regulus);
+            if (regulus == null || DefaultCheckWhetherCardIsNegated(regulus)
+                || !regulus.EquipCards.Any(c => c.Controller == 0 && c.Location == CardLocation.SpellZone
+                    && c.IsFaceup() && c.IsCode(CardId.GungHo) && c.EquipTarget == regulus)) return null;
+            var hand = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand && Bot.Hand.Contains(c));
+            return hand.Any(c => c.IsCode(CardId.Brothers)) ? hand.FirstOrDefault(c => c.IsCode(CardId.Captain)) : null;
+        }
+
         private bool HammerAmbush()
         {
             if (!Ready() || Duel.Player != 1 || !EnemyBoard()) return false;
@@ -3667,6 +3691,11 @@ namespace WindBot.Game.AI.Decks
                         if (attacker != null) return new List<ClientCard> { attacker };
                     }
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Hammer);
+                    if (source == CardId.Bearbrumm && hint == HintMsg.ToDeck && min == 1 && max == 1)
+                    {
+                        ClientCard captain = ReturnCaptainForGungHo(cards);
+                        if (captain != null) return new List<ClientCard> { captain };
+                    }
                     if (source == CardId.Bearbrumm && hint == HintMsg.ToDeck && cards.Any(c => c.Id != CardId.Hammer))
                         return Prefer(cards, min, max, CardId.Brothers, CardId.Golgonda, CardId.Kerass, CardId.Booty,
                             CardId.Tenki, CardId.Watch, CardId.Barrage, CardId.Tally, CardId.Ratpier, CardId.Kitt,

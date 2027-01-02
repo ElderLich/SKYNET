@@ -4910,6 +4910,101 @@ internal static class SpringansChecks
             "Use Drident and Tiger for Zexal after Ferrijit");
     }
 
+    private static void ReturnCaptain(string scenario)
+    {
+        // Bearbrumm added Hammer. Regulus can pay itself on the next turn,
+        // sending the equipped Gung-Ho to the grave with Captain back in deck.
+        bool reverse = scenario == "reversed";
+        bool rockey = scenario == "Rockey";
+        int partner = rockey ? Id.Rockey : Id.Brothers;
+        int[] hand = { Id.Captain, partner, Id.SpringKitt, Id.Fraktall, Id.Regulus, Id.Tenki };
+        Start(1, hand);
+        ClientCard regulus = LeaveHand(Id.Regulus, CardLocation.MonsterZone, 4);
+        LeaveHand(Id.Tenki, CardLocation.SpellZone, 2);
+        foreach (int id in new[] { Id.Zexal, Id.Champion, Id.Elf, Id.Merrymaker, Id.Twins })
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == id));
+        ClientCard zexal = Body(Id.Zexal, 1);
+        zexal.Position = (int)CardPosition.FaceUpDefence;
+        ClientCard champion = Body(Id.Champion, 3);
+        Body(Id.Elf, 5);
+        if (scenario != "no material")
+        {
+            champion.RawOverlays.Add(Id.Ratpier);
+            zexal.RawOverlays.AddRange(new[] { Id.Twins, Id.Merrymaker });
+        }
+        ClientCard gung = bot.ExtraDeck.Single(c => c.Id == Id.GungHo);
+        bot.ExtraDeck.Remove(gung);
+        gung.Location = CardLocation.MonsterZone;
+        ResolveSetup(gung, 1);
+        duel.AddCard(CardLocation.SpellZone, gung, 0, 1, (int)CardPosition.FaceUpAttack, gung.Id);
+        if (scenario != "unequipped" && scenario != "stale") gung.SetEquipTarget(scenario == "other target" ? champion : regulus);
+        if (scenario == "stale") regulus.EquipCards.Add(gung);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(regulus, 1, null);
+        if (scenario == "Macro Cosmos") duel.AddCard(CardLocation.SpellZone, 30241314, 1, 0, (int)CardPosition.FaceUpAttack);
+        ClientCard bear = ExtraGrave(Id.Bearbrumm);
+        BeginLink(bear, Id.Bearbrumm * 16 + 1);
+        if (scenario == "lost equip" || scenario == "lost Tenki")
+        {
+            ClientCard cyclone = Make(8267140, CardLocation.SpellZone);
+            cyclone.Controller = 1;
+            BeginLink(cyclone);
+            duel.SolvingChainIndex = 2;
+            ClientCard target = scenario == "lost Tenki" ? bot.SpellZone[2] : gung;
+            target.ClearEquipRelations();
+            duel.RemoveCard(CardLocation.SpellZone, target, 0, target.Sequence);
+            duel.AddCard(CardLocation.Removed, target, 0, 0, (int)CardPosition.FaceUpAttack, target.Id);
+            ai.OnMove(target, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Removed);
+            ai.OnChainSolved(2);
+        }
+        duel.SolvingChainIndex = 1;
+        ClientCard hammer = BullPick(reverse, HintMsg.AddToHand, DeckCard(Id.Hammer), DeckCard(Id.Hammer));
+        Check(hammer.Id == Id.Hammer, "Take Hammer with Bearbrumm, " + scenario);
+        duel.AddCard(CardLocation.Hand, hammer, 0, bot.Hand.Count, (int)CardPosition.FaceUpAttack, hammer.Id);
+        ai.OnMove(hammer, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ClientCard pick = BullPick(reverse, HintMsg.ToDeck, bot.Hand.ToArray());
+        bool captain = scenario == "stock" || reverse || rockey || scenario == "lost Tenki";
+        Check(pick == bot.Hand.Single(c => c.Id == (captain ? Id.Captain : partner)),
+            "Return Captain with Gung-Ho equipped to live Regulus, " + scenario);
+        LeaveHand(pick.Id, CardLocation.Deck);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (!captain) return;
+
+        LeaveHand(Id.Hammer, CardLocation.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+        var remaining = deck.Cards.ToList();
+        foreach (int id in hand.Skip(1).Concat(new[] { Id.Hammer, Id.Ratpier }))
+            remaining.Remove(remaining.First(c => c.Id == id));
+        bot.SetInitialDeck(remaining);
+        duel.Turn++;
+        OpposingMain();
+        ClientCard hidden = Make(0, CardLocation.Hand);
+        hidden.Controller = 1;
+        BeginLink(hidden, -1);
+        Check(ChainOffer(regulus, 1) && BullPick(reverse, HintMsg.ToGrave, regulus) == regulus,
+            "Pay Regulus for its negate, " + scenario);
+        BeginLink(regulus, Id.Regulus * 16 + 1);
+        gung.ClearEquipRelations();
+        foreach (ClientCard card in new[] { regulus, gung })
+        {
+            CardLocation from = card.Location;
+            duel.RemoveCard(from, card, 0, card.Sequence);
+            duel.AddCard(CardLocation.Grave, card, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, card.Id);
+            ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.Grave);
+        }
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        duel.NegatedChainIndexList.Add(1);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(bot.HasInDeck(Id.Captain) && ai.OnSelectEffectYn(gung, Id.GungHo * 16),
+            "Use Gung-Ho again on the opponent's turn, " + scenario);
+        BeginLink(gung, Id.GungHo * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard offered = DeckCard(Id.Captain);
+        Check(BullPick(reverse, HintMsg.SpSummon, offered) == offered, "Summon the returned Captain, " + scenario);
+    }
+
     private static void WatchAfterImpermanence(string scenario)
     {
         bool reverse = scenario == "reversed";
@@ -7010,6 +7105,9 @@ internal static class SpringansChecks
         deck = Deck.Load(args[1]);
         Check(DecksManager.HasDeck("Springans") && deck != null && deck.Cards.Count == 40
             && deck.ExtraCards.Count == 15, "Springans registration and 40/15 list");
+        foreach (string scenario in new[] { "stock", "reversed", "Rockey", "unequipped", "other target",
+            "stale", "disabled", "Macro Cosmos", "no material", "lost equip", "lost Tenki" })
+            ReturnCaptain(scenario);
         foreach (string scenario in new[] { "stock", "reversed", "Crow", "stopped Gung-Ho", "lost field", "one Kitt",
             "exact", "short", "lethal", "one short", "attached", "Blue-Eyes", "hidden", "unoffered", "normal used",
             "no field", "no Kitt", "no Regulus", "no Rockey", "no Gung-Ho", "Maxx C", "defense", "spent", "no battle", "reset" })
