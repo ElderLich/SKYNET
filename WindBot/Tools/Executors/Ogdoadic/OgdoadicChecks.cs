@@ -3104,6 +3104,8 @@ internal class OgdoadicChecks
         f.ai.OnNewTurn();
         f.ai.OnNewPhase();
         var trap = f.Add(Purification, L.Grave);
+        var sword = f.Add(NightSword, L.Hand);
+        f.Add(Ritual, L.Grave);
         var aron = f.Add(Aron, L.Grave);
         var zohah = spare ? f.Add(Zohah, L.MonsterZone) : null;
         var boss = f.Add(Murakumo, L.MonsterZone);
@@ -3130,6 +3132,43 @@ internal class OgdoadicChecks
         f.Move(zohah, L.Grave);
         f.Solve(2);
         f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+
+        // The yes/no trigger can have a generic description before the
+        // announced link identifies the exchange at offset zero.
+        Assert(f.ai.OnSelectEffectYn(zohah, -1), "take Zohah's generic trigger after saving Aron from Baldrake");
+        Assert(f.ai.Executor.OnSelectCard(new[] { sword }, 1, 1, HintMsg.ToGrave, false) == null,
+            "the exchange takes no recovery cost before chain notification");
+        f.Chain(zohah);
+        Assert(f.ai.Executor.OnSelectCard(new[] { sword }, 1, 1, HintMsg.ToGrave, false) == null,
+            "the announced Zohah trigger takes no recovery cost");
+        f.duel.SolvingChainIndex = 1;
+        f.Add(0, L.Hand, 1); // Only the opposing draw is observed.
+        Assert(f.DeckPick(HintMsg.AddToHand, Keurse, Nunu, Nauya) == Nauya, "the announced exchange finds Nauya");
+        var nauya = f.Add(Nauya, L.Hand);
+        var hand = reverse ? new[] { sword, nauya } : new[] { nauya, sword };
+        Assert(f.Pick(HintMsg.ToGrave, hand) == NightSword, "send Night Sword by effect and keep Nauya");
+        f.Move(sword, L.Grave);
+        f.Solve(1);
+        Assert(f.Bot.Hand.Single() == nauya && !f.ai.HaveSelectedCards()
+            && f.ai.Executor.OnSelectCard(new[] { nauya }, 1, 1, HintMsg.ToGrave, false) == null,
+            "the resolved exchange leaves no pending send");
+    }
+
+    private static void ZohahIgnitionControl()
+    {
+        var f = new OgdoadicChecks();
+        var zohah = f.Add(Zohah, L.Grave);
+        f.Add(Aron, L.MonsterZone);
+        f.Add(NightSword, L.Hand);
+        Assert(!f.Accept(zohah, 1), "decline explicit Zohah recovery when Night Sword can already be summoned");
+        f = new OgdoadicChecks();
+        zohah = f.Add(Zohah, L.MonsterZone);
+        f.Add(Nauya, L.Hand);
+        f.Move(zohah, L.Grave);
+        Assert(!f.ai.OnSelectEffectYn(zohah, -1) && !f.ai.HaveSelectedCards(),
+            "decline the exchange with Nauya in hand and no Aron on the field");
     }
 
     private static void MagnamhutAfterDaybreak(string branch, bool reverse)
@@ -3821,6 +3860,7 @@ internal class OgdoadicChecks
             BaldrakeAfterRitual(true, true, false);
             BaldrakeAfterRitual(false, false, false);
             BaldrakeAfterRitual(true, true, true);
+            ZohahIgnitionControl();
             MagnamhutAfterDaybreak("live", false);
             MagnamhutAfterDaybreak("live", true);
             MagnamhutAfterDaybreak("Crow", true);

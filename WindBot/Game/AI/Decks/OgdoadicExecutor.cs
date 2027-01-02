@@ -174,7 +174,7 @@ namespace WindBot.Game.AI.Decks
                 // The Mikoto destruction replacements don't start a chain.
                 if (ActivateDescription == 96 && Card.IsCode(CardId.Saji, CardId.Kusanagi, CardId.Aramasa)) return true;
                 _offered = id;
-                _offeredDesc = ActivateDescription;
+                _offeredDesc = id == Zohah ? ZohahDescription() : ActivateDescription;
                 _offeredLocation = Card.Location;
                 return true;
             });
@@ -2492,9 +2492,17 @@ namespace WindBot.Game.AI.Decks
             return tribute && !Grave(CardId.Nauya) && (Grave(CardId.Keurse) || Bot.HasInDeck(CardId.Keurse));
         }
 
+        private int ZohahDescription()
+        {
+            // A generic trigger prompt in the grave can only be the exchange.
+            // The other grave effect is an ignition offered in the Main Phase menu.
+            return AI.SelectingEffectYn && ActivateDescription == -1 && Card.Location == CardLocation.Grave
+                ? Util.GetStringId(Zohah, 0) : ActivateDescription;
+        }
+
         private bool UseZohah()
         {
-            if (ActivateDescription == Util.GetStringId(CardId.Zohah, 0) || Card.Location == CardLocation.MonsterZone)
+            if (ZohahDescription() == Util.GetStringId(CardId.Zohah, 0) || Card.Location == CardLocation.MonsterZone)
                 return CanSearch() && (Field(CardId.Aron) || !Hand(CardId.Nauya) && !Grave(CardId.Nauya));
             if (Hand(Nauya) && !Used(Nauya, CardLocation.Hand) || Used(Nauya, CardLocation.Hand)
                 && (Grave(Keurse) || Field(Keurse)) && (Grave(Nauya) || Field(Nauya))) return false;
