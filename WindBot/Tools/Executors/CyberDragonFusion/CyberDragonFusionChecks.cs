@@ -3152,6 +3152,79 @@ internal static class CyberDragonFusionChecks
             "Keep the grave ignition to protect Rampage before battle");
     }
 
+    private static void EternityDragonPosition()
+    {
+        Start(5, Id.Core);
+        duel.Player = 1;
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        bot.LifePoints = 5500;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 6900;
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 86066372, 1, 5, (int)CardPosition.FaceUpAttack);
+        ClientCard colossus = enemy.MonsterZone[2];
+        ClientCard accesscode = enemy.MonsterZone[5];
+        UpdateStats(colossus, 3600);
+        UpdateStats(accesscode, 5300);
+        enemy.BattlingMonster = accesscode;
+        ClientCard core = LeaveHand(Id.Core, CardLocation.Grave);
+        ClientCard eternity = bot.ExtraDeck.Single(c => c.Id == Id.Eternity);
+        MoveFusionCard(eternity, CardLocation.MonsterZone, 1);
+        MoveFusionCard(eternity, CardLocation.Grave);
+        BeginLink(eternity, Id.Eternity * 16);
+        var positions = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+        Func<CardPosition> choose = () => ai.Executor.OnSelectPosition(Id.Dragon, positions);
+        Check(choose() == 0, "Wait for Eternity's summon to resolve");
+        duel.SolvingChainIndex = 1;
+        ClientCard first = Make(Id.Dragon, CardLocation.Deck);
+        ClientCard second = Make(Id.Dragon, CardLocation.Deck);
+        var cards = new[] { first, second, core };
+        Check(ai.OnSelectCard(cards, 1, 1, HintMsg.SpSummon, false).Single() == first && !ai.HaveSelectedCards(),
+            "Use the offered deck Dragon and preserve the grave Core");
+        Check(ai.OnSelectPosition(Id.Dragon, positions) == CardPosition.FaceUpDefence,
+            "Defend with Eternity's Dragon against the remaining Colossus");
+        Array.Reverse(cards);
+        Array.Reverse(positions);
+        Check(ai.OnSelectCard(cards, 1, 1, HintMsg.SpSummon, false).Single() == second
+            && choose() == CardPosition.FaceUpDefence && !ai.HaveSelectedPosition(),
+            "Keep a deck Dragon in defense with both offers reversed");
+        Check(ai.Executor.OnSelectPosition(Id.Dragon, new[] { CardPosition.FaceUpAttack }) == 0,
+            "Respect an attack-only Dragon position offer");
+        Check(ai.Executor.OnSelectPosition(Id.Core, positions) == 0,
+            "Do not apply Dragon's position to Core");
+        duel.NegatedChainIndexList.Add(1);
+        Check(choose() == 0, "Ignore a negated Eternity summon");
+        duel.NegatedChainIndexList.Clear();
+        UpdateStats(colossus, 2100);
+        Check(choose() == 0, "Ignore the current attacker when the other attacker ties Dragon");
+        UpdateStats(colossus, 2099);
+        Check(choose() == 0, "Keep Dragon in attack against a weaker follow-up");
+        UpdateStats(colossus, 2101);
+        Check(choose() == CardPosition.FaceUpDefence, "Defend against one more point of attack");
+        colossus.Position = (int)CardPosition.FaceUpDefence;
+        Check(choose() == 0, "Do not defend against the current attacker alone");
+        colossus.Position = (int)CardPosition.FaceUpAttack;
+        colossus.Attacked = true;
+        Check(choose() == 0, "Exclude a spent follow-up attacker");
+        colossus.Attacked = false;
+        duel.Player = 0;
+        Check(choose() == 0, "Keep the original Dragon position on our turn");
+        duel.Player = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(choose() == 0 && !ai.HaveSelectedCards() && !ai.HaveSelectedPosition(),
+            "Drop the Dragon position after Eternity's chain");
+        BeginLink(eternity, Id.Eternity * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        Check(choose() == 0, "Ignore Eternity's protection effect");
+        FinishChain();
+        BeginLink(core, Id.Core * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        Check(choose() == 0, "Do not carry Eternity's position into Core's summon");
+        FinishChain();
+    }
+
     private static void NovaHerzPosition()
     {
         Start(2, Id.Switchyard, Id.CalledByTheGrave, Id.Cyberload, Id.HarpiesFeatherDuster, Id.Core, Id.Herz, Id.Nachster);
@@ -4159,6 +4232,7 @@ internal static class CyberDragonFusionChecks
         HerzBeforeNova(HerzRecovery.WrongLevel, Id.HarpiesFeatherDuster, false);
         HerzBeforeNova(HerzRecovery.SkillDrain, Id.HarpiesFeatherDuster, false);
         EternityGraveTrigger();
+        EternityDragonPosition();
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
         HerzMain2(47084486, false, true); // Vanity's Fiend

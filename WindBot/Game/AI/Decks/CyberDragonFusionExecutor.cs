@@ -2216,6 +2216,20 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
+            if (cardId == CardId.Dragon && Duel.Player == 1 && Duel.Phase >= DuelPhase.BattleStart
+                && Duel.Phase <= DuelPhase.Battle && !AI.HaveSelectedPosition() && positions.Contains(CardPosition.FaceUpDefence))
+            {
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Eternity)
+                    && link.ActivateLocation == CardLocation.Grave && !Duel.IsCurrentSolvingChainNegated()
+                    && link.ActivateDescription == Util.GetStringId(CardId.Eternity, 0))
+                {
+                    // The attacker that destroyed Eternity has already inflicted its damage.
+                    int power = YGOSharp.OCGWrapper.NamedCard.Get(cardId).Attack + (Bot.HasInSpellZone(CardId.Night, true, true) ? 500 : 0);
+                    if (IncomingAttackers().Any(c => c != Enemy.BattlingMonster && c.GetAttackPower() > power))
+                        return CardPosition.FaceUpDefence;
+                }
+            }
             if (cardId == CardId.Eternity && fusionTarget == cardId && fusionLink == Duel.GetCurrentSolvingChainInfo()
                 && (BattleCyberload(fusionLink) || TitanCyberload(fusionLink))
                 && positions.Contains(CardPosition.FaceUpDefence))
