@@ -2406,6 +2406,82 @@ internal class OgdoadicChecks
         f.End();
     }
 
+    // After Ritual met Ash, Purification saved Nauya. The second King
+    // detached Nunu and still has Nauya. Isolate the Main 2 Link decision.
+    private static void MasquerenaAfterBattle(bool defender, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.Bot.LifePoints = 7200;
+        var enemy = f.duel.Fields[1];
+        enemy.LifePoints = 1700;
+        var ash = f.Add(14558127, L.Grave, 1);
+        f.Add(18144506, L.Grave, 1);
+        for (int i = 0; i < 3; ++i)
+        {
+            var set = enemy.SpellZone[i] = Card(0, L.SpellZone, 1);
+            set.Sequence = i;
+            set.Position = (int)CardPosition.FaceDownDefence;
+        }
+        var king = f.Bot.ExtraDeck.First(c => c.Id == King);
+        f.Move(king, L.MonsterZone, 1);
+        king.RawOverlays.Add(Nauya);
+        king.RawOverlays.Add(Nunu);
+        f.Chain(king);
+        king.RawOverlays.Remove(Nunu);
+        f.Add(Nunu, L.Grave);
+        f.Solve(1);
+        var ip = f.Bot.ExtraDeck.First(c => c.Id == Masquerena);
+        f.Move(ip, L.MonsterZone, 5);
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        f.duel.Phase = DuelPhase.Main2;
+        f.ai.OnNewPhase();
+        king.Attacked = ip.Attacked = boss.Attacked = true;
+        var target = defender ? f.Add(72656408, L.MonsterZone, 1) : null;
+        var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        var unicorn = f.Bot.ExtraDeck.First(c => c.Id == Unicorn);
+        var menu = f.Menu();
+        sp.ActionIndex[1] = 4;
+        unicorn.ActionIndex[1] = 6;
+        menu.SpecialSummonableCards.Add(reverse ? sp : unicorn);
+        menu.SpecialSummonableCards.Add(reverse ? unicorn : sp);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        string label = ", defender " + defender + ", reversed " + reverse;
+        var offers = reverse ? new[] { ip, king, boss } : new[] { boss, king, ip };
+        if (!defender)
+        {
+            Assert(action.Action == A.ToEndPhase && !f.ai.HaveSelectedCards(),
+                "keep King and I:P against three unknown sets after Ash" + label);
+            f.duel.Player = 1;
+            f.duel.Turn = 4;
+            f.duel.Phase = DuelPhase.Main1;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+            target = f.Add(72656408, L.MonsterZone, 1);
+            Assert(f.Accept(ip), "held I:P responds to an opposing body" + label);
+            f.Chain(ip);
+            f.duel.SolvingChainIndex = 1;
+            Assert(f.Pick(HintMsg.SpSummon, reverse ? new[] { sp, unicorn } : new[] { unicorn, sp }) == Knight,
+                "summon S:P on the opposing turn" + label);
+        }
+        else
+            Assert(action.Action == A.SpSummon && action.Index == 4, "use S:P against a visible monster in Main 2" + label);
+        var pair = f.ai.OnSelectCard(offers, 2, 2, HintMsg.LinkMaterial, false);
+        Assert(pair.Contains(ip) && pair.Contains(king), "keep Murakumo as King and I:P make S:P" + label);
+        f.ai.CleanSelectMaterials();
+        king.RawOverlays.Clear();
+        f.Move(king, L.Grave);
+        f.Move(ip, L.Grave);
+        f.Move(sp, L.MonsterZone, 5);
+        if (!defender) f.Solve(1);
+        f.duel.LastSummonedCards.Add(sp);
+        Assert(f.Accept(sp), "take S:P's on-Link banish" + label);
+        var targets = reverse ? new[] { target, ash, boss, enemy.SpellZone[0] } : new[] { enemy.SpellZone[0], boss, ash, target };
+        Assert(f.ai.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single() == target,
+            "banish the offered opposing monster over spent Ash" + label);
+    }
+
     private static void MasquerenaTiming(bool purification, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -3897,6 +3973,10 @@ internal class OgdoadicChecks
             SaveZohah(false, false, true);
             RainBeforeSerpent(false);
             RainBeforeSerpent(true);
+            MasquerenaAfterBattle(false, false);
+            MasquerenaAfterBattle(false, true);
+            MasquerenaAfterBattle(true, false);
+            MasquerenaAfterBattle(true, true);
             MasquerenaTiming(true, false);
             MasquerenaTiming(true, true);
             MasquerenaTiming(false, false);

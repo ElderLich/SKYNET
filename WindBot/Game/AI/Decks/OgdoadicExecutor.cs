@@ -256,7 +256,7 @@ namespace WindBot.Game.AI.Decks
         {
             public bool Search, Draw, NoDeck, Banish, BanishSpell, Drain, NoSpecial, DarkOnly, LightOnly, NoGrave, Winda;
             public bool NoRemove, Maxx, Fuwalos, Purulia, Battle, MonsterNegate, SpellNegate, NeedsLink, OneAtOnce;
-            public bool NoGraveSummon, EnemyCanDraw;
+            public bool NoGraveSummon, EnemyCanDraw, FaceUpBackrow;
             public int CalledHandTrap;
             public int WeakestVisibleAttack = int.MaxValue;
             public int Meowls, EnemyLife, EnemyPower, EnemyBackrow, EnemyArrows, FreeExtra, OpposingGY;
@@ -453,6 +453,7 @@ namespace WindBot.Game.AI.Decks
                     && c.IsCode((int)Floodgate.AdamancipatorRisenDragite, (int)Floodgate.BaronnedeFleur)),
                 EnemyPower = enemy.Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)),
                 EnemyLife = Enemy.LifePoints, EnemyBackrow = Enemy.GetSpellCount(),
+                FaceUpBackrow = Enemy.GetSpells().Any(c => c.IsFaceup()),
                 OpposingGY = Enemy.GetMonstersInMainZone().Count == 5 ? 0 : Enemy.Graveyard.Count(c => c.IsMonster() && c.IsCanRevive()),
                 Battle = menu != null && menu.CanBattlePhase && Duel.Phase == DuelPhase.Main1,
                 NeedsLink = Duel.IsNewRule,
@@ -1265,7 +1266,12 @@ namespace WindBot.Game.AI.Decks
                                         || EchidnaAfterKeurse(p));
                                 break;
                             case Knight:
-                                valid = !p.Rules.NoRemove && a.EffectMonster && b.EffectMonster && (p.Enemies > 0 || !p.Rules.Battle && p.Rules.EnemyBackrow > 0)
+                                // Save I:P's quick Link for a public threat instead of
+                                // spending both materials when only set backrow remains.
+                                bool quickLink = a.Code == Masquerena && a.Live || b.Code == Masquerena && b.Live;
+                                valid = !p.Rules.NoRemove && a.EffectMonster && b.EffectMonster
+                                    && (p.Enemies > 0 || !p.Rules.Battle && p.Rules.EnemyBackrow > 0
+                                        && (!quickLink || p.Rules.FaceUpBackrow))
                                     && (a.Code == King || b.Code == King || Links.Contains(a.Code) || Links.Contains(b.Code))
                                     && !Rituals.Contains(a.Code) && !Rituals.Contains(b.Code);
                                 break;
