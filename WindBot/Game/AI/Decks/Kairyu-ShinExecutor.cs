@@ -53,6 +53,7 @@ namespace WindBot.Game.AI.Decks
             public const int Gungnir = 65749035; // Gungnir, Dragon of the Ice Barrier
             public const int WhiteAuraWhale = 5614808; // White Aura Whale
             public const int CoralAnemone = 79130389; // Marincess Coral Anemone
+            public const int Codaedalus = 95627840; // Codaedalus
             public const int SpiderShark = 37279508; // Number 37: Hope Woven Dragon Spider Shark
 
             // Other card references
@@ -157,6 +158,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.StealthKragen, SummonKragen);
             AddExecutor(ExecutorType.Activate, CardId.StealthKragen, UseKragen);
             AddExecutor(ExecutorType.Activate, CardId.KragenSpawn, UseKragen);
+            AddExecutor(ExecutorType.SpSummon, CardId.Codaedalus, SummonCodaedalus);
+            AddExecutor(ExecutorType.Activate, CardId.Codaedalus, UseCodaedalus);
             AddExecutor(ExecutorType.SpSummon, CardId.WhiteAuraWhale, SummonWhiteAuraWhale);
             AddExecutor(ExecutorType.Activate, CardId.WhiteAuraWhale, UseWhiteAuraWhale);
             AddExecutor(ExecutorType.SpSummon, CardId.Brionac, SummonBrionac);
@@ -380,7 +383,7 @@ namespace WindBot.Game.AI.Decks
             if (!MainCounts.All(entry => Bot.GetCardCountInDeck(entry.Key)
                 + known.Count(c => c.Id == entry.Key) == entry.Value)
                 || Bot.ExtraDeck.Count != 12 + (Bot.HasInExtra(CardId.Fortress) ? 1 : 0)
-                    + (Bot.HasInExtra(CardId.Gungnir) ? 1 : 0)
+                    + (Bot.HasInExtra(CardId.Gungnir) ? 1 : 0) + (Bot.HasInExtra(CardId.Codaedalus) ? 1 : 0)
                 || !Bot.HasInExtra(CardId.CoralAnemone) || !Bot.HasInExtra(CardId.SpiderShark)
                 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.WhiteAuraWhale)
                 || !Bot.HasInExtra(CardId.NightmareShark) || !Bot.HasInExtra(CardId.Grampulse)
@@ -2116,7 +2119,11 @@ namespace WindBot.Game.AI.Decks
                 return Grave(CardId.Raiho) || Bot.HasInDeck(CardId.Raiho);
             if (Duel.Player == 1)
                 return Enemy.GetFaceupMonsters().Count > 0;
-            return HasUmi() && Duel.Phase == DuelPhase.Main1 && Enemy.GetMonsterCount() != 0 && !SpiritStopsDirect();
+            // Codaedalus becomes Umi in a Monster Zone. Resolve the grant
+            // before sending it away. Other effects keep their own Umi checks.
+            return Duel.Phase == DuelPhase.Main1 && Enemy.GetMonsterCount() != 0 && !SpiritStopsDirect()
+                && (HasUmi() || (ActivateDescription == Util.GetStringId(CardId.Whale, 0)
+                    && Bot.GetFaceupMonsters().Any(CodaedalusUmi)));
         }
 
         private bool TributeFree()
@@ -2624,6 +2631,83 @@ namespace WindBot.Game.AI.Decks
                 && Duel.Phase >= DuelPhase.BattleStart && Duel.Phase <= DuelPhase.Battle
                 && (ActivateDescription == Util.GetStringId(CardId.Lancer, 3) || (AI.SelectingEffectYn && ActivateDescription == -1))
                 && _noDamageThrough == 0 && !_battlePrevented && !AttackLocks().Any();
+        }
+
+        private bool CodaedalusUmi(ClientCard card)
+        {
+            // Only use this fallback on actual grant, self-send or cost offers.
+            // A client without a refreshed Alias still knows the enabled Link.
+            return card != null && card.Controller == 0 && card.Location == CardLocation.MonsterZone
+                && card.IsCode(CardId.Codaedalus) && card.IsFaceup() && !DefaultCheckWhetherCardIsNegated(card)
+                && (card.CurrentCode == CardId.Umi || card.CurrentCode == CardId.Codaedalus);
+        }
+
+        private static bool ActiveBog(ClientCard card)
+        {
+            return card.IsFaceup() && !card.IsDisabled() && card.IsCode(CardId.VengefulBogSpirit);
+        }
+
+        private bool CodaedalusFinish()
+        {
+            if (!BattleDamageAvailable(Duel.MainPhase) || SpiritStopsDirect() || Enemy.LifePoints <= 0
+                || Enemy.GetMonsterCount() != 1 || !Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Normal))
+                || Enemy.GetSpells().Count(ActiveBog) > 2 || !Enemy.GetSpells().Any(ActiveBog)
+                || Enemy.HasInSpellZone(new[] { CardId.Stumbling, (int)Floodgate.GravityBind,
+                    (int)Floodgate.LevelLimitAreaB, (int)Floodgate.Lose1Turn, _CardId.SkillDrain }, true, true)
+                || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone))
+                return false;
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Whale) && WaterAttacker(c)
+                && _summonedThisTurn.Contains(c) && !DefaultCheckWhetherCardIsNegated(c) && c.Attack >= Enemy.LifePoints);
+        }
+
+        private bool SummonCodaedalus()
+        {
+            // With no Umi, convert the spent searcher and Jellyfish into
+            // the field name Mega needs. Neither can attack through Bog.
+            if (Card.Controller != 0 || Card.Location != CardLocation.Extra || !ExtraAllowed() || !Ready()
+                || Bot.GetMonsterCount() != 3 || HasUmi() || _directAttack || (_used & Use.Whale) != 0
+                || (_used & Use.Jellyfish) == 0 || !CodaedalusFinish())
+                return false;
+            var pair = Util.GetLinkMaterials(Bot.GetFaceupMonsters(), 2, 2, 2, c => c.HasAttribute(CardAttribute.Water)
+                && _summonedThisTurn.Contains(c) && c.IsCode(CardId.Penguin, CardId.Jellyfish)).FirstOrDefault();
+            if (pair == null || !pair.Any(c => c.IsCode(CardId.Penguin)) || !pair.Any(c => c.IsCode(CardId.Jellyfish)))
+                return false;
+            AI.SelectMaterials(pair, HintMsg.LinkMaterial);
+            return true;
+        }
+
+        private bool UseCodaedalus()
+        {
+            return CodaedalusUmi(Card)
+                && ActivateDescription == Util.GetStringId(CardId.Codaedalus, 2) && _directAttack && CodaedalusFinish();
+        }
+
+        private IList<ClientCard> SelectCodaedalus(IList<ClientCard> cards, int min, int max)
+        {
+            ChainInfo link = RouteLink();
+            if (link == null || link.ActivateLocation != CardLocation.MonsterZone
+                || link.ActivateDescription != Util.GetStringId(CardId.Codaedalus, 2) || min != 1)
+                return null;
+            if (Duel.SolvingChainIndex == 0)
+            {
+                var cost = link.RelatedCard;
+                return cost != null && cost == Duel.GetCurrentChainCard() && cards.Contains(cost)
+                    && CodaedalusUmi(cost) ? new[] { cost } : null;
+            }
+            // The grant survives the cost. Recheck new restrictions revealed
+            // in the chain. One direct attack still fits through The Dark Door.
+            var enemy = cards.Where(c => c != null && c.Controller == 1 && c.Location == CardLocation.SpellZone)
+                .Distinct().ToList();
+            var locks = enemy.Where(c => c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.VengefulBogSpirit,
+                CardId.SpiritBarrier, (int)Floodgate.GravityBind, (int)Floodgate.SwordsofRevealingLight,
+                (int)Floodgate.MessengerofPeace, CardId.NightmaresSteelcage)).ToList();
+            int limit = Math.Min(2, max);
+            if (locks.Count > 0 && locks.Count <= limit && _directAttack && !_battlePrevented && _noDamageThrough == 0
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Whale) && WaterAttacker(c) && c.Attack >= Enemy.LifePoints))
+                return locks;
+            return enemy.Count == 0 ? null : enemy.OrderByDescending(locks.Contains)
+                .ThenByDescending(c => c.IsFaceup() && !c.IsDisabled()).Take(limit).ToList();
         }
 
         private List<ClientCard> CoralMaterials(ClientCard anemone)
@@ -3313,6 +3397,8 @@ namespace WindBot.Game.AI.Decks
                 return null;
             if (source == CardId.StealthKragen || source == CardId.KragenSpawn)
                 return SelectKragen(cards, min, max, hint);
+            if (source == CardId.Codaedalus && hint == HintMsg.ToGrave)
+                return SelectCodaedalus(cards, min, max);
             if (source == CardId.Gungnir)
                 return SelectGungnir(cards, min, max, hint, cancelable);
             if (source == CardId.Grampulse && min <= 1)

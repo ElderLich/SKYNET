@@ -21,7 +21,7 @@ internal sealed class KairyuShinChecks
     private const int Ark = 48739166, DarkArk = 12744567, Brionac = 50321796;
     private const int Kragen = 67557908, Spawn = 94942656, Shark = 31320433, WhiteAuraWhale = 5614808;
     private const int Grampulse = 85252081, Lancer = 1269512, Anemone = 79130389, Spider = 37279508;
-    private const int Fortress = 20145685, Gungnir = 65749035;
+    private const int Fortress = 20145685, Gungnir = 65749035, Codaedalus = 95627840;
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
@@ -4758,6 +4758,140 @@ internal sealed class KairyuShinChecks
             "do not retarget a lost Spider Shark revival on resolution");
     }
 
+    private enum CodaBoard { Bog, Door, Imperm, NoLink, NoGrant, NoAlias, Spirit, LateSpirit, TwoBog, ThreeBog, Wrath }
+
+    private void CodaFinish(int life, bool summon, CodaBoard board = CodaBoard.Bog, bool reverse = false)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Opponent(69247929, 0);
+        var bog = enemy.SpellZone[0] = Card(95220856, CardLocation.SpellZone, 1);
+        if (board == CodaBoard.Spirit || board == CodaBoard.Door)
+            enemy.SpellZone[1] = Card(board == CodaBoard.Spirit ? 53239672 : 30606547, CardLocation.SpellZone, 1);
+        if (board == CodaBoard.Imperm || board == CodaBoard.Wrath || board == CodaBoard.LateSpirit)
+            enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        if (board == CodaBoard.TwoBog || board == CodaBoard.ThreeBog)
+            enemy.SpellZone[1] = Card(95220856, CardLocation.SpellZone, 1);
+        if (board == CodaBoard.ThreeBog) enemy.SpellZone[2] = Card(95220856, CardLocation.SpellZone, 1);
+        if (enemy.SpellZone[1] != null) enemy.SpellZone[1].Sequence = 1;
+        PenguinMaterials(false);
+        var penguin = Bot.MonsterZone[0];
+        var jelly = Bot.MonsterZone[1];
+        var mega = Bot.MonsterZone[2];
+        SpecialSummoned(penguin);
+        SpecialSummoned(mega);
+        var link = Bot.ExtraDeck.Single(c => c.Id == Codaedalus);
+        link.ActionIndex[1] = 3;
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        if (board != CodaBoard.NoLink) menu.SpecialSummonableCards.Add(link);
+        string label = " at " + life + " LP with Mega after Ash, " + board + ", reversed " + reverse;
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (!summon)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.SpSummon && !_ai.HaveSelectedCards(),
+                "retain the WATER monsters without a Codaedalus finish" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 3,
+            "Link Summon Codaedalus through Bog" + label);
+        var offers = reverse ? new[] { jelly, penguin, mega } : new[] { mega, penguin, jelly };
+        var first = Pick(HintMsg.LinkMaterial, offers);
+        var second = Pick(HintMsg.LinkMaterial, offers.Where(c => c != first).ToArray());
+        Check((first == penguin && second == jelly) || (first == jelly && second == penguin),
+            "use Penguin and Jellyfish while preserving Mega" + label);
+        _ai.CleanSelectMaterials();
+        Move(first, CardLocation.Grave);
+        Move(second, CardLocation.Grave);
+        Bot.ExtraDeck.Remove(link);
+        Move(link, CardLocation.MonsterZone, reverse ? 5 : 6);
+        link.IsSpecialSummoned = true;
+        SpecialSummoned(link);
+        if (board != CodaBoard.NoAlias) typeof(ClientCard).GetProperty("Alias").SetValue(link, 22702055);
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, link, 2, Codaedalus * 16 + 2);
+        if (board != CodaBoard.NoGrant) Offer(menu, mega, 4, Whale * 16);
+        action = _ai.OnSelectIdleCmd(menu);
+        if (board == CodaBoard.NoGrant)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
+                "keep the Link when the grant is unavailable" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 4,
+            "use the offered direct grant before paying Codaedalus" + label);
+        Chain(mega, Whale * 16);
+        if (board == CodaBoard.Imperm)
+        {
+            ThreatenBackrow(Imperm, mega, 1);
+            _duel.SolvingChainIndex = 2;
+            _duel.NegatedChainIndexList.Add(1);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(mega, 1);
+            _ai.OnChainSolved(2);
+        }
+        End();
+        menu = Menu();
+        menu.CanBattlePhase = true;
+        Offer(menu, link, 2, Codaedalus * 16 + 2);
+        action = _ai.OnSelectIdleCmd(menu);
+        if (board == CodaBoard.Imperm)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
+                "keep Codaedalus after the grant is negated" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2,
+            "clear Bog after Mega resolves" + label);
+        Chain(link, Codaedalus * 16 + 2);
+        Check(Pick(HintMsg.ToGrave, link) == link, "pay the offered Umi from the Monster Zone" + label);
+        Move(link, CardLocation.Grave);
+        typeof(ClientCard).GetProperty("Alias").SetValue(link, 0);
+        if (board == CodaBoard.Wrath || board == CodaBoard.LateSpirit)
+        {
+            enemy.SpellZone[1] = Card(board == CodaBoard.Wrath ? 49010598 : 53239672, CardLocation.SpellZone, 1);
+            enemy.SpellZone[1].Sequence = 1;
+            Chain(enemy.SpellZone[1]);
+            _duel.SolvingChainIndex = 2;
+            if (board == CodaBoard.Wrath) _duel.NegatedChainIndexList.Add(1);
+            _ai.OnChainSolved(2);
+            if (board == CodaBoard.Wrath)
+            {
+                FinishChain();
+                Check(Bot.Graveyard.Contains(link) && enemy.SpellZone[0] == bog && !_ai.HaveSelectedCards(),
+                    "keep the Link spent after Divine Wrath" + label);
+                return;
+            }
+        }
+        _duel.SolvingChainIndex = 1;
+        var spells = enemy.GetSpells().ToList();
+        if (reverse) spells.Reverse();
+        var choice = _ai.OnSelectCard(spells, 1, 2, HintMsg.ToGrave, false);
+        bool both = board == CodaBoard.TwoBog || board == CodaBoard.LateSpirit;
+        Check(choice.Count == (both ? 2 : 1) && choice.Contains(bog) && (!both || choice.Contains(enemy.SpellZone[1]))
+            && !_ai.HaveSelectedCards(), "send only the actual attack restrictions on resolution" + label);
+        foreach (var card in choice)
+        {
+            enemy.SpellZone[card.Sequence] = null;
+            card.Location = CardLocation.Grave;
+            enemy.Graveyard.Add(card);
+            _ai.OnMove(card, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+        }
+        End();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        mega.CanDirectAttack = true;
+        battle.AttackableCards.Add(mega);
+        Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack
+            && _ai.OnSelectBattleDirectAttack() && mega.Attack == 2550 && mega.Attack >= life,
+            "take the single direct Mega attack after Umi leaves" + label);
+    }
+
     private void AnemoneThrough(int life, int blocker, int expected, bool reverse = false, bool payment = false,
         int stop = 0, bool offered = true, bool negate = false)
     {
@@ -6795,9 +6929,21 @@ internal sealed class KairyuShinChecks
         var expected = new List<int> { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale, Grampulse, Lancer, Anemone, Spider };
         if (Extra.Contains(Fortress)) expected.Add(Fortress);
         if (Extra.Contains(Gungnir)) expected.Add(Gungnir);
+        if (Extra.Contains(Codaedalus)) expected.Add(Codaedalus);
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null)
             && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id).SequenceEqual(expected.OrderBy(id => id)),
             "deck entries in configured Standard database");
+        if (Extra.Contains(Codaedalus))
+        {
+            new KairyuShinChecks().CodaFinish(2550, true);
+            new KairyuShinChecks().CodaFinish(2551, false);
+            new KairyuShinChecks().CodaFinish(2550, true, CodaBoard.Door, reverse: true);
+            foreach (var board in new[] { CodaBoard.Imperm, CodaBoard.Wrath, CodaBoard.NoGrant,
+                CodaBoard.NoAlias, CodaBoard.LateSpirit, CodaBoard.TwoBog })
+                new KairyuShinChecks().CodaFinish(2550, true, board);
+            foreach (var board in new[] { CodaBoard.NoLink, CodaBoard.Spirit, CodaBoard.ThreeBog })
+                new KairyuShinChecks().CodaFinish(2550, false, board);
+        }
         if (Extra.Contains(Gungnir))
         {
             new KairyuShinChecks().GungnirFinish(3900, 2);
