@@ -21,6 +21,7 @@ internal sealed class KairyuShinChecks
     private const int Ark = 48739166, DarkArk = 12744567, Brionac = 50321796;
     private const int Kragen = 67557908, Spawn = 94942656, Shark = 31320433, WhiteAuraWhale = 5614808;
     private const int Grampulse = 85252081, Lancer = 1269512, Anemone = 79130389, Spider = 37279508;
+    private const int Fortress = 20145685;
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
@@ -4087,7 +4088,8 @@ internal sealed class KairyuShinChecks
 
     private enum GrampulseBoard
     {
-        Swords, Messenger, Steelcage, Clear, TwoLocks, Monster, Roar, SharkOath, Imperm, Typhoon, NoLancer, SummonLimit
+        Swords, Messenger, Steelcage, Clear, TwoLocks, Monster, Roar, SharkOath, Imperm, Typhoon, NoLancer, SummonLimit,
+        NoFortress, MissingTransfer, UnknownRank
     }
 
     private void GrampulseOpening(int life, bool summon, GrampulseBoard board = GrampulseBoard.Swords, bool reverse = false,
@@ -4098,6 +4100,8 @@ internal sealed class KairyuShinChecks
         var ocean = Bot.SpellZone[5];
         var enemy = _duel.Fields[1];
         if (board == GrampulseBoard.NoLancer) Bot.ExtraDeck.Remove(Bot.ExtraDeck.Single(c => c.Id == Lancer));
+        if (board == GrampulseBoard.NoFortress) Bot.ExtraDeck.Remove(Bot.ExtraDeck.SingleOrDefault(c => c.Id == Fortress));
+        var fortress = Bot.ExtraDeck.SingleOrDefault(c => c.Id == Fortress);
         if (board == GrampulseBoard.SharkOath)
         {
             var shark = FieldExtra(Shark);
@@ -4171,6 +4175,9 @@ internal sealed class KairyuShinChecks
         }
         menu = Menu();
         menu.CanBattlePhase = true;
+        if (fortress != null && board != GrampulseBoard.MissingTransfer && board != GrampulseBoard.SummonLimit)
+            menu.SpecialSummonableCards.Add(fortress);
+        if (board == GrampulseBoard.UnknownRank) typeof(ClientCard).GetProperty("Rank").SetValue(gram, 0);
         if (called)
         {
             menu.SpellSetableCards.Add(payment);
@@ -4183,10 +4190,11 @@ internal sealed class KairyuShinChecks
             else menu.SpecialSummonableCards.Add(Bot.ExtraDeck.Single(c => c.Id == Lancer));
         }
         Offer(menu, gram, 0, Grampulse * 16);
-        if (board == GrampulseBoard.SummonLimit)
+        if (board == GrampulseBoard.SummonLimit || board == GrampulseBoard.MissingTransfer
+            || board == GrampulseBoard.UnknownRank)
         {
             Check(_ai.OnSelectIdleCmd(menu).Action != MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
-                "avoid detaching for a Lancer no longer offered under Summon Limit" + label);
+                "avoid detaching when the needed transfer is unavailable" + label);
             return;
         }
         Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
@@ -4215,8 +4223,21 @@ internal sealed class KairyuShinChecks
             Offer(menu, gram, 0, Grampulse * 16);
             Check(gram.OverlayCount == 1 && Bot.Graveyard.Contains(jelly)
                 && _ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToBattlePhase,
-                "keep the last material when detaching it would forbid Grampulse's attack" + label);
-            return;
+                "keep the last material without an offered transfer" + label);
+            if (fortress == null || victim != null) return;
+            menu = Menu();
+            menu.CanBattlePhase = true;
+            menu.SpecialSummonableCards.Add(fortress);
+            Offer(menu, gram, 0, Grampulse * 16);
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+                "try Grampulse's last detach with Fortress offered" + label);
+            Chain(gram, Grampulse * 16);
+            Check(Pick(HintMsg.RemoveXyz, warrior) == warrior, "detach only the remaining Warrior" + label);
+            gram.RawOverlays.Clear();
+            Move(warrior, CardLocation.Grave);
+            Check(Pick(HintMsg.Destroy, ocean, stop) == stop && !_ai.HaveSelectedCards(),
+                "retry the surviving attack restriction after Impermanence" + label);
+            _duel.CurrentChainInfo[0].Targets.Add(stop);
         }
         if (board == GrampulseBoard.Typhoon)
         {
@@ -4239,6 +4260,41 @@ internal sealed class KairyuShinChecks
             int power = Bot.SpellZone[5] == null ? 2500 : 2700;
             LancerChoice(gram, payment, life > gram.Attack && life <= power, label);
             return;
+        }
+        if (fortress != null && victim == null)
+        {
+            menu = Menu();
+            menu.CanBattlePhase = true;
+            fortress.ActionIndex[1] = 2;
+            menu.SpecialSummonableCards.Add(fortress);
+            action = _ai.OnSelectIdleCmd(menu);
+            int power = Bot.SpellZone[5] == null ? 2500 : 2700;
+            if ((life > gram.Attack || gram.OverlayCount == 0) && life <= power)
+            {
+                Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 2,
+                    "select Fortress after clearing the attack restriction without a discard" + label);
+                Check(Pick(HintMsg.XyzMaterial, gram) == gram, "transfer the offered Rank 3 Grampulse" + label);
+                _ai.CleanSelectMaterials();
+                Check(!_ai.HaveSelectedCards() && Bot.Hand.Count == 3 && Bot.Hand.All(c => c.Id == Ash),
+                    "keep all three monsters in hand through the transfer" + label);
+                int count = gram.OverlayCount + 1;
+                Move(gram, CardLocation.Overlay);
+                FieldExtra(Fortress);
+                fortress.RawOverlays.AddRange(gram.RawOverlays);
+                gram.RawOverlays.Clear();
+                fortress.RawOverlays.Add(gram.RawId);
+                typeof(ClientCard).GetProperty("Attack").SetValue(fortress, power);
+                _duel.Phase = DuelPhase.BattleStart;
+                _ai.OnNewPhase();
+                var attack = new BattlePhase { CanMainPhaseTwo = true };
+                fortress.CanDirectAttack = true;
+                attack.AttackableCards.Add(fortress);
+                Check(fortress.OverlayCount == count && _ai.OnSelectBattleCmd(attack).Action == BattlePhaseAction.BattleAction.Attack
+                    && _ai.OnSelectBattleDirectAttack(), "finish with Fortress after the transfer" + label);
+                return;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "keep Grampulse when Fortress adds no finish" + label);
         }
         _duel.Phase = DuelPhase.BattleStart;
         _ai.OnNewPhase();
@@ -4812,6 +4868,10 @@ internal sealed class KairyuShinChecks
         }
         if (payment != null)
         {
+            var fortress = Bot.ExtraDeck.SingleOrDefault(c => c.Id == Fortress);
+            if (fortress != null && source.IsCode(Grampulse))
+                menu.SpecialSummonableCards.Add(fortress);
+            lancer.ActionIndex[1] = menu.SpecialSummonableCards.Count;
             menu.SpecialSummonableCards.Add(lancer);
             foreach (var card in Bot.Hand.Where(c => c.HasType(CardType.Spell | CardType.Trap)))
                 menu.SpellSetableCards.Add(card);
@@ -6522,10 +6582,10 @@ internal sealed class KairyuShinChecks
             int id;
             if (int.TryParse(line, out id)) group.Add(id);
         }
+        var expected = new List<int> { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale, Grampulse, Lancer, Anemone, Spider };
+        if (Extra.Contains(Fortress)) expected.Add(Fortress);
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null)
-            && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id)
-                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale, Grampulse, Lancer, Anemone, Spider }
-                    .OrderBy(id => id)),
+            && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id).SequenceEqual(expected.OrderBy(id => id)),
             "deck entries in configured Standard database");
         new KairyuShinChecks().PenguinSonar(7000);
         new KairyuShinChecks().PenguinSonar(7000, reverse: true);
@@ -6696,7 +6756,18 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().SharkOpening(2200, true, reverse: true, barrier: SharkBarrier.OnGrant);
         new KairyuShinChecks().GrampulseOpening(2000, true);
         new KairyuShinChecks().GrampulseOpening(2000, true, reverse: true);
-        new KairyuShinChecks().GrampulseOpening(2001, false);
+        new KairyuShinChecks().GrampulseOpening(2001, false, GrampulseBoard.NoFortress);
+        if (Extra.Contains(Fortress))
+        {
+            new KairyuShinChecks().GrampulseOpening(2001, true);
+            new KairyuShinChecks().GrampulseOpening(2700, true, reverse: true);
+            new KairyuShinChecks().GrampulseOpening(2701, false);
+            new KairyuShinChecks().GrampulseOpening(2700, true, GrampulseBoard.Imperm);
+            new KairyuShinChecks().GrampulseOpening(2500, true, GrampulseBoard.Typhoon);
+            new KairyuShinChecks().GrampulseOpening(2501, true, GrampulseBoard.Typhoon);
+            new KairyuShinChecks().GrampulseOpening(2700, true, GrampulseBoard.MissingTransfer);
+            new KairyuShinChecks().GrampulseOpening(2700, true, GrampulseBoard.UnknownRank);
+        }
         foreach (int stop in new[] { 72302403, Steelcage, 44656491, 30606547 })
             new KairyuShinChecks().DusterFinish(3700, stop, true);
         new KairyuShinChecks().DusterFinish(3701, 72302403, false);

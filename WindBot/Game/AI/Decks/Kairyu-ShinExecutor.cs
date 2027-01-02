@@ -49,6 +49,7 @@ namespace WindBot.Game.AI.Decks
             public const int NightmareShark = 31320433; // Number 47: Nightmare Shark
             public const int Grampulse = 85252081; // Super Quantal Mech Beast Grampulse
             public const int Lancer = 1269512; // Full Armored Utopic Ray Lancer
+            public const int Fortress = 20145685; // Xyz Armor Fortress
             public const int WhiteAuraWhale = 5614808; // White Aura Whale
             public const int CoralAnemone = 79130389; // Marincess Coral Anemone
             public const int SpiderShark = 37279508; // Number 37: Hope Woven Dragon Spider Shark
@@ -141,6 +142,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Grampulse, SummonGrampulse);
             AddExecutor(ExecutorType.Activate, CardId.Grampulse, UseGrampulse);
             AddExecutor(ExecutorType.SpSummon, CardId.Lancer, SummonLancer);
+            AddExecutor(ExecutorType.SpSummon, CardId.Fortress, SummonFortress);
             AddExecutor(ExecutorType.Activate, CardId.Lancer, UseLancer);
             AddExecutor(ExecutorType.SpSummon, CardId.StealthKragen, KragenBeforeArk);
             // The 101s and Brionac are primarily reveals. Spend spare bodies only for removal.
@@ -371,7 +373,8 @@ namespace WindBot.Game.AI.Decks
                 Logger.WriteErrorLine("[Kairyu-Shin] Model card definitions differ from the loaded database.");
             if (!MainCounts.All(entry => Bot.GetCardCountInDeck(entry.Key)
                 + known.Count(c => c.Id == entry.Key) == entry.Value)
-                || Bot.ExtraDeck.Count != 12 || !Bot.HasInExtra(CardId.CoralAnemone) || !Bot.HasInExtra(CardId.SpiderShark)
+                || Bot.ExtraDeck.Count != (Bot.HasInExtra(CardId.Fortress) ? 13 : 12)
+                || !Bot.HasInExtra(CardId.CoralAnemone) || !Bot.HasInExtra(CardId.SpiderShark)
                 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.WhiteAuraWhale)
                 || !Bot.HasInExtra(CardId.NightmareShark) || !Bot.HasInExtra(CardId.Grampulse)
                 || !Bot.HasInExtra(CardId.Ark) || !Bot.HasInExtra(CardId.DarkArk) || !Bot.HasInExtra(CardId.Lancer)
@@ -2408,13 +2411,51 @@ namespace WindBot.Game.AI.Decks
                 || GrampulseTarget() == null)
                 return false;
             if (Enemy.GetMonsterCount() == 0)
-                return power >= Enemy.LifePoints || (considerLancer && LancerAfterRemoval());
+                return power >= Enemy.LifePoints || (considerLancer && LancerAfterRemoval()) || FortressAfterRemoval();
             // With a blocker still on the field, Grampulse itself must win
             // the battle. Its last material must remain attached to attack.
             if (Card.Location == CardLocation.Extra ? Bot.GetMonsterCount() != 2 : Bot.GetMonsterCount() != 1 || Card.OverlayCount < 2)
                 return false;
             var target = LoneNormalAttacker();
             return target != null && power - target.Attack >= Enemy.LifePoints;
+        }
+
+        private bool FortressFinish(ClientCard fortress)
+        {
+            // Fortress transfers a Rank 3 without Lancer's Spell/Trap discard.
+            return fortress != null && fortress.Controller == 0 && fortress.Location == CardLocation.Extra
+                && fortress.Data != null && ExtraAllowed(fortress) && LancerDiscard() == null
+                && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0
+                && fortress.Data.Attack + FieldAttackBonus(CardAttribute.Water) >= Enemy.LifePoints
+                && !Enemy.HasInSpellZone(new[] { (int)Floodgate.SummonLimit, (int)Floodgate.RivalryofWarlords,
+                    CardId.VengefulBogSpirit, CardId.Stumbling }, true, true);
+        }
+
+        private bool FortressAfterRemoval()
+        {
+            var fortress = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(CardId.Fortress));
+            if (!FortressFinish(fortress))
+                return false;
+            if (Card.Location == CardLocation.Extra)
+                return Bot.GetMonsterCount() == 2;
+            // Even the last detach is safe if a transfer is still offered.
+            return Bot.GetMonsterCount() == 1 && Card.Rank == 3 && !Card.IsMonsterNotBeXyzMaterial()
+                && Duel.MainPhase.SpecialSummonableCards.Contains(fortress);
+        }
+
+        private bool SummonFortress()
+        {
+            // Recheck the cleared lock, the surviving material and Ocean's
+            // bonus after Grampulse resolves. No Armored Xyz search is needed.
+            if (!FortressFinish(Card) || !BattleDamageAvailable(Duel.MainPhase)
+                || Bot.GetMonsterCount() != 1 || DirectPower() >= Enemy.LifePoints)
+                return false;
+            var gram = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Grampulse)
+                && c.HasType(CardType.Xyz) && c.Rank == 3 && !c.IsMonsterNotBeXyzMaterial());
+            if (gram == null || Util.GetBotAvailZonesFromExtraDeck(gram, CardType.Xyz) == 0)
+                return false;
+            AI.SelectMaterials(gram, HintMsg.XyzMaterial);
+            return true;
         }
 
         private bool SummonGrampulse()
@@ -3558,7 +3599,8 @@ namespace WindBot.Game.AI.Decks
                 && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
             if ((cardId == CardId.NightmareShark || cardId == CardId.Grampulse || cardId == CardId.Lancer
-                || cardId == CardId.WhiteAuraWhale || cardId == CardId.SpiderShark) && positions.Contains(CardPosition.FaceUpAttack))
+                || cardId == CardId.Fortress || cardId == CardId.WhiteAuraWhale || cardId == CardId.SpiderShark)
+                && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
             if (positions.Contains(CardPosition.FaceUpDefence) && (cardId == CardId.Penguin ||
                 ((cardId == CardId.Jellyfish || cardId == CardId.Raiho || cardId == CardId.Kraken) && (Duel.Player == 1 || Duel.Turn == 1))))
