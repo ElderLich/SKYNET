@@ -48,6 +48,7 @@ namespace WindBot.Game.AI.Decks
             public const int KragenSpawn = 94942656; // Stealth Kragen Spawn
             public const int NightmareShark = 31320433; // Number 47: Nightmare Shark
             public const int Grampulse = 85252081; // Super Quantal Mech Beast Grampulse
+            public const int Lancer = 1269512; // Full Armored Utopic Ray Lancer
             public const int WhiteAuraWhale = 5614808; // White Aura Whale
 
             // Other card references
@@ -126,6 +127,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.NightmareShark, UseNightmareShark);
             AddExecutor(ExecutorType.SpSummon, CardId.Grampulse, SummonGrampulse);
             AddExecutor(ExecutorType.Activate, CardId.Grampulse, UseGrampulse);
+            AddExecutor(ExecutorType.SpSummon, CardId.Lancer, SummonLancer);
             AddExecutor(ExecutorType.SpSummon, CardId.StealthKragen, KragenBeforeArk);
             // The 101s and Brionac are primarily reveals. Spend spare bodies only for removal.
             AddExecutor(ExecutorType.SpSummon, CardId.Ark, SummonNumber);
@@ -348,9 +350,9 @@ namespace WindBot.Game.AI.Decks
                 Logger.WriteErrorLine("[Kairyu-Shin] Model card definitions differ from the loaded database.");
             if (!MainCounts.All(entry => Bot.GetCardCountInDeck(entry.Key)
                 + known.Count(c => c.Id == entry.Key) == entry.Value)
-                || Bot.ExtraDeck.Count != 9 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.WhiteAuraWhale)
+                || Bot.ExtraDeck.Count != 10 || !Bot.HasInExtra(CardId.Brionac) || !Bot.HasInExtra(CardId.WhiteAuraWhale)
                 || !Bot.HasInExtra(CardId.NightmareShark) || !Bot.HasInExtra(CardId.Grampulse)
-                || !Bot.HasInExtra(CardId.Ark) || !Bot.HasInExtra(CardId.DarkArk)
+                || !Bot.HasInExtra(CardId.Ark) || !Bot.HasInExtra(CardId.DarkArk) || !Bot.HasInExtra(CardId.Lancer)
                 || !Bot.HasInExtra(CardId.StealthKragen) || Bot.ExtraDeck.Count(c => c.IsCode(CardId.KragenSpawn)) != 2)
                 Logger.DebugWriteLine("[Kairyu-Shin] Tracked list differs from AI_Kairyu-Shin. Only observed resources will be used.");
             return _compatible;
@@ -2033,6 +2035,31 @@ namespace WindBot.Game.AI.Decks
             return choice != null && cards.Contains(choice) ? new[] { choice } : null;
         }
 
+        private bool SummonLancer()
+        {
+            // After Kragen clears the field, only upgrade it for a decisive direct hit.
+            if (Card.Location != CardLocation.Extra || Card.Controller != 0 || Card.Data == null || !ExtraAllowed()
+                || !BattleDamageAvailable(Duel.MainPhase) || Enemy.GetMonsterCount() != 0 || Enemy.LifePoints <= 0
+                || Card.Data.Attack + FieldAttackBonus(CardAttribute.Water) < Enemy.LifePoints
+                || Enemy.HasInSpellZone(new[] { CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
+                return false;
+            var faceup = Bot.GetFaceupMonsters();
+            var kragen = faceup.FirstOrDefault(c => c.IsCode(CardId.StealthKragen) && c.HasType(CardType.Xyz)
+                && c.Rank > 0 && c.Rank <= 4 && !c.IsMonsterNotBeXyzMaterial());
+            if (kragen == null || Util.GetBotAvailZonesFromExtraDeck(kragen, CardType.Xyz) == 0
+                || faceup.Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).Sum(c => c.Attack) >= Enemy.LifePoints
+                || Util.GetXyzMaterials(faceup, 4, 3).Any())
+                return false;
+            var discard = Bot.Hand.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                && c.HasType(CardType.Spell | CardType.Trap));
+            if (discard == null)
+                return false;
+            // The alternate procedure selects the Xyz monster before asking for the discard.
+            AI.SelectMaterials(kragen, HintMsg.XyzMaterial);
+            AI.SelectCard(discard);
+            return true;
+        }
+
         private List<ClientCard> NumberMaterials(bool dark)
         {
             if (!Enemy.GetFaceupMonsters().Any(c => c.IsSpecialSummoned && (dark || c.IsAttack())
@@ -2757,7 +2784,7 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
-            if ((cardId == CardId.NightmareShark || cardId == CardId.Grampulse || cardId == CardId.WhiteAuraWhale)
+            if ((cardId == CardId.NightmareShark || cardId == CardId.Grampulse || cardId == CardId.Lancer || cardId == CardId.WhiteAuraWhale)
                 && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
             if (positions.Contains(CardPosition.FaceUpDefence) && (cardId == CardId.Penguin ||

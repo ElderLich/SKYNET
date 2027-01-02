@@ -20,7 +20,7 @@ internal sealed class KairyuShinChecks
     private const int Penguin = 12975671, Sonar = 22819092, Tachyon = 7477101, Kraken = 69436288;
     private const int Ark = 48739166, DarkArk = 12744567, Brionac = 50321796;
     private const int Kragen = 67557908, Spawn = 94942656, Shark = 31320433, WhiteAuraWhale = 5614808;
-    private const int Grampulse = 85252081;
+    private const int Grampulse = 85252081, Lancer = 1269512;
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
     private const int Imperm = 10045474;
     private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
@@ -2302,6 +2302,111 @@ internal sealed class KairyuShinChecks
             "attack directly with one material and the observed Grampulse ATK" + label);
     }
 
+    private enum LancerBoard { Clear, Kraken, Imperm, Swords, Roar, BogSpirit, Ally, UnknownRank, SharkOath, NoCost }
+
+    private void LancerFinish(int life, bool summon, LancerBoard board = LancerBoard.Clear)
+    {
+        _duel.Turn = 2;
+        var enemy = _duel.Fields[1];
+        Bot.LifePoints = enemy.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var warwolf = Opponent(69247929, 2);
+        var first = Place(Jelly, CardLocation.MonsterZone, 2);
+        var second = Place(board == LancerBoard.Kraken ? Kraken : Jelly, CardLocation.MonsterZone, 1);
+        second.IsSpecialSummoned = true;
+        Place(Ocean, CardLocation.Grave);
+        Place(board == LancerBoard.Kraken ? Ash : Jelly, CardLocation.Hand);
+        Place(Ash, CardLocation.Hand, 1);
+        Place(Ash, CardLocation.Hand, 2);
+        var payment = board == LancerBoard.NoCost ? null : Place(24224830, CardLocation.Hand, 3);
+        string label = " at " + life + " starting LP, " + board;
+        RankFourOffer(Kragen, false, "start with Kragen against Warwolf" + label, first, second, battle: true);
+        Move(first, CardLocation.Overlay);
+        Move(second, CardLocation.Overlay);
+        var source = FieldExtra(Kragen);
+        source.RawOverlays.Add(first.RawId);
+        source.RawOverlays.Add(second.RawId);
+        typeof(ClientCard).GetProperty("Level").SetValue(source, 0);
+        if (board != LancerBoard.UnknownRank) typeof(ClientCard).GetProperty("Rank").SetValue(source, 4);
+        typeof(ClientCard).GetProperty("Attribute").SetValue(warwolf, (int)CardAttribute.Water);
+        Check(_ai.OnSelectChain(new[] { source }, new[] { Kragen * 16 }, new[] { false }) == 0,
+            "accept Kragen's destruction before considering Lancer" + label);
+        Chain(source, Kragen * 16);
+        if (board == LancerBoard.Imperm)
+        {
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+            typeof(ClientCard).GetProperty("Disabled").SetValue(source, 1);
+            typeof(ClientCard).GetProperty("Attribute").SetValue(warwolf, warwolf.Data.Attribute);
+        }
+        else
+        {
+            _duel.SolvingChainIndex = 1;
+            Check(Pick(HintMsg.Destroy, warwolf) == warwolf, "destroy Warwolf on resolution" + label);
+            enemy.MonsterZone[warwolf.Sequence] = null;
+            warwolf.Location = CardLocation.Grave;
+            enemy.Graveyard.Add(warwolf);
+            _ai.OnMove(warwolf, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+            enemy.LifePoints -= warwolf.Attack / 2;
+            End();
+        }
+        if (board == LancerBoard.Ally) Move(Bot.Hand[0], CardLocation.MonsterZone, 1);
+        if (board == LancerBoard.Swords || board == LancerBoard.BogSpirit)
+            enemy.SpellZone[0] = Card(board == LancerBoard.Swords ? 72302403 : 95220856, CardLocation.SpellZone, 1);
+        if (board == LancerBoard.Roar)
+        {
+            Chain(Card(36361633, CardLocation.SpellZone, 1));
+            End();
+        }
+        if (board == LancerBoard.SharkOath)
+        {
+            var shark = Bot.ExtraDeck.Single(c => c.Id == Shark);
+            Bot.ExtraDeck.Remove(shark);
+            Move(shark, CardLocation.MonsterZone, 1);
+            Chain(shark, Shark * 16 + 1);
+            _duel.CurrentChainInfo[0].Targets.Add(shark);
+            NegateFirstLink(Card(Imperm, CardLocation.SpellZone, 1));
+            Move(shark, CardLocation.Grave);
+        }
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        var lancer = Bot.ExtraDeck.Single(c => c.Id == Lancer);
+        if (payment != null)
+        {
+            menu.SpecialSummonableCards.Add(lancer);
+            menu.SpellSetableCards.Add(payment);
+            if (enemy.Graveyard.Contains(warwolf)) Offer(menu, payment, 0);
+        }
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (!summon)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.SpSummon && !_ai.HaveSelectedCards(),
+                "retain Kragen without a necessary and available Lancer finish" + label);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && menu.SpecialSummonableCards[action.Index] == lancer,
+            "select Lancer before setting Called by the Grave" + label);
+        // The first select_unselect offers Kragen alone. GameBehavior suppresses cancellation on that first pick.
+        Check(Pick(HintMsg.XyzMaterial, source) == source && Pick(HintMsg.Discard, payment) == payment,
+            "overlay Kragen and discard Called by the Grave" + label);
+        _ai.CleanSelectMaterials();
+        Check(!_ai.HaveSelectedCards(), "no extra choice queued at Lancer's summon" + label);
+        Move(payment, CardLocation.Grave);
+        Move(source, CardLocation.Overlay);
+        lancer = FieldExtra(Lancer);
+        lancer.RawOverlays.AddRange(source.RawOverlays);
+        source.RawOverlays.Clear();
+        lancer.RawOverlays.Add(source.RawId);
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        lancer.CanDirectAttack = true;
+        battle.AttackableCards.Add(lancer);
+        Check(lancer.OverlayCount == 3 && lancer.Attack >= enemy.LifePoints
+            && _ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
+            "attack directly with Lancer after the transfer" + label);
+    }
+
     private enum SharkResult { NextTurn, Flip, Leave, Negated }
 
     private void SharkDirect(SharkResult result, bool ally)
@@ -3823,7 +3928,7 @@ internal sealed class KairyuShinChecks
         }
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null)
             && Extra.Select(id => Card(id, CardLocation.Extra).Id).OrderBy(id => id)
-                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale, Grampulse }
+                .SequenceEqual(new[] { Brionac, Ark, DarkArk, Kragen, Spawn, Spawn, Shark, WhiteAuraWhale, Grampulse, Lancer }
                     .OrderBy(id => id)),
             "deck entries in configured Standard database");
         new KairyuShinChecks().PenguinSonar(7000);
@@ -3888,6 +3993,14 @@ internal sealed class KairyuShinChecks
         foreach (var board in new[] { GrampulseBoard.TwoLocks, GrampulseBoard.Monster, GrampulseBoard.Roar,
             GrampulseBoard.SharkOath })
             new KairyuShinChecks().GrampulseOpening(2000, false, board);
+        new KairyuShinChecks().LancerFinish(2900, false);
+        new KairyuShinChecks().LancerFinish(2901, true);
+        new KairyuShinChecks().LancerFinish(3500, true);
+        new KairyuShinChecks().LancerFinish(3500, true, LancerBoard.Kraken);
+        new KairyuShinChecks().LancerFinish(3501, false);
+        foreach (var board in new[] { LancerBoard.Imperm, LancerBoard.Swords, LancerBoard.Roar, LancerBoard.BogSpirit,
+            LancerBoard.Ally, LancerBoard.UnknownRank, LancerBoard.SharkOath, LancerBoard.NoCost })
+            new KairyuShinChecks().LancerFinish(3500, false, board);
         new KairyuShinChecks().SharkDirect(SharkResult.NextTurn, false);
         new KairyuShinChecks().SharkDirect(SharkResult.Flip, false);
         new KairyuShinChecks().SharkDirect(SharkResult.Leave, true);
