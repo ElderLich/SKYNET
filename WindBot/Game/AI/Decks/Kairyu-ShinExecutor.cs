@@ -65,6 +65,8 @@ namespace WindBot.Game.AI.Decks
             public const int OjamaToken = 29843092; // Ojama Token
             public const int Waboku = 12607053; // Waboku
             public const int ThreateningRoar = 36361633; // Threatening Roar
+            public const int OneDayOfPeace = 33782437; // One Day of Peace
+            public const int HallowedLifeBarrier = 88789641; // Hallowed Life Barrier
             public const int GaiaPower = 56594520; // Gaia Power
             public const int Umiiruka = 82999629; // Umiiruka
             public const int MoltenDestruction = 19384334; // Molten Destruction
@@ -306,6 +308,7 @@ namespace WindBot.Game.AI.Decks
         private bool _directAttack, _stealthUsed;
         private ClientCard _sharkAttacker;
         private bool _sharkTargetLost, _battlePrevented;
+        private int _peaceDraws, _noDamageThrough;
         private readonly HashSet<int> _spentNegates = new HashSet<int>();
         private readonly Dictionary<ClientCard, int> _declaredAttacks = new Dictionary<ClientCard, int>();
         private ClientCard _observedAttacker;
@@ -380,7 +383,7 @@ namespace WindBot.Game.AI.Decks
                 MonsterNegate = enemies.Any(c => !c.IsDisabled() && !_spentNegates.Contains(c.Id) && Disruption(c) >= 3),
                 SpellNegate = enemies.Any(c => !c.IsDisabled() && !_spentNegates.Contains(c.Id)
                     && (Disruption(c) == 2 || Disruption(c) == 4)),
-                First = Duel.Turn == 1, Battle = menu.CanBattlePhase && Duel.Phase == DuelPhase.Main1,
+                First = Duel.Turn == 1, Battle = menu.CanBattlePhase && Duel.Phase == DuelPhase.Main1 && _noDamageThrough == 0,
                 Life = Bot.LifePoints, EnemyLife = Enemy.LifePoints,
                 EnemyCount = Enemy.GetMonsterCount(),
                 EnemyPower = enemies.Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)),
@@ -1143,6 +1146,14 @@ namespace WindBot.Game.AI.Decks
                 _used |= Duel.CurrentChain.Count == 0 ? Use.Jellyfish : Use.Negate;
         }
 
+        public override void OnDraw(int player)
+        {
+            base.OnDraw(player);
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.IsActivateCode(CardId.OneDayOfPeace))
+                _peaceDraws |= 1 << player;
+        }
+
         public override void OnChainSolved(int chainIndex)
         {
             base.OnChainSolved(chainIndex);
@@ -1150,9 +1161,15 @@ namespace WindBot.Game.AI.Decks
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link == null)
                 return;
+            bool negated = Duel.IsCurrentSolvingChainNegated();
+            // Both players must actually draw before One Day prevents damage.
+            if (!negated && link.IsActivateCode(CardId.OneDayOfPeace) && _peaceDraws == 3)
+                _noDamageThrough = Duel.Turn + 1;
             if (link.ActivatePlayer != 0)
             {
-                if (!Duel.IsCurrentSolvingChainNegated() && link.IsActivateCode(CardId.Waboku, CardId.ThreateningRoar))
+                if (!negated && link.IsActivateCode(CardId.HallowedLifeBarrier))
+                    _noDamageThrough = Math.Max(_noDamageThrough, Duel.Turn);
+                if (!negated && link.IsActivateCode(CardId.Waboku, CardId.ThreateningRoar))
                     _battlePrevented = true;
                 // Chixiao's search and negate share the same usage limit.
                 if (link.IsActivateCode((int)Floodgate.SwordsoulGrandmaster_Chixiao)
@@ -1164,7 +1181,6 @@ namespace WindBot.Game.AI.Decks
             if (link.IsActivateCode(CardId.StealthAttack)
                 && link.ActivateDescription == Util.GetStringId(CardId.StealthAttack, 1))
                 _stealthUsed = true;
-            bool negated = Duel.IsCurrentSolvingChainNegated();
             if (!negated)
             {
                 if (link.IsActivateCode(CardId.Tachyon))
@@ -1196,6 +1212,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            _peaceDraws = 0;
             _sharkTargetLost = false;
             ResetAction();
         }
@@ -1812,7 +1829,7 @@ namespace WindBot.Game.AI.Decks
         private bool CanPlanBattle()
         {
             return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase
-                && Duel.CurrentChain.Count == 0 && !_battlePrevented && !_directAttack && _sharkAttacker == null
+                && Duel.CurrentChain.Count == 0 && _noDamageThrough == 0 && !_battlePrevented && !_directAttack && _sharkAttacker == null
                 && Enemy.GetMonsterCount() > 0 && Enemy.LifePoints > 0 && !DefaultCheckWhetherNumber41IsActive()
                 && !Enemy.HasInSpellZone(new[] { (int)Floodgate.SwordsofRevealingLight, (int)Floodgate.MessengerofPeace }, true, true);
         }
@@ -1957,22 +1974,33 @@ namespace WindBot.Game.AI.Decks
             if (materials == null)
                 return false;
             // Keep ARK's absorption when it already clears the way for lethal.
-            int remaining = Bot.GetFaceupMonsters().Where(c => !materials.Contains(c) && WaterAttacker(c)).Sum(c => c.Attack);
-            return ark.Data.Attack + FieldAttackBonus(CardAttribute.Water) + remaining < Enemy.LifePoints && SummonKragen();
+            if (Enemy.GetMonsterCount() == 1 && CanPlanBattle())
+            {
+                int remaining = Bot.GetFaceupMonsters().Where(c => !materials.Contains(c) && WaterAttacker(c)).Sum(c => c.Attack);
+                if (ark.Data.Attack + FieldAttackBonus(CardAttribute.Water) + remaining >= Enemy.LifePoints)
+                    return false;
+            }
+            return SummonKragen();
         }
 
         private bool KragenFinish()
         {
-            if (Card.Data == null || Enemy.GetMonsterCount() != 1 || !NeedDirectAttack())
+            if (Card.Data == null || Card.Controller != 0 || Duel.Player != 0 || Duel.CurrentChain.Count != 0
+                || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
+                || _noDamageThrough != 0 || _directAttack || _sharkAttacker != null || Enemy.LifePoints <= 0)
                 return false;
-            var victim = Enemy.GetFaceupMonsters().FirstOrDefault();
-            if (victim == null || victim.Attribute == 0 || !victim.HasType(CardType.Normal))
+            var victims = Enemy.GetFaceupMonsters();
+            if (victims.Count == 0 || victims.Count != Enemy.GetMonsterCount()
+                || victims.Any(c => c.Attribute == 0 || !c.HasType(CardType.Normal) || CanSurviveDestruction(c)))
                 return false;
             // Replace only the attribute bonuses lost or gained on becoming WATER.
             // Other changes to observed ATK, including debuffs, still contribute.
             int bonus = FieldAttackBonus(CardAttribute.Water);
-            int attack = Math.Max(0, victim.Attack - FieldAttackBonus((CardAttribute)victim.Attribute) + bonus);
-            return Card.Data.Attack + bonus + attack / 2 >= Enemy.LifePoints;
+            int burn = victims.Max(c => Math.Max(0, c.Attack - FieldAttackBonus((CardAttribute)c.Attribute) + bonus)) / 2;
+            // Kragen destroys just one monster. Its effect damage can finish
+            // through an attack lock or after the Battle Phase has ended.
+            return burn >= Enemy.LifePoints || (victims.Count == 1 && NeedDirectAttack()
+                && Card.Data.Attack + bonus + burn >= Enemy.LifePoints);
         }
 
         private bool SummonKragen()
@@ -2050,7 +2078,7 @@ namespace WindBot.Game.AI.Decks
                 // monsters and current ATK after any intervening chain links.
                 var victim = cards.Where(c => c != null && c.Controller == 1 && c.Location == CardLocation.MonsterZone
                     && c.IsFaceup() && c.HasAttribute(CardAttribute.Water)).OrderBy(CanSurviveDestruction)
-                    .ThenByDescending(c => kragen && Enemy.LifePoints > 0 && c.Attack / 2 >= Enemy.LifePoints)
+                    .ThenByDescending(c => kragen && _noDamageThrough == 0 && Enemy.LifePoints > 0 && c.Attack / 2 >= Enemy.LifePoints)
                     .ThenByDescending(c => c.IsDisabled() ? 0 : Disruption(c)).ThenByDescending(c => c.Attack)
                     .FirstOrDefault();
                 return victim != null ? new[] { victim } : null;
@@ -2452,6 +2480,9 @@ namespace WindBot.Game.AI.Decks
             _directAttack = false;
             _sharkAttacker = null;
             _sharkTargetLost = _battlePrevented = false;
+            _peaceDraws = 0;
+            if (Duel.Turn <= 1 || Duel.Turn > _noDamageThrough)
+                _noDamageThrough = 0;
             _stealthUsed = false;
             _spentNegates.Clear();
             ResetAttacks();

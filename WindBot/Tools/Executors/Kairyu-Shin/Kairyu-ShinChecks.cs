@@ -1528,10 +1528,10 @@ internal sealed class KairyuShinChecks
         RankFourOffer(Kragen, true, "preserve a live Jellyfish under Sea Stealth II after losing the lock", spare, kraken);
     }
 
-    private void KragenLockFinish(int life, bool trade, bool reverse = false, int blocker = 69247929, bool interrupted = false,
-        int field = 0)
+    private void KragenLockBoard(int life, int blocker, int field)
     {
         _duel.Turn = 2;
+        _duel.Player = 0;
         var enemy = _duel.Fields[1];
         Bot.LifePoints = enemy.LifePoints = life;
         _ai.OnNewTurn();
@@ -1556,7 +1556,16 @@ internal sealed class KairyuShinChecks
             typeof(ClientCard).GetProperty("Level").SetValue(body, body.Data.Level - 1);
             typeof(ClientCard).GetProperty("Attack").SetValue(body, body.Data.Attack + (field == Umiiruka ? 700 : 200));
         }
-        string label = " against " + victim.Name + " at " + life + " LP, reversed " + reverse;
+    }
+
+    private void KragenLockFinish(int life, bool trade, bool reverse = false, int blocker = 69247929, bool interrupted = false,
+        int field = 0)
+    {
+        KragenLockBoard(life, blocker, field);
+        var enemy = _duel.Fields[1];
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        string label = " against " + enemy.MonsterZone[0].Name + " at " + life + " LP, reversed " + reverse;
         if (field != 0) label += " under " + enemy.SpellZone[5].Name;
         if (interrupted)
         {
@@ -1583,6 +1592,88 @@ internal sealed class KairyuShinChecks
         RankFourOffer(trade ? Kragen : 0, reverse,
             (trade ? "trade Kairyu-Shin and Giga for a lethal Kragen" : "preserve the Kairyu-Shin lock") + label,
             dragon, giga, battle: true);
+    }
+
+    private enum BurnWindow { Swords, Waboku, Roar, Main2, Drain, Barrier, NegatedBarrier, Peace, OneDraw, TwoMonsters }
+
+    private void KragenBurn(int life, bool trade, BurnWindow window, bool reverse = false, bool swords = true)
+    {
+        if (window == BurnWindow.Peace || window == BurnWindow.OneDraw)
+        {
+            // One Day of Peace protects the following turn only if both players drew.
+            _duel.Player = 1;
+            Chain(Card(33782437, CardLocation.SpellZone, 1));
+            _duel.SolvingChainIndex = 1;
+            _ai.OnDraw(0);
+            if (window == BurnWindow.Peace) _ai.OnDraw(1);
+            End();
+        }
+        KragenLockBoard(life, 69247929, 0);
+        var enemy = _duel.Fields[1];
+        var dragon = Bot.MonsterZone[0];
+        var giga = Bot.MonsterZone[1];
+        if (window == BurnWindow.Main2)
+        {
+            _duel.Phase = DuelPhase.Main2;
+            _ai.OnNewPhase();
+        }
+        else if (window == BurnWindow.Waboku || window == BurnWindow.Roar)
+        {
+            Chain(Card(window == BurnWindow.Waboku ? 12607053 : 36361633, CardLocation.SpellZone, 1));
+            End();
+        }
+        else if (swords)
+            enemy.SpellZone[0] = Card(72302403, CardLocation.SpellZone, 1);
+        if (window == BurnWindow.Drain)
+        {
+            enemy.SpellZone[1] = Card(SkillDrain, CardLocation.SpellZone, 1);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(dragon, 1);
+        }
+        if (window == BurnWindow.Barrier || window == BurnWindow.NegatedBarrier)
+        {
+            Chain(Card(88789641, CardLocation.SpellZone, 1)); // Hallowed Life Barrier
+            End(window == BurnWindow.NegatedBarrier);
+        }
+        if (window == BurnWindow.TwoMonsters)
+        {
+            // Ancient Rules summons Giga. The only non-WATER monster is still Warwolf.
+            var other = Opponent(Giga, 1);
+            other.IsSpecialSummoned = true;
+            typeof(ClientCard).GetProperty("Level").SetValue(other, 4);
+            typeof(ClientCard).GetProperty("Attack").SetValue(other, 2650);
+        }
+        string label = " at " + life + " LP, " + window + ", reversed " + reverse;
+        RankFourOffer(trade ? Kragen : 0, reverse, (trade ? "win with Kragen burn alone" : "decline a nonlethal Kragen") + label,
+            dragon, giga, battle: window != BurnWindow.Main2);
+        if (window == BurnWindow.Barrier || window == BurnWindow.Peace)
+        {
+            _duel.Player = 1;
+            _duel.Turn++;
+            _ai.OnNewTurn();
+            _duel.Player = 0;
+            _duel.Turn++;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            RankFourOffer(Kragen, reverse, "resume lethal Kragen after damage prevention expires" + label,
+                dragon, giga, battle: true);
+        }
+        if (!trade || window != BurnWindow.TwoMonsters) return;
+        Move(dragon, CardLocation.Overlay);
+        Move(giga, CardLocation.Overlay);
+        var source = FieldExtra(Kragen);
+        source.RawOverlays.Add(dragon.RawId);
+        source.RawOverlays.Add(giga.RawId);
+        var wolf = enemy.MonsterZone[0];
+        typeof(ClientCard).GetProperty("Attribute").SetValue(wolf, (int)CardAttribute.Water);
+        typeof(ClientCard).GetProperty("Attack").SetValue(wolf, 2200);
+        Check(_ai.OnSelectChain(new[] { source }, new[] { Kragen * 16 }, new[] { false }) == 0,
+            "activate Kragen against both WATER monsters" + label);
+        Chain(source, Kragen * 16);
+        _duel.SolvingChainIndex = 1;
+        var victims = enemy.GetFaceupMonsters().ToArray();
+        if (reverse) Array.Reverse(victims);
+        Check(Pick(HintMsg.Destroy, victims) == enemy.MonsterZone[1] && !_ai.HaveSelectedCards(),
+            "take the 1325 burn on Giga at resolution" + label);
     }
 
     private void KragenAfterReef()
@@ -3261,6 +3352,23 @@ internal sealed class KairyuShinChecks
         // A 1500 ATK Blue-Eyes reduced by Shrink supplies only 750 burn.
         new KairyuShinChecks().KragenOrArk(2650, Kragen, shrunk: true);
         new KairyuShinChecks().KragenOrArk(2651, Ark, shrunk: true);
+        new KairyuShinChecks().KragenBurn(1100, true, BurnWindow.Swords);
+        new KairyuShinChecks().KragenBurn(1101, false, BurnWindow.Swords);
+        new KairyuShinChecks().KragenBurn(1100, true, BurnWindow.Waboku, reverse: true);
+        new KairyuShinChecks().KragenBurn(1100, true, BurnWindow.Roar);
+        new KairyuShinChecks().KragenBurn(1100, true, BurnWindow.Main2);
+        new KairyuShinChecks().KragenBurn(1100, false, BurnWindow.Drain);
+        new KairyuShinChecks().KragenBurn(1100, false, BurnWindow.Barrier);
+        new KairyuShinChecks().KragenBurn(1100, true, BurnWindow.NegatedBarrier);
+        new KairyuShinChecks().KragenBurn(1100, false, BurnWindow.Peace);
+        new KairyuShinChecks().KragenBurn(2900, false, BurnWindow.Peace, swords: false);
+        new KairyuShinChecks().KragenBurn(1100, true, BurnWindow.OneDraw);
+        new KairyuShinChecks().KragenBurn(1325, true, BurnWindow.TwoMonsters);
+        new KairyuShinChecks().KragenBurn(1325, true, BurnWindow.TwoMonsters, reverse: true);
+        new KairyuShinChecks().KragenBurn(1326, false, BurnWindow.TwoMonsters);
+        new KairyuShinChecks().KragenOrArk(1500, Kragen, reverse: true, swords: true);
+        new KairyuShinChecks().KragenOrArk(1501, Ark, swords: true);
+        new KairyuShinChecks().KragenOrArk(1500, Ark, offerKragen: false, swords: true);
         new KairyuShinChecks().KragenAfterReef();
         new KairyuShinChecks().KragenInterrupted(false);
         new KairyuShinChecks().KragenInterrupted(true);
