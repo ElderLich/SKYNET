@@ -1898,6 +1898,14 @@ internal static class GemKnightChecks
         ShadowFollowUp(C.AshBlossomJoyousSpring, C.Hollow, "tribute");
     }
 
+    private static void CrimsonAfterIllusion()
+    {
+        ShadowFollowUp(C.AshBlossomJoyousSpring, C.DDDWaveHighKingCaesar, "stock", "reversed", "no marker",
+            "other link", "reset", "no Nepyrim", "no public Mirror", "wrong Illusion", "unknown effect",
+            "no Lacrima", "no set copy", "no Dispersion", "no Hollowcore", "occupied link", "Imperm", "Crow",
+            "1200", "1201", "6650", "6651");
+    }
+
     private static void ShadowSpareAfterAsh()
     {
         ShadowFollowUp(C.AshBlossomJoyousSpring, C.Hollow, "stock", "reversed", "no marker", "other link",
@@ -2073,6 +2081,7 @@ internal static class GemKnightChecks
     {
         bool plain = setupId != C.HarpiesFeatherDuster;
         bool afterAsh = setupId == C.AshBlossomJoyousSpring;
+        bool crimsonChain = afterAsh && route == C.DDDWaveHighKingCaesar;
         bool reviveFairy = afterAsh && route == C.EffectVeiler;
         bool clear = afterAsh && (route == C.Seraphinite || reviveFairy);
         bool returnedNepyrim = afterAsh && (route == C.Rose || clear);
@@ -2147,7 +2156,8 @@ internal static class GemKnightChecks
             }
             f.Hand(plain ? C.EffectVeiler : C.HarpiesFeatherDuster);
             if (afterAsh)
-                f.Hand(reviveFairy ? C.Dispersion : returnedNepyrim ? C.Nepyrim : state == "reserved spell" ? C.Dispersion :
+                f.Hand(crimsonChain ? C.LacrimaTheCrimsonTears : reviveFairy ? C.Dispersion :
+                    returnedNepyrim ? C.Nepyrim : state == "reserved spell" ? C.Dispersion :
                     state == "cheaper normal" ? C.Lazuli : route);
             else f.Hand(heldLazuli ? C.Lazuli : fairy || armadillo ? C.InfiniteImpermanence :
                 state == "Armadillo" ? C.EffectVeiler : C.Garnet);
@@ -2160,6 +2170,11 @@ internal static class GemKnightChecks
             if (afterAsh)
             {
                 ShadowAshChain(f, state);
+                if (crimsonChain)
+                {
+                    ShadowCrimsonChain(f, shadow, caesar, lacrima, engraver, state);
+                    continue;
+                }
                 if (returnedNepyrim)
                 {
                     ShadowReturnedFairy(f, fusion, caesar, engraver, lacrima, state, clear);
@@ -2929,6 +2944,111 @@ internal static class GemKnightChecks
         Check(f.Enemy.LifePoints <= 0 && !f.AI.HaveSelectedCards(), "The three attacks cover the remaining LP");
     }
 
+    private static void ShadowCrimsonChain(Fixture f, ClientCard shadow, ClientCard caesar,
+        ClientCard lacrima, ClientCard engraver, string state)
+    {
+        bool reverse = state == "reversed";
+        int desc = C.Shadow * 16;
+        var crimson = f.Bot.Hand.Single(c => c.Id == C.LacrimaTheCrimsonTears);
+        var veiler = f.Bot.Hand.Single(c => c.Id == C.EffectVeiler);
+        var menu = f.Duel.MainPhase = Activate(shadow, desc);
+        menu.CanBattlePhase = menu.CanEndPhase = true;
+        menu.SummonableCards.Add(veiler);
+        menu.SummonableCards.Add(crimson);
+        f.Pay(crimson, CardLocation.MonsterZone);
+        f.Bot.MonsterZone[crimson.Sequence = 2] = crimson;
+        f.Duel.LastSummonPlayer = 0;
+        f.AI.OnSummoning();
+        Check(f.AI.OnSelectEffectYn(crimson, crimson.Id * 16), "Use Crimson Tears before Illusion in " + state);
+        f.Link(crimson, crimson.Id * 16, false);
+        var illusion = f.Enemy.SpellZone[3];
+        illusion.SetId(31321471); // Illusion of the Winter Raven Witch
+        illusion.Position = (int)CardPosition.FaceUpAttack;
+        f.Link(illusion, state == "wrong Illusion" ? -1 : illusion.Id * 16, false);
+        int caesarDesc = caesar.Id * 16;
+        Check(f.AI.OnSelectChain(new[] { caesar, shadow, f.Bot.MonsterZone[3] },
+            new[] { caesarDesc, desc, C.LittleKnight * 16 + 1 }, new[] { false, false, false }, 0) == 0,
+            "Answer Illusion with Caesar before considering A Bao in " + state);
+        f.Link(caesar, caesarDesc, false);
+        var detached = state == "no Lacrima" ? engraver : lacrima;
+        caesar.RawOverlays.Remove(detached.Id);
+        f.Pay(detached, CardLocation.Grave);
+        if (state == "no set copy") f.Pay(f.Bot.SpellZone[1], CardLocation.Removed);
+        if (state == "no Dispersion") f.Add(C.Dispersion, CardLocation.Removed);
+        if (state == "no Hollowcore")
+            while (f.Bot.HasInDeck(C.Hollow)) f.Add(C.Hollow, CardLocation.Removed);
+        if (state == "occupied link")
+        {
+            var trap = f.Enemy.SpellZone[2];
+            trap.SetId(C.InfiniteImpermanence);
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(trap, 0, false);
+        }
+
+        bool use = state == "stock" || reverse || state == "Imperm" || state == "Crow" ||
+            state == "1201" || state == "6650";
+        int response = f.AI.OnSelectChain(new[] { shadow }, new[] { state == "unknown effect" ? -1 : desc },
+            new[] { false }, 0);
+        Check(response == (use ? 0 : -1) && !f.AI.HaveSelectedCards(),
+            "Evaluate A Bao as CL4 after Caesar in " + state);
+        if (!use) return;
+
+        f.Link(shadow, desc, false);
+        Check(f.AI.OnSelectCard(new[] { veiler }, 1, 1, HintMsg.Discard, false).Single() == veiler,
+            "Pay only Veiler after detaching Lacrima");
+        f.Pay(veiler, CardLocation.Grave);
+        var modes = new[] { desc + 2, desc + 3 };
+        if (reverse) Array.Reverse(modes);
+        Check(modes[f.AI.OnSelectOption(modes)] == desc + 3 && !f.AI.HaveSelectedCards(),
+            "Choose temporary banishment on the fourth link");
+        Check(f.AI.OnSelectChain(new[] { caesar }, new[] { caesarDesc }, new[] { false }, 0) == -1 &&
+            !f.AI.HaveSelectedCards(), "Decline Caesar against our own fourth link");
+        var fairy = f.Bot.Graveyard.Single(c => c.Id == C.Nepyrim);
+        if (state == "Imperm" || state == "Crow")
+        {
+            var enemy = state == "Crow" ? f.Enemy.Hand.Single() : f.Enemy.SpellZone[2];
+            enemy.SetId(state == "Crow" ? 24508238 : C.InfiniteImpermanence);
+            enemy.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(enemy, state == "Crow" ? enemy.Id * 16 : 0, true);
+            if (state == "Crow")
+            {
+                f.Enemy.Hand.Remove(enemy);
+                enemy.Location = CardLocation.Grave;
+                f.Enemy.Graveyard.Add(enemy);
+                f.Pay(fairy, CardLocation.Removed);
+            }
+            else f.Duel.NegatedChainIndexList.Add(4);
+            f.AI.OnChainSolved(5);
+        }
+        f.Duel.SolvingChainIndex = 4;
+        if (state == "Imperm")
+            Check(f.Bot.MonsterZone[4] == shadow && f.Bot.Graveyard.Contains(veiler) && !f.AI.HaveSelectedCards(),
+                "Negating the fourth link leaves Veiler spent and A Bao on the field");
+        else
+        {
+            f.Pay(shadow, CardLocation.Removed);
+            var targets = f.Bot.Graveyard.Where(c => c.IsCode(C.Nepyrim, C.Masquerena,
+                C.FiendsmithsSequence, C.FiendsmithsLacrima, C.EffectVeiler)).ToList();
+            if (!reverse) targets.Reverse();
+            var target = f.AI.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single();
+            Check(targets.Contains(target) && (state == "Crow" ? target != fairy : target == fairy),
+                "Use the current revival offers on CL4 in " + state);
+            if (target == fairy)
+                Check(f.AI.OnSelectPosition(target.Id, new[] { CardPosition.FaceUpAttack,
+                    CardPosition.FaceUpDefence }) == CardPosition.FaceUpAttack, "Revive Nepyrim in attack position on CL4");
+            f.Pay(target, CardLocation.MonsterZone);
+            f.Bot.MonsterZone[target.Sequence = 4] = target;
+        }
+        f.AI.OnChainSolved(4);
+        f.Duel.SolvingChainIndex = 3;
+        f.Duel.NegatedChainIndexList.Add(2);
+        f.AI.OnChainSolved(3);
+        f.Enemy.SpellZone[3] = null;
+        illusion.Location = CardLocation.Grave;
+        f.Enemy.Graveyard.Add(illusion);
+        ResolveCrimsonSend(f, state);
+    }
+
     private static void ShadowCrimsonSend(Fixture f, ClientCard crimson, ClientCard shadow, string state)
     {
         int send = crimson.Id * 16;
@@ -2945,6 +3065,11 @@ internal static class GemKnightChecks
                 "A negated send leaves Lazuli available and Engraver in the Deck");
             return;
         }
+        ResolveCrimsonSend(f, state);
+    }
+
+    private static void ResolveCrimsonSend(Fixture f, string state)
+    {
         f.Duel.SolvingChainIndex = 1;
         var targets = new[] { Card(C.Tract, CardLocation.Deck, 0), Card(C.FiendsmithEngraver, CardLocation.Deck, 0) };
         if (state == "reversed") Array.Reverse(targets);
@@ -2953,7 +3078,7 @@ internal static class GemKnightChecks
             "Send the offered Engraver with Crimson Tears");
         var sent = f.Add(selected.Id, CardLocation.Grave);
         f.AI.OnMove(sent, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
-        f.End(false);
+        f.End(false, 1);
     }
 
     private static void ShadowSummonSearch(Fixture f, ClientCard monster, ClientCard shadow, string state)
@@ -5559,7 +5684,7 @@ internal static class GemKnightChecks
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowStandby, ShadowDuster, ShadowFollow, ShadowPlain, ShadowGarnet, ShadowFairies, ShadowRevive, ShadowDusterFairies, ShadowReviveQuartz,
             ShadowReviveArmadillo, ShadowReviveNepyrim, ShadowNormalNepyrim, ShadowLazuliRedraw, ShadowCrimsonRedraw, ShadowLazuliNormal,
-            ShadowAfterAsh, ShadowNormalAfterAsh,
+            ShadowAfterAsh, ShadowNormalAfterAsh, CrimsonAfterIllusion,
             QuartzAfterIllusion, ShadowSpareAfterAsh, ShadowDispersionAfterAsh, NepyrimAfterIllusion, SeraphiniteAfterIllusion, DispersionAfterIllusion,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,
             ShadowFull, ShadowLancea, ShadowIronWall, ShadowNecrovalley, ForestShadow, ForestReload, ShadowEscape, ShadowDestroy

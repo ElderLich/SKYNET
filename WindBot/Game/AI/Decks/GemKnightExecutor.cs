@@ -69,6 +69,7 @@ namespace WindBot.Game.AI.Decks
             public const int DeepForest = 19954877; // Deep Forest of the Winter Raven
             public const int SpellCanceller = 84636823; // Spell Canceller
             public const int SecretVillage = 68462976; // Secret Village of the Spellcasters
+            public const int IllusionOfTheWinterRavenWitch = 31321471; // Illusion of the Winter Raven Witch
             public const int MindMirrorForce = 66247039; // Mind Mirror Force
         }
 
@@ -2031,14 +2032,16 @@ namespace WindBot.Game.AI.Decks
                     !_uses.Contains(CardId.Shadow * 16) && ShadowEscape()) && Payment(CardId.Shadow);
             // The first offer after the Normal Summon can be a chain prompt.
             // Its candidate and description supersede the earlier idle menu.
-            if (MirrorMainPhase() && ActivateDescription == Util.GetStringId(CardId.Shadow, 0))
+            if (ActivateDescription == Util.GetStringId(CardId.Shadow, 0) &&
+                (MirrorMainPhase() || ShadowBeforeIllusion()))
             {
                 // Armadillo and Nepyrim can add a card before Shadow is offered.
                 // Recheck the discard after the search or its interruption.
                 var normal = _normalUsed ? RevivalAttacker(Bot.GetFaceupMonsters()) : null;
                 var discard = _normalUsed ? RevivalDiscard(Bot.Hand) : SpareRevivalDiscard();
-                var target = MirrorRevival(Card, normal, discard, withoutNormal: !_normalUsed);
-                if (target != null && (!_normalUsed || Bot.Hand.Count == 1 || Bot.Hand.Count == 2 &&
+                var target = Duel.CurrentChain.Count == 0 ? MirrorRevival(Card, normal, discard, withoutNormal: !_normalUsed)
+                    : GraveNepyrim();
+                if (target != null && discard != null && (!_normalUsed || Bot.Hand.Count == 1 || Bot.Hand.Count == 2 &&
                     normal.IsCode(CardId.Armadillo, CardId.Nepyrim) && _uses.Contains(normal.Id * 16)))
                 {
                     _mirrorShadow = Card;
@@ -2575,6 +2578,52 @@ namespace WindBot.Game.AI.Decks
                 damage + c.Data.Attack >= Enemy.LifePoints).OrderByDescending(c => c.Data.Attack).FirstOrDefault();
         }
 
+        private ClientCard GraveNepyrim()
+        {
+            return Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Nepyrim && c.IsCanRevive() &&
+                c.HasAttribute(CardAttribute.Light | CardAttribute.Dark));
+        }
+
+        // Revive before Illusion can return the field. Nepyrim can then
+        // search Dispersion on the next chain, even if it returns to hand.
+        private bool ShadowBeforeIllusion()
+        {
+            var links = Duel.CurrentChainInfo;
+            if (!_mirrorRedrawNegated || !_normalUsed || _dispersionFusion || _allNoDirect ||
+                Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase ||
+                Duel.CurrentChain.Count != 3 || links.Count != 3 || Duel.SolvingChainIndex != 0 ||
+                Duel.NegatedChainIndexList.Count != 0 || AI.SelectingEffectYn || _lifetime.IsCancellationRequested)
+                return false;
+            var crimson = links[0];
+            var spell = links[1];
+            var caesar = links[2];
+            if (crimson.ActivatePlayer != 0 || crimson.ActivateLocation != CardLocation.MonsterZone ||
+                !crimson.IsActivateCode(Crimson) || crimson.ActivateDescription != Util.GetStringId(Crimson, 0) ||
+                spell.ActivatePlayer != 1 || spell.ActivateLocation != CardLocation.SpellZone ||
+                !spell.IsActivateCode(CardId.IllusionOfTheWinterRavenWitch) ||
+                spell.ActivateDescription != Util.GetStringId(CardId.IllusionOfTheWinterRavenWitch, 0) ||
+                caesar.ActivatePlayer != 0 || caesar.ActivateLocation != CardLocation.MonsterZone ||
+                !caesar.IsActivateCode(Caesar) || caesar.ActivateDescription != Util.GetStringId(Caesar, 0) ||
+                DefaultCheckWhetherCardIsNegated(caesar.RelatedCard) ||
+                !caesar.RelatedCard.Overlays.Contains(Engraver)) return false;
+
+            // Require the resources for Rose and her shield after the bounce.
+            // Count only half the burn in case Nepyrim searches first.
+            if (Enemy.GetMonsterCount() != 0 || !Enemy.HasInGraveyard(CardId.MindMirrorForce) ||
+                GraveRecoveryBlocked() || DefaultCheckWhetherCardIsNegated(Card) ||
+                Bot.Hand.Count != 1 || Hand(CardId.Hollow) || !Bot.MonsterZone.Take(5).Contains(Card) ||
+                !CanReviveWithShadow(Card) || !Grave(Lacrima) || !Grave(Sequence) || !Grave(CardId.Fusion) ||
+                !Field(CardId.Rose) || !Searchable(CardId.Dispersion) || !Bot.HasInDeck(CardId.Hollow) ||
+                !Bot.GetSpells().Any(c => c.Id == CardId.InfiniteImpermanence && c.IsFacedown())) return false;
+            var t = ReadTable();
+            if (t.NoBanish || t.Redirect || t.RedirectSpells || t.Grave.Count(Knight) < 2 ||
+                !t.Open(CardId.Shadow) || !t.Open(CardId.Nepyrim) || !t.Open(CardId.Nepyrim, 2) ||
+                !t.Open(CardId.Hollow, 1) || !t.Open(Engraver, 2) || !t.Open(Lacrima, 1) ||
+                new[] { CardId.Nepyrim, CardId.Hollow, Engraver, Lacrima }.Any(DefaultCheckWhetherCardIdIsNegated))
+                return false;
+            return Enemy.LifePoints > 1200 && RoseDamage() + 600 >= Enemy.LifePoints;
+        }
+
         // Trade a tied highest attacker for one that can strike before Caesar.
         // Only spend Shadow if the normal summon plus Lacrima falls short.
         private ClientCard MirrorRevival(ClientCard shadow, ClientCard normal, ClientCard discard, bool withoutNormal = false)
@@ -2592,9 +2641,7 @@ namespace WindBot.Game.AI.Decks
             // Without Hollowcore, use a Nepyrim already in the graveyard.
             // The spare card is only a cost.
             var target = discard.Id == CardId.Hollow ? discard : null;
-            if (target == null)
-                target = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Nepyrim && c.IsCanRevive() &&
-                    c.HasAttribute(CardAttribute.Light | CardAttribute.Dark));
+            if (target == null) target = GraveNepyrim();
             int highest;
             int damage = MirrorDamage(out highest);
             if (damage == 0 || shadow.Attack != highest || target == null || target.Data == null ||
@@ -2691,8 +2738,12 @@ namespace WindBot.Game.AI.Decks
         {
             return _mirrorRedrawNegated && !_allNoDirect && CurrentTiming == -1 &&
                 Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 0 && Enemy.GetSpells().Any(c => c.IsFacedown()) &&
-                Grave(Lacrima) && !DefaultCheckWhetherCardIdIsNegated(Engraver) &&
-                !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                Grave(Lacrima) && !DefaultCheckWhetherCardIdIsNegated(Engraver) && !GraveRecoveryBlocked();
+        }
+
+        private bool GraveRecoveryBlocked()
+        {
+            return Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
                     c.IsCode(CardId.Necrovalley, CardId.SoulDrain, CardId.VanitysEmptiness));
         }
 
@@ -2711,8 +2762,13 @@ namespace WindBot.Game.AI.Decks
             if (t.Space < 3 || t.NoBanish || t.Redirect || t.RedirectSpells || t.Grave.Count(Knight) < 2 ||
                 !t.Open(CardId.Nepyrim, 2) || !t.Open(Engraver, 2) || !t.Open(CardId.Hollow, 1) ||
                 DefaultCheckWhetherCardIdIsNegated(CardId.Nepyrim)) return false;
+            return RoseDamage() >= Enemy.LifePoints;
+        }
+
+        private static int RoseDamage()
+        {
             var bodies = new[] { CardId.Rose, CardId.Nepyrim, Engraver }.Select(YGOSharp.OCGWrapper.NamedCard.Get).ToList();
-            return bodies.All(c => c != null) && bodies.Sum(c => c.Attack) >= Enemy.LifePoints;
+            return bodies.All(c => c != null) ? bodies.Sum(c => c.Attack) : 0;
         }
 
         private bool DispersionBeforeMirror()
