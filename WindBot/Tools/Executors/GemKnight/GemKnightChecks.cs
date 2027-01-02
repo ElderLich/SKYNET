@@ -1264,6 +1264,136 @@ internal static class GemKnightChecks
         return f.AI.OnSelectIdleCmd(menu);
     }
 
+    private static void CrystalSpace()
+    {
+        foreach (string state in new[] { "stock", "mirrored", "no I:P", "no Sequence offer", "unknown effect",
+            "no linked slot", "sealed", "no Engraver", "no Crimson", "no Requiem", "no Lacrima", "no Caesar",
+            "disabled", "spent", "reset", "lost offer", "negated" })
+        {
+            bool mirror = state == "mirrored";
+            var f = new Fixture();
+            f.Bot.LifePoints = 7000;
+            f.Hand(C.InfiniteImpermanence);
+            f.Hand(C.Nepyrim);
+            f.Hand(C.CalledByTheGrave);
+            foreach (int id in new[] { C.AshBlossomJoyousSpring, C.Dispersion, C.Fusion, C.Hollow,
+                C.Dispersion, C.Armadillo, C.Nepyrim, C.FiendsmithsRequiem, C.LacrimaTheCrimsonTears, C.FiendsmithEngraver })
+                f.Add(id, CardLocation.Grave, f.Bot.Graveyard.Count);
+            var fusion = f.Bot.Graveyard[2];
+            var requiem = f.Bot.Graveyard[7];
+            var crimson = f.Bot.Graveyard[8];
+            var engraver = f.Bot.Graveyard[9];
+            var crystal = f.Add(C.Crystal, CardLocation.MonsterZone, state == "no linked slot" ? 1 : 2);
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+            if (mirror) typeof(ClientCard).GetProperty("Alias").SetValue(crystal, C.Nepyrim, null);
+            var phantom = SmithBody(f, C.Phantom, mirror ? 5 : 6);
+            var lady = SmithBody(f, C.Rose, state == "no linked slot" ? 2 : mirror ? 3 : 1);
+            var seraph = SmithBody(f, C.Seraphinite, mirror ? 1 : 3);
+            f.AI.OnSummoning();
+            var sequence = SmithBody(f, C.FiendsmithsSequence, mirror ? 0 : 4);
+            var ip = f.Extra(C.Masquerena);
+            int desc = sequence.Id * 16;
+            if (state == "no Requiem") f.Pay(requiem, CardLocation.Removed);
+            if (state == "no Crimson") f.Pay(crimson, CardLocation.Removed);
+            if (state == "no Engraver") f.Pay(engraver, CardLocation.Removed);
+            if (state == "no Lacrima") f.Add(C.FiendsmithsLacrima, CardLocation.Removed);
+            if (state == "no Caesar") f.Add(C.DDDWaveHighKingCaesar, CardLocation.Removed);
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(sequence, 1, null);
+            if (state == "sealed")
+            {
+                var lockSource = f.Threat(73542331);
+                f.AI.OnHintZone(1, Zones.z0 << 16);
+                f.Link(lockSource, lockSource.Id * 16, true);
+                f.End(false);
+            }
+            if (state == "spent" || state == "reset")
+            {
+                f.Link(sequence, desc, true);
+                f.End(true);
+                if (state == "reset")
+                {
+                    f.Duel.Turn += 2;
+                    f.AI.OnNewTurn();
+                    f.AI.OnNewPhase();
+                }
+            }
+
+            var menu = Activate(fusion, C.Fusion * 16 + 1);
+            if (state != "no Sequence offer" && state != "no Lacrima" && state != "sealed")
+                Fixture.Offer(menu, sequence, state == "unknown effect" ? -1 : desc);
+            var links = new[] { C.Sprind, C.LittleKnight, C.Shadow, C.Masquerena, C.MoonOfTheClosedHeaven };
+            if (mirror) Array.Reverse(links);
+            if (state == "no I:P") links = links.Where(id => id != C.Masquerena).ToArray();
+            var chosen = f.Select(menu, links);
+            bool use = state == "stock" || mirror || state == "lost offer" || state == "negated" || state == "reset";
+            Check((chosen == ip) == use && (chosen != null || !f.AI.HaveSelectedCards()),
+                "Make room for both Fiends before Sequence in " + state);
+            if (!use) continue;
+
+            // Phantom points to 2 and Sequence. Only the first is freed by this pair.
+            var bodies = new[] { lady, crystal, seraph }.ToList();
+            if (mirror) bodies.Reverse();
+            var first = f.AI.OnSelectCard(bodies, 1, 1, HintMsg.LinkMaterial, true).Single();
+            bodies.Remove(first);
+            var second = f.AI.OnSelectCard(bodies, 1, 1, HintMsg.LinkMaterial, true).Single();
+            Check((first == crystal && second == seraph || first == seraph && second == crystal) &&
+                (phantom.GetLinkedZones() & Zones.z2) != 0, "Spend Crystal Rose and Seraphinite, keeping Lady Rose");
+            f.AI.CleanSelectMaterials();
+            f.Pay(first, CardLocation.Grave);
+            f.Pay(second, CardLocation.Grave);
+            if (mirror) typeof(ClientCard).GetProperty("Alias").SetValue(crystal, 0, null);
+            SmithBody(f, ip.Id, 2);
+            Check(Slots(f, "Space") == 2 && !f.AI.HaveSelectedCards(), "I:P leaves two open main zones");
+            var follow = Activate(fusion, C.Fusion * 16 + 1);
+            if (state != "lost offer") Fixture.Offer(follow, sequence, desc);
+            Fixture.Offer(follow, crystal, 0);
+            var next = f.Select(follow, C.Sprind, C.LittleKnight, C.Shadow, C.MoonOfTheClosedHeaven);
+            Check((next == sequence) == (state != "lost offer"), "Require a fresh Sequence offer after I:P in " + state);
+            if (next != sequence) continue;
+            f.Link(sequence, desc, true);
+            if (state == "negated")
+            {
+                f.End(true);
+                Check(f.Bot.Graveyard.Contains(engraver) && f.Bot.Graveyard.Contains(crimson) &&
+                    f.Bot.Graveyard.Contains(requiem) && !f.AI.HaveSelectedCards(), "Negated Sequence returns no materials");
+                continue;
+            }
+
+            var lacrima = f.Extra(C.FiendsmithsLacrima);
+            Check(f.AI.OnSelectCard(new[] { lacrima }, 1, 1, HintMsg.SpSummon, false).Single() == lacrima,
+                "Choose Lacrima with room for its target");
+            var pool = new[] { engraver, crimson, requiem }.ToList();
+            if (mirror) pool.Reverse();
+            foreach (var card in new[] { requiem, crimson })
+            {
+                var chosenCard = f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single();
+                Check(chosenCard == card && pool.Remove(chosenCard), "Return " + card.Name + " and leave Engraver");
+            }
+            f.Pay(requiem, CardLocation.Extra);
+            f.Bot.ExtraDeck.Add(requiem);
+            f.Pay(crimson, CardLocation.Deck);
+            SmithBody(f, lacrima.Id, mirror ? 1 : 3);
+            f.End(false);
+            Check(Slots(f, "Space") == 1 && f.AI.OnSelectEffectYn(lacrima, lacrima.Id * 16) &&
+                f.AI.OnSelectCard(new[] { engraver }, 1, 1, HintMsg.Target, false).Single() == engraver,
+                "Target the remaining Engraver with one main zone free");
+            f.Link(lacrima, lacrima.Id * 16, true);
+            var modes = new[] { 1190, 1152 };
+            if (mirror) Array.Reverse(modes);
+            Check(modes[f.AI.OnSelectOption(modes)] == 1152, "Special Summon Engraver instead of returning it to hand");
+            Revive(f, engraver, mirror ? 4 : 0, CardPosition.FaceUpAttack);
+            f.End(false);
+            var overlay = Activate(fusion, C.Fusion * 16 + 1);
+            Fixture.Offer(overlay, sequence, desc + 1);
+            Check(f.Select(overlay, C.Shadow, C.DDDWaveHighKingCaesar) == f.Extra(C.DDDWaveHighKingCaesar),
+                "Choose Caesar before using the two Links");
+            var materials = f.AI.OnSelectCard(new[] { engraver, lacrima }, 2, 2, HintMsg.XyzMaterial, true);
+            Check(materials.Contains(engraver) && materials.Contains(lacrima), "Overlay the two Level 6 Fiends");
+            f.AI.CleanSelectMaterials();
+        }
+    }
+
     private static void BattleBeforeCaesar()
     {
         foreach (int life in new[] { 7351, 7350, 5551, 5550 })
@@ -7276,7 +7406,7 @@ internal static class GemKnightChecks
             TractWithLurrie, EngraverWithLurrie, TractNormal, TractKeepAsh, TractKeepCalled,
             LittleKnightMirror, QuartzRevival, ZoneAnnouncements, SeraphiniteNormal,
             LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
-            FiendsmithGuards, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,
+            FiendsmithGuards, CrystalSpace, BattleBeforeCaesar, FiendsmithAfterAccusation, SequenceGuards, SequenceFinish,
             ProtectSequence, ProtectSequenceGuards, ShadowWithoutLight,
             Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,

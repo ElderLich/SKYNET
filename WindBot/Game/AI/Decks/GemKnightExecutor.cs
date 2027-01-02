@@ -1900,10 +1900,33 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // With one main zone left, Lacrima would return Engraver to hand.
+        // Link the two non-Links first so both Level 6 Fiends fit for Caesar.
+        private bool MakeRoomForLacrima()
+        {
+            var menu = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || menu == null ||
+                Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || _lifetime.IsCancellationRequested ||
+                _stop || _gemOnly || !Bot.ExtraDeck.Contains(Card) || !menu.SpecialSummonableCards.Contains(Card) ||
+                !Field(CardId.Crystal) || !Field(CardId.Seraphinite) || DrawTax(includeFuwalos: true) ||
+                !Grave(Requiem) || !Grave(Crimson) || !Bot.Graveyard.Any(c => c.Id == Engraver && c.IsCanRevive()) ||
+                !Bot.HasInExtra(Lacrima) || !Bot.HasInExtra(Caesar) || GraveRecoveryBlocked() ||
+                Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) ||
+                DefaultCheckWhetherCardIdIsNegated(Lacrima) || _uses.Contains(Lacrima * 16) ||
+                _uses.Contains(Sequence * 16) || !menu.ActivableCards.Where((c, i) => c.Id == Sequence &&
+                    menu.ActivableDescs[i] == Util.GetStringId(Sequence, 0) && Bot.MonsterZone.Contains(c) &&
+                    c.IsFaceup() && !DefaultCheckWhetherCardIsNegated(c)).Any()) return false;
+            var t = ReadTable();
+            return t.Space == 1 && t.Original.Count(c => c.Slot < 5 && (t.Sealed & (1 << c.Slot)) == 0 &&
+                !c.Has(CardType.Link) && (c.Id == CardId.Crystal || c.Id == CardId.Seraphinite)) == 2 &&
+                t.Zone(true, false, CardId.Crystal, CardId.Seraphinite) >= 0 &&
+                Spend(CardId.Crystal, CardId.Seraphinite);
+        }
+
         private bool MakeMasquerena()
         {
             if (Field(Sequence) && Field(CardId.Phantom) && Field(CardId.Rose) && !Field(Caesar))
-                return Spend(Crimson, CardId.Nepyrim) || Spend(CardId.Nepyrim, CardId.Nepyrim);
+                return Spend(Crimson, CardId.Nepyrim) || Spend(CardId.Nepyrim, CardId.Nepyrim) || MakeRoomForLacrima();
             if (Field(Caesar) || (Field(CardId.Sprind) && !Field(CardId.Phantom) && Field(CardId.Rose)))
                 return Spend(CardId.Seraphinite, CardId.Nepyrim) || Spend(CardId.Seraphinite, CardId.Hollow) || Spend(CardId.Armadillo, CardId.Nepyrim)
                     || Spend(CardId.Nepyrim, CardId.Nepyrim) || Spend(CardId.Armadillo, CardId.Crystal)
