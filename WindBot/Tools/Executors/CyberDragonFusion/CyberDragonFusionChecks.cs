@@ -4372,9 +4372,11 @@ internal static class CyberDragonFusionChecks
         FieldWurm, BanishedWurm, DisabledWurm
     }
 
-    private static void SetDisruption(SetReply test)
+    private static void SetDisruption(SetReply test, bool druiswurm = false)
     {
         // MDM2 128. Only the banished Dragon and live Infinity can make the last Rampage.
+        // MDM2D 131. Druiswurm banished Herz, then Infinity attached Druiswurm instead of Knight.
+        string scenario = (druiswurm ? "MDM2D " : "MDM2 ") + test;
         const int called = Id.CalledByTheGrave, imperm = Id.InfiniteImpermanence, load = Id.Cyberload;
         int[] order = test == SetReply.Native ? new[] { called, imperm, load }
             : test == SetReply.CalledOne ? new[] { imperm, load, called }
@@ -4386,10 +4388,11 @@ internal static class CyberDragonFusionChecks
         var held = new[] { Id.AshBlossomJoyousSpring }.Concat(order.Where(id => id != absent));
         Start(1, held.Concat(new[] { Id.Herz, Id.Dragon, Id.Realm, Id.Core, Id.Bond, Id.Nachster, Id.Luminous, Id.Night,
             Id.Dragon, Id.Regulus, Id.Chimera, Id.Future, Id.Wurm }).ToArray());
-        foreach (int id in new[] { Id.Herz, Id.Dragon, Id.Realm, Id.Core, Id.Bond }) LeaveHand(id, CardLocation.Grave);
+        LeaveHand(Id.Herz, druiswurm ? CardLocation.Removed : CardLocation.Grave);
+        foreach (int id in new[] { Id.Dragon, Id.Realm, Id.Core, Id.Bond }) LeaveHand(id, CardLocation.Grave);
         MoveFusionCard(bot.ExtraDeck.First(c => c.Id == Id.Rampage), CardLocation.Grave);
         LeaveHand(Id.Nachster, CardLocation.Grave);
-        bool spare = test == SetReply.Pair || test == SetReply.HiddenSpare;
+        bool spare = !druiswurm && (test == SetReply.Pair || test == SetReply.HiddenSpare);
         ClientCard luminous = LeaveHand(Id.Luminous, spare ? CardLocation.Removed : CardLocation.Grave);
         if (test == SetReply.HiddenSpare) luminous.Position = (int)CardPosition.FaceDownDefence;
         LeaveHand(Id.Night, CardLocation.Removed);
@@ -4403,7 +4406,9 @@ internal static class CyberDragonFusionChecks
         ClientCard infinity = bot.ExtraDeck.Single(c => c.Id == Id.Infinity);
         MoveFusionCard(infinity, CardLocation.MonsterZone, 2);
         bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Nova));
-        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Knight));
+        ClientCard knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        if (druiswurm) MoveFusionCard(knight, test == SetReply.Pair ? CardLocation.Grave : CardLocation.MonsterZone, 6);
+        else bot.ExtraDeck.Remove(knight);
         bool fieldWurm = test == SetReply.FieldWurm || test == SetReply.DisabledWurm;
         if (fieldWurm || test == SetReply.BanishedWurm)
         {
@@ -4433,7 +4438,7 @@ internal static class CyberDragonFusionChecks
             bot.Hand.Remove(material);
             infinity.RawOverlays.Add(material.RawId);
         }
-        if (test != SetReply.EmptyInfinity) infinity.RawOverlays.AddRange(new[] { Id.Nova, Id.Knight });
+        if (test != SetReply.EmptyInfinity) infinity.RawOverlays.AddRange(new[] { Id.Nova, druiswurm ? 6637331 : Id.Knight });
         UpdateStats(infinity, 2100 + 200 * infinity.OverlayCount);
         if (test == SetReply.DisabledInfinity) Disable(infinity);
         ClientCard dawn = bot.ExtraDeck.Single(c => c.Id == Id.Dawn);
@@ -4444,13 +4449,15 @@ internal static class CyberDragonFusionChecks
             dawn.Position = (int)CardPosition.FaceUpDefence;
         }
 
+        // With Wurm banished Infinity has only two materials and cannot beat Colossus.
         bool priority = test == SetReply.Native || test == SetReply.CalledOne || test == SetReply.CalledTwo
-            || test == SetReply.CalledFirst || test == SetReply.LoadFirst || test == SetReply.LoadReversed || test == SetReply.HiddenSpare
-            || test == SetReply.BanishedWurm || test == SetReply.DisabledWurm;
+            || test == SetReply.CalledFirst || test == SetReply.LoadFirst || test == SetReply.LoadReversed
+            || !druiswurm && (test == SetReply.HiddenSpare || test == SetReply.BanishedWurm || test == SetReply.DisabledWurm);
         int sets = 0;
         while (true)
         {
             var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+            if (druiswurm && bot.GetMonsterCount() == 5) OfferExtra(menu, Id.Spectra);
             OfferExtra(menu, Id.Camellia, Id.Genius, Id.Knuckle);
             foreach (ClientCard card in bot.Hand.Where(c => c.IsCode(called, imperm, load)))
             {
@@ -4465,19 +4472,19 @@ internal static class CyberDragonFusionChecks
                 Check(move.Action == Action.ToEndPhase && !ai.HaveSelectedCards() && sets == (test == SetReply.FreeSlot ? 3 : 2)
                     && (!priority || fusion != null && bot.SpellZone.Any(c => c != null && c.Id == called)
                         && bot.SpellZone.Any(c => c != null && c.Id == imperm)),
-                    "Respect the four-card back row at 134 for " + test);
+                    "Respect the four-card back row for " + scenario);
                 return;
             }
-            Check(move.Action == Action.SetSpell && !ai.HaveSelectedCards(), "Set a legal response at " + (128 + 3 * sets) + " for " + test);
+            Check(move.Action == Action.SetSpell && !ai.HaveSelectedCards(), "Set a legal response for " + scenario);
             ClientCard chosen = menu.SpellSetableCards[move.Index];
             Check(priority ? chosen.IsCode(called, imperm) : chosen == menu.SpellSetableCards[0],
-                "Reserve both responses only when the last Rampage needs Infinity for " + test);
+                "Reserve both responses over Cyberload only while protecting Infinity for " + scenario);
             int slot = Enumerable.Range(0, 5).First(i => bot.SpellZone[i] == null);
             LeaveHand(chosen.Id, CardLocation.SpellZone, slot).Position = (int)CardPosition.FaceDownDefence;
             sets++;
             if (fusion != null && fusion != chosen)
                 Check(ai.OnSelectChain(new[] { fusion }, new[] { 0 }, new bool[1], 1024) == -1 && !ai.HaveSelectedCards(),
-                    "Do not spend Infinity on the Cyberload chain window for " + test);
+                    "Pass the Cyberload chain window for " + scenario);
         }
     }
 
@@ -5717,7 +5724,12 @@ internal static class CyberDragonFusionChecks
         foreach (RevMill test in Enum.GetValues(typeof(RevMill))) RevAfterStoppedMill(test);
         foreach (HoldRev test in Enum.GetValues(typeof(HoldRev))) KeepRevForChimera(test);
         foreach (ThunderReply test in Enum.GetValues(typeof(ThunderReply))) CalledForThunderDragon(test);
-        foreach (SetReply test in Enum.GetValues(typeof(SetReply))) SetDisruption(test);
+        foreach (SetReply test in Enum.GetValues(typeof(SetReply)))
+        {
+            SetDisruption(test);
+            if (test != SetReply.HiddenSpare && test != SetReply.FieldWurm && test != SetReply.DisabledWurm)
+                SetDisruption(test, true);
+        }
         foreach (SolarReply test in Enum.GetValues(typeof(SolarReply))) LittleForTitan(test);
         foreach (RealmCost test in Enum.GetValues(typeof(RealmCost))) RealmWurmCost(test);
         NovaHerzPosition();

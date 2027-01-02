@@ -1130,23 +1130,30 @@ namespace WindBot.Game.AI.Decks
             futureRail = false;
         }
 
-        // When Rampage would consume Infinity, use the limited back row
-        // for Called and Impermanence before setting Cyberload.
+        // A spare pair for Rampage is less urgent when Knight stayed on
+        // a developed board. Keep the two replies so Infinity need not
+        // detach below Colossus before battle. Cyberload can wait in hand.
         private bool SetBeforeCyberload()
         {
             if (Duel.Turn != 1 || Duel.MainPhase == null
                 || !Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence) || !DefaultSpellSet()
-                || !Monster(CardId.Dawn) || !Monster(CardId.Eternity) || !Bot.HasInExtra(CardId.Rampage)
-                || !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Infinity && c.OverlayCount > 0
-                    && !DefaultCheckWhetherCardIsNegated(c))) return false;
+                || !Monster(CardId.Dawn) || !Monster(CardId.Eternity) || !Bot.HasInExtra(CardId.Rampage)) return false;
 
             var sets = Duel.MainPhase.SpellSetableCards;
-            return sets.Any(c => c.Id == CardId.Cyberload)
-                && Bot.GetSpellCountWithoutField() + sets.Count(c => c.IsCode(CardId.CalledByTheGrave,
-                    CardId.InfiniteImpermanence, CardId.Cyberload)) > 4
-                && Bot.GetMonsters().Concat(Bot.Banished.Where(c => c.IsFaceup()))
-                    .Count(c => c.Id != CardId.Infinity && c.IsMonster() && (c.HasSetcode(0x1093)
-                        || c.Location == CardLocation.MonsterZone && c.IsFaceup() && c.CurrentCode == CardId.Dragon)) < 2;
+            if (!sets.Any(c => c.Id == CardId.Cyberload)
+                || Bot.GetSpellCountWithoutField() + sets.Count(c => c.IsCode(CardId.CalledByTheGrave,
+                    CardId.InfiniteImpermanence, CardId.Cyberload)) <= 4) return false;
+
+            ClientCard infinity = Bot.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Infinity
+                && c.OverlayCount > 0 && !DefaultCheckWhetherCardIsNegated(c));
+            if (infinity == null) return false;
+            if (Monster(CardId.Regulus) && Monster(CardId.Knight) && infinity.IsAttack()
+                && infinity.Attack > 2600 && infinity.Attack - 200 < 2600) return true;
+
+            // Otherwise prioritize both replies only if Rampage would consume Infinity.
+            return Bot.GetMonsters().Concat(Bot.Banished.Where(c => c.IsFaceup()))
+                .Count(c => c.Id != CardId.Infinity && c.IsMonster() && (c.HasSetcode(0x1093)
+                    || c.Location == CardLocation.MonsterZone && c.IsFaceup() && c.CurrentCode == CardId.Dragon)) < 2;
         }
 
         private bool LiveBattle()
