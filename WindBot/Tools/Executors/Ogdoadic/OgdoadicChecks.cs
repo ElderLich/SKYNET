@@ -2382,6 +2382,69 @@ internal class OgdoadicChecks
         Assert(f.Accept(trap, 1), "grave Purification is available again after chain cleanup");
     }
 
+    // Draglubion cannot be targeted. Its effect can still offer S:P
+    // because both of our monsters are legal temporary targets.
+    private static void KnightAgainstDraglubion(string branch, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 4;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = 7200;
+        var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        f.Move(sp, L.MonsterZone, 5);
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        var dragon = f.Add(28400508, L.MonsterZone, 1);
+        dragon.RawOverlays.Add(18294799);
+        dragon.RawOverlays.Add(88774734);
+        bool save = branch == "targeted";
+        string label = ", " + branch + ", reversed " + reverse;
+        ClientCard target = null;
+        if (save)
+        {
+            var trap = f.duel.Fields[1].SpellZone[0] = Card(10045474, L.SpellZone, 1);
+            f.Chain(trap);
+            f.duel.CurrentChainInfo[0].Targets.Add(boss);
+            f.duel.ChainTargets.Add(boss);
+        }
+        else
+        {
+            if (branch == "disabled")
+            {
+                typeof(ClientCard).GetProperty("Disabled").SetValue(dragon, 1);
+                target = dragon;
+            }
+            if (branch == "partner")
+                target = f.Add(72656408, L.MonsterZone, 1);
+            f.Chain(dragon);
+            dragon.RawOverlays.Remove(88774734);
+            f.Add(88774734, L.Grave, 1);
+        }
+        var descriptions = new[] { Knight * 16 + 1 };
+        int reply = f.ai.OnSelectChain(new[] { sp }, descriptions, new[] { false });
+        if (branch == "alone")
+        {
+            Assert(reply == -1 && !f.ai.HaveSelectedCards(), "hold S:P against untargetable Draglubion" + label);
+            f.duel.SolvingChainIndex = 1;
+            target = f.Add(57314798, L.MonsterZone, 1);
+            target.RawOverlays.Add(88177324);
+            f.Solve(1);
+            f.Chain(target);
+            target.RawOverlays.Remove(88177324);
+            f.Add(88177324, L.Grave, 1);
+            reply = f.ai.OnSelectChain(new[] { sp }, descriptions, new[] { false });
+        }
+        Assert(reply == 0, "use the temporary banish when a target or rescue is available" + label);
+        if (reverse) f.Chain(sp, 1);
+        var allies = reverse ? new[] { boss, sp } : new[] { sp, boss };
+        var first = f.ai.OnSelectCard(allies, 1, 1, HintMsg.Remove, false).Single();
+        Assert(first == (save ? boss : sp), "choose the threatened ally or S:P first" + label);
+        var offers = save ? new[] { sp } : reverse ? new[] { target, boss } : new[] { boss, target };
+        var second = f.ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single();
+        Assert(second == (save ? sp : target), "use the offered second target and preserve Murakumo" + label);
+    }
+
     private static void KnightOverlap(bool linked, bool alternative, bool negated)
     {
         var f = new OgdoadicChecks();
@@ -3934,6 +3997,11 @@ internal class OgdoadicChecks
             PurificationFallback(true);
             PurificationFallback(false);
             PurificationChained();
+            KnightAgainstDraglubion("alone", false);
+            KnightAgainstDraglubion("alone", true);
+            KnightAgainstDraglubion("disabled", false);
+            KnightAgainstDraglubion("partner", true);
+            KnightAgainstDraglubion("targeted", true);
             KnightOverlap(false, true, false);
             KnightOverlap(true, true, false);
             KnightOverlap(true, false, false);

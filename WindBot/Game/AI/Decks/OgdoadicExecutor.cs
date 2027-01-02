@@ -2797,7 +2797,16 @@ namespace WindBot.Game.AI.Decks
                     if (SymmetricWipe(wipe))
                         return false;
                 }
-                return Enemy.GetFaceupMonsters().Count > 0;
+                // A protected monster such as Draglubion can leave only our
+                // own two monsters as legal targets. Keep the blockers unless
+                // this link threatens an ally or the wipe above needs both.
+                var enemies = Enemy.GetFaceupMonsters();
+                if (enemies.Any(DefaultFaceUpAndCanBeMonsterTarget))
+                    return true;
+                ChainInfo threat = Duel.CurrentChainInfo.LastOrDefault();
+                return enemies.Count > 0 && threat != null && threat.ActivatePlayer == 1
+                    && !Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count)
+                    && threat.Targets.Any(CanReturnAtEnd);
             }
             // The on-summon banish also prevents every direct attack.
             if (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null
