@@ -434,15 +434,15 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.SpSummon, mega) == mega && !_ai.HaveSelectedCards(), "deploy Mega from hand" + label);
     }
 
-    private void PenguinSynchro(bool liveLock, bool destroyed = false)
+    private void PenguinSynchro(bool liveLock, bool destroyed = false, int warwolfLife = 0)
     {
         _duel.Turn = liveLock ? 4 : 2;
-        Bot.LifePoints = _duel.Fields[1].LifePoints = 4200;
+        Bot.LifePoints = _duel.Fields[1].LifePoints = warwolfLife == 0 ? 4200 : warwolfLife;
         _ai.OnNewTurn();
         _ai.OnNewPhase();
         var enemy = _duel.Fields[1];
-        var blue = Opponent(89631139, 0);
-        blue.IsSpecialSummoned = true;
+        var blocker = Opponent(warwolfLife == 0 ? 89631139 : 69247929, 0);
+        blocker.IsSpecialSummoned = warwolfLife == 0;
         // The hand summon procedure grants Tuner status independently of Penguin's search.
         var penguin = Place(Penguin, CardLocation.MonsterZone);
         penguin.IsSpecialSummoned = true;
@@ -488,8 +488,17 @@ internal sealed class KairyuShinChecks
                 "preserve the live lock and Mega's direct attacks over either offered WATER Synchro");
             return;
         }
-        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SpSummon,
-            "Synchro Summon White Aura Whale after Ash stops Penguin against Blue-Eyes");
+        var action = _ai.OnSelectIdleCmd(menu);
+        // Mega beats Warwolf for 550, then Jellyfish deals 1400. Clearing it instead permits 2800 + 1400.
+        if (warwolfLife == 1950 || warwolfLife == 4201)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToBattlePhase && !_ai.HaveSelectedCards(),
+                "preserve Mega when White Aura adds no lethal attack against Warwolf at " + warwolfLife + " LP");
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon, warwolfLife == 4200
+            ? "clear a lone Warwolf with White Aura Whale for 4200 direct after Ash"
+            : "Synchro Summon White Aura Whale after Ash stops Penguin against Blue-Eyes");
         Check(Pick(HintMsg.SynchroMaterial, penguin) == penguin, "use the face-up Penguin Tuner after Ash");
         penguin.OpParam1 = penguin.Level;
         mega.OpParam1 = mega.Level;
@@ -508,9 +517,9 @@ internal sealed class KairyuShinChecks
         Chain(white, WhiteAuraWhale * 16);
         _duel.SolvingChainIndex = 1;
         enemy.MonsterZone[0] = null;
-        blue.Location = CardLocation.Grave;
-        enemy.Graveyard.Add(blue);
-        _ai.OnMove(blue, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        blocker.Location = CardLocation.Grave;
+        enemy.Graveyard.Add(blocker);
+        _ai.OnMove(blocker, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
         End();
         if (destroyed)
         {
@@ -3071,6 +3080,9 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PenguinSynchro(false);
         new KairyuShinChecks().PenguinSynchro(true);
         new KairyuShinChecks().PenguinSynchro(false, destroyed: true);
+        new KairyuShinChecks().PenguinSynchro(false, warwolfLife: 4200);
+        new KairyuShinChecks().PenguinSynchro(false, warwolfLife: 4201);
+        new KairyuShinChecks().PenguinSynchro(false, warwolfLife: 1950);
         new KairyuShinChecks().PenguinWhale(2750, false);
         new KairyuShinChecks().PenguinWhale(2750, true);
         new KairyuShinChecks().PenguinWhale(2751, false);

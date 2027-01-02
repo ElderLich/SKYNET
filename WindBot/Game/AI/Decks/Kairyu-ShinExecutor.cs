@@ -1802,7 +1802,7 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private bool NeedSharkAttack()
+        private bool NeedDirectAttack()
         {
             if (Card.Controller != 0 || Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase
                 || Duel.CurrentChain.Count != 0 || _battlePrevented || _directAttack || _sharkAttacker != null
@@ -1815,7 +1815,7 @@ namespace WindBot.Game.AI.Decks
             if (defenders.Any(c => !c.IsDisabled() && (c.IsCode((int)Floodgate.MajestysFiend)
                 || (Disruption(c) >= 3 && !_spentNegates.Contains(c.Id)))))
                 return false;
-            // Shark restricts the rest of the team when choosing its target.
+            // Preserve a winning battle line before spending extra materials.
             // Compare ordinary attacks only if every blocker is face-up.
             var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
             if (attackers.Where(c => c.CanDirectAttack).Sum(c => c.Attack) >= Enemy.LifePoints)
@@ -1824,7 +1824,7 @@ namespace WindBot.Game.AI.Decks
                 || BattleDamageEstimate(attackers, defenders) < Enemy.LifePoints;
         }
 
-        private static bool SharkAttacker(ClientCard card)
+        private static bool WaterAttacker(ClientCard card)
         {
             return card.Controller == 0 && card.Location == CardLocation.MonsterZone && card.IsFaceup()
                 && card.HasAttribute(CardAttribute.Water) && card.IsAttack() && !card.Attacked && card.Attack > 0;
@@ -1832,7 +1832,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool SummonNightmareShark()
         {
-            if (Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed() || !NeedSharkAttack())
+            if (Card.Location != CardLocation.Extra || Card.Data == null || !ExtraAllowed() || !NeedDirectAttack())
                 return false;
             int power = Card.Data.Attack + 200 * Bot.GetSpells().Concat(Enemy.GetSpells())
                 .Count(c => c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.Ocean));
@@ -1840,7 +1840,7 @@ namespace WindBot.Game.AI.Decks
             var spare = faceup.Where(c => !c.IsCode(CardId.Kairyu) && (Spare(c) || c.IsCode(CardId.Jellyfish))).ToList();
             // A live Jellyfish is the last choice, and only for a decisive hit.
             var pair = Util.GetXyzMaterials(spare, 3, 2)
-                .Where(p => power >= Enemy.LifePoints || faceup.Any(c => !p.Contains(c) && SharkAttacker(c)
+                .Where(p => power >= Enemy.LifePoints || faceup.Any(c => !p.Contains(c) && WaterAttacker(c)
                     && c.Attack >= Enemy.LifePoints))
                 .OrderBy(p => p.Count(c => !Spare(c))).ThenBy(p => p.Sum(c => c.Attack)).FirstOrDefault();
             if (pair == null)
@@ -1854,7 +1854,7 @@ namespace WindBot.Game.AI.Decks
             // Offset zero would consume an extra Level 3 on summon.
             return ActivateDescription == Util.GetStringId(CardId.NightmareShark, 1)
                 && Card.Location == CardLocation.MonsterZone && Card.IsFaceup() && Card.OverlayCount > 0
-                && NeedSharkAttack() && Bot.GetFaceupMonsters().Any(c => SharkAttacker(c) && c.Attack >= Enemy.LifePoints);
+                && NeedDirectAttack() && Bot.GetFaceupMonsters().Any(c => WaterAttacker(c) && c.Attack >= Enemy.LifePoints);
         }
 
         private bool SharkAttackEffect(ChainInfo link)
@@ -1874,7 +1874,7 @@ namespace WindBot.Game.AI.Decks
                 choice = own.Where(c => c.Location == CardLocation.Overlay && c.OwnTargets.Contains(link.RelatedCard))
                     .OrderByDescending(c => SonarTargets.Contains(c.Id)).FirstOrDefault();
             if (hint == HintMsg.Faceup)
-                choice = own.Where(SharkAttacker).OrderByDescending(c => c.Attack)
+                choice = own.Where(WaterAttacker).OrderByDescending(c => c.Attack)
                     .ThenByDescending(c => c == link.RelatedCard).FirstOrDefault();
             return choice != null ? new[] { choice } : null;
         }
@@ -2018,7 +2018,16 @@ namespace WindBot.Game.AI.Decks
                 return false;
             var victims = Enemy.GetFaceupMonsters().Where(WhiteAuraVictim).ToList();
             if (victims.Count < 2 && !victims.Any(c => c.Attack >= pair.Max(m => m.Attack) || Disruption(c) > 0))
-                return false;
+            {
+                // Clear a weaker Normal Monster only if the resulting direct
+                // attacks finish the duel and ordinary combat falls short.
+                if (victims.Count != 1 || Enemy.GetMonsterCount() != 1 || !victims[0].HasType(CardType.Normal)
+                    || HasUmi() || Card.Data == null || !NeedDirectAttack())
+                    return false;
+                int remaining = Bot.GetFaceupMonsters().Where(c => !pair.Contains(c) && WaterAttacker(c)).Sum(c => c.Attack);
+                if (Card.Data.Attack + remaining < Enemy.LifePoints)
+                    return false;
+            }
             AI.SelectMaterials(pair);
             return true;
         }
