@@ -450,7 +450,8 @@ internal sealed class KairyuShinChecks
         if (main2) _duel.Phase = DuelPhase.Main2;
         _ai.OnNewPhase();
         Opponent(69247929, 0);
-        if (effect == 72302403 || effect == 53239672)
+        bool continuous = effect == 72302403 || effect == 53239672 || effect == 85742772;
+        if (continuous)
         {
             var restriction = Card(effect, CardLocation.SpellZone, 1);
             if (negated) typeof(ClientCard).GetProperty("Disabled").SetValue(restriction, 1);
@@ -470,7 +471,7 @@ internal sealed class KairyuShinChecks
         Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3, "activate Ocean before Sonar" + label);
         Move(ocean, CardLocation.SpellZone, 5);
         Chain(ocean);
-        if (effect != 0 && effect != 72302403 && effect != 53239672)
+        if (effect != 0 && !continuous)
         {
             // Re-evaluate the finish when the opponent stops attacks in response to Ocean.
             Chain(Card(effect, CardLocation.SpellZone, 1));
@@ -4413,6 +4414,9 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().SonarBattle(2650, 53239672, Dragon);
         new KairyuShinChecks().SonarBattle(2651, 53239672, Dragon);
         new KairyuShinChecks().SonarBattle(2650, 53239672, Whale, negated: true);
+        new KairyuShinChecks().SonarBattle(2650, 85742772, Dragon);
+        new KairyuShinChecks().SonarBattle(2750, 85742772, Dragon, reverse: true);
+        new KairyuShinChecks().SonarBattle(2650, 85742772, Whale, negated: true);
         new KairyuShinChecks().PenguinSynchro(false);
         new KairyuShinChecks().PenguinSynchro(true);
         new KairyuShinChecks().PenguinSynchro(false, destroyed: true);
@@ -4602,6 +4606,7 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().KragenRestricted(53239672, 2651, true);
         new KairyuShinChecks().KragenRestricted(53239672, 2650, false, stealth: true);
         new KairyuShinChecks().KragenRestricted(53239672, 2651, true, stealth: true);
+        new KairyuShinChecks().KragenRestricted(85742772, 2650, true);
         // A 1500 ATK Blue-Eyes reduced by Shrink supplies only 750 burn.
         new KairyuShinChecks().KragenOrArk(2650, Kragen, shrunk: true);
         new KairyuShinChecks().KragenOrArk(2651, Ark, shrunk: true);

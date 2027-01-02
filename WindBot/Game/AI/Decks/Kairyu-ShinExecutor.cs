@@ -242,7 +242,7 @@ namespace WindBot.Game.AI.Decks
             public readonly HashSet<int> NonWater = new HashSet<int>();
             public readonly HashSet<int> Negated = new HashSet<int>();
             public bool Search, Brionac, WhiteAura, Ark, DarkArk, BanishSpell, BanishMonster, Drain, Necrovalley;
-            public bool First, Battle, Maxx, Fuwalos, Purulia, OpposingUmi, OwnAttack, OwnReef;
+            public bool First, Battle, GravityBind, Maxx, Fuwalos, Purulia, OpposingUmi, OwnAttack, OwnReef;
             public bool Winda, NoSpecial, WaterOnly, NoDeckSummon, MonsterNegate, SpellNegate;
             public int EnemyLife, Life, EnemyPower, EnemyCount, NonWaterCount, EnemySets;
             public int InitialOceans, DisabledColumns;
@@ -401,6 +401,7 @@ namespace WindBot.Game.AI.Decks
                 // prevents that damage until the last monster leaves.
                 Battle = BattleDamageAvailable(menu)
                     && (Enemy.GetMonsterCount() == 0 || !Enemy.HasInSpellZone(CardId.SpiritBarrier, true, true)),
+                GravityBind = Enemy.HasInSpellZone((int)Floodgate.GravityBind, true, true),
                 Life = Bot.LifePoints, EnemyLife = Enemy.LifePoints,
                 EnemyCount = Enemy.GetMonsterCount(),
                 EnemyPower = enemies.Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)),
@@ -630,8 +631,9 @@ namespace WindBot.Game.AI.Decks
                 return false;
             // Ocean reduces Mega Fortress Whale to one tribute. Penguin can
             // pay that tribute even after turning face-down during resolution.
-            int power = r.Printed[CardId.Whale].Attack + 200 + p.Bodies.Where(m => m.Water && m.CanAttack
-                && m.Id != CardId.Penguin).Sum(m => Math.Max(0, m.Power));
+            int power = r.GravityBind && p.Level(CardId.Whale) >= 4 ? 0 : r.Printed[CardId.Whale].Attack + 200;
+            power += p.Bodies.Where(m => m.Water && m.CanAttack && m.Id != CardId.Penguin
+                && (!r.GravityBind || m.Level < 4)).Sum(m => Math.Max(0, m.Power));
             if (p.Available(Use.Normal) && power >= r.EnemyLife)
                 return true;
             // A second Ocean in the Deck lets Jellyfish summon Whale without
@@ -899,7 +901,9 @@ namespace WindBot.Game.AI.Decks
             {
                 if (body.FaceUp)
                     score += Math.Max(0, body.Power) / 42;
-                if (body.CanAttack && body.Water)
+                // Gravity Bind checks the current Level, so Ocean can free a
+                // Level 3 Jellyfish while Mega itself still cannot attack.
+                if (body.CanAttack && body.Water && (!r.GravityBind || body.Level < 4))
                     power += Math.Max(0, body.Power);
             }
             if (r.Battle && (r.EnemyCount == 0 || (whale && p.Umi)))
