@@ -2013,13 +2013,19 @@ namespace WindBot.Game.AI.Decks
                     !_uses.Contains(CardId.Shadow * 16) && ShadowEscape()) && Payment(CardId.Shadow);
             // The first offer after the Normal Summon can be a chain prompt.
             // Its candidate and description supersede the earlier idle menu.
-            if (_normalUsed && Bot.Hand.Count == 1 && MirrorMainPhase() &&
-                ActivateDescription == Util.GetStringId(CardId.Shadow, 0) &&
-                MirrorRevival(Card, RevivalAttacker(Bot.GetFaceupMonsters()), Bot.Hand[0]))
+            if (_normalUsed && MirrorMainPhase() && ActivateDescription == Util.GetStringId(CardId.Shadow, 0))
             {
-                _mirrorShadow = Card;
-                _mirrorHollow = Bot.Hand[0];
-                return Payment(CardId.Shadow);
+                // Armadillo can add a second card before Shadow is offered.
+                // Recheck the discard after the search or its interruption.
+                var normal = RevivalAttacker(Bot.GetFaceupMonsters());
+                var hollow = Bot.Hand.FirstOrDefault(c => c.Id == CardId.Hollow);
+                if ((Bot.Hand.Count == 1 || Bot.Hand.Count == 2 && normal?.Id == CardId.Armadillo &&
+                    _uses.Contains(CardId.Armadillo * 16)) && MirrorRevival(Card, normal, hollow))
+                {
+                    _mirrorShadow = Card;
+                    _mirrorHollow = hollow;
+                    return Payment(CardId.Shadow);
+                }
             }
             if (Duel.CurrentChain.Count == 0 && Bot.Hand.Count > 0 && Card.Location == CardLocation.MonsterZone &&
                 Index(Card.Id, ActivateDescription) == 0 && !_uses.Contains(CardId.Shadow * 16) && ShadowClear())
@@ -2483,7 +2489,8 @@ namespace WindBot.Game.AI.Decks
 
         private static ClientCard RevivalAttacker(IEnumerable<ClientCard> cards)
         {
-            return cards.FirstOrDefault(c => c.Id == CardId.Garnet) ?? cards.FirstOrDefault(c => c.Id == CardId.Quartz);
+            return cards.FirstOrDefault(c => c.Id == CardId.Garnet) ??
+                cards.FirstOrDefault(c => c.Id == CardId.Armadillo) ?? cards.FirstOrDefault(c => c.Id == CardId.Quartz);
         }
 
         // Trade a tied highest attacker for one that can strike before Caesar.
@@ -2493,7 +2500,7 @@ namespace WindBot.Game.AI.Decks
             if (shadow == null || shadow.Id != CardId.Shadow || !Bot.MonsterZone.Take(5).Contains(shadow) ||
                 !shadow.IsFaceup() || !shadow.IsAttack() || shadow.Attacked || !DirectAllowed(shadow) ||
                 DefaultCheckWhetherCardIsNegated(shadow) || _uses.Contains(CardId.Shadow * 16) ||
-                normal == null || !normal.IsCode(CardId.Garnet, CardId.Quartz) || normal.Data == null ||
+                normal == null || !normal.IsCode(CardId.Garnet, CardId.Armadillo, CardId.Quartz) || normal.Data == null ||
                 hollow == null || hollow.Id != CardId.Hollow || hollow.Data == null || !Bot.Hand.Contains(hollow) ||
                 DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand) || !CanReviveWithShadow(shadow))
                 return false;
@@ -2511,7 +2518,7 @@ namespace WindBot.Game.AI.Decks
                     !Bot.MonsterZone.Take(5).Any(c => c == null)) return false;
                 damage += normal.Data.Attack;
             }
-            // Garnet keeps the direct finish. Quartz can leave the last
+            // Garnet keeps the direct finish. Armadillo and Quartz can leave the last
             // damage to Lacrima if Mirror stops Caesar and releases it.
             int finish = damage + hollow.Data.Attack - (normal.Id == CardId.Garnet ? 1200 : 0);
             return damage < Enemy.LifePoints && finish >= Enemy.LifePoints;
@@ -2599,7 +2606,7 @@ namespace WindBot.Game.AI.Decks
         private bool SummonBeforeMirror()
         {
             var menu = Duel.MainPhase;
-            if (Card.IsCode(CardId.Garnet, CardId.Quartz) && !_normalUsed && Bot.Hand.Count == 2 &&
+            if (Card.IsCode(CardId.Garnet, CardId.Armadillo, CardId.Quartz) && !_normalUsed && Bot.Hand.Count == 2 &&
                 Hand(CardId.Hollow) && MirrorMainPhase())
             {
                 var shadow = menu.ActivableCards.Where((c, i) => c.Id == CardId.Shadow &&
