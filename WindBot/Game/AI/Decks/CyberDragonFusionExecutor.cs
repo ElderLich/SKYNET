@@ -2623,14 +2623,19 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(c => c.Attack).FirstOrDefault();
         }
 
+        private bool HasTitanMaterials()
+        {
+            return Enemy.Graveyard.Concat(Enemy.Banished.Where(c => c.IsFaceup()))
+                .Count(c => c.IsMonster() && c.HasSetcode(0x11c)) >= 3;
+        }
+
         private bool CyberloadRecovery()
         {
             return Monster(CardId.Nachster) && Monster(CardId.Herz) && Bot.HasInExtra(CardId.Rampage)
                 && Bot.HasInSpellZone(CardId.Night, true, true)
                 && Bot.GetSpells().Any(c => c.Id == CardId.Cyberload && c.IsFacedown()
                     && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c))
-                && Enemy.Graveyard.Concat(Enemy.Banished.Where(c => c.IsFaceup()))
-                    .Count(c => c.IsMonster() && c.HasSetcode(0x11c)) >= 3;
+                && HasTitanMaterials();
         }
 
         // Reviving Core after battle spends Chimera's only discard and
@@ -2690,6 +2695,34 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Removing Solar does not stop its mill, and Fusion can use
+        // a banished Colossus. Keep S:P to defend Infinity against Titan.
+        private bool SaveLittleForTitan()
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Duel.SolvingChainIndex != 0
+                || Duel.CurrentChainInfo.Count != 1 || Duel.NegatedChainIndexList.Contains(1)
+                || Card.Controller != 0 || Card.Location != CardLocation.MonsterZone || !Card.IsFaceup()
+                || ActivateDescription != Util.GetStringId(CardId.Little, 1)
+                || !Bot.HasInSpellZone(CardId.Night, true, true) || Bot.GetMonsterCount() != 2
+                || !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Infinity && c.OverlayCount > 0
+                    && !DefaultCheckWhetherCardIsNegated(c))
+                || Enemy.GetMonsterCount() != 2 || Enemy.Hand.Count == 0
+                || !Enemy.HasInMonstersZone(CardId.BatterymanSolar, notDisabled: true, faceUp: true)
+                || !Enemy.HasInMonstersZone(_CardId.ThunderDragonColossus, notDisabled: true, faceUp: true))
+                return false;
+
+            ChainInfo link = Duel.CurrentChainInfo[0];
+            ClientCard source = link.RelatedCard;
+            if (link.ActivatePlayer != 1 || source == null || source != Duel.GetCurrentChainCard()
+                || source.Controller != 1 || !source.IsFaceup() || DefaultCheckWhetherCardIsNegated(source)) return false;
+            bool mill = link.ActivateLocation == CardLocation.MonsterZone && Enemy.MonsterZone.Contains(source)
+                && link.IsActivateCode(CardId.BatterymanSolar)
+                && link.ActivateDescription == Util.GetStringId(CardId.BatterymanSolar, 0);
+            bool fusion = link.ActivateLocation == CardLocation.SpellZone && Enemy.SpellZone.Contains(source)
+                && link.IsActivateCode(CardId.ThunderDragonFusion) && link.ActivateDescription == 0;
+            return (fusion || mill && Enemy.Hand.Count > 1) && HasTitanMaterials();
+        }
+
         private bool LittleEffect()
         {
             if (!Ready()) return false;
@@ -2709,7 +2742,7 @@ namespace WindBot.Game.AI.Decks
                 AI.SelectCard(targets);
                 return true;
             }
-            if (!Respond() || !Enemy.GetFaceupMonsters().Any()) return false;
+            if (!Respond() || !Enemy.GetFaceupMonsters().Any() || SaveLittleForTitan()) return false;
             AI.SelectCard(CardId.Little);
             AI.SelectNextCard(Enemy.GetFaceupMonsters().OrderByDescending(c => c.Attack).First());
             return true;

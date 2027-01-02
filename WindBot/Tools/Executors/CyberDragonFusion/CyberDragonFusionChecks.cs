@@ -4481,6 +4481,135 @@ internal static class CyberDragonFusionChecks
         }
     }
 
+    private enum SolarReply
+    {
+        Native, Reversed, Negated, RealmAsh, RealmD, Three, Two, Hidden, EmptyHand, OneCard, NoFollow,
+        DisabledSolar, DisabledInfinity, NoNight, OtherSpell, OtherTarget
+    }
+
+    private static void LittleForTitan(SolarReply test)
+    {
+        // RealmL 139. Infinity already detached, leaving only S:P offered.
+        bool lone = test == SolarReply.RealmAsh || test == SolarReply.RealmD;
+        bool reverse = test == SolarReply.Reversed;
+        Start(3, Id.Night, Id.Realm, Id.Cyberload);
+        duel.Player = 1;
+        ClientField enemy = duel.Fields[1];
+        enemy.LifePoints = 5900;
+        ClientCard night = LeaveHand(Id.Night, CardLocation.SpellZone, 1);
+        LeaveHand(Id.Realm, CardLocation.SpellZone, 2);
+        LeaveHand(Id.Cyberload, CardLocation.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+        ClientCard infinity = Body(Id.Infinity, 2);
+        infinity.RawOverlays.AddRange(new[] { Id.Nova, Id.ThunderDragonlord });
+        UpdateStats(infinity, 3000);
+        ClientCard little = Body(Id.Little, 6);
+        UpdateStats(little, 2100);
+        if (test == SolarReply.DisabledInfinity) Disable(infinity);
+        if (test == SolarReply.NoNight) Disable(night);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        ClientCard colossus = enemy.MonsterZone[2];
+        UpdateStats(colossus, 2100);
+        foreach (int id in new[] { 31786629, 76218313, Id.AshBlossomJoyousSpring, Id.UnionCarrier, 32731036 })
+        {
+            if (id == Id.AshBlossomJoyousSpring && !lone) continue;
+            duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.Graveyard.Last());
+        }
+        // Count public monsters, including both Dragons but excluding the banished Fusion.
+        foreach (int id in new[] { 29596581, Id.BatterymanSolar, 56713174, 6637331, Id.BatterymanSolar, 31786629, Id.ThunderDragonFusion })
+        {
+            if (id == 29596581 && (test == SolarReply.Three || test == SolarReply.Two || test == SolarReply.Hidden)
+                || id == 56713174 && test == SolarReply.Two) continue;
+            bool hidden = id == 56713174 && test == SolarReply.Hidden;
+            duel.AddCard(CardLocation.Removed, hidden ? 0 : id, 1, -1,
+                (int)(hidden ? CardPosition.FaceDownDefence : CardPosition.FaceUpAttack));
+            if (!hidden) UpdateStats(enemy.Banished.Last());
+        }
+        if (test != SolarReply.EmptyHand) duel.AddCard(CardLocation.Hand, 0, 1, 0, 0);
+        if (!lone && test != SolarReply.EmptyHand && test != SolarReply.OneCard) duel.AddCard(CardLocation.Hand, 0, 1, 1, 0);
+        int desc = Id.Little * 16 + 1;
+        Func<int> reply = () => ai.OnSelectChain(new[] { little }, new[] { desc }, new bool[1], 0);
+        if (!lone)
+        {
+            duel.AddCard(CardLocation.MonsterZone, Id.BatterymanSolar, 1, 1, (int)CardPosition.FaceUpAttack);
+            ClientCard solar = enemy.MonsterZone[1];
+            UpdateStats(solar, 1000);
+            if (test == SolarReply.DisabledSolar) Disable(solar);
+            BeginLink(solar, Id.BatterymanSolar * 16);
+            if (test == SolarReply.Two || test == SolarReply.Hidden || test == SolarReply.EmptyHand || test == SolarReply.OneCard
+                || test == SolarReply.DisabledSolar || test == SolarReply.DisabledInfinity || test == SolarReply.NoNight)
+            {
+                Check(reply() == 0, "Keep the original S:P response to Solar for " + test);
+                return;
+            }
+            Check(reply() == -1 && !ai.HaveSelectedCards(), "Wait through Solar's mill for " + test);
+            if (test == SolarReply.Three) return;
+            duel.SolvingChainIndex = 1;
+            duel.AddCard(CardLocation.Grave, 29596581, 1, -1, (int)CardPosition.FaceUpAttack);
+            UpdateStats(enemy.Graveyard.Last());
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+
+        // RealmL 141, or the lone Colossus at RealmAsh 138 and RealmD 135.
+        if (test == SolarReply.NoFollow) enemy.Hand.RemoveAt(1);
+        ClientCard spell = enemy.Hand.First();
+        duel.RemoveCard(CardLocation.Hand, spell, 1, spell.Sequence);
+        duel.AddCard(CardLocation.SpellZone, spell, 1, 2, (int)CardPosition.FaceUpAttack,
+            test == SolarReply.OtherSpell ? Id.HarpiesFeatherDuster : Id.ThunderDragonFusion);
+        UpdateStats(spell);
+        BeginLink(spell);
+        if (test == SolarReply.OtherSpell || test == SolarReply.NoFollow)
+        {
+            Check(reply() == 0, "Do not wait through this Spell for " + test);
+            return;
+        }
+        ClientCard target = colossus;
+        if (!lone)
+        {
+            Check(reply() == -1 && !ai.HaveSelectedCards(), "Wait for Titan while Solar remains for " + test);
+            duel.SolvingChainIndex = 1;
+            foreach (int id in new[] { 29596581, 56713174, 31786629 })
+            {
+                ClientCard cost = enemy.Banished.Single(c => c.Id == id);
+                duel.RemoveCard(CardLocation.Removed, cost, 1, cost.Sequence);
+            }
+            duel.AddCard(CardLocation.MonsterZone, Id.ThunderDragonTitan, 1, 3, (int)CardPosition.FaceUpAttack);
+            target = enemy.MonsterZone[3];
+            UpdateStats(target, 2700);
+            ai.OnChainSolved(1);
+            duel.RemoveCard(CardLocation.SpellZone, spell, 1, spell.Sequence);
+            duel.AddCard(CardLocation.Grave, spell, 1, -1, (int)CardPosition.FaceUpAttack, spell.RawId);
+            FinishChain();
+            ClientCard active = enemy.Hand.Single();
+            BeginLink(active, -1);
+            duel.RemoveCard(CardLocation.Hand, active, 1, active.Sequence);
+            duel.AddCard(CardLocation.Grave, active, 1, -1, (int)CardPosition.FaceUpAttack, 31786629);
+            UpdateStats(active);
+            ai.OnMove(active, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+        }
+        Check(reply() == 0, "Use S:P on the live response window for " + test);
+        BeginLink(little, desc);
+        var first = reverse ? new[] { little, infinity } : new[] { infinity, little };
+        var second = enemy.GetFaceupMonsters().Concat(new[] { infinity }).ToList();
+        if (reverse) second.Reverse();
+        if (test == SolarReply.OtherTarget) second = new[] { colossus }.ToList();
+        ClientCard self = ai.OnSelectCard(first, 1, 1, HintMsg.Remove, false).Single();
+        duel.CurrentChainInfo.Last().Targets.Add(self);
+        ClientCard other = ai.OnSelectCard(second, 1, 1, HintMsg.Remove, false).Single();
+        duel.CurrentChainInfo.Last().Targets.Add(other);
+        Check(self == little && other == (test == SolarReply.OtherTarget ? colossus : target)
+            && !ai.HaveSelectedCards(), "Select S:P then the offered threat, preserving Infinity for " + test);
+        duel.SolvingChainIndex = 2;
+        if (test == SolarReply.Negated) duel.NegatedChainIndexList.Add(2);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(!ai.HaveSelectedCards() && ai.Executor.OnSelectCard(first, 1, 1, HintMsg.Remove, false) == null,
+            "Retire both S:P selections for " + test);
+    }
+
     private enum RealmCost
     {
         Native, Reversed, DragonStarter, ExistingTarget, HandDragon, NoDragon, NoNova, Necrovalley, Banished
@@ -5589,6 +5718,7 @@ internal static class CyberDragonFusionChecks
         foreach (HoldRev test in Enum.GetValues(typeof(HoldRev))) KeepRevForChimera(test);
         foreach (ThunderReply test in Enum.GetValues(typeof(ThunderReply))) CalledForThunderDragon(test);
         foreach (SetReply test in Enum.GetValues(typeof(SetReply))) SetDisruption(test);
+        foreach (SolarReply test in Enum.GetValues(typeof(SolarReply))) LittleForTitan(test);
         foreach (RealmCost test in Enum.GetValues(typeof(RealmCost))) RealmWurmCost(test);
         NovaHerzPosition();
         HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
