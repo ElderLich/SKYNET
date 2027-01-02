@@ -2409,8 +2409,29 @@ namespace WindBot.Game.AI.Decks
             }
             if (Hand(CardId.Dispersion) || Hand(CardId.Fusion) || (!Grave(CardId.Garnet) && !Grave(CardId.Nepyrim) && !Grave(CardId.Quartz)
                 && !(Field(CardId.Masquerena) && Grave(CardId.Seraphinite)))) return false;
-            AI.SelectCard(CardId.Garnet, CardId.Nepyrim, CardId.Quartz, CardId.Seraphinite, CardId.Lazuli);
+            if (KeepNepyrimForQuartz())
+                AI.SelectCard(CardId.Garnet, CardId.Seraphinite, CardId.Nepyrim, CardId.Quartz, CardId.Lazuli);
+            else
+                AI.SelectCard(CardId.Garnet, CardId.Nepyrim, CardId.Quartz, CardId.Seraphinite, CardId.Lazuli);
             return true;
+        }
+
+        private bool KeepNepyrimForQuartz()
+        {
+            // Quartz and Veiler make a new Seraphinite. Return Nepyrim for
+            // the extra Normal Summon instead of recycling the spent Fusion.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
+                CurrentTiming != -1 || ActivateDescription != Util.GetStringId(CardId.Fusion, 1) ||
+                !_normalUsed || _serSpent || !Hand(CardId.Quartz) || !Hand(CardId.EffectVeiler) ||
+                !Grave(CardId.Seraphinite) || !Bot.HasInExtra(CardId.Seraphinite) ||
+                Bot.Graveyard.Count(c => c.Id == CardId.Nepyrim) != 1 || _uses.Contains(CardId.Quartz * 16 + 1) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Quartz) || DefaultCheckWhetherCardIdIsNegated(CardId.Seraphinite) ||
+                !CanKeepSpell(Card) || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
+                return false;
+            if (Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                c.IsCode(_CardId.SkillDrain, CardId.SoulDrain, CardId.Necrovalley, CardId.VanitysEmptiness))) return false;
+            var table = ReadTable();
+            return table.Space >= 2 && !table.NoBanish && !table.Redirect && !table.RedirectSpells;
         }
 
         public override int OnSelectOption(IList<int> options)
