@@ -2464,6 +2464,95 @@ internal sealed class KairyuShinChecks
             "take all 7000 without spending Kraken" + label);
     }
 
+    private void KrakenAfterGrant(int life, int response, int expected, bool reverse = false, bool unused = false,
+        bool omitted = false, bool defense = false)
+    {
+        SharkMenu(life);
+        Bot.LifePoints = life;
+        var enemy = _duel.Fields[1];
+        var wolf = Opponent(69247929, 0);
+        var jelly = Place(Jelly, CardLocation.MonsterZone);
+        var giga = Place(Giga, CardLocation.MonsterZone, 1);
+        var kraken = Place(Kraken, CardLocation.Hand);
+        var mega = Place(Whale, CardLocation.Hand, 1);
+        if (!unused)
+        {
+            Chain(jelly, Jelly * 16);
+            Place(Ocean, CardLocation.Grave);
+            _duel.SolvingChainIndex = 1;
+        }
+        Move(mega, CardLocation.MonsterZone, 2);
+        mega.IsSpecialSummoned = true;
+        SpecialSummoned(mega);
+        if (!unused) End();
+        foreach (var card in Bot.GetFaceupMonsters())
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(card, card.Data.Level - 1);
+            typeof(ClientCard).GetProperty("Attack").SetValue(card, card.Data.Attack + 200);
+        }
+        if (defense) giga.Position = (int)CardPosition.FaceUpDefence;
+        string label = " after " + NamedCard.Get(response).Name + " on Mega at " + life + " LP, reversed " + reverse
+            + (unused ? ", unused Jellyfish" : omitted ? ", Jellyfish absent from offer" : defense ? ", Giga in defense" : "");
+        // Start at the pending grant. Kraken's own target prompt is on the third link.
+        Chain(mega, Whale * 16);
+        if (response == 53239672)
+        {
+            enemy.SpellZone[0] = Card(response, CardLocation.SpellZone, 1);
+            Chain(enemy.SpellZone[0]);
+        }
+        else
+            ThreatenBackrow(response, mega, 0);
+        Check(KrakenChain(kraken), "chain Doom Kraken to the interruption" + label);
+        Chain(kraken, Kraken * 16);
+        var offers = omitted ? new[] { giga, mega } : new[] { giga, jelly, mega };
+        if (reverse) Array.Reverse(offers);
+        var payment = Pick(HintMsg.ReturnToHand, offers);
+        Check(offers.Contains(payment) && payment.Id == expected, "return " + NamedCard.Get(expected).Name + label);
+        _duel.CurrentChainInfo[2].Targets.Add(payment);
+        Check(Pick(HintMsg.Destroy, wolf) == wolf && !_ai.HaveSelectedCards(), "target Warwolf for removal" + label);
+        _duel.CurrentChainInfo[2].Targets.Add(wolf);
+        if (expected != Jelly) return;
+        _duel.SolvingChainIndex = 3;
+        Move(kraken, CardLocation.MonsterZone, 3);
+        kraken.IsSpecialSummoned = true;
+        typeof(ClientCard).GetProperty("Attack").SetValue(kraken, 1600);
+        SpecialSummoned(kraken);
+        Move(jelly, CardLocation.Hand);
+        Bot.Hand.Add(jelly);
+        SendOpponentToGrave(wolf);
+        _ai.OnChainSolved(3);
+        _duel.SolvingChainIndex = 2;
+        if (response == Imperm)
+        {
+            typeof(ClientCard).GetProperty("Disabled").SetValue(mega, 1);
+            _duel.NegatedChainIndexList.Add(1);
+        }
+        _ai.OnChainSolved(2);
+        End();
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        foreach (var attacker in new[] { kraken, mega, giga })
+        {
+            attacker.CanDirectAttack = true;
+            battle.AttackableCards.Add(attacker);
+        }
+        while (battle.AttackableCards.Count != 0)
+        {
+            foreach (var body in battle.AttackableCards) body.ActionIndex[1] = battle.AttackableCards.IndexOf(body);
+            var attack = _ai.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && _ai.OnSelectBattleDirectAttack(),
+                "take the available direct attack after Warwolf leaves" + label);
+            var attacker = battle.AttackableCards[attack.Index];
+            enemy.LifePoints -= attacker.Attack;
+            attacker.Attacked = true;
+            battle.AttackableCards.Remove(attacker);
+            _duel.Phase = DuelPhase.BattleStep;
+        }
+        Check(life - enemy.LifePoints == 7000 && enemy.LifePoints <= 0 && Bot.Hand.Contains(jelly),
+            "keep 7000 direct damage with the spent Jellyfish back in hand" + label);
+    }
+
     private enum KrakenWindow { Main, Swords, Gravity, Door, Opponent, NoDragon, Hidden, Bounce }
 
     private void KrakenLockFinish(int life, bool returnDragon, KrakenWindow window = KrakenWindow.Main, bool reverse = false)
@@ -6506,6 +6595,18 @@ internal sealed class KairyuShinChecks
             new KairyuShinChecks().KeepGiga(7000, false, route);
         foreach (var route in new[] { KrakenRoute.NegateJelly, KrakenRoute.NegateWhale, KrakenRoute.Target })
             new KairyuShinChecks().KeepGiga(7000, true, route);
+        foreach (int response in new[] { 53239672, Imperm })
+        {
+            int usual = response == Imperm ? Whale : Giga;
+            new KairyuShinChecks().KrakenAfterGrant(7000, response, Jelly);
+            new KairyuShinChecks().KrakenAfterGrant(5951, response, Jelly, reverse: true);
+            new KairyuShinChecks().KrakenAfterGrant(5950, response, usual);
+            new KairyuShinChecks().KrakenAfterGrant(7001, response, usual, reverse: true);
+            new KairyuShinChecks().KrakenAfterGrant(7000, response, usual, unused: true);
+            new KairyuShinChecks().KrakenAfterGrant(7000, response, usual, omitted: true);
+            new KairyuShinChecks().KrakenAfterGrant(7000, response, usual, defense: true);
+        }
+        new KairyuShinChecks().KrakenAfterGrant(7000, 94192409, Whale);
         new KairyuShinChecks().KragenLockFinish(2900, true);
         new KairyuShinChecks().KragenLockFinish(2900, true, reverse: true, interrupted: true);
         new KairyuShinChecks().KragenLockFinish(2850, false);

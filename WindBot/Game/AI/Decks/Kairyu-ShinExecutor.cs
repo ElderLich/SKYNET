@@ -1992,14 +1992,14 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard KrakenFinishReturn(IList<ClientCard> offered)
         {
-            // Kraken chooses the ally before the destruction target. Trade the
-            // lock only if keeping Giga instead changes the result this turn.
+            // Kraken chooses the ally before the destruction target.
             ChainInfo link = RouteLink();
+            bool rescue = Duel.CurrentChainInfo.Count == 3;
             if (Duel.SolvingChainIndex != 0 || link == null || link.ActivateLocation != CardLocation.Hand
                 || link.ActivateDescription != Util.GetStringId(CardId.Kraken, 0) || link.RelatedCard == null
                 || link.RelatedCard.Data == null || Duel.GetCurrentChainCard() != link.RelatedCard
-                || !BattleDamageAvailable(Duel.MainPhase, chainLength: 1) || _directAttack || !HasUmi()
-                || Bot.GetMonsterCount() != 2 || Enemy.GetMonsterCount() != 1
+                || !BattleDamageAvailable(Duel.MainPhase, chainLength: rescue ? 3 : 1) || _directAttack || !HasUmi()
+                || Bot.GetMonsterCount() != (rescue ? 3 : 2) || Enemy.GetMonsterCount() != 1
                 || Enemy.HasInSpellZone(new[] { CardId.TheDarkDoor, (int)Floodgate.GravityBind,
                     (int)Floodgate.LevelLimitAreaB, CardId.VengefulBogSpirit, CardId.Stumbling }, true, true))
                 return null;
@@ -2007,10 +2007,31 @@ namespace WindBot.Game.AI.Decks
             if (victim == null || !victim.HasType(CardType.Normal) || CanSurviveDestruction(victim)
                 || victim.IsShouldNotBeTarget() || victim.IsShouldNotBeMonsterTarget())
                 return null;
-            var dragon = offered.FirstOrDefault(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled() && WaterAttacker(c));
             var giga = offered.FirstOrDefault(c => c.IsCode(CardId.Gagagigo) && WaterAttacker(c));
+            if (giga == null)
+                return null;
             int power = link.RelatedCard.Data.Attack + FieldAttackBonus(CardAttribute.Water);
-            return dragon != null && giga != null && power + dragon.Attack < Enemy.LifePoints
+            if (rescue)
+            {
+                // Imperm disables Whale without removing its attack. A chained
+                // Spirit Barrier stops protecting once Kraken clears the blocker.
+                var grant = Duel.CurrentChainInfo[0];
+                var reply = Duel.CurrentChainInfo[1];
+                var jelly = offered.FirstOrDefault(c => c.IsCode(CardId.Jellyfish) && WaterAttacker(c));
+                var whale = offered.FirstOrDefault(c => c == grant.RelatedCard && c.IsCode(CardId.Whale) && WaterAttacker(c));
+                if (jelly == null || whale == null || (_used & Use.Jellyfish) == 0
+                    || !Bot.HasInSpellZone(CardId.Ocean, true, true) || grant.ActivatePlayer != 0
+                    || !grant.IsActivateCode(CardId.Whale) || grant.ActivateDescription != Util.GetStringId(CardId.Whale, 0)
+                    || reply.ActivatePlayer != 1 || Duel.NegatedChainIndexList.Contains(2)
+                    || !(reply.IsActivateCode(CardId.SpiritBarrier)
+                        || (reply.IsActivateCode(CardId.InfiniteImpermanence) && reply.Targets.Contains(whale))))
+                    return null;
+                return power + Math.Max(whale.Attack, giga.Attack) + jelly.Attack < Enemy.LifePoints
+                    && power + whale.Attack + giga.Attack >= Enemy.LifePoints ? jelly : null;
+            }
+            // Trade the lock only if keeping Giga changes the result this turn.
+            var dragon = offered.FirstOrDefault(c => c.IsCode(CardId.Kairyu) && !c.IsDisabled() && WaterAttacker(c));
+            return dragon != null && power + dragon.Attack < Enemy.LifePoints
                 && power + giga.Attack >= Enemy.LifePoints ? dragon : null;
         }
 
