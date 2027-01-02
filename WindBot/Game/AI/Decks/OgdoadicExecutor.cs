@@ -67,6 +67,7 @@ namespace WindBot.Game.AI.Decks
             public const int Released = 38776201; // Sacred Beasts Released
             public const int SeventhTachyon = 7477101; // Seventh Tachyon
             public const int TachyonSpiral = 71083002; // Tachyon Spiral of Destruction
+            public const int Gradielle = 92015800; // Number 76: Harmonizer Gradielle
             public const int Typhon = 93039339; // Super Starslayer TY-PHON - Sky Crisis
         }
 
@@ -3359,6 +3360,30 @@ namespace WindBot.Game.AI.Decks
                 ? attackers[0] : null;
         }
 
+        private ClientCard GradielleTarget(IList<ClientCard> cards, int index)
+        {
+            // Gradielle must remain on the field to detach and attach at
+            // resolution. When S:P is alone the second prompt is enemy-only.
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Draw || Duel.SolvingChainIndex != 0
+                || Bot.GetMonsterCount() != 1 || !Field(Knight) || CannotBanish()
+                || cards.Any(c => c.Controller != 1 || c.Location != CardLocation.MonsterZone)
+                || Duel.NegatedChainIndexList.Contains(index) || Duel.NegatedChainIndexList.Contains(index + 1))
+                return null;
+            var link = Duel.CurrentChainInfo[index - 1];
+            if (link.ActivatePlayer != 1 || !link.IsActivateCode(Gradielle)
+                || link.ActivateLocation != CardLocation.MonsterZone || link.ActivateDescription != Util.GetStringId(Gradielle, 0)
+                || link.Targets.Count != 1 || !Bot.Graveyard.Contains(link.Targets[0]))
+                return null;
+            var source = link.RelatedCard;
+            if (source == null || !cards.Contains(source) || source.OverlayCount == 0
+                || !DefaultFaceUpAndCanBeMonsterTarget(source) || DefaultCheckWhetherCardIsNegated(source))
+                return null;
+            // Do not leave enough visible power for a direct finish, even
+            // if the opposing defenders can switch to attack this turn.
+            return Enemy.GetFaceupMonsters().Where(c => c != source).Sum(c => Math.Max(0, c.Attack)) < Bot.LifePoints
+                ? source : null;
+        }
+
         private ClientCard KnightTarget(IList<ClientCard> cards)
         {
             // The server can report S:P's chain link before asking
@@ -3423,7 +3448,8 @@ namespace WindBot.Game.AI.Decks
                         var other = Threat(cards.Where(c => !pending.Targets.Contains(c)).ToList(), 1, 1);
                         if (other != null) return other[0];
                     }
-                    return null;
+                    return chained && index > 0 && last.ActivateLocation == CardLocation.MonsterZone
+                        ? GradielleTarget(cards, index) : null;
                 }
                 // The second list excludes the first target. Keep a Mikoto
                 // for its next tribute or destruction replacement if possible.

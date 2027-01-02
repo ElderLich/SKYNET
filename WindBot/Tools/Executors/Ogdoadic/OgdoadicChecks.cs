@@ -4499,6 +4499,88 @@ internal class OgdoadicChecks
             Assert(chosen == expected, "retain the existing offered target outside the spent graveyard" + label);
     }
 
+    // The opposing Gradielle detaches at resolution. S:P first targets
+    // itself, then chooses a different face-up monster on a second prompt.
+    private static void KnightAgainstGradielle(string branch, bool reverse)
+    {
+        const int Gradielle = 92015800, Sharna = 74212164, Lapi = 47828069, Kulshe = 10611873;
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 4;
+        f.duel.Player = 1;
+        f.duel.Phase = DuelPhase.Draw;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Bot.LifePoints = branch == "low" ? 6300 : branch == "edge" ? 6301 : 8000;
+        f.duel.Fields[1].LifePoints = 8000;
+        var sp = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        f.Move(sp, L.MonsterZone, 2);
+        var first = f.Add(branch == "decoy" ? Gradielle : Lapi, L.MonsterZone, 1);
+        var source = f.Add(Gradielle, L.MonsterZone, 1);
+        var sharna = f.Add(Sharna, L.MonsterZone, 1);
+        first.Position = source.Position = sharna.Position = (int)CardPosition.FaceUpDefence;
+        var enemies = new List<ClientCard> { first, source, sharna };
+        if (branch == "decoy") first.RawOverlays.Add(Lapi);
+        else enemies.Add(f.Add(Sharna, L.MonsterZone, 1));
+        source.RawOverlays.Add(47605577);
+        source.RawOverlays.Add(Nunu);
+        bool pending = branch == "permanent" || branch == "stopped permanent";
+        var maxx = f.Add(23434538, pending ? L.Grave : L.Hand);
+        if (pending)
+        {
+            f.Chain(sp);
+            f.duel.CurrentChainInfo[0].Targets.Add(source);
+            if (branch == "stopped permanent") f.duel.NegatedChainIndexList.Add(1);
+        }
+        else
+        {
+            f.Chain(Card(Kulshe, L.Hand, 1), description: -1);
+            f.Chain(maxx);
+            f.Move(maxx, L.Grave);
+        }
+        f.Chain(source, description: branch == "unknown" ? -1 : Gradielle * 16);
+        f.duel.CurrentChainInfo.Last().Targets.Add(maxx);
+        f.duel.ChainTargets.Add(maxx);
+        if (branch == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(source, 1);
+        if (branch == "negated") f.duel.NegatedChainIndexList.Add(3);
+        if (branch == "no overlay") source.RawOverlays.Clear();
+        if (branch == "lost") f.Move(maxx, L.Removed);
+        if (branch == "absent") enemies.Remove(source);
+        if (reverse) enemies.Reverse();
+        string label = ", " + branch + ", reversed " + reverse;
+        Assert(f.ai.OnSelectChain(new[] { sp }, new[] { Knight * 16 + 1 }, new[] { false }, 0) == 0,
+            "answer Gradielle with S:P in the opposing Draw Phase" + label);
+        f.Chain(sp, 1);
+        Assert(f.ai.OnSelectCard(new[] { sp }, 1, 1, HintMsg.Remove, false).Single() == sp,
+            "use the sole offered ally on S:P's first prompt" + label);
+        f.duel.CurrentChainInfo.Last().Targets.Add(sp);
+        var chosen = f.ai.OnSelectCard(enemies, 1, 1, HintMsg.Remove, false).Single();
+        bool stop = branch == "active" || branch == "edge" || branch == "decoy"
+            || branch == "stopped permanent" || branch == "interrupt";
+        var expected = stop ? source : enemies.First(c => c.Id == Sharna);
+        Assert(chosen == expected && !f.ai.HaveSelectedCards(),
+            "banish the active Gradielle over Sharna only for a live attachment and nonlethal visible attackers" + label);
+        if (branch != "interrupt") return;
+        f.duel.CurrentChainInfo.Last().Targets.Add(chosen);
+        f.Chain(Card(10045474, L.SpellZone, 1), description: 0);
+        f.duel.CurrentChainInfo.Last().Targets.Add(sp);
+        f.Solve(5);
+        f.Solve(4, true);
+        f.Solve(3);
+        f.Solve(2);
+        f.Solve(1);
+        f.duel.ChainTargets.Clear();
+        f.duel.LastChainTargets.Clear();
+        f.duel.Turn = 6;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Chain(Card(Kulshe, L.Hand, 1), description: -1);
+        Assert(f.Accept(sp, 1), "S:P remains available on the later turn after Impermanence" + label);
+        f.Chain(sp, 1);
+        Assert(f.Pick(HintMsg.Remove, sp) == Knight && f.Pick(HintMsg.Remove, enemies.ToArray()) == Sharna
+            && !f.ai.HaveSelectedCards(), "no stale Gradielle selection on the later chain" + label);
+        f.End();
+    }
+
     private static void KnightAgainstTyphon(string branch, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -8478,6 +8560,10 @@ internal class OgdoadicChecks
             KnightAgainstTyphon("pair", true);
             KnightAgainstTyphon("lily", false);
             KnightAgainstTyphon("lily", true);
+            foreach (string branch in new[] { "active", "edge", "low", "decoy", "absent", "negated", "disabled",
+                "no overlay", "lost", "unknown", "permanent", "stopped permanent", "interrupt" })
+                foreach (bool reverse in new[] { false, true })
+                    KnightAgainstGradielle(branch, reverse);
             KnightAgainstTyphon("exact", false);
             KnightAgainstTyphon("short", true);
             KnightAgainstTyphon("unavailable", false);
